@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.source_evidence import allocate_evidence_beat_durations, cited_source_records, research_source_records
+from core.source_evidence import (allocate_evidence_beat_durations, cited_source_records, research_source_records, normalize_known_source_urls)
 
 
 class SourceEvidenceTests(unittest.TestCase):
@@ -68,6 +68,27 @@ class SourceEvidenceTests(unittest.TestCase):
         rows = cited_source_records({"source_refs": ["MISSING", "S3"]}, self.sources)
         self.assertEqual(rows, [])
 
+
+
+    def test_known_legacy_publisher_urls_migrate_to_current_real_pages(self):
+        script = {"sources": [
+            {"source_id": "S1", "url": "https://www.nasa.gov/missions/planck/cosmic-microwave-background/", "title": "Old NASA title", "publisher": "NASA", "published_at": "2023-05-10"},
+            {"source_id": "S5", "url": "https://www.ast.cam.ac.uk/research/areas/cosmology/nucleosynthesis", "title": "Old Cambridge title", "publisher": "Cambridge", "published_at": "2019-09-12"},
+            {"source_id": "S9", "url": "https://unknown.example/article", "title": "Unknown"}
+        ]}
+        self.assertEqual(normalize_known_source_urls(script), 2)
+        self.assertEqual(script["sources"][0]["url"], "https://www.nasa.gov/science-research/astrophysics/origin-evolution-of-the-universe/cosmic-microwave-background/")
+        self.assertEqual(script["sources"][0]["publisher"], "NASA Science")
+        self.assertEqual(script["sources"][0]["published_at"], "Date not stated")
+        self.assertEqual(script["sources"][1]["url"], "https://www.damtp.cam.ac.uk/user/tong/cosmo/cosmohtml/S2.html")
+        self.assertEqual(script["sources"][2]["url"], "https://unknown.example/article")
+
+    def test_known_url_migration_updates_both_source_fields(self):
+        url = "https://www.aei.mpg.de/en/research/gravitational-waves/cosmology"
+        script = {"sources": [{"source_id": "S8", "url": url}], "research_sources": [{"source_id": "S8", "url": url}]}
+        self.assertEqual(normalize_known_source_urls(script), 2)
+        self.assertEqual(script["sources"][0]["url"], script["research_sources"][0]["url"])
+        self.assertEqual(script["sources"][0]["publisher"], "Max Planck Institute for Gravitational Physics (Albert Einstein Institute)")
 
 if __name__ == "__main__":
     unittest.main()

@@ -943,6 +943,12 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     bd = build_dir or (cfg.BUILD_DIR / f"job_{job_id}")
     bd.mkdir(parents=True, exist_ok=True)
     import json
+    # Migrate only exact, known legacy URLs from official publishers/academic
+    # sources before release metadata and screenshot capture are generated.
+    from core.source_evidence import normalize_known_source_urls
+    migrated_sources = normalize_known_source_urls(script)
+    if migrated_sources:
+        print(f"Updated {migrated_sources} legacy source URL record(s) to current publisher pages.")
     # Persist the exact generated storyboard so later review/mapping passes can
     # rerender the same timeline instead of regenerating narration with Gemini.
     (bd / "script.json").write_text(
