@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-11-28T12:39:51+00:00",
+  "updated_at": "2026-11-28T21:42:44+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -656,6 +656,20 @@
       "status": "built",
       "updated_at": "2026-11-28T12:39:51+00:00",
       "topic": "Why Do Figure Skaters Spin Faster When Pulling Their Arms In?",
+      "job_id": 7
+    },
+    {
+      "kind": "news_short",
+      "key": "acd1188b8e902c72f23d35a4",
+      "created_at": "2026-11-28T21:42:44+00:00",
+      "title": "Washington DC Airport पर टकराए American Airlines के दो Planes, FAA करेगी जांच",
+      "status": "built",
+      "updated_at": "2026-11-28T21:42:44+00:00",
+      "topic": "Two American Airlines planes clip wings while taxiing at Washington airport; FAA to probe",
+      "source_refs": [
+        "7e7b03e39582faf83965",
+        "8a5b657587cfb2814570"
+      ],
       "job_id": 7
     }
   ]
