@@ -16,6 +16,61 @@ from urllib.parse import urlparse
 
 EVIDENCE_TYPES = {"chart", "timeline", "document", "evidence"}
 
+# Exact, publisher-owned URL migrations for legacy links known to have moved.
+# Unknown URLs are never guessed or replaced; they remain subject to the strict
+# live-page capture check below.
+KNOWN_SOURCE_URL_MIGRATIONS = {
+    "https://www.nasa.gov/missions/planck/cosmic-microwave-background/": {
+        "url": "https://www.nasa.gov/science-research/astrophysics/origin-evolution-of-the-universe/cosmic-microwave-background/",
+        "title": "Cosmic Microwave Background",
+        "publisher": "NASA Science",
+        "published_at": "Date not stated"
+    },
+    "https://www.esa.int/Science_Exploration/Space_Science/Hubble/Hubbles_Law_and_the_Expanding_Universe": {
+        "url": "https://www.esa.int/articles/about-us/directorates/science/edwin-hubble-the-man-who-discovered-the-cosmos",
+        "title": "Edwin Hubble: The man who discovered the Cosmos",
+        "publisher": "European Space Agency (ESA)",
+        "published_at": "Date not stated"
+    },
+    "https://www.ast.cam.ac.uk/research/areas/cosmology/nucleosynthesis": {
+        "url": "https://www.damtp.cam.ac.uk/user/tong/cosmo/cosmohtml/S2.html",
+        "title": "Cosmology: The Hot Universe — Primordial Nucleosynthesis",
+        "publisher": "University of Cambridge — Department of Applied Mathematics and Theoretical Physics",
+        "published_at": "Date not stated"
+    },
+    "https://home.cern/science/physics/standard-model/inflation": {
+        "url": "https://repository.cern/records/de6zd-b2d24",
+        "title": "The Higgs and the inflation of the Universe",
+        "publisher": "CERN",
+        "published_at": "2013-12-03"
+    },
+    "https://www.aei.mpg.de/en/research/gravitational-waves/cosmology": {
+        "url": "https://www.aei.mpg.de/190284/understanding-the-cosmos",
+        "title": "Understanding the cosmos",
+        "publisher": "Max Planck Institute for Gravitational Physics (Albert Einstein Institute)",
+        "published_at": "Date not stated"
+    }
+}
+
+def normalize_known_source_urls(script: dict) -> int:
+    """Update legacy source links to current publisher/academic pages."""
+    if not isinstance(script, dict):
+        return 0
+    changed = 0
+    for field in ("sources", "research_sources"):
+        rows = script.get(field)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            migration = KNOWN_SOURCE_URL_MIGRATIONS.get(str(row.get("url") or "").strip())
+            if migration:
+                row.update(migration)
+                changed += 1
+    return changed
+
+
 
 def allocate_evidence_beat_durations(beats: list[dict], durations: list[float], *,
                                      minimum: float = 4.2,
