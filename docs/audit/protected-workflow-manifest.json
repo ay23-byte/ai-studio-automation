@@ -304,7 +304,7 @@
     "scripts/resolve_documentary_request.py": "fbea35e053ffd5d00786b208b415d01f0cd1f251c5d7e9bec19fea69107646ec",
     "scripts/run_daily_news_short.py": "4befb1a386eb7fa0aa2b542e7c468590440b0bbd0f9d43f9e73f8c48751ba2bb",
     "scripts/upload_approved_news_short.py": "27bdcd91dabfcde7885650eba7fd20e7debda7d41106d6542c5ed5d873c1db16",
-    "scripts/upload_documentary_artifact.py": "364db1885e5fd3e485183eb57f9868ff697740f1b15f67896f0b3d34a8c21c9b",
+    "scripts/upload_documentary_artifact.py": "a059a19a6e4fd8c1250f085c15bb8da6fb21f29c6a76a5beb008e05870c44d71",
     "scripts/validate_archival_video_e2e.py": "51c001398818ac341bfbcac7e95e4c1945931e88ec4109d11db3b5f0fceecfb5",
     "scripts/validate_review_package.py": "9c4d7076a3d004a8c9e5595b5d9370dcff3640c23e7913e6cc57faa319389f56",
     "scripts/verify_footage_providers.py": "9676632eea381ac90f9479fb3d606d065ddd777fa6f84583a1f6b51e098e7148",
