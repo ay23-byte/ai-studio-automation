@@ -360,7 +360,7 @@
     "core/documentary_visual_production.py": "763c79e0d61a7fa8e0e167ba5717615dddf270a4ffc0a71f9539d9cafbb05218",
     "core/documentary_audio_engine.py": "970871310e7d066d6b1417f38e2851b519b31ca90f79876382d982ac1c675878",
     "core/documentary_finishing.py": "ae500aad5346bfc51c52ac6d9ebe44efea57a4a09ef299dd9c024cde7c4d6a1f",
-    "core/documentary_release_qa.py": "a2bc9ee43e09a2de1a88bbe3e1fdb8537e013087d9948c28486b04d9f9ff85a5"
+    "core/documentary_release_qa.py": "1e589deb652aa27f6dad5ca143e59c84d7389151c44b98f8cbeebeec8761b224"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
