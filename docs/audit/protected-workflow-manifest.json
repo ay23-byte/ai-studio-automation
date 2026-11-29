@@ -252,7 +252,7 @@
     "core/review_packaging.py": "a56bc462f6bc1f265cc1606b5d016cca5174059ef100e5dcff68972e307ed6c4",
     "core/run_report.py": "71e153efe66648cb4e6c23ffe6818e18ca7680c797277bd1ff4ab6fcf7efe755",
     "core/scheduler.py": "20a907f597f9c250e40d0b19b8f399d59750f3d86ad2bdb550aa6b12ecf4915a",
-    "core/script_engine.py": "85abff7712b6ad6e53a09ded567074483485dedb9f150e7ecccd07dcc3b0a229",
+    "core/script_engine.py": "d78d4aab53cde1627070c15e9be4c9082ad3d7690c241990801e0cebb0fd55cb",
     "core/seo.py": "b6eb4380865119416bac1d5f29401d2dcc0debdd79753d584fbe679f479b102b",
     "core/source_evidence.py": "b2e6f2735c726f2ba5dcdf4b16b4bce532ef8d3ca8197e026bd708c934936edf",
     "core/subtitle_translation.py": "367d3baecbddf529a26b7418d6d4479206f6ae7380f117f3660c992a5110c6c6",
@@ -355,7 +355,8 @@
     "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb",
     "core/documentary_stage_gates.py": "07c25c76258190b40a8d61865b0954b64859b50045d39a00324b9fb917a39a45",
     "scripts/audit_documentary_stages.py": "5adb152ca63b76d43abfe4aadc702936aed5023810dd73e58e459643e4af0431",
-    "core/documentary_research_engine.py": "4fc09780101888c822ee0f58a909c19357b06e5128f4edda72d9c194d464b010"
+    "core/documentary_research_engine.py": "4fc09780101888c822ee0f58a909c19357b06e5128f4edda72d9c194d464b010",
+    "core/documentary_editorial_engine.py": "aa67cc2e8ca5f4366528cbe971dd59c9fb1d8916464463e2d2492713ba478c34"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
