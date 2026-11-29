@@ -272,6 +272,70 @@ class LongformNarrationExpansionTests(unittest.TestCase):
                 )
 
 
+    def test_expansion_uses_four_bounded_passes_when_models_under_deliver(self):
+        script = {
+            "sections": [{
+                "title": "Context",
+                "section_type": "context",
+                "narration": "The mission began with a difficult engineering question.",
+                "visuals": [],
+            }]
+        }
+        additions = [
+            "The first supported explanation adds useful context about the engineering choices and shows why the original design problem mattered to the people responsible for the mission.",
+            "A second pass explains how those choices shaped the demands on the wider system and why several technical constraints had to be considered together rather than treated as separate problems.",
+            "The final pass connects the documented constraints to the consequences for the mission and clarifies what the available evidence can establish without adding unsupported dates or measurements."
+        ]
+        responses = [
+            __import__("json").dumps({
+                "section_additions": [{"section_index": 0, "additional_narration": addition}]
+            })
+            for addition in additions
+        ]
+        with (
+            patch.object(script_engine, "_ask_gemini", side_effect=responses) as ask,
+            patch.object(script_engine, "_repair_longform_visual_anchors", side_effect=lambda value: value),
+            patch.object(script_engine, "validate_longform_storyboard", side_effect=lambda value: value),
+        ):
+            expanded = script_engine._expand_longform_narration(
+                script, "Apollo 11", "science", "English",
+                target_words=100, minimum_words=90,
+            )
+        self.assertGreaterEqual(script_engine.count_longform_narration_words(expanded), 90)
+        self.assertEqual(ask.call_count, 3)
+        self.assertNotIn("final pass", script["sections"][0]["narration"])
+
+    def test_expansion_prompt_allocates_words_across_chapters(self):
+        script = {
+            "sections": [
+                {"title": "Origins", "narration": " ".join(["origin"] * 40), "visuals": []},
+                {"title": "Consequences", "narration": " ".join(["impact"] * 60), "visuals": []},
+            ]
+        }
+        response = __import__("json").dumps({
+            "section_additions": [{
+                "section_index": 0,
+                "additional_narration": "A supported explanation expands the historical context without adding unsupported claims.",
+            }]
+        })
+        with (
+            patch.object(script_engine, "_ask_gemini", return_value=response) as ask,
+            patch.object(script_engine, "_repair_longform_visual_anchors", side_effect=lambda value: value),
+            patch.object(script_engine, "validate_longform_storyboard", side_effect=lambda value: value),
+        ):
+            try:
+                script_engine._expand_longform_narration(
+                    script, "Apollo 11", "science", "English",
+                    target_words=150, minimum_words=145, max_passes=1,
+                )
+            except ValueError:
+                pass
+        prompt = ask.call_args.args[0]
+        self.assertIn('"target_additional_words"', prompt)
+        self.assertIn('"Origins"', prompt)
+        self.assertIn('"Consequences"', prompt)
+
+
     def test_longform_research_quality_gate_rejects_thin_dossier(self):
         script = {
             "sources": [

@@ -941,7 +941,7 @@ def _cap_narration_addition(text: str, word_budget: int) -> str:
 
 def _expand_longform_narration(script: dict, topic: str, category: str,
                                language: str, target_words: int,
-                               minimum_words: int, max_passes: int = 2,
+                               minimum_words: int, max_passes: int = 4,
                                max_words: int = None) -> dict:
     """Expand only under-length narration, without regenerating the full storyboard.
 
@@ -969,13 +969,21 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
             raise ValueError("Cannot expand long-form narration: the script has no sections.")
 
         section_payload = []
+        section_word_counts = [
+            len(str(section.get("narration") or "").split()) for section in sections
+        ]
+        section_word_total = sum(max(1, count) for count in section_word_counts)
         for index, section in enumerate(sections):
             narration = str(section.get("narration") or "").strip()
+            current_section_words = section_word_counts[index]
             section_payload.append({
                 "section_index": index,
                 "title": str(section.get("title") or f"Section {index + 1}"),
                 "section_type": str(section.get("section_type") or "context"),
-                "current_word_count": len(narration.split()),
+                "current_word_count": current_section_words,
+                "target_additional_words": max(
+                    0, round(missing * max(1, current_section_words) / section_word_total)
+                ),
                 "narration": narration,
             })
 
@@ -992,7 +1000,12 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
             f"Current narration: {current_words} words. Required minimum: {minimum_words}. "
             f"Target: {target_words}; hard upper limit: {max_words}. Add approximately {missing} "
             f"new spoken words, and never add more than {remaining_budget} words in this pass. "
-            "Distribute additions naturally across the existing sections. "
+            "Distribute additions across the existing sections using each section's "
+            "target_additional_words as a concrete allocation guide. Do not concentrate the "
+            "entire expansion in one chapter; give every relevant chapter enough depth for its "
+            "role in the story. The target allocations are approximate, not permission to invent "
+            "material. If a section has no evidence-supported room to expand, leave it short and "
+            "explain the limitation in the returned addition only when useful. "
             "Use only the facts, chronology, people, technical explanations and source-supported "
             "claims already present in the supplied script/evidence. Do not introduce new dates, "
             "measurements, named people, quotations, mission events, statistics, or other checkable "
@@ -1443,7 +1456,9 @@ def generate_longform_script(topic: str, category: str = "finance",
                 )
                 script = _expand_longform_narration(
                     script, topic, category, language, target_words, minimum_words,
-                    max_passes=2,
+                    # A model can under-deliver a valid expansion response. Allow
+                    # four small, bounded chapter passes before failing closed.
+                    max_passes=4,
                 )
                 script = validate_longform_runtime(script, duration_max)
                 from core.documentary_editorial_engine import validate_documentary_script
