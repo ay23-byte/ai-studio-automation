@@ -981,6 +981,34 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     if any(any(isinstance(item, dict) for item in (sec.get("visuals") or [])) for sec in sections):
         from core.script_engine import validate_longform_storyboard
         validate_longform_storyboard(script)
+
+    # Validate every cited source-page screenshot BEFORE Chatterbox synthesis
+    # and footage acquisition. A dead URL must not waste a 1–2 hour build.
+    source_evidence_capture_records = []
+    source_evidence_required_beat_failures = []
+    source_evidence_cache = {}
+    if os.getenv("SOURCE_EVIDENCE_REQUIRE_SCREENSHOT", "1").strip().lower() in {"1", "true", "yes"}:
+        from core.source_evidence import preflight_source_evidence
+        evidence_beats = []
+        for section in sections:
+            for beat in _visual_beats_for_section(section, script.get("category", "general")):
+                kind = str(beat.get("visual_type") or "").strip().lower()
+                if kind in {"chart", "timeline", "document", "evidence"} or beat.get("chart_spec") or beat.get("timeline_events"):
+                    evidence_beats.append(beat)
+        (source_evidence_cache, source_evidence_capture_records,
+         source_evidence_required_beat_failures) = preflight_source_evidence(
+            script, evidence_beats, bd / "source_evidence_screenshots"
+        )
+        if source_evidence_required_beat_failures:
+            failed_refs = sorted({
+                ref for failure in source_evidence_required_beat_failures
+                for ref in (failure.get("source_refs") or [])
+            })
+            raise RuntimeError(
+                "Source-evidence preflight failed before narration or visual production. "
+                "Repair the cited source URLs or storyboard references and rerun. "
+                f"Failed source IDs: {failed_refs}"
+            )
     cat = script.get("category","")
     disclaimer = cat in ("finance","markets","money")
 
@@ -1075,9 +1103,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     # Optional SadTalker chapter intros use the exact narration audio segment.
     shot_timeline = []
     missing_visuals = []
-    source_evidence_capture_records = []
-    source_evidence_required_beat_failures = []
-    source_evidence_cache = {}
+    # Source evidence was preflighted before narration; keep its cache and report.
     presenter_mode = os.getenv("PRESENTER_MODE", "still_cpu").strip().lower()
     presenter_enabled = os.getenv("PRESENTER_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
     presenter_image = os.getenv("PRESENTER_IMAGE", "assets/presenter/presenter_master.png")
