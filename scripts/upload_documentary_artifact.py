@@ -210,7 +210,14 @@ def upload_automated_artifact(artifact_dir: Path, source_run_id: str, *, machine
     metadata_path, metadata = _find_release_metadata(root)
     video_path, probe = _find_video(root, metadata_path.parent)
     evidence = _validate_release_evidence(metadata_path.parent, machine_only=machine_only)
+    from core.documentary_release_qa import certify_release_candidate
+    release_qa = certify_release_candidate(video_path, metadata_path.parent)
+    if release_qa.get("status") != "CERTIFIED":
+        blockers = release_qa.get("blockers") or ["Unknown final QA blocker."]
+        raise ValueError("Documentary release QA is BLOCKED; upload was not attempted: " + "; ".join(str(item) for item in blockers))
     digest = hashlib.sha256(video_path.read_bytes()).hexdigest()
+    if release_qa.get("video_sha256") != digest or release_qa.get("video_path") != str(video_path.resolve()):
+        raise ValueError("Final MP4 changed after release QA certification; upload was not attempted.")
 
     # Verify the destination before the upload. Search errors fail closed.
     from core.uploader import verify_channel, get_video_status
@@ -265,6 +272,7 @@ def upload_automated_artifact(artifact_dir: Path, source_run_id: str, *, machine
         "sha256": digest,
         "duration_seconds": probe.get("duration_seconds"),
         "release_evidence": evidence,
+        "release_qa_certificate": release_qa,
     }
     output = root / "youtube-upload-result.json"
     output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

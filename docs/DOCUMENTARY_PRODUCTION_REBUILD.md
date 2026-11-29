@@ -112,6 +112,11 @@ Build:
 **Purpose:** prove that the exact output file meets the production contract before upload.
 
 Build:
+- Require the Stage 5 finishing report to be PASS and match the exact final MP4 filename and byte size.
+- Generate a release QA certificate bound to the final MP4 SHA-256 and the Stage 5 report hash.
+- Enforce an actual 18–30 minute programme runtime, 1920×1080, 30 fps, H.264/AAC and a complete media probe.
+- Run FFmpeg black-frame and long-silence scans; block severe technical gaps and retain borderline intervals as warnings.
+- Keep the machine-only release path non-interactive without fabricating human approvals; preserve explicit limitations about factual truth, rights, visual storytelling and perceived narration quality.
 - One machine-readable production report joining research, editorial, visual, audio, edit, rights and technical QA.
 - Hash every release artifact and bind the certificate to the exact MP4.
 - Run FFprobe, black/silence detection, frame sampling, repetition detection, subtitle checks, audio metering, asset-rights checks, source/claim coverage and visual semantic screening.
