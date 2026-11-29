@@ -292,9 +292,11 @@ class LongformNarrationExpansionTests(unittest.TestCase):
             })
             for addition in additions
         ]
-        with patch.object(script_engine, "_ask_gemini", side_effect=responses) as ask, \\
-             patch.object(script_engine, "_repair_longform_visual_anchors", side_effect=lambda value: value), \\
-             patch.object(script_engine, "validate_longform_storyboard", side_effect=lambda value: value):
+        with (
+            patch.object(script_engine, "_ask_gemini", side_effect=responses) as ask,
+            patch.object(script_engine, "_repair_longform_visual_anchors", side_effect=lambda value: value),
+            patch.object(script_engine, "validate_longform_storyboard", side_effect=lambda value: value),
+        ):
             expanded = script_engine._expand_longform_narration(
                 script, "Apollo 11", "science", "English",
                 target_words=100, minimum_words=90,
@@ -316,9 +318,11 @@ class LongformNarrationExpansionTests(unittest.TestCase):
                 "additional_narration": "A supported explanation expands the historical context without adding unsupported claims.",
             }]
         })
-        with patch.object(script_engine, "_ask_gemini", return_value=response) as ask, \\
-             patch.object(script_engine, "_repair_longform_visual_anchors", side_effect=lambda value: value), \\
-             patch.object(script_engine, "validate_longform_storyboard", side_effect=lambda value: value):
+        with (
+            patch.object(script_engine, "_ask_gemini", return_value=response) as ask,
+            patch.object(script_engine, "_repair_longform_visual_anchors", side_effect=lambda value: value),
+            patch.object(script_engine, "validate_longform_storyboard", side_effect=lambda value: value),
+        ):
             try:
                 script_engine._expand_longform_narration(
                     script, "Apollo 11", "science", "English",
