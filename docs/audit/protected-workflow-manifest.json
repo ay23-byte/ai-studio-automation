@@ -352,7 +352,9 @@
     "schemas/production-manifest-v2.schema.json": "ae3f9eb66b8ff7d574bfec2a5ce9dec08a0fcb01ea185fe8a0c43f63200e13e5",
     "schemas/review-decisions-v2.schema.json": "d40c2d6e15917da7db69d506e6d9e65b3c893caf3790c3d083be68d4e5156575",
     "config/trusted_sources.json": "23118e018716f2b74bd9200a6d3a2d1d8e180bfdcf16026b73c02ff8835e820d",
-    "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb"
+    "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb",
+    "core/documentary_stage_gates.py": "07c25c76258190b40a8d61865b0954b64859b50045d39a00324b9fb917a39a45",
+    "scripts/audit_documentary_stages.py": "5adb152ca63b76d43abfe4aadc702936aed5023810dd73e58e459643e4af0431"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
