@@ -218,6 +218,17 @@ class LongformVisualSchemaRepairTests(unittest.TestCase):
         self.assertTrue(beat["keywords"])
         self.assertIn("relativity", beat["visual_prompt"].lower())
 
+    def test_autofilled_prompt_tracks_anchor_after_chronology_repair(self):
+        script = self._script()
+        script["sections"][0]["visuals"][1]["narration_anchor"] = "Without those corrections"
+        script["sections"][0]["visuals"][1]["visual_prompt"] = ""
+        repaired = script_engine._normalize_longform_visual_fields(script, "GPS relativity")
+        repaired = script_engine._repair_longform_visual_anchors(repaired)
+        repaired = script_engine._normalize_longform_visual_fields(repaired, "GPS relativity")
+        beat = repaired["sections"][0]["visuals"][1]
+        self.assertIn(beat["narration_anchor"].lower(), beat["visual_prompt"].lower())
+        self.assertIs(script_engine.validate_longform_storyboard(repaired), repaired)
+
     def test_missing_anchor_is_rebuilt_and_all_visuals_remain_chronological(self):
         script = self._script()
         script["sections"][0]["visuals"][1]["narration_anchor"] = ""
