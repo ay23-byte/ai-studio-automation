@@ -30,6 +30,11 @@ class DocumentaryStageGateTests(unittest.TestCase):
         self._write(root, "visual_consistency_report.json", {
             "status": "PASS", "summary": {"fail_count": 0},
         })
+        self._write(root, "documentary_audio_contract.json", {
+            "status": "PASS", "provider": "chatterbox",
+            "naturalness_assessment": "not_automated",
+            "human_listening_review_required": True,
+        })
         self._write(root, "audio_quality_report.json", {
             "status": "PASS", "provider": "chatterbox",
         })
@@ -87,6 +92,29 @@ class DocumentaryStageGateTests(unittest.TestCase):
             visual = next(row for row in report["stages"] if row["stage"] == "visual")
             self.assertEqual(visual["status"], "BLOCKED")
             self.assertTrue(any("stock share" in issue for issue in visual["issues"]))
+
+    def test_missing_or_failed_narration_contract_blocks_audio_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._complete_build(root)
+            (root / "documentary_audio_contract.json").unlink()
+            report = audit_documentary_stages(root)
+            audio = next(row for row in report["stages"] if row["stage"] == "audio")
+            self.assertEqual(audio["status"], "BLOCKED")
+            self.assertTrue(any("documentary_audio_contract.json" in issue for issue in audio["issues"]))
+
+    def test_review_status_narration_contract_does_not_certify_audio_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._complete_build(root)
+            self._write(root, "documentary_audio_contract.json", {
+                "status": "REVIEW", "provider": "chatterbox",
+                "naturalness_assessment": "not_automated",
+                "human_listening_review_required": True,
+            })
+            report = audit_documentary_stages(root)
+            audio = next(row for row in report["stages"] if row["stage"] == "audio")
+            self.assertEqual(audio["status"], "BLOCKED")
 
     def test_edge_or_robotic_voice_blocks_audio_stage(self):
         with tempfile.TemporaryDirectory() as tmp:

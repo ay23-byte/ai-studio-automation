@@ -55,7 +55,7 @@ def music_profile(topic: str = "", pipeline: str = "shorts") -> dict:
 
 
 def create_original_music_bed(path: str | Path, duration: float, topic: str = "",
-                              pipeline: str = "shorts") -> tuple[Path, dict]:
+                              pipeline: str = "shorts", *, fade_edges: bool = True) -> tuple[Path, dict]:
     """Render a multi-layer original underscore with mood-specific harmony and pulse."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,12 +81,14 @@ def create_original_music_bed(path: str | Path, duration: float, topic: str = ""
             f"aformat=sample_fmts=fltp:channel_layouts=stereo[m{index}]"
         )
     labels = "".join(f"[m{i}]" for i in range(len(frequencies)))
+    envelope = (
+        "afade=t=in:st=0:d=1.5,"
+        f"afade=t=out:st={max(0.0, duration - 2.5):.3f}:d={min(2.5, duration):.3f},"
+    ) if fade_edges else ""
     filters.append(
         f"{labels}amix=inputs={len(frequencies)}:normalize=0,"
         "aecho=0.8:0.35:45|90:0.12|0.06,"
-        "afade=t=in:st=0:d=1.5,"
-        f"afade=t=out:st={max(0.0, duration - 2.5):.3f}:d={min(2.5, duration):.3f},"
-        "alimiter=limit=0.70[out]"
+        f"{envelope}alimiter=limit=0.70[out]"
     )
     subprocess.run(
         [ffmpeg_bin(), "-y", "-loglevel", "error", *inputs, "-filter_complex",
@@ -114,7 +116,7 @@ def write_audio_production_report(directory: str | Path, profile: dict, music_so
         },
         "music": {
             "source": music_source,
-            "licensing": "original_synthesised_instrumental" if music_source == "original_generated"
+            "licensing": "original_synthesised_instrumental" if str(music_source).startswith("original_generated")
                          else "caller_supplied_track_requires_licence_review",
             **profile,
         },
