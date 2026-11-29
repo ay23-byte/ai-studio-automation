@@ -181,7 +181,7 @@
     "core/archival_images.py": "ff116db262f3638fc20356cdd4ae17c04f6049b11c1454037ee79373186cc84c",
     "core/asset_licensing.py": "90effc0dfeb9eff6150bd3e82c681fb918460845f2ddcda4ced306da13fdfd6b",
     "core/asset_manifest.py": "e7c7099f061db630e9dc5f1f0e97c85a0d08a8942ff2324a9ec2421d4c07fd4f",
-    "core/audio_production.py": "152b832b6615c34b0d94bf8fbe88c3b22bcba7af330c7a76e2ec542b1c4bdf28",
+    "core/audio_production.py": "44f13543b4e4adcd562b16cdf7d997f08e95eb1add9381da08b424330a2ecb83",
     "core/audio_quality.py": "861e01ce7b7392945d18aa3792e7b15661e17850e19dd064b3592ebf0d6b25b3",
     "core/avatar_clip_generation.py": "5b5e8dacff640c9f84abeff8d53517c1e13e8b5315abc25a338f9b7b6ac3db28",
     "core/channel_profile.py": "8530bdb1f8f718782f9253f8ab965aeb66eb6dbc78d4998cf1220120ca050d53",
@@ -198,7 +198,7 @@
     "core/documentary_edl.py": "5c3ef0fdc729425a860d920d194294bccfea1981aa5f9d98abf3c875e39fcb4d",
     "core/documentary_storyboard.py": "c9482d077fc7d42cb8bb853666cc012298d4f7e9f8428e11bc0575193b6efc25",
     "core/downloads.py": "8df346e8b36dfb3db7848fb4793e1f3fc1de6baa1187ad5b8991cba6e4deb195",
-    "core/editor_longform.py": "b8803988c249b3287fad48508bce3c9bd123aa5cfbd69f06a1f9c4ac4f8f1627",
+    "core/editor_longform.py": "4cb1b7cfbe3d25b1a4b75acb2a469c1f1c8f2d3719a7c590cc010a0dc7aa5e9b",
     "core/editor_shorts.py": "83ba6dc76c1294c1c4aade6133a64469d5b1ee82b0ab90607a770b88bfd8c32f",
     "core/editorial_review.py": "dcb41407416281a167ae0c9d38dccb9d51a40074bea0447ab9b3b0e41d11b3c5",
     "core/explainer_cards.py": "49e0b126f9798550e9baa35d559db0df72236184fc3ee5d9c41afa71d1d43f1f",
@@ -358,7 +358,7 @@
     "core/documentary_research_engine.py": "4fc09780101888c822ee0f58a909c19357b06e5128f4edda72d9c194d464b010",
     "core/documentary_editorial_engine.py": "aa67cc2e8ca5f4366528cbe971dd59c9fb1d8916464463e2d2492713ba478c34",
     "core/documentary_visual_production.py": "763c79e0d61a7fa8e0e167ba5717615dddf270a4ffc0a71f9539d9cafbb05218",
-    "core/documentary_audio_engine.py": "68a58d8938dc2b4400ad00c6c81c7d1b10d34cc6a42a07925c7dc7ef46f55411"
+    "core/documentary_audio_engine.py": "f16edf15095089eacdac001f8a64f8079bed9643db9e9054dcbe6a697c43d14b"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
