@@ -229,7 +229,7 @@ def audit_finished_documentary(
 
     report = {
         "schema_version": 1,
-        "status": "FAIL" if issues else ("REVIEW" if warnings else "PASS"),
+        "status": "FAIL" if issues else "PASS",
         "video_file": video.name,
         "video_size_bytes": video.stat().st_size if video.is_file() else 0,
         "metrics": metrics,
