@@ -1417,7 +1417,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             if attempt == 2:
                 raise
             prompt += (
-                "\\n\\nEDITORIAL REPAIR REQUIRED: The previous documentary failed the Stage 2 editorial contract: "
+                "\n\nEDITORIAL REPAIR REQUIRED: The previous documentary failed the Stage 2 editorial contract: "
                 + str(exc) + ". Return a complete corrected JSON documentary. Preserve source IDs and claims; "
                 "include claim_refs on every section; map every claim to at least one section; keep a cold_open "
                 "first and resolved outro last; cover context, case_study, mechanism and consequences; remove "
