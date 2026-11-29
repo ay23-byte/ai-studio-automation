@@ -8,6 +8,19 @@ class VisualNarrationAlignmentTests(unittest.TestCase):
         self.assertEqual(beats[0]["anchor"], "black hole bends light")
         self.assertEqual(beats[0]["keywords"], ["gravitational lensing"])
 
+
+    def test_section_claim_references_are_used_as_visual_fallback(self):
+        section = {
+            "claim_refs": ["claim-17"],
+            "visuals": [{
+                "narration_anchor": "The event changed the region",
+                "visual_prompt": "A historically grounded regional map",
+                "visual_type": "map",
+            }],
+        }
+        beats = _visual_beats_for_section(section, "history")
+        self.assertEqual(beats[0]["claim_refs"], ["claim-17"])
+
     def test_durations_follow_anchor_positions_and_sum_to_chapter(self):
         narration = "First the event horizon appears. Then black hole bends light. Finally the accretion disk glows."
         beats = [{"anchor":"First the event horizon","prompt":"one"},{"anchor":"black hole bends light","prompt":"two"},{"anchor":"accretion disk glows","prompt":"three"}]
