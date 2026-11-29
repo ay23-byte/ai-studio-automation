@@ -562,7 +562,7 @@ def _visual_beats_for_section(section, category="general"):
             "camera_movement": item.get("camera_movement", ""),
             "visual_guardrail": item.get("visual_guardrail", ""),
             "source_refs": item.get("source_refs", []),
-            "claim_refs": item.get("claim_refs", sec.get("claim_refs", [])),
+            "claim_refs": item.get("claim_refs", section.get("claim_refs", [])),
             "chart_spec": item.get("chart_spec"),
             "timeline_events": item.get("timeline_events", []),
             "on_screen_text": item.get("on_screen_text", ""),
