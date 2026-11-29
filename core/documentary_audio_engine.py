@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import subprocess
+import shutil
 from pathlib import Path
 from typing import Any
 
