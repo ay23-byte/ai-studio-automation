@@ -977,6 +977,23 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         f"Research verification dossier: {research_report['source_count']} sources, "
         f"{research_report['claim_count']} claims; human fact-check required."
     )
+    # Retrieve the cited source text and check claim-to-passage traceability before
+    # expensive narration/visual work. This is a relevance check, not a truth verdict.
+    from core.documentary_research_engine import audit_documentary_sources
+    source_text_audit = audit_documentary_sources(script, bd)
+    print(
+        "Source-text audit: "
+        f"{source_text_audit['retrieved_source_count']}/{source_text_audit['source_count']} sources retrieved; "
+        f"{source_text_audit['source_text_supported_claim_count']}/{source_text_audit['claim_count']} claims "
+        "have a matching passage."
+    )
+    if source_text_audit["status"] != "PASS":
+        raise RuntimeError(
+            "Documentary research preflight failed before narration. "
+            "At least one cited source could not be retrieved or one material claim "
+            "could not be matched to its cited source text. Inspect "
+            f"{bd / 'research_source_text_audit.json'} and correct the research ledger."
+        )
     # Validate new structured storyboards before generating any media.
     if any(any(isinstance(item, dict) for item in (sec.get("visuals") or [])) for sec in sections):
         from core.script_engine import validate_longform_storyboard
