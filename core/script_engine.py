@@ -864,7 +864,8 @@ def _normalize_longform_visual_fields(script: dict, topic: str) -> dict:
                 found = narration.casefold().find(anchor.casefold())
                 if found >= 0:
                     passage = narration[found:found + 320]
-            if not str(beat.get("visual_prompt") or "").strip():
+            if (not str(beat.get("visual_prompt") or "").strip()
+                    or beat.get("_autofilled_visual_prompt")):
                 visual_subject = str(beat.get("subject") or subject).strip() or subject
                 beat["visual_prompt"] = (
                     f"Cinematic documentary visual showing {visual_subject} in the context of "
@@ -872,10 +873,11 @@ def _normalize_longform_visual_fields(script: dict, topic: str) -> dict:
                     "composition; do not add unsupported people, locations, documents, labels or events."
                 )
                 beat["subject"] = visual_subject
+                beat["_autofilled_visual_prompt"] = True
             raw_keywords = beat.get("keywords")
             keywords = [" ".join(str(item).split()) for item in raw_keywords
                         if str(item).strip()] if isinstance(raw_keywords, list) else []
-            if not keywords:
+            if not keywords or beat.get("_autofilled_visual_keywords"):
                 candidates = [subject]
                 candidates.extend(token for token in re.findall(r"[A-Za-z][A-Za-z0-9'-]{2,}", passage)
                                   if token.casefold() not in stop and token.casefold() not in subject.casefold())
@@ -887,6 +889,7 @@ def _normalize_longform_visual_fields(script: dict, topic: str) -> dict:
                     if len(unique) >= 4:
                         break
                 keywords = unique or [str(topic or "documentary subject").strip()]
+                beat["_autofilled_visual_keywords"] = True
             beat["keywords"] = keywords[:4]
             raw_queries = beat.get("search_queries")
             queries = [" ".join(str(item).split()) for item in raw_queries
@@ -957,6 +960,12 @@ def complete_longform_storyboard(script: dict, topic: str, category: str = "gene
     script = _normalize_longform_visual_fields(script, topic)
     script = _repair_longform_visual_anchors(script)
     script = _normalize_longform_visual_fields(script, topic)
+    for section in script.get("sections") or []:
+        if isinstance(section, dict):
+            for beat in section.get("visuals") or []:
+                if isinstance(beat, dict):
+                    beat.pop("_autofilled_visual_prompt", None)
+                    beat.pop("_autofilled_visual_keywords", None)
     return validate_longform_storyboard(script)
 
 
