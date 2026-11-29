@@ -59,6 +59,17 @@ class DocumentaryAudioEngineTests(unittest.TestCase):
         self.assertTrue(any("Duplicate" in item for item in result["issues"]))
         self.assertTrue(any("overlaps" in item for item in result["issues"]))
 
+    def test_shot_level_timeline_is_grouped_into_one_cue_per_chapter(self):
+        shots = [
+            {"title": "Chapter one", "narration": "Opening evidence", "_chapter_index": 0, "_dur": 12.0},
+            {"title": "Chapter one", "narration": "Further explanation", "_chapter_index": 0, "_dur": 18.0},
+            {"title": "Chapter two", "narration": "Historical context", "_chapter_index": 1, "_dur": 30.0},
+        ]
+        cues = chapter_music_cue_plan(shots, 60.0)
+        self.assertEqual(len(cues), 2)
+        self.assertEqual([cue["duration_seconds"] for cue in cues], [30.0, 30.0])
+        self.assertIn("Further explanation", cues[0]["topic_text"])
+
     def test_chapter_music_plan_is_topic_aware_and_includes_credits_tail(self):
         sections = [
             {"title": "Space science", "narration": "A new discovery in quantum physics.", "_dur": 60.0},
