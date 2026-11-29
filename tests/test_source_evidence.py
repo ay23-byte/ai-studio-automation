@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.source_evidence import (allocate_evidence_beat_durations, cited_source_records, research_source_records, normalize_known_source_urls)
+from core.source_evidence import (allocate_evidence_beat_durations, cited_source_records, research_source_records, normalize_known_source_urls, preflight_source_evidence)
 
 
 class SourceEvidenceTests(unittest.TestCase):
@@ -89,6 +89,60 @@ class SourceEvidenceTests(unittest.TestCase):
         self.assertEqual(normalize_known_source_urls(script), 2)
         self.assertEqual(script["sources"][0]["url"], script["research_sources"][0]["url"])
         self.assertEqual(script["sources"][0]["publisher"], "Max Planck Institute for Gravitational Physics (Albert Einstein Institute)")
+
+
+    def test_big_bang_broken_source_urls_migrate_to_verified_publisher_pages(self):
+        script = {"sources": [
+            {"source_id": "S1", "url": "https://www.cosmos.esa.int/web/planck/planck-results-2018"},
+            {"source_id": "S4", "url": "https://www.cfa.harvard.edu/hubble-law"},
+            {"source_id": "S5", "url": "https://www.astro.uchicago.edu/~gizis/nucleosynthesis.html"},
+            {"source_id": "S3", "url": "https://arxiv.org/abs:1704.03165"},
+        ]}
+        self.assertEqual(normalize_known_source_urls(script), 4)
+        urls = [row["url"] for row in script["sources"]]
+        self.assertEqual(urls[0], "https://authors.library.caltech.edu/records/74pef-jas67")
+        self.assertEqual(urls[1], "https://science.nasa.gov/mission/hubble/science/science-behind-the-discoveries/hubble-cosmological-redshift/")
+        self.assertEqual(urls[2], "https://www.damtp.cam.ac.uk/user/tong/cosmo/cosmohtml/S2.html")
+        self.assertEqual(urls[3], "https://journals.aps.org/prd/abstract/10.1103/PhysRevD.23.347")
+
+    def test_source_evidence_preflight_captures_each_source_once_and_writes_report(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            script = {"sources": [
+                {"source_id": "S1", "title": "NASA report", "publisher": "NASA",
+                 "url": "https://science.nasa.gov/report"}
+            ]}
+            calls = []
+            def capture(source, output_dir):
+                calls.append(source["source_id"])
+                return {"status": "CAPTURED", "source_id": source["source_id"]}
+            beats = [
+                {"visual_type": "document", "source_refs": ["S1"]},
+                {"visual_type": "chart", "source_refs": ["S1"]},
+            ]
+            cache, records, failures = preflight_source_evidence(script, beats, tmp, capture=capture)
+            self.assertEqual(calls, ["S1"])
+            self.assertEqual(cache["S1"]["status"], "CAPTURED")
+            self.assertEqual(len(records), 1)
+            self.assertEqual(failures, [])
+            report = json.loads((Path(tmp).parent / "source_evidence_capture_report.json").read_text())
+            self.assertTrue(report["preflight"])
+            self.assertEqual(report["capture_count"], 1)
+
+    def test_source_evidence_preflight_reports_missing_screenshot_before_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = {"sources": [
+                {"source_id": "S4", "title": "Hubble law", "publisher": "NASA",
+                 "url": "https://science.nasa.gov/report"}
+            ]}
+            def capture(source, output_dir):
+                return {"status": "FAILED", "source_id": source["source_id"], "reason": "HTTP 404"}
+            cache, records, failures = preflight_source_evidence(
+                script, [{"visual_type": "document", "source_refs": ["S4"]}], tmp, capture=capture
+            )
+            self.assertEqual(cache["S4"]["status"], "FAILED")
+            self.assertEqual(len(failures), 1)
+            self.assertEqual(failures[0]["source_refs"], ["S4"])
 
 if __name__ == "__main__":
     unittest.main()
