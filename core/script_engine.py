@@ -82,7 +82,7 @@ RUNTIME & NARRATION:
 - The requested upper runtime is {duration_max} minutes. Write at least {minimum_words} spoken words across all section narration (excluding titles, visual directions, captions and metadata), target approximately {target_words} words, and do not exceed {maximum_words} words.
 - Distribute narration meaningfully across the cold open, five chapters and outro. Do not make chapters into short summaries.
 - Do not pad or repeat. Expand with sourced context, mechanisms, examples, evidence limitations and consequences. Never invent facts to reach a word count.
-- Write natural spoken narration in the requested language. For Hindi, use conversational Devanagari Hindi. For Hinglish, write natural spoken Hindi-English code-mixing: Hindi words in Devanagari and English words, technical terms and names in Latin script. Blend them naturally in the same sentence, like a professional Indian presenter; never transliterate Hindi words into Roman letters or force English terms into formal Hindi.
+- Write natural spoken narration in the requested language. For Hindi, use conversational Devanagari Hindi. For Hinglish, every chapter MUST be genuinely bilingual throughout: target roughly 30-45% Hindi word-groups in Devanagari and 30-45% English word-groups in Latin script (the automated minimum is lower, but do not aim at that minimum). Every paragraph should contain both scripts, and most spoken sentences should naturally combine Hindi grammar/connectors in Devanagari with English technical nouns/verbs in Latin script. Do not place all Hindi in one chapter or all English in another. Do not write an English paragraph followed by a Hindi paragraph, and do not satisfy the requirement with isolated token insertions. Use a natural professional Indian presenter rhythm, e.g. "जब mission launch हुआ, तो engineers ने telemetry और propulsion data को लगातार monitor किया।" Never transliterate Hindi words into Roman letters or force familiar English terms into formal Hindi.
 - First-person host narration is welcome ("मैंने इस रिपोर्ट में...", "जब मैंने आंकड़े देखे...") only when it describes the research process, not a fictional real-world visit, call, interview or firsthand observation.
 - No headings, bullets, markdown, camera directions or production notes inside narration.
 - Vary sentence length, use transitions and resolve open loops.\n- Make narration sound unmistakably spoken: contractions where natural, short emphatic lines mixed with fuller explanatory sentences, human curiosity and restrained emotion.\n- Avoid robotic cadence, repeated sentence openings, generic AI phrases, overexplaining and unnatural lists. Read every paragraph aloud mentally; rewrite anything that feels stiff or difficult to say.\n- Keep the delivery brisk and engaging, but leave room for important facts, names and technical explanations to land.
@@ -1242,15 +1242,17 @@ def _longform_language_repair_prompt(prompt: str, language: str, error: Exceptio
     selected = str(language or "hinglish").strip().lower()
     if selected == "hinglish":
         instruction = (
-            "Rewrite ALL narration in EVERY chapter as conversational Hindi-English code-mixing. "
+            "Rewrite ALL narration in EVERY chapter as natural, balanced Hindi-English code-mixing. "
             "Use Devanagari for Hindi words and Latin script for English words, technical terms and names. "
-            "Each chapter must contain at least 8% Hindi words in Devanagari and at least 8% English words "
-            "in Latin script; across the complete narration, each must be at least 12%. Do not write "
-            "English paragraphs with only a few Hindi insertions. Blend both languages naturally in "
-            "the same spoken sentences, like a professional Indian presenter. Keep all factual claims, "
-            "source IDs, evidence notes, runtime bounds and storyboard structure. "
-            'Example rhythm: "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है।" '
-            "Correct the language without inventing facts or changing the research."
+            "For EACH chapter, target 30-45% Hindi word-groups in Devanagari AND 30-45% English word-groups "
+            "in Latin script; do not target the validator's bare minimum. Every paragraph must contain both "
+            "scripts, and most sentences must mix both languages naturally within the same sentence. "
+            "Use Hindi grammar/connectors in Devanagari with familiar English technical vocabulary in Latin "
+            "script. Never produce English-only or Hindi-only paragraphs, and never put the Hindi portion "
+            "in a separate block. Keep all chapters, facts, claims, source IDs, evidence notes, runtime bounds "
+            "and storyboard structure unchanged. Preserve all narration meaning and approximate word count. "
+            'Example rhythm: "जब mission launch हुआ, तो engineers ने telemetry और propulsion data को लगातार monitor किया।" '
+            "Do not add facts, remove important details, or alter the research."
         )
     elif selected == "hindi":
         instruction = (
@@ -1266,7 +1268,8 @@ def _longform_language_repair_prompt(prompt: str, language: str, error: Exceptio
     return (
         prompt + "\n\nLANGUAGE REPAIR REQUIRED: The previous documentary failed narration-language "
         "validation: " + str(error) + ". " + instruction +
-        " Return the complete valid JSON documentary, not an outline."
+        " Return the complete valid JSON documentary, not an outline. Before returning, count Hindi and English "
+        "word-groups in EACH chapter and revise any chapter that is not balanced; do not merely claim compliance."
     )
 
 

@@ -82,6 +82,16 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertIn("LANGUAGE REPAIR REQUIRED", repair_prompt)
         self.assertIn("every chapter", repair_prompt.lower())
 
+    def test_hinglish_repair_prompt_demands_balanced_mixing_in_every_paragraph(self):
+        prompt = script_engine._longform_language_repair_prompt(
+            "Original documentary prompt", "hinglish", ValueError("English-only output")
+        )
+        self.assertIn("30-45%", prompt)
+        self.assertIn("EVERY chapter", prompt)
+        self.assertIn("Every paragraph must contain both scripts", prompt)
+        self.assertIn("most sentences must mix both languages", prompt)
+        self.assertIn("do not target the validator's bare minimum", prompt)
+
     def test_english_and_hindi_language_modes_are_also_enforced(self):
         english = {"sections": [{"narration": "The ship crossed the North Atlantic."}]}
         self.assertEqual(script_engine.validate_longform_language(english, "english")["status"], "PASS")
