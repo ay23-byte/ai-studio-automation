@@ -207,6 +207,7 @@ def create_chapter_music_bed(sections: list[dict], path: str | Path,
     if not path.is_file() or path.stat().st_size < 1000:
         raise RuntimeError("Chapter-aware documentary music bed was not rendered.")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    shutil.rmtree(work, ignore_errors=True)
     for cue in plan:
         cue["bed_sha256"] = digest
     return path, plan
