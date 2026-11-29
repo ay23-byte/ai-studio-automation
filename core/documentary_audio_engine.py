@@ -153,6 +153,7 @@ def chapter_music_cue_plan(sections: list[dict], total_seconds: float) -> list[d
             "chapter": index + 1,
             "source_index": group["source_index"],
             "title": group["title"],
+            "topic_text": topic,
             "start_seconds": round(cursor, 3),
             "end_seconds": round(cursor + duration, 3),
             "duration_seconds": round(duration, 3),
@@ -160,7 +161,7 @@ def chapter_music_cue_plan(sections: list[dict], total_seconds: float) -> list[d
             "description": profile["description"],
             "tempo_bpm": profile["tempo_bpm"],
             "music_source": "original_synthesised_instrumental",
-            "crossfade_seconds": 0.8 if index else 0.0,
+            "boundary_fade_seconds": 0.35 if index else 0.0,
         })
         cursor += duration
     if not rows:
@@ -188,9 +189,11 @@ def create_chapter_music_bed(sections: list[dict], path: str | Path,
     filters: list[str] = []
     for index, cue in enumerate(plan):
         section = sections[cue["source_index"]]
-        topic = " ".join(str(section.get(key) or "") for key in ("title", "narration", "topic"))
+        topic = str(cue.get("topic_text") or " ".join(
+            str(section.get(key) or "") for key in ("title", "narration", "topic")
+        ))
         stem = work / f"chapter_{index + 1:02d}.wav"
-        create_original_music_bed(stem, cue["duration_seconds"], topic, "documentary")
+        create_original_music_bed(stem, cue["duration_seconds"], topic, "documentary", fade_edges=False)
         inputs += ["-i", str(stem)]
         fade = min(0.35, cue["duration_seconds"] / 4.0)
         filters.append(
