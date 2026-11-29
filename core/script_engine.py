@@ -821,6 +821,86 @@ def _model_beats(section: dict, topic: str, category: str, count: int) -> list[d
     return beats[:count]
 
 
+def _normalize_longform_visual_fields(script: dict, topic: str) -> dict:
+    """Repair incomplete AI storyboard records before strict validation.
+
+    Missing visuals are anchored to actual narration; missing search metadata is derived
+    from the documentary topic and narration passage, never invented evidence.
+    """
+    import re
+
+    sections = script.get("sections") if isinstance(script, dict) else None
+    if not isinstance(sections, list):
+        return script
+    subject = _subject_phrase(topic) or str(topic or "documentary subject").strip()
+    stop = {
+        "about", "after", "again", "also", "because", "before", "being", "between",
+        "could", "does", "during", "each", "from", "have", "into", "just", "more",
+        "most", "only", "other", "over", "same", "some", "such", "than", "that",
+        "their", "there", "these", "they", "this", "those", "through", "under",
+        "very", "what", "when", "where", "which", "while", "with", "would", "your",
+    }
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        narration = str(section.get("narration") or "").strip()
+        if not narration:
+            continue
+        raw_visuals = section.get("visuals")
+        visuals = [dict(item) for item in raw_visuals if isinstance(item, dict)] if isinstance(raw_visuals, list) else []
+        if len(visuals) < 3:
+            visuals.extend(_narration_beats(narration, topic, max(3 - len(visuals), 1)))
+        visuals = visuals[:10]
+        words = list(re.finditer(r"\S+", narration))
+        for beat_index, beat in enumerate(visuals):
+            anchor = " ".join(str(beat.get("narration_anchor") or "").split())
+            if not anchor and words:
+                lo = (beat_index * len(words)) // len(visuals)
+                hi = max(lo + 1, ((beat_index + 1) * len(words)) // len(visuals))
+                anchor = narration[words[lo].start():words[min(hi, lo + 8) - 1].end()]
+                beat["narration_anchor"] = anchor
+            passage = anchor
+            if anchor:
+                found = narration.casefold().find(anchor.casefold())
+                if found >= 0:
+                    passage = narration[found:found + 320]
+            if not str(beat.get("visual_prompt") or "").strip():
+                visual_subject = str(beat.get("subject") or subject).strip() or subject
+                beat["visual_prompt"] = (
+                    f"Cinematic documentary visual showing {visual_subject} in the context of "
+                    f"this exact narration passage: {passage[:260]}. Use a factual, topic-relevant "
+                    "composition; do not add unsupported people, locations, documents, labels or events."
+                )
+                beat["subject"] = visual_subject
+            raw_keywords = beat.get("keywords")
+            keywords = [" ".join(str(item).split()) for item in raw_keywords
+                        if str(item).strip()] if isinstance(raw_keywords, list) else []
+            if not keywords:
+                candidates = [subject]
+                candidates.extend(token for token in re.findall(r"[A-Za-z][A-Za-z0-9'-]{2,}", passage)
+                                  if token.casefold() not in stop and token.casefold() not in subject.casefold())
+                unique = []
+                for candidate in candidates:
+                    candidate = " ".join(str(candidate).split()).strip()
+                    if candidate and candidate.casefold() not in {item.casefold() for item in unique}:
+                        unique.append(candidate)
+                    if len(unique) >= 4:
+                        break
+                keywords = unique or [str(topic or "documentary subject").strip()]
+            beat["keywords"] = keywords[:4]
+            raw_queries = beat.get("search_queries")
+            queries = [" ".join(str(item).split()) for item in raw_queries
+                       if str(item).strip()] if isinstance(raw_queries, list) else []
+            beat["search_queries"] = (queries or keywords)[:4]
+            kind = str(beat.get("visual_type") or "stock").strip().lower()
+            beat["visual_type"] = kind if kind in _STORYBOARD_TYPES else "stock"
+            beat.setdefault("source_refs", [])
+            beat.setdefault("chart_spec", None)
+            beat.setdefault("timeline_events", [])
+        section["visuals"] = visuals
+    return script
+
+
 def complete_longform_storyboard(script: dict, topic: str, category: str = "general") -> dict:
     """Give every chapter enough subject-specific visual beats for its length.
 
@@ -874,19 +954,22 @@ def complete_longform_storyboard(script: dict, topic: str, category: str = "gene
         entry["now"] = len(section["visuals"])
         summary.append(entry)
     script["storyboard_completion"] = summary
+    script = _normalize_longform_visual_fields(script, topic)
     script = _repair_longform_visual_anchors(script)
+    script = _normalize_longform_visual_fields(script, topic)
     return validate_longform_storyboard(script)
 
 
 def _complete_storyboard_safely(script: dict, topic: str, category: str) -> dict:
-    """Storyboard completion must never cost a script that already passed research and runtime."""
+    """Complete and validate the storyboard; never return an unchecked script."""
     import copy
     try:
         return complete_longform_storyboard(copy.deepcopy(script), topic, category)
     except Exception as exc:
-        print(f"WARNING: storyboard completion was skipped ({type(exc).__name__}: {exc}).")
-        script["storyboard_completion"] = [{"source": "skipped", "error": f"{type(exc).__name__}: {exc}"[:300]}]
-        return script
+        raise ValueError(
+            f"Long-form storyboard completion failed after deterministic repair: "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
 
 
 def validate_longform_runtime(script: dict, target_minutes: float,
@@ -1406,7 +1489,11 @@ def generate_longform_script(topic: str, category: str = "finance",
                 ) from exc
         from core.research_verification import append_source_citations_to_description
         script = append_source_citations_to_description(script)
+        # Normalize incomplete model-generated visual records before the strict
+        # storyboard gate; anchor repair alone cannot fill missing prompts/keywords.
+        script = _normalize_longform_visual_fields(script, topic)
         script = _repair_longform_visual_anchors(script)
+        script = _normalize_longform_visual_fields(script, topic)
         script = validate_longform_storyboard(script)
         try:
             script = validate_longform_research_quality(script)
