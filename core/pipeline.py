@@ -102,8 +102,10 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
     import json
     timings_path = Path(bd) / "voice_timings.json"
     voice_path = Path(bd) / "voice.wav"
-    signature = stable_hash(text, language, gender, os.getenv("TTS_ENGINE", "edge"),
-                            os.getenv("TTS_VOICE", ""), os.getenv("TTS_PRONUNCIATION_MAP", ""))
+    signature = stable_hash(text, language, gender, os.getenv("TTS_ENGINE", "chatterbox"),
+                            os.getenv("TTS_VOICE", ""), os.getenv("TTS_PRONUNCIATION_MAP", ""),
+                            os.getenv("CHATTERBOX_CACHE_MODEL_TAG", "multilingual-v3"),
+                            os.getenv("CHATTERBOX_PLAYBACK_SPEED", "1.04"))
 
     def run():
         path, timings = synthesise(text, bd, language=language, gender=gender)
@@ -1039,6 +1041,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     update_video(job_id, status="building", error=None)
     voice_path, timings = _voice_stage(checkpoint, full_narration, bd, language, voice_gender,
                                        refuse_robotic=True)
+    # Enforce the documentary-only neural voice contract before any footage,
+    # animation or expensive visual rendering begins. Shorts/news keep their
+    # existing provider policy and do not enter this gate.
+    from core.documentary_audio_engine import write_narration_contract
+    audio_contract = write_narration_contract(bd, timings, full_narration, language)
+    print(f"Documentary narration contract: {audio_contract['status']} "
+          f"({audio_contract['provider']}; {audio_contract['phrase_count']} phrases).")
     total = _media_seconds(voice_path)
     # The script gate counts words; this one measures the narration that was actually
     # synthesised, before any visual is fetched or rendered.
