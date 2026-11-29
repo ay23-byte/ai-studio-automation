@@ -12,8 +12,8 @@ from typing import Any
 from core.ffmpeg_utils import ffmpeg_bin
 from core.release_certification import probe_release_video
 
-_BLACK = re.compile(r"black_start:([0-9.]+)\s+black_end:([0-9.]+)")
-_SILENCE = re.compile(r"silence_start:\\s*([0-9.]+).*?silence_duration:\\s*([0-9.]+)")
+_BLACK = re.compile(r"black_start:\s*([0-9.]+)\s+black_end:\s*([0-9.]+)")
+_SILENCE = re.compile(r"silence_start:\s*([0-9.]+).*?silence_duration:\s*([0-9.]+)")
 
 
 def _sha256(path: Path) -> str:
