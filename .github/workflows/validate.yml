@@ -19,6 +19,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # The unit-test runner is isolated from ffmpeg-smoke. Install the media
+      # tools here as well so FFmpeg-dependent tests execute instead of skip.
+      - name: Install FFmpeg and FFprobe
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
