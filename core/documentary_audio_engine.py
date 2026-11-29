@@ -120,19 +120,39 @@ def write_narration_contract(build_dir: str | Path, timings: list,
 
 
 def chapter_music_cue_plan(sections: list[dict], total_seconds: float) -> list[dict[str, Any]]:
-    """Create deterministic, chapter-specific instrumental cue metadata."""
+    """Create one deterministic instrumental cue per chapter, not per visual shot."""
     from core.audio_production import music_profile
-    rows = []
-    cursor = 0.0
+    groups: list[dict[str, Any]] = []
     for index, section in enumerate(sections):
         duration = max(0.0, float(section.get("_dur") or 0.0))
         if duration <= 0:
             continue
-        topic = " ".join(str(section.get(key) or "") for key in ("title", "narration", "topic"))
+        chapter_key = section.get("_chapter_index", index)
+        if groups and groups[-1]["chapter_key"] == chapter_key:
+            groups[-1]["duration"] += duration
+            groups[-1]["topic_parts"].append(" ".join(
+                str(section.get(key) or "") for key in ("title", "narration", "topic")
+            ))
+        else:
+            groups.append({
+                "chapter_key": chapter_key,
+                "source_index": index,
+                "title": str(section.get("title") or f"Chapter {len(groups) + 1}"),
+                "duration": duration,
+                "topic_parts": [" ".join(
+                    str(section.get(key) or "") for key in ("title", "narration", "topic")
+                )],
+            })
+    rows = []
+    cursor = 0.0
+    for index, group in enumerate(groups):
+        topic = " ".join(group["topic_parts"])
         profile = music_profile(topic, "documentary")
+        duration = group["duration"]
         rows.append({
             "chapter": index + 1,
-            "title": str(section.get("title") or f"Chapter {index + 1}"),
+            "source_index": group["source_index"],
+            "title": group["title"],
             "start_seconds": round(cursor, 3),
             "end_seconds": round(cursor + duration, 3),
             "duration_seconds": round(duration, 3),
@@ -148,7 +168,7 @@ def chapter_music_cue_plan(sections: list[dict], total_seconds: float) -> list[d
     difference = float(total_seconds) - cursor
     if abs(difference) > max(2.0, float(total_seconds) * 0.03):
         raise ValueError(f"Chapter music plan spans {cursor:.2f}s but narration spans {float(total_seconds):.2f}s.")
-    if rows and abs(difference) > 0.001:
+    if abs(difference) > 0.001:
         rows[-1]["duration_seconds"] = round(rows[-1]["duration_seconds"] + difference, 3)
         rows[-1]["end_seconds"] = round(float(total_seconds), 3)
         rows[-1]["credits_tail_seconds"] = round(max(0.0, difference), 3)
@@ -167,7 +187,7 @@ def create_chapter_music_bed(sections: list[dict], path: str | Path,
     inputs: list[str] = []
     filters: list[str] = []
     for index, cue in enumerate(plan):
-        section = sections[cue["chapter"] - 1]
+        section = sections[cue["source_index"]]
         topic = " ".join(str(section.get(key) or "") for key in ("title", "narration", "topic"))
         stem = work / f"chapter_{index + 1:02d}.wav"
         create_original_music_bed(stem, cue["duration_seconds"], topic, "documentary")
