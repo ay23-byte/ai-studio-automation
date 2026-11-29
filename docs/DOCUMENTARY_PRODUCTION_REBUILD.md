@@ -100,8 +100,12 @@ Build:
 - English subtitle generation and timing validation; no Hindi subtitle track.
 - Credits, citations, license acknowledgements and final metadata.
 - Resumable rendering, low-memory batching and CPU-friendly presets.
+- Post-render FFprobe contract for 1920×1080, 30 fps, H.264/AAC, audio/video duration alignment and narration-master duration.
+- EDL continuity checks for missing assets, invalid event ranges, unintended gaps/overlaps and runtime reconciliation.
+- English SRT/VTT sidecar presence, cue parsing, cue ordering and narration-boundary checks.
+- A machine-readable finishing report tied to the actual MP4 filename and file size; visual storytelling and perceived sync remain explicit human-review tasks.
 
-**Acceptance:** narration and picture timing reconcile; no black/silent gaps, missing media, subtitle drift, broken credits, repetitive shots or placeholder overlays; final MP4 meets 1080p/16:9/H.264/AAC delivery profile.
+**Acceptance:** narration and picture timing reconcile; EDL contains no missing assets or unintended gaps/overlaps; English subtitle sidecars are valid and time-bounded; final MP4 meets 1080p/16:9/30 fps/H.264/AAC delivery profile. Automated checks do not certify the absence of every black/frozen frame or translation quality; human inspection remains required.
 
 ### 6. Final QA, certification and private release
 

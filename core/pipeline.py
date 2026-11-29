@@ -1876,6 +1876,20 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     checkpoint.mark("render", "done", files=[str(out)])
     _quality_check(job_id, out, ass, bd, documentary=True,
                    body_seconds=total if credits_file.is_file() else None)
+    # Stage 5 binds the actual encoded file to its narration master, EDL and English captions.
+    from core.documentary_finishing import audit_finished_documentary
+    finishing_report = audit_finished_documentary(out, bd, total, ffprobe=ffprobe_bin())
+    if finishing_report["status"] != "PASS":
+        raise RuntimeError(
+            "Documentary edit/finishing audit failed: "
+            + "; ".join(finishing_report.get("issues", [])[:8])
+        )
+    print(
+        "Documentary finishing audit: "
+        f"{finishing_report['metrics'].get('width')}x{finishing_report['metrics'].get('height')} "
+        f"at {finishing_report['metrics'].get('fps')} fps; "
+        f"{finishing_report['metrics'].get('english_subtitle_cue_count', 0)} English subtitle cues."
+    )
     gated = _apply_fallback_gate(bd / "quality_report.json", fallback_report)
     if gated:
         update_video(job_id, quality_score=gated["score"], quality_status=gated["status"])
