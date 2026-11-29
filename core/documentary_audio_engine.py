@@ -145,8 +145,13 @@ def chapter_music_cue_plan(sections: list[dict], total_seconds: float) -> list[d
         cursor += duration
     if not rows:
         raise ValueError("No positive chapter durations are available for the documentary music plan.")
-    if abs(cursor - float(total_seconds)) > max(2.0, float(total_seconds) * 0.03):
+    difference = float(total_seconds) - cursor
+    if abs(difference) > max(2.0, float(total_seconds) * 0.03):
         raise ValueError(f"Chapter music plan spans {cursor:.2f}s but narration spans {float(total_seconds):.2f}s.")
+    if rows and abs(difference) > 0.001:
+        rows[-1]["duration_seconds"] = round(rows[-1]["duration_seconds"] + difference, 3)
+        rows[-1]["end_seconds"] = round(float(total_seconds), 3)
+        rows[-1]["credits_tail_seconds"] = round(max(0.0, difference), 3)
     return rows
 
 
