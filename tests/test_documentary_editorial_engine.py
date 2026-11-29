@@ -8,7 +8,8 @@ def valid_script():
     for i,kind in enumerate(kinds):
         narration=(f"Chapter {i} investigates the distinctive historical setting and documented context for this stage. "
           f"Researchers compare archival records from period {i} while noting important gaps and limitations. "
-          f"These specific findings clarify how chapter {i} changes the broader interpretation of events.")
+          f"These specific findings clarify how chapter {i} changes the broader interpretation of events. "
+          f"The chapter also separates documented observations from later interpretations and unresolved questions in record {i}.")
         sections.append({"title":f"Chapter {i}","section_type":kind,"narration":narration,"claim_refs":[f"C{i+1}",f"C{i+8}"]})
     claims=[{"claim_id":f"C{i}","text":f"Checkable claim {i}","claim_type":"fact","source_ids":[f"S{(i%8)+1}"],"evidence":f"Relevant passage {i}"} for i in range(1,16)]
     sections[-1]["claim_refs"].append("C15")
