@@ -259,16 +259,20 @@ def _create_original_ambient_bed(path, duration, topic=""):
 
 def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path, reuse=False):
     from core.audio_production import (
-        create_original_music_bed, narration_cleanup_filter, music_profile,
-        write_audio_production_report,
+        narration_cleanup_filter, music_profile, write_audio_production_report,
     )
+    from core.documentary_audio_engine import chapter_music_cue_plan, create_chapter_music_bed
     T = total + 1.5
     topic = " ".join(str(section.get("title") or section.get("narration") or "") for section in sections)
     profile = music_profile(topic, "documentary")
     music_source = "caller_supplied"
     if not music or not Path(music).is_file():
-        music, profile = create_original_music_bed(bd / "original_documentary_music.wav", T, topic, "documentary")
-        music_source = "original_generated"
+        music, chapter_music_cues = create_chapter_music_bed(
+            sections, bd / "chapter_aware_documentary_music.wav", T
+        )
+        music_source = "original_generated_chapter_aware"
+    else:
+        chapter_music_cues = chapter_music_cue_plan(sections, T)
     write_audio_production_report(
         Path(out).parent, profile, music_source,
         mix_settings={
@@ -278,6 +282,8 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
             "dialogue_priority_method": "sidechain compression keyed from narration",
             "dialogue_music_separation_verified": False,
             "dialogue_music_separation_note": "The music stem is attenuated and sidechain-ducked; final dialogue/music separation still requires listening review.",
+            "chapter_music_cues": chapter_music_cues,
+            "music_arrangement": "chapter-specific original instrumental cues with timed boundary fades",
         },
     )
     from core.audio_quality import inspect_narration, assert_narration_screening
