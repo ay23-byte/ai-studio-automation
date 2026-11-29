@@ -163,12 +163,11 @@ class CompletionTests(unittest.TestCase):
             cursor += len(beat["narration_anchor"])
         self.assertEqual(positions, sorted(positions))
 
-    def test_a_crash_in_completion_never_loses_the_script(self):
+    def test_a_crash_in_completion_is_not_silently_returned_as_valid(self):
         script = self._script([_real("Part 1 begins here.")] * 3)
         with mock.patch.object(script_engine, "complete_longform_storyboard", side_effect=KeyError("boom")):
-            kept = script_engine._complete_storyboard_safely(script, TOPIC, "science")
-        self.assertIs(kept, script)
-        self.assertEqual(kept["storyboard_completion"][0]["source"], "skipped")
+            with self.assertRaisesRegex(ValueError, "completion failed after deterministic repair"):
+                script_engine._complete_storyboard_safely(script, TOPIC, "science")
 
     def test_the_script_provenance_is_stamped_before_the_storyboard_calls(self):
         import inspect

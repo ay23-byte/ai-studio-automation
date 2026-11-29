@@ -189,6 +189,71 @@ class LongformStoryboardRepairTests(unittest.TestCase):
 
 
 
+class LongformVisualSchemaRepairTests(unittest.TestCase):
+    def _script(self):
+        narration = (
+            "GPS satellites continuously broadcast precise timing signals. "
+            "Receivers compare those signals to calculate distance. "
+            "Einstein's relativity explains why satellite clocks need correction. "
+            "Without those corrections, location errors would accumulate."
+        )
+        return {"sections": [{
+            "title": "How GPS Works", "narration": narration,
+            "visuals": [
+                {"narration_anchor": "GPS satellites continuously broadcast", "visual_prompt": "GPS satellites in orbit", "keywords": ["GPS satellite"]},
+                {"narration_anchor": "Receivers compare those signals", "visual_prompt": "GPS receiver calculating position", "keywords": ["GPS receiver"]},
+                {"narration_anchor": "Einstein's relativity explains", "visual_prompt": "", "keywords": []},
+                {"narration_anchor": "Without those corrections", "visual_prompt": "Satellite navigation map", "keywords": ["satellite navigation"]},
+            ],
+        }]}
+
+    def test_missing_prompt_and_keywords_are_repaired_before_strict_validation(self):
+        script = self._script()
+        repaired = script_engine._normalize_longform_visual_fields(script, "How GPS Uses Einstein's Relativity")
+        repaired = script_engine._repair_longform_visual_anchors(repaired)
+        repaired = script_engine._normalize_longform_visual_fields(repaired, "How GPS Uses Einstein's Relativity")
+        validated = script_engine.validate_longform_storyboard(repaired)
+        beat = validated["sections"][0]["visuals"][2]
+        self.assertTrue(beat["visual_prompt"])
+        self.assertTrue(beat["keywords"])
+        self.assertIn("relativity", beat["visual_prompt"].lower())
+
+    def test_autofilled_prompt_tracks_anchor_after_chronology_repair(self):
+        script = self._script()
+        script["sections"][0]["visuals"][1]["narration_anchor"] = "Without those corrections"
+        script["sections"][0]["visuals"][1]["visual_prompt"] = ""
+        repaired = script_engine._normalize_longform_visual_fields(script, "GPS relativity")
+        repaired = script_engine._repair_longform_visual_anchors(repaired)
+        repaired = script_engine._normalize_longform_visual_fields(repaired, "GPS relativity")
+        beat = repaired["sections"][0]["visuals"][1]
+        self.assertIn(beat["narration_anchor"].lower(), beat["visual_prompt"].lower())
+        self.assertIs(script_engine.validate_longform_storyboard(repaired), repaired)
+
+    def test_missing_anchor_is_rebuilt_and_all_visuals_remain_chronological(self):
+        script = self._script()
+        script["sections"][0]["visuals"][1]["narration_anchor"] = ""
+        repaired = script_engine._normalize_longform_visual_fields(script, "GPS relativity")
+        repaired = script_engine._repair_longform_visual_anchors(repaired)
+        repaired = script_engine._normalize_longform_visual_fields(repaired, "GPS relativity")
+        self.assertIs(script_engine.validate_longform_storyboard(repaired), repaired)
+
+    def test_non_object_visuals_and_short_storyboards_get_safe_narration_beats(self):
+        script = self._script()
+        script["sections"][0]["visuals"] = [None, "bad record"]
+        repaired = script_engine._normalize_longform_visual_fields(script, "GPS relativity")
+        repaired = script_engine._repair_longform_visual_anchors(repaired)
+        repaired = script_engine._normalize_longform_visual_fields(repaired, "GPS relativity")
+        visuals = script_engine.validate_longform_storyboard(repaired)["sections"][0]["visuals"]
+        self.assertGreaterEqual(len(visuals), 3)
+        self.assertTrue(all(v["visual_prompt"] and v["keywords"] for v in visuals))
+
+    def test_safe_completion_never_swallows_a_validation_failure(self):
+        with patch.object(script_engine, "complete_longform_storyboard",
+                          side_effect=ValueError("unrepairable storyboard")):
+            with self.assertRaisesRegex(ValueError, "completion failed after deterministic repair"):
+                script_engine._complete_storyboard_safely({"sections": []}, "GPS relativity", "science")
+
+
 class LongformNarrationExpansionTests(unittest.TestCase):
     def test_chapter_expansion_adds_narration_and_clears_runtime_floor(self):
         script = {
