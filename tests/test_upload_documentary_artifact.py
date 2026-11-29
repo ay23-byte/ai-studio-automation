@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import tempfile
 import unittest
@@ -213,7 +214,7 @@ class DocumentaryUploadEvidenceTests(unittest.TestCase):
             with patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, metadata)), \
                  patch("scripts.upload_documentary_artifact._find_video", return_value=(video, probe)), \
                  patch("scripts.upload_documentary_artifact._validate_release_evidence", return_value={"release_mode": "machine_only"}), \
-                 patch("core.documentary_release_qa.certify_release_candidate", return_value={"status": "CERTIFIED", "video_sha256": "abc"}), \
+                 patch("core.documentary_release_qa.certify_release_candidate", side_effect=lambda path, build: {"status": "CERTIFIED", "video_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "video_path": str(Path(path).resolve())}), \
                  patch("core.uploader.verify_channel", return_value=channel), \
                  patch("scripts.upload_documentary_artifact.find_private_video_by_marker", return_value=None), \
                  patch("scripts.upload_documentary_artifact.upload", return_value="video-456") as upload_mock, \
@@ -246,7 +247,7 @@ class DocumentaryUploadEvidenceTests(unittest.TestCase):
             with patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, metadata)), \
                  patch("scripts.upload_documentary_artifact._find_video", return_value=(video, probe)), \
                  patch("scripts.upload_documentary_artifact._validate_release_evidence", return_value={"release_mode": "machine_only"}), \
-                 patch("core.documentary_release_qa.certify_release_candidate", return_value={"status": "CERTIFIED", "video_sha256": "abc"}), \
+                 patch("core.documentary_release_qa.certify_release_candidate", side_effect=lambda path, build: {"status": "CERTIFIED", "video_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "video_path": str(Path(path).resolve())}), \
                  patch("core.uploader.verify_channel", return_value=channel), \
                  patch("scripts.upload_documentary_artifact.find_private_video_by_marker", return_value=None), \
                  patch("scripts.upload_documentary_artifact.upload", return_value="video-456") as upload_mock, \
