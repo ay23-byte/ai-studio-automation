@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-11-29T12:56:00+00:00",
+  "updated_at": "2026-11-29T21:46:02+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -694,6 +694,20 @@
       "status": "built",
       "updated_at": "2026-11-29T12:56:00+00:00",
       "topic": "How Maglev Trains Float Without Touching the Tracks",
+      "job_id": 7
+    },
+    {
+      "kind": "news_short",
+      "key": "dc0f299cc0150030fb842a9f",
+      "created_at": "2026-11-29T21:46:02+00:00",
+      "title": "Indian Equities में FPIs का record ₹1.54 lakh crore का निवेश",
+      "status": "built",
+      "updated_at": "2026-11-29T21:46:02+00:00",
+      "topic": "FPIs invest record ₹1.54 lakh crore in Indian equities in November",
+      "source_refs": [
+        "a2a9e0727e7dfbfe0a25",
+        "d3f6bf9839f84bb251f8"
+      ],
       "job_id": 7
     }
   ]
