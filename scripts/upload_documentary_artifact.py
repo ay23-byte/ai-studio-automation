@@ -216,6 +216,8 @@ def upload_automated_artifact(artifact_dir: Path, source_run_id: str, *, machine
         blockers = release_qa.get("blockers") or ["Unknown final QA blocker."]
         raise ValueError("Documentary release QA is BLOCKED; upload was not attempted: " + "; ".join(str(item) for item in blockers))
     digest = hashlib.sha256(video_path.read_bytes()).hexdigest()
+    if release_qa.get("video_sha256") != digest or release_qa.get("video_path") != str(video_path.resolve()):
+        raise ValueError("Final MP4 changed after release QA certification; upload was not attempted.")
 
     # Verify the destination before the upload. Search errors fail closed.
     from core.uploader import verify_channel, get_video_status
