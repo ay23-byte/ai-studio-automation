@@ -282,9 +282,9 @@ class LongformNarrationExpansionTests(unittest.TestCase):
             }]
         }
         additions = [
-            "The first supported explanation adds useful context about the engineering choices.",
-            "A second pass explains how those choices shaped the demands on the wider system.",
-            "The final pass connects the documented constraints to the consequences for the mission.",
+            "The first supported explanation adds useful context about the engineering choices and shows why the original design problem mattered to the people responsible for the mission.",
+            "A second pass explains how those choices shaped the demands on the wider system and why several technical constraints had to be considered together rather than treated as separate problems.",
+            "The final pass connects the documented constraints to the consequences for the mission and clarifies what the available evidence can establish without adding unsupported dates or measurements."
         ]
         responses = [
             __import__("json").dumps({
