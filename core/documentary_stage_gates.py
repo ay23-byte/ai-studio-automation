@@ -15,7 +15,7 @@ STAGES = (
     ("research", ("research_verification_report.json", "source_evidence_capture_report.json")),
     ("editorial", ("documentary_editorial_report.json",)),
     ("visual", ("visual_review_report.json", "visual_consistency_report.json")),
-    ("audio", ("audio_quality_report.json",)),
+    ("audio", ("documentary_audio_contract.json", "audio_quality_report.json")),
     ("edit", ("edit_decision_list.json",)),
     ("certification", ("quality_report.json", "release_metadata.json")),
 )
@@ -120,6 +120,8 @@ def _check_visual(root: Path, max_stock_ratio: float) -> list[str]:
 def _check_audio(root: Path) -> list[str]:
     report, error = _load(root, "audio_quality_report.json")
     issues = [error] if error else []
+    contract, contract_error = _load(root, "documentary_audio_contract.json")
+    issues.extend([contract_error] if contract_error else [])
     if report is None:
         return issues
     if report.get("status") != "PASS":
@@ -127,6 +129,16 @@ def _check_audio(root: Path) -> list[str]:
     provider = str(report.get("provider") or report.get("tts_provider") or "").lower()
     if any(term in provider for term in ("edge", "espeak", "robot")):
         issues.append(f"Disallowed documentary narration provider: {provider}")
+    if contract is not None:
+        if contract.get("status") != "PASS":
+            issues.append(f"Documentary narration contract status is {contract.get('status') or 'missing'}")
+        contract_provider = str(contract.get("provider") or "").lower()
+        if contract_provider not in {"chatterbox", "nvidia_magpie"}:
+            issues.append(f"Disallowed documentary narration contract provider: {contract_provider or 'missing'}")
+        if contract.get("naturalness_assessment") != "not_automated":
+            issues.append("Narration contract must not claim automated naturalness certification")
+        if contract.get("human_listening_review_required") is not True:
+            issues.append("Narration contract does not require complete human listening review")
     return issues
 
 
