@@ -356,7 +356,8 @@
     "core/documentary_stage_gates.py": "07c25c76258190b40a8d61865b0954b64859b50045d39a00324b9fb917a39a45",
     "scripts/audit_documentary_stages.py": "5adb152ca63b76d43abfe4aadc702936aed5023810dd73e58e459643e4af0431",
     "core/documentary_research_engine.py": "4fc09780101888c822ee0f58a909c19357b06e5128f4edda72d9c194d464b010",
-    "core/documentary_editorial_engine.py": "aa67cc2e8ca5f4366528cbe971dd59c9fb1d8916464463e2d2492713ba478c34"
+    "core/documentary_editorial_engine.py": "aa67cc2e8ca5f4366528cbe971dd59c9fb1d8916464463e2d2492713ba478c34",
+    "tests/test_documentary_editorial_engine.py": "a7a024e3fcc91a7d5c86b4a7cdbf474badba1f29e189fce06167ef80e7c70a69"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
