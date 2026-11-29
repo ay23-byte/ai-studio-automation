@@ -896,7 +896,8 @@ def _normalize_longform_visual_fields(script: dict, topic: str) -> dict:
                        if str(item).strip()] if isinstance(raw_queries, list) else []
             beat["search_queries"] = (queries or keywords)[:4]
             kind = str(beat.get("visual_type") or "stock").strip().lower()
-            beat["visual_type"] = kind if kind in _STORYBOARD_TYPES else "stock"
+            allowed_types = set(_STORYBOARD_TYPES) | {"chart", "timeline", "document", "map", "diagram"}
+            beat["visual_type"] = kind if kind in allowed_types else "stock"
             beat.setdefault("source_refs", [])
             beat.setdefault("chart_spec", None)
             beat.setdefault("timeline_events", [])
