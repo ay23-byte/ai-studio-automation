@@ -552,8 +552,8 @@ def _visual_beats_for_section(section, category="general"):
         prompt = str((item.get("production_prompt") if is_structured else item.get("visual_prompt")) or item.get("visual_prompt") or "").strip()
         anchor = str(item.get("narration_anchor") or item.get("anchor") or "").strip()
         keywords = item.get("search_queries") or item.get("keywords") or section.get("keywords") or []
-        beats.append({
-            "prompt": prompt, "anchor": anchor,
+        beat = {
+            "prompt": prompt, "anchor": anchor, "narration_anchor": anchor,
             "keywords": [str(k).strip() for k in keywords if str(k).strip()][:8],
             "visual_type": item.get("visual_type", "stock"),
             "subject": item.get("subject", ""), "location": item.get("location", ""),
@@ -562,11 +562,15 @@ def _visual_beats_for_section(section, category="general"):
             "camera_movement": item.get("camera_movement", ""),
             "visual_guardrail": item.get("visual_guardrail", ""),
             "source_refs": item.get("source_refs", []),
+            "claim_refs": item.get("claim_refs", sec.get("claim_refs", [])),
             "chart_spec": item.get("chart_spec"),
             "timeline_events": item.get("timeline_events", []),
             "on_screen_text": item.get("on_screen_text", ""),
             "sound_design": item.get("sound_design", ""),
-        })
+        }
+        from core.documentary_visual_production import route_visual_beat
+        beat["category"] = category
+        beats.append(route_visual_beat(beat, category))
     return beats
 
 
