@@ -78,15 +78,15 @@ Build:
 **Purpose:** deliver clear, human-paced narration and a coherent soundscape.
 
 Build:
-- Chatterbox-first voice generation with actual rendered-audio tests.
-- Hinglish pronunciation normalization and chunk-boundary continuity.
-- Detect clipped words, gaps, duplicate phrases, abrupt timbre changes, clipping, noise and excessive silence.
-- Loudness normalization, EQ, compression and de-essing where appropriate.
-- Topic- and chapter-aware instrumental music, timed fades and side-chain/ducking under speech.
-- No music vocals or copyrighted tracks without compatible rights.
-- Store audio measurements and a representative audition pack for automated regression tests.
+- Chatterbox-first voice generation with an explicit provider contract; Edge and robotic fallback are rejected for documentaries.
+- Hinglish phrase-language routing, pronunciation normalization, phrase/timing completeness and duplicate-phrase checks.
+- Inspect the isolated narration stem for noise, clipping and missing/abnormally short speech before visuals are rendered.
+- Conservative voice cleanup, EQ, compression, loudness normalization and true-peak control.
+- One original instrumental cue per chapter, with timed boundary fades and narration-keyed side-chain ducking.
+- Caller-supplied music must retain a licence/provenance record; no vocal tracks or unlicensed commercial recordings.
+- Store chapter cue plans, audio measurements and a representative audition pack for regression tests.
 
-**Acceptance:** clean stereo audio, target loudness and true-peak ceilings, no clipping or unexplained gaps, no fallback robotic/Edge voice, music stays below narration, and regression samples are rendered and listened to during voice-engine changes. Automated metrics must not claim to prove naturalness.
+**Acceptance:** clean stereo audio, target loudness and true-peak ceilings, complete non-duplicated narration timings, no Edge/robotic fallback, chapter-specific instrumental cues, and music ducked under speech. Regression samples are rendered and listened to during voice-engine changes. Automated metrics must not claim to prove naturalness.
 
 ### 5. Documentary edit and finishing engine
 
