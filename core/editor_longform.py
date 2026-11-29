@@ -283,7 +283,12 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
             "dialogue_music_separation_verified": False,
             "dialogue_music_separation_note": "The music stem is attenuated and sidechain-ducked; final dialogue/music separation still requires listening review.",
             "chapter_music_cues": chapter_music_cues,
-            "music_arrangement": "chapter-specific original instrumental cues with timed boundary fades",
+            "chapter_music_cues_applied": music_source == "original_generated_chapter_aware",
+            "music_arrangement": (
+                "chapter-specific original instrumental cues with timed boundary fades"
+                if music_source == "original_generated_chapter_aware"
+                else "caller-supplied continuous music bed; chapter cue plan is editorial metadata only"
+            ),
         },
     )
     from core.audio_quality import inspect_narration, assert_narration_screening
