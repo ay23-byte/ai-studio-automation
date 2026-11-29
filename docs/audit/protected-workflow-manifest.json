@@ -358,7 +358,7 @@
     "core/documentary_research_engine.py": "4fc09780101888c822ee0f58a909c19357b06e5128f4edda72d9c194d464b010",
     "core/documentary_editorial_engine.py": "aa67cc2e8ca5f4366528cbe971dd59c9fb1d8916464463e2d2492713ba478c34",
     "core/documentary_visual_production.py": "763c79e0d61a7fa8e0e167ba5717615dddf270a4ffc0a71f9539d9cafbb05218",
-    "core/documentary_audio_engine.py": "f16edf15095089eacdac001f8a64f8079bed9643db9e9054dcbe6a697c43d14b"
+    "core/documentary_audio_engine.py": "970871310e7d066d6b1417f38e2851b519b31ca90f79876382d982ac1c675878"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
