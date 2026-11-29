@@ -1,0 +1,113 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from core.documentary_research_engine import (
+    _best_passage, _validate_public_url, audit_documentary_sources,
+)
+
+
+class DocumentaryResearchEngineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.page_text = (
+            "The Hubble Space Telescope observations measured the expansion rate of the universe. "
+            "The research team reported a value of 70 kilometers per second per megaparsec in the "
+            "published analysis. Independent observations continue to refine the cosmological model."
+        )
+
+    def fake_fetch(self, url):
+        return {
+            "final_url": url, "title_from_page": "Research result",
+            "content_type": "text/html", "http_status": 200,
+            "text": self.page_text, "text_chars": len(self.page_text),
+            "content_sha256": "a" * 64, "fetch_seconds": 0.01,
+        }
+
+    def test_source_text_match_records_supporting_passage(self):
+        script = {
+            "research_sources": [{
+                "source_id": "S1", "title": "Hubble observations",
+                "publisher": "Example Observatory", "url": "https://example.org/hubble",
+            }],
+            "claims": [{
+                "claim_id": "C1",
+                "text": "Hubble Space Telescope observations measured the expansion rate of the universe.",
+                "source_ids": ["S1"],
+            }],
+        }
+        report = audit_documentary_sources(script, self.root, fetcher=self.fake_fetch)
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["claims"][0]["status"], "source_text_supported")
+        self.assertIn("Hubble Space Telescope", report["claims"][0]["supporting_passage"])
+        saved = json.loads((self.root / "research_source_text_audit.json").read_text())
+        self.assertEqual(saved["source_count"], 1)
+
+    def test_numeric_claim_must_match_source(self):
+        claim = "The expansion rate is 73 kilometers per second per megaparsec."
+        match = _best_passage(claim, self.page_text)
+        self.assertIn("73", match["missing_numbers"])
+        self.assertLess(match["score"], 0.60)
+
+    def test_unlinked_or_unsupported_claim_blocks(self):
+        script = {
+            "sources": [{"source_id": "S1", "url": "https://example.org"}],
+            "claims": [{"claim_id": "C1", "text": "Mars has oceans of liquid water today.",
+                       "source_ids": ["S1"]}],
+        }
+        report = audit_documentary_sources(script, self.root, fetcher=self.fake_fetch)
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertEqual(report["unsupported_claim_count"], 1)
+
+    def test_failed_source_blocks(self):
+        def failed(url):
+            raise ValueError("HTTP 404")
+        script = {
+            "sources": [{"source_id": "S1", "url": "https://example.org"}],
+            "claims": [{"claim_id": "C1", "text": "A sufficiently long factual claim with several terms.",
+                       "source_ids": ["S1"]}],
+        }
+        report = audit_documentary_sources(script, self.root, fetcher=failed)
+        self.assertEqual(report["failed_source_count"], 1)
+        self.assertEqual(report["status"], "BLOCKED")
+
+    def test_private_and_non_http_urls_are_rejected(self):
+        for url in ("file:///etc/passwd", "http://127.0.0.1/admin", "http://localhost/test",
+                    "http://192.168.1.5/report", "https://user:pass@example.org/page"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                _validate_public_url(url)
+
+    def test_page_fetcher_never_accepts_non_html_payload(self):
+        # URL validation is tested independently; response content handling is
+        # exercised by a mocked opener without making external network requests.
+        from core import documentary_research_engine as engine
+        class Headers:
+            def get_content_type(self):
+                return "application/pdf"
+        class Response:
+            headers = Headers()
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def geturl(self): return "https://example.org/file.pdf"
+        with patch.object(engine, "build_opener") as opener:
+            opener.return_value.open.return_value = Response()
+            with patch.object(engine, "_validate_public_url", side_effect=lambda x: x):
+                with self.assertRaisesRegex(ValueError, "Unsupported source content type"):
+                    engine.fetch_source_page("https://example.org/file.pdf")
+
+    def test_html_parser_removes_script_and_style_content(self):
+        from core.documentary_research_engine import _TextExtractor
+        parser = _TextExtractor()
+        parser.feed("<html><title>Science</title><body><p>Useful research text.</p><script>secret()</script><style>bad</style></body></html>")
+        self.assertIn("Useful research text", " ".join(parser.parts))
+        self.assertNotIn("secret", " ".join(parser.parts))
+        self.assertEqual(" ".join(parser.title_parts), "Science")
+
+
+if __name__ == "__main__":
+    unittest.main()

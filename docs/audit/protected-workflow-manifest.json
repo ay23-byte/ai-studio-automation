@@ -236,7 +236,7 @@
     "core/openverse_images.py": "b6dae0eb985e5a9171be526ca691c9a718aa50ba23237cd3a04367f551536483",
     "core/openvino_video.py": "31dda50497f3d1c60df4a02b3875eec057066e754e82a89e1fdf912bdc9b326d",
     "core/performance.py": "f06f53896dc687dfcf7a7c5f121ff05fdbc21815e2bb4641638dae0d557f3956",
-    "core/pipeline.py": "8a951a14f1a34b1223e220382855eab466282a9cac7d47cdf556eeaddebc9618",
+    "core/pipeline.py": "1e0cd6880009fc82d117017557a34686963088873c3dc07f6b867ed6fac4d072",
     "core/presenter.py": "d90218b91ac04246c27c653fc98d58506494d0fff5f2e94f64a477d7df86b877",
     "core/presenter_quality.py": "eadd7bdf2d7284fd954a9fbd85eb94720ac775b7e680bb70263d94ecab19a203",
     "core/presenter_scene.py": "684e3637db45066dc2db4494cd99d2c391a15a147fbf7fa69c216f8e6f7d31c3",
@@ -354,7 +354,8 @@
     "config/trusted_sources.json": "23118e018716f2b74bd9200a6d3a2d1d8e180bfdcf16026b73c02ff8835e820d",
     "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb",
     "core/documentary_stage_gates.py": "07c25c76258190b40a8d61865b0954b64859b50045d39a00324b9fb917a39a45",
-    "scripts/audit_documentary_stages.py": "5adb152ca63b76d43abfe4aadc702936aed5023810dd73e58e459643e4af0431"
+    "scripts/audit_documentary_stages.py": "5adb152ca63b76d43abfe4aadc702936aed5023810dd73e58e459643e4af0431",
+    "core/documentary_research_engine.py": "4fc09780101888c822ee0f58a909c19357b06e5128f4edda72d9c194d464b010"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
