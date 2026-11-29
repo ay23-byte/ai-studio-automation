@@ -114,7 +114,7 @@ def write_audio_production_report(directory: str | Path, profile: dict, music_so
         },
         "music": {
             "source": music_source,
-            "licensing": "original_synthesised_instrumental" if music_source == "original_generated"
+            "licensing": "original_synthesised_instrumental" if str(music_source).startswith("original_generated")
                          else "caller_supplied_track_requires_licence_review",
             **profile,
         },
