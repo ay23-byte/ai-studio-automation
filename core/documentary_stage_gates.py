@@ -16,7 +16,7 @@ STAGES = (
     ("editorial", ("documentary_editorial_report.json",)),
     ("visual", ("visual_review_report.json", "visual_consistency_report.json")),
     ("audio", ("documentary_audio_contract.json", "audio_quality_report.json")),
-    ("edit", ("edit_decision_list.json",)),
+    ("edit", ("edit_decision_list.json", "documentary_finishing_report.json")),
     ("certification", ("quality_report.json", "release_metadata.json")),
 )
 
@@ -152,6 +152,16 @@ def _check_edit(root: Path, minimum_minutes: float, maximum_minutes: float) -> l
         issues.append("Edit decision list does not meet its runtime reconciliation check")
     if report.get("missing_asset_requests"):
         issues.append("Edit decision list contains missing visual assets")
+    finishing, finishing_error = _load(root, "documentary_finishing_report.json")
+    if finishing_error:
+        issues.append(finishing_error)
+    elif finishing is not None:
+        if finishing.get("status") != "PASS":
+            issues.append("Final documentary finishing report status is not PASS")
+        if finishing.get("human_visual_review_required") is not True:
+            issues.append("Finishing report must require human visual review")
+        if finishing.get("human_audio_visual_sync_review_required") is not True:
+            issues.append("Finishing report must require human audio/video sync review")
     runtime = qa.get("runtime_seconds")
     try:
         runtime_minutes = float(runtime) / 60.0
