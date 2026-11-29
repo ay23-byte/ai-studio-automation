@@ -120,12 +120,12 @@ class SourceEvidenceTests(unittest.TestCase):
                 {"visual_type": "document", "source_refs": ["S1"]},
                 {"visual_type": "chart", "source_refs": ["S1"]},
             ]
-            cache, records, failures = preflight_source_evidence(script, beats, tmp, capture=capture)
+            cache, records, failures = preflight_source_evidence(script, beats, Path(tmp) / "source_evidence_screenshots", capture=capture)
             self.assertEqual(calls, ["S1"])
             self.assertEqual(cache["S1"]["status"], "CAPTURED")
             self.assertEqual(len(records), 1)
             self.assertEqual(failures, [])
-            report = json.loads((Path(tmp).parent / "source_evidence_capture_report.json").read_text())
+            report = json.loads((Path(tmp) / "source_evidence_capture_report.json").read_text())
             self.assertTrue(report["preflight"])
             self.assertEqual(report["capture_count"], 1)
 
@@ -138,7 +138,7 @@ class SourceEvidenceTests(unittest.TestCase):
             def capture(source, output_dir):
                 return {"status": "FAILED", "source_id": source["source_id"], "reason": "HTTP 404"}
             cache, records, failures = preflight_source_evidence(
-                script, [{"visual_type": "document", "source_refs": ["S4"]}], tmp, capture=capture
+                script, [{"visual_type": "document", "source_refs": ["S4"]}], Path(tmp) / "source_evidence_screenshots", capture=capture
             )
             self.assertEqual(cache["S4"]["status"], "FAILED")
             self.assertEqual(len(failures), 1)
