@@ -42,6 +42,10 @@ class DocumentaryStageGateTests(unittest.TestCase):
             "qa_report": {"runtime_within_two_percent": True, "runtime_seconds": 1320},
             "missing_asset_requests": [],
         })
+        self._write(root, "documentary_finishing_report.json", {
+            "status": "PASS", "human_visual_review_required": True,
+            "human_audio_visual_sync_review_required": True,
+        })
         self._write(root, "quality_report.json", {"status": "PASS"})
         self._write(root, "release_metadata.json", {
             "title": "A documentary", "description": "Sources and credits",
@@ -126,6 +130,28 @@ class DocumentaryStageGateTests(unittest.TestCase):
             report = audit_documentary_stages(root)
             audio = next(row for row in report["stages"] if row["stage"] == "audio")
             self.assertEqual(audio["status"], "BLOCKED")
+
+    def test_missing_finishing_report_blocks_edit_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._complete_build(root)
+            (root / "documentary_finishing_report.json").unlink()
+            report = audit_documentary_stages(root)
+            edit = next(row for row in report["stages"] if row["stage"] == "edit")
+            self.assertEqual(edit["status"], "BLOCKED")
+            self.assertTrue(any("documentary_finishing_report.json" in issue for issue in edit["issues"]))
+
+    def test_failed_finishing_report_blocks_edit_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._complete_build(root)
+            self._write(root, "documentary_finishing_report.json", {
+                "status": "FAIL", "human_visual_review_required": True,
+                "human_audio_visual_sync_review_required": True,
+            })
+            report = audit_documentary_stages(root)
+            edit = next(row for row in report["stages"] if row["stage"] == "edit")
+            self.assertEqual(edit["status"], "BLOCKED")
 
 
 if __name__ == "__main__":
