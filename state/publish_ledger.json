@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-11-30T12:49:50+00:00",
+  "updated_at": "2026-11-30T14:45:08+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -724,6 +724,16 @@
         "927a5bdb4c9cdc35c54f",
         "a70c0ae3cb799d610786"
       ],
+      "job_id": 7
+    },
+    {
+      "kind": "shorts",
+      "key": "0741f4fa0c40ba05d3fe4594",
+      "created_at": "2026-11-30T14:45:08+00:00",
+      "title": "Noise-canceling headphones कैसे काम करते हैं?",
+      "status": "built",
+      "updated_at": "2026-11-30T14:45:08+00:00",
+      "topic": "How do noise-canceling headphones cancel sound waves?",
       "job_id": 7
     }
   ]
