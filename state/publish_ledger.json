@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-01T04:23:33+00:00",
+  "updated_at": "2026-12-01T20:32:48+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -747,6 +747,21 @@
       "source_refs": [
         "2546ee3abd8aa45ad360",
         "aa2215a2c658c8e89dc6"
+      ],
+      "job_id": 7
+    },
+    {
+      "kind": "news_short",
+      "key": "278191829a1631e72eb4ce26",
+      "created_at": "2026-12-01T20:32:48+00:00",
+      "title": "Commercial LPG and ATF Price Revisions Announced",
+      "status": "built",
+      "updated_at": "2026-12-01T20:32:48+00:00",
+      "topic": "Commercial LPG prices hiked ₹20 per cylinder, ATF slashed ₹23.58 per litre",
+      "source_refs": [
+        "531be11ae012ae1ac22d",
+        "7528f3568f39af8202a7",
+        "b855ea76d0684c369a0b"
       ],
       "job_id": 7
     }
