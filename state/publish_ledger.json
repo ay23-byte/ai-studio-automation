@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-01T20:32:48+00:00",
+  "updated_at": "2026-12-01T22:12:34+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -763,6 +763,16 @@
         "7528f3568f39af8202a7",
         "b855ea76d0684c369a0b"
       ],
+      "job_id": 7
+    },
+    {
+      "kind": "shorts",
+      "key": "09bf5a9c10ac0c4e67dec375",
+      "created_at": "2026-12-01T22:12:34+00:00",
+      "title": "Why Do Golf Balls Have Dimples? Golf Ball Aerodynamics Explained",
+      "status": "built",
+      "updated_at": "2026-12-01T22:12:34+00:00",
+      "topic": "Why Do Golf Balls Have Dimples? (Aerodynamic Drag Reduction)",
       "job_id": 7
     }
   ]
