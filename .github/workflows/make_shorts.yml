@@ -57,6 +57,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The voice recording lives in a separate PRIVATE repository. Never copy it
+      # into this public automation repository or publish it as a workflow artifact.
+      - name: Fetch private General Shorts voice reference
+        if: ${{ vars.CHATTERBOX_REFERENCE_REPO != '' }}
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.CHATTERBOX_REFERENCE_REPO }}
+          token: ${{ secrets.CHATTERBOX_REFERENCE_TOKEN }}
+          path: private-voice-reference
+          persist-credentials: false
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -153,7 +164,12 @@ jobs:
           TTS_REQUIRE_ENGINE: "chatterbox"
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
-          CHATTERBOX_PLAYBACK_SPEED: "1.06"
+          CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ github.workspace }}/private-voice-reference/reference.wav
+          CHATTERBOX_REFERENCE_REQUIRED: ${{ vars.CHATTERBOX_REFERENCE_REPO != '' }}
+          CHATTERBOX_CFG_WEIGHT: "0.3"
+          # Reference-conditioned delivery is calibrated at neutral playback speed first;
+          # adjust only after listening to the A/B diagnostic, not by pitch-shifting audio.
+          CHATTERBOX_PLAYBACK_SPEED: "1.00"
           TTS_DELIVERY_PROFILE: "general_shorts"
           TTS_PAUSE_SCALE: "0.85"
           SHORTS_LANGUAGE: ${{ inputs.language || 'hinglish' }}
