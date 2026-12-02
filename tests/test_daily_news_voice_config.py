@@ -31,6 +31,9 @@ class DailyNewsVoiceConfigurationTests(unittest.TestCase):
             workflow = Path(path).read_text(encoding="utf-8")
             for marker in markers:
                 self.assertIn(marker, workflow, f"{marker} missing from {path}")
+            if path.endswith("daily-news-auto-short.yml"):
+                self.assertIn('TTS_PAUSE_SCALE: "0.90"', workflow)
+                self.assertEqual(workflow.count("TTS_PAUSE_SCALE:"), 1)
             self.assertIn('TTS_ENGINE: "chatterbox"', workflow)
             self.assertIn('TTS_REQUIRE_ENGINE: "chatterbox"', workflow)
 
