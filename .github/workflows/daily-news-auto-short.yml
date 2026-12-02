@@ -113,7 +113,6 @@ jobs:
           CHATTERBOX_PLAYBACK_SPEED: "1.00"
           TTS_DELIVERY_PROFILE: "daily_news"
           TTS_PAUSE_SCALE: "0.90"
-          TTS_PAUSE_SCALE: "1.0"
           TTS_REJECT_ROBOTIC_FALLBACK: "1"
           TTS_RATE: "-2%"
           TTS_OPENING_RATE: "-3%"
