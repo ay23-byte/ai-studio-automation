@@ -630,7 +630,6 @@
         "NVIDIA_IMAGE_ENABLED",
         "NVIDIA_IMAGE_MODEL",
         "NVIDIA_LLM_MODEL",
-        "NVIDIA_TTS_ENABLED",
         "NVIDIA_TTS_MODEL",
         "NVIDIA_TTS_VOICE",
         "YT_CHANNEL_HANDLE",
@@ -1414,7 +1413,6 @@
         "NVIDIA_IMAGE_ENABLED",
         "NVIDIA_IMAGE_MODEL",
         "NVIDIA_LLM_MODEL",
-        "NVIDIA_TTS_ENABLED",
         "NVIDIA_TTS_MODEL",
         "NVIDIA_TTS_VOICE"
       ],
@@ -1543,7 +1541,6 @@
         "NVIDIA_IMAGE_ENABLED",
         "NVIDIA_IMAGE_MODEL",
         "NVIDIA_LLM_MODEL",
-        "NVIDIA_TTS_ENABLED",
         "NVIDIA_TTS_MODEL",
         "NVIDIA_TTS_VOICE",
         "YT_CHANNEL_HANDLE",
