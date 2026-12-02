@@ -309,7 +309,8 @@ jobs:
           # Long-form delivery: deliberately slower than Shorts, with longer
           # breathing room between clauses and sentences. Chatterbox itself has
           # no native rate control in this adapter; this is a small tempo change.
-          CHATTERBOX_PLAYBACK_SPEED: "0.98"
+          CHATTERBOX_PLAYBACK_SPEED: "0.90"
+          TTS_DELIVERY_PROFILE: "longform_documentary"
           TTS_PAUSE_SCALE: "1.4"
           VOICE_COMPRESSOR_RATIO: "2.0"
           VOICE_COMPRESSOR_MAKEUP_DB: "1.0"
