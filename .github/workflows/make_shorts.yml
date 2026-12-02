@@ -153,7 +153,9 @@ jobs:
           TTS_REQUIRE_ENGINE: "chatterbox"
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
-          CHATTERBOX_PLAYBACK_SPEED: "1.00"
+          CHATTERBOX_PLAYBACK_SPEED: "1.06"
+          TTS_DELIVERY_PROFILE: "general_shorts"
+          TTS_PAUSE_SCALE: "0.85"
           SHORTS_LANGUAGE: ${{ inputs.language || 'hinglish' }}
           SHORTS_SUBTITLE_LANGUAGE: "english"
           TOPIC_CATEGORIES: "physics,engineering,technology,science"
