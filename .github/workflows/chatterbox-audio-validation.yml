@@ -1,0 +1,70 @@
+name: Chatterbox real Hinglish audio validation (no publishing)
+
+on:
+  push:
+    branches:
+      - validation/chatterbox-real-audio-20261202
+    paths:
+      - "scripts/validate_chatterbox_audio.py"
+      - ".github/workflows/chatterbox-audio-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chatterbox-real-audio-validation
+  cancel-in-progress: false
+
+jobs:
+  synthesize:
+    name: Generate real audio for all three pipelines
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CI: "true"
+      GITHUB_ACTIONS: "true"
+      TTS_ENGINE: "chatterbox"
+      TTS_REQUIRE_ENGINE: "chatterbox"
+      ALLOW_CHATTERBOX_ON_CI: "true"
+      NVIDIA_TTS_ENABLED: "0"
+      TTS_REJECT_ROBOTIC_FALLBACK: "1"
+      CHATTERBOX_TORCH_THREADS: "2"
+      CHATTERBOX_TORCH_INTEROP_THREADS: "1"
+      CHATTERBOX_PLAYBACK_SPEED: "1.00"
+      SHORTS_SUBTITLE_LANGUAGE: "english"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements-ci.txt
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install project and Chatterbox dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --retries 5 --timeout 120 -r requirements-ci.txt
+          python -m pip install --retries 5 --timeout 120 chatterbox-tts
+      - name: Generate and verify General Shorts narration
+        env:
+          VALIDATION_PIPELINE: general_shorts
+        run: python scripts/validate_chatterbox_audio.py
+      - name: Generate and verify Daily News narration
+        env:
+          VALIDATION_PIPELINE: daily_news
+        run: python scripts/validate_chatterbox_audio.py
+      - name: Generate and verify Longform Documentary narration
+        env:
+          VALIDATION_PIPELINE: longform_documentary
+        run: python scripts/validate_chatterbox_audio.py
+      - name: Upload diagnostic WAVs and synthesis reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: chatterbox-hinglish-audio-validation
+          path: validation-audio/
+          if-no-files-found: warn
+          retention-days: 7
