@@ -60,10 +60,9 @@ jobs:
       # The voice recording lives in a separate PRIVATE repository. Never copy it
       # into this public automation repository or publish it as a workflow artifact.
       - name: Fetch private General Shorts voice reference
-        if: ${{ vars.CHATTERBOX_REFERENCE_REPO != '' }}
         uses: actions/checkout@v7
         with:
-          repository: ${{ vars.CHATTERBOX_REFERENCE_REPO }}
+          repository: ay23-byte/private-voice-reference
           token: ${{ secrets.CHATTERBOX_REFERENCE_TOKEN }}
           path: private-voice-reference
           persist-credentials: false
@@ -165,7 +164,7 @@ jobs:
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
           CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ github.workspace }}/private-voice-reference/reference.wav
-          CHATTERBOX_REFERENCE_REQUIRED: ${{ vars.CHATTERBOX_REFERENCE_REPO != '' }}
+          CHATTERBOX_REFERENCE_REQUIRED: "true"
           CHATTERBOX_CFG_WEIGHT: "0.3"
           # Reference-conditioned delivery is calibrated at neutral playback speed first;
           # adjust only after listening to the A/B diagnostic, not by pitch-shifting audio.
