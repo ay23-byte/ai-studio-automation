@@ -36,7 +36,7 @@ os.environ.update({
     "CHATTERBOX_CACHE_DIR": str(OUT / "cache"),
 })
 
-audio = synthesise(SAMPLES[PIPELINE], OUT, language="hinglish", gender="male")
+audio, timings = synthesise(SAMPLES[PIPELINE], OUT, language="hinglish", gender="male")
 report_path = OUT / "narration_synthesis_report.json"
 report = json.loads(report_path.read_text(encoding="utf-8"))
 if report.get("actual_engine") != "chatterbox":
