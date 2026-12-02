@@ -1,0 +1,55 @@
+"""Generate real, non-publishing Chatterbox Hinglish audio for each production pipeline."""
+import json
+import os
+import sys
+from pathlib import Path
+
+from core.voice import synthesise
+
+PIPELINE = os.environ["VALIDATION_PIPELINE"]
+OUT = Path("validation-audio") / PIPELINE
+OUT.mkdir(parents=True, exist_ok=True)
+
+# Keep representative Hinglish in Devanagari + Latin script so the multilingual
+# language-token routing is exercised by the actual model, not a mocked test.
+SAMPLES = {
+    "general_shorts": "आज हम quantum physics का एक interesting concept समझेंगे. This experiment shows how energy changes in a real physical system.",
+    "daily_news": "आज की बड़ी खबर science और technology से जुड़ी है. Researchers ने एक new discovery announce की है, और इसके real-world impact को समझना ज़रूरी है.",
+    "longform_documentary": "इस documentary में हम superconductivity की पूरी कहानी समझेंगे. First, we will explore the basic physics, फिर देखेंगे कि zero electrical resistance कैसे possible होता है.",
+}
+if PIPELINE not in SAMPLES:
+    raise SystemExit(f"Unknown validation pipeline: {PIPELINE}")
+
+os.environ.update({
+    "TTS_ENGINE": "chatterbox",
+    "TTS_REQUIRE_ENGINE": "chatterbox",
+    "ALLOW_CHATTERBOX_ON_CI": "true",
+    "NVIDIA_TTS_ENABLED": "0",
+    "TTS_REJECT_ROBOTIC_FALLBACK": "1",
+    "CHATTERBOX_TORCH_THREADS": "2",
+    "CHATTERBOX_TORCH_INTEROP_THREADS": "1",
+    "CHATTERBOX_PLAYBACK_SPEED": "1.00",
+    "CHATTERBOX_CACHE_DIR": str(OUT / "cache"),
+})
+
+audio = synthesise(SAMPLES[PIPELINE], OUT, language="hinglish", gender="male")
+report_path = OUT / "narration_synthesis_report.json"
+report = json.loads(report_path.read_text(encoding="utf-8"))
+if report.get("actual_engine") != "chatterbox":
+    raise SystemExit(f"{PIPELINE}: expected Chatterbox, got {report.get('actual_engine')!r}")
+if report.get("fallback_reason"):
+    raise SystemExit(f"{PIPELINE}: unexpected fallback: {report['fallback_reason']}")
+if not audio.is_file() or audio.stat().st_size < 4096:
+    raise SystemExit(f"{PIPELINE}: audio file missing or implausibly small: {audio}")
+if report.get("speech_seconds", 0) < 2:
+    raise SystemExit(f"{PIPELINE}: generated narration is too short")
+print(json.dumps({
+    "pipeline": PIPELINE,
+    "audio": str(audio),
+    "bytes": audio.stat().st_size,
+    "actual_engine": report["actual_engine"],
+    "phrase_languages": report.get("chatterbox_phrase_languages"),
+    "speech_seconds": report.get("speech_seconds"),
+    "words_per_minute": report.get("speech_words_per_minute"),
+    "human_voice_review": "pending; listen to the attached WAV",
+}, ensure_ascii=False, indent=2))
