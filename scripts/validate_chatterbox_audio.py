@@ -1,4 +1,5 @@
 """Generate real, non-publishing Chatterbox Hinglish audio for each production pipeline."""
+import argparse
 import json
 import os
 import sys
@@ -12,7 +13,15 @@ if str(REPOSITORY_ROOT) not in sys.path:
 
 from core.voice import synthesise
 
-PIPELINE = os.environ["VALIDATION_PIPELINE"]
+def _parse_args():
+    parser = argparse.ArgumentParser(description="Generate and verify a real Chatterbox Hinglish validation sample.")
+    return parser.parse_args()
+
+
+_parse_args()  # Supports the repository-wide --help entry-point smoke test.
+PIPELINE = os.environ.get("VALIDATION_PIPELINE")
+if not PIPELINE:
+    raise SystemExit("Set VALIDATION_PIPELINE to general_shorts, daily_news, or longform_documentary.")
 OUT = Path("validation-audio") / PIPELINE
 OUT.mkdir(parents=True, exist_ok=True)
 
