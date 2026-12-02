@@ -36,6 +36,11 @@ class DailyNewsVoiceConfigurationTests(unittest.TestCase):
                 self.assertEqual(workflow.count("TTS_PAUSE_SCALE:"), 1)
             self.assertIn('TTS_ENGINE: "chatterbox"', workflow)
             self.assertIn('TTS_REQUIRE_ENGINE: "chatterbox"', workflow)
+        shorts = Path(".github/workflows/make_shorts.yml").read_text(encoding="utf-8")
+        self.assertIn("CHATTERBOX_REFERENCE_REPO", shorts)
+        self.assertIn("CHATTERBOX_REFERENCE_TOKEN", shorts)
+        self.assertIn("CHATTERBOX_REFERENCE_AUDIO_PATH", shorts)
+        self.assertIn('CHATTERBOX_PLAYBACK_SPEED: "1.00"', shorts)
 
 
 if __name__ == "__main__":
