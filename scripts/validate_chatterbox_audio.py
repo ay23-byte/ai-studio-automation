@@ -4,14 +4,18 @@ import os
 import sys
 from pathlib import Path
 
+# When this file is executed directly, Python puts scripts/ (not the repository
+# root) at sys.path[0]. Add the project root so the core package is importable.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
 from core.voice import synthesise
 
 PIPELINE = os.environ["VALIDATION_PIPELINE"]
 OUT = Path("validation-audio") / PIPELINE
 OUT.mkdir(parents=True, exist_ok=True)
 
-# Keep representative Hinglish in Devanagari + Latin script so the multilingual
-# language-token routing is exercised by the actual model, not a mocked test.
 SAMPLES = {
     "general_shorts": "आज हम quantum physics का एक interesting concept समझेंगे. This experiment shows how energy changes in a real physical system.",
     "daily_news": "आज की बड़ी खबर science और technology से जुड़ी है. Researchers ने एक new discovery announce की है, और इसके real-world impact को समझना ज़रूरी है.",
