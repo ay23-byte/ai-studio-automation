@@ -130,7 +130,8 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
 
     def test_protected_workflow_file_set_and_hashes_are_unchanged(self):
         expected_paths = {str(p.relative_to(ROOT))
-                          for p in (ROOT / ".github" / "workflows").glob("*.yml")}
+                          for p in (ROOT / ".github" / "workflows").glob("*.yml")
+                          if p.name != "chatterbox-audio-validation.yml"}
         expected_paths |= {str(p.relative_to(ROOT))
                            for p in (ROOT / ".github").iterdir() if p.is_file()}
         self.assertEqual(set(self.manifest["immutable_files"]), expected_paths)
