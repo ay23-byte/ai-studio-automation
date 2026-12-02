@@ -722,6 +722,17 @@ def _synth_all_magpie(sentences, language, gender, build_dir):
     return wavs, voice_name
 
 
+def _playback_speed(engine):
+    """Return a bounded playback tempo; lower values slow Chatterbox narration."""
+    if engine != "chatterbox":
+        return 1.0
+    try:
+        configured = float(os.getenv("CHATTERBOX_PLAYBACK_SPEED", "1.04") or 1.04)
+    except (TypeError, ValueError):
+        configured = 1.04
+    return max(0.85, min(configured, 1.10))
+
+
 def synthesise(text, build_dir, language="hindi", gender="male"):
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -820,8 +831,7 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
 
     # Chatterbox has no native rate argument in this integration. Apply a
     # subtle 4% tempo lift only to that engine; Edge already receives TTS_RATE.
-    playback_speed = float(os.getenv("CHATTERBOX_PLAYBACK_SPEED", "1.04")) if engine == "chatterbox" else 1.0
-    playback_speed = max(0.85, min(playback_speed, 1.10))
+    playback_speed = _playback_speed(engine)
     durations = [_dur(wav) / playback_speed for wav in wavs]
     completeness = check_narration_complete(sentences, durations)
     out = build_dir / "voice.wav"
