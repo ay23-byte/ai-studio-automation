@@ -382,20 +382,67 @@ def _chatterbox_language_id(text, language):
 _LAST_CHATTERBOX_LANGUAGES = []
 
 
+_CHATTERBOX_REFERENCE_FINGERPRINT = None
+
+
+def _chatterbox_reference_audio():
+    """Resolve the optional private reference recording for voice-conditioned TTS."""
+    configured = os.getenv("CHATTERBOX_REFERENCE_AUDIO_PATH", "").strip()
+    required = os.getenv("CHATTERBOX_REFERENCE_REQUIRED", "0").strip().lower() in ("1", "true", "yes")
+    if not configured:
+        if required:
+            raise RuntimeError(
+                "CHATTERBOX_REFERENCE_REQUIRED is enabled but CHATTERBOX_REFERENCE_AUDIO_PATH is empty.")
+        return None
+    reference = Path(configured).expanduser()
+    if not reference.is_file() or reference.stat().st_size < 1024:
+        if required:
+            raise RuntimeError(
+                f"Required Chatterbox reference audio is missing or empty: {reference}")
+        print(f"Chatterbox reference audio not found; using default speaker: {reference}", flush=True)
+        return None
+    return reference
+
+
+def _chatterbox_reference_fingerprint():
+    """Hash the reference once so cached phrases cannot cross speaker identities."""
+    global _CHATTERBOX_REFERENCE_FINGERPRINT
+    reference = _chatterbox_reference_audio()
+    if reference is None:
+        return "default-speaker"
+    if _CHATTERBOX_REFERENCE_FINGERPRINT is None:
+        digest = hashlib.sha256()
+        with reference.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+        _CHATTERBOX_REFERENCE_FINGERPRINT = digest.hexdigest()
+    return _CHATTERBOX_REFERENCE_FINGERPRINT
+
+
 def _synth_chatterbox(text, language, path):
     import torchaudio
     model = _get_chatterbox()
     language_id = _chatterbox_language_id(text, language)
-    audio = model.generate(text, language_id=language_id)
+    reference = _chatterbox_reference_audio()
+    generation_options = {
+        "language_id": language_id,
+        "cfg_weight": float(os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3")),
+    }
+    if reference is not None:
+        generation_options["audio_prompt_path"] = str(reference)
+        print(f"Chatterbox voice conditioning enabled (private reference; language={language_id}).", flush=True)
+    audio = model.generate(text, **generation_options)
     torchaudio.save(str(path), audio.detach().cpu(), model.sr)
     return language_id
 
 
 def _chatterbox_phrase_signature(sentence, language):
-    """Stable cache key for one completed Chatterbox phrase."""
+    """Stable cache key for one completed Chatterbox phrase and speaker reference."""
     payload = {
-        "schema": 2,
+        "schema": 3,
         "model": os.getenv("CHATTERBOX_CACHE_MODEL_TAG", "multilingual-v3"),
+        "reference_voice": _chatterbox_reference_fingerprint(),
+        "cfg_weight": os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"),
         "language": _chatterbox_language_id(sentence, language),
         "text": str(sentence),
     }
