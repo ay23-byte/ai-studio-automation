@@ -821,7 +821,7 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
     # Chatterbox has no native rate argument in this integration. Apply a
     # subtle 4% tempo lift only to that engine; Edge already receives TTS_RATE.
     playback_speed = float(os.getenv("CHATTERBOX_PLAYBACK_SPEED", "1.04")) if engine == "chatterbox" else 1.0
-    playback_speed = max(0.95, min(playback_speed, 1.10))
+    playback_speed = max(0.85, min(playback_speed, 1.10))
     durations = [_dur(wav) / playback_speed for wav in wavs]
     completeness = check_narration_complete(sentences, durations)
     out = build_dir / "voice.wav"
@@ -830,12 +830,25 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
     for duration, pause, sentence in zip(durations, pauses, sentences):
         timings.append((current, current + duration, sentence))
         current += duration + pause
+    # Chatterbox multilingual currently uses its checkpoint's default speaker in
+    # this adapter; the gender argument does not select or clone a male/female voice.
+    # Report that honestly instead of showing the unrelated legacy Edge voice name.
+    reported_voice = (
+        (_LAST_EDGE_VOICE or pick_voice(language, gender)) if engine == "edge"
+        else (magpie_voice if engine == "nvidia_magpie"
+              else ("Chatterbox multilingual default speaker" if engine == "chatterbox"
+                    else "espeak-ng offline fallback"))
+    )
     report = {
         "requested_engine": requested_engine,
         "actual_engine": engine,
         "fallback_reason": fallback_reason,
-        "voice": (_LAST_EDGE_VOICE or pick_voice(language, gender)) if engine == "edge" else (magpie_voice if engine == "nvidia_magpie" else ("Chatterbox multilingual" if engine == "chatterbox" else "espeak-ng offline fallback")),
-        "configured_voice": pick_voice(language, gender),
+        "voice": reported_voice,
+        "configured_voice": reported_voice,
+        "voice_identity_mode": "checkpoint_default_speaker" if engine == "chatterbox" else "provider_voice",
+        "gender_request_applied": engine != "chatterbox",
+        "delivery_profile": os.getenv("TTS_DELIVERY_PROFILE", "balanced"),
+        "voice_gender_requested": gender,
         "voice_failures": list(_LAST_EDGE_FAILURES),
         "voice_changed": bool(engine == "edge" and _LAST_EDGE_VOICE
                               and _LAST_EDGE_VOICE != pick_voice(language, gender)),
@@ -857,7 +870,8 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
         "inserted_pause_seconds": round(sum(pauses), 3),
         "assembled_duration_seconds": round(_dur(out), 3),
         "playback_speed": playback_speed,
-        "target_delivery": "slightly_faster_professional_documentary",
+        "target_delivery": os.getenv("TTS_DELIVERY_PROFILE", "balanced"),
+        "speech_rate_metric_note": "Whitespace-token WPM is approximate for Hindi/Hinglish; use it as a trend, not a naturalness score.",
         "human_voice_review": "pending",
         "notice": "Technical metadata does not certify naturalness, emotion, pronunciation or professional performance; listen to the complete narration.",
     }
