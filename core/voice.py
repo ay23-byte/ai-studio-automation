@@ -854,7 +854,7 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
         "actual_engine": engine,
         "fallback_reason": fallback_reason,
         "voice": reported_voice,
-        "configured_voice": reported_voice,
+        "configured_voice": (pick_voice(language, gender) if engine == "edge" else reported_voice),
         "voice_identity_mode": "checkpoint_default_speaker" if engine == "chatterbox" else "provider_voice",
         "gender_request_applied": engine != "chatterbox",
         "delivery_profile": os.getenv("TTS_DELIVERY_PROFILE", "balanced"),
