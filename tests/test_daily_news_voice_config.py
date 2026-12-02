@@ -21,6 +21,22 @@ class DailyNewsVoiceConfigurationTests(unittest.TestCase):
             workflow = Path(path).read_text(encoding="utf-8")
             self.assertIn('NVIDIA_TTS_ENABLED: "0"', workflow)
 
+    def test_each_production_pipeline_has_its_own_delivery_profile(self):
+        expected = {
+            ".github/workflows/make_shorts.yml": ('TTS_DELIVERY_PROFILE: "general_shorts"', 'CHATTERBOX_PLAYBACK_SPEED: "1.06"'),
+            ".github/workflows/daily-news-auto-short.yml": ('TTS_DELIVERY_PROFILE: "daily_news"', 'CHATTERBOX_PLAYBACK_SPEED: "1.00"'),
+            ".github/workflows/make_longform.yml": ('TTS_DELIVERY_PROFILE: "longform_documentary"', 'CHATTERBOX_PLAYBACK_SPEED: "0.90"'),
+        }
+        for path, markers in expected.items():
+            workflow = Path(path).read_text(encoding="utf-8")
+            for marker in markers:
+                self.assertIn(marker, workflow, f"{marker} missing from {path}")
+            if path.endswith("daily-news-auto-short.yml"):
+                self.assertIn('TTS_PAUSE_SCALE: "0.90"', workflow)
+                self.assertEqual(workflow.count("TTS_PAUSE_SCALE:"), 1)
+            self.assertIn('TTS_ENGINE: "chatterbox"', workflow)
+            self.assertIn('TTS_REQUIRE_ENGINE: "chatterbox"', workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

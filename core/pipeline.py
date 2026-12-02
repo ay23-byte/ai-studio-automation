@@ -105,7 +105,11 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
     signature = stable_hash(text, language, gender, os.getenv("TTS_ENGINE", "chatterbox"),
                             os.getenv("TTS_VOICE", ""), os.getenv("TTS_PRONUNCIATION_MAP", ""),
                             os.getenv("CHATTERBOX_CACHE_MODEL_TAG", "multilingual-v3"),
-                            os.getenv("CHATTERBOX_PLAYBACK_SPEED", "1.04"))
+                            os.getenv("CHATTERBOX_PLAYBACK_SPEED", "1.04"),
+                            os.getenv("TTS_PAUSE_SCALE", "1.0"),
+                            os.getenv("TTS_DELIVERY_PROFILE", "balanced"),
+                            os.getenv("VOICE_COMPRESSOR_RATIO", "2.2"),
+                            os.getenv("VOICE_COMPRESSOR_MAKEUP_DB", "1.0"))
 
     def run():
         path, timings = synthesise(text, bd, language=language, gender=gender)
