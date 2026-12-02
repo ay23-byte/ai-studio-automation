@@ -211,7 +211,9 @@ def _workflow(name: str, text: str) -> dict[str, Any]:
 
 
 def build_manifest() -> dict[str, Any]:
-    workflow_paths = sorted(WORKFLOWS.glob("*.yml"))
+    # The one-shot audio diagnostic is outside the frozen production workflow boundary.
+    diagnostic_workflows = {"chatterbox-audio-validation.yml"}
+    workflow_paths = sorted(p for p in WORKFLOWS.glob("*.yml") if p.name not in diagnostic_workflows)
     configs = sorted(p for p in (ROOT / ".github").iterdir() if p.is_file())
     workflows = {p.name: _workflow(p.name, p.read_text(encoding="utf-8")) for p in workflow_paths}
 
