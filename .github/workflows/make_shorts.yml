@@ -22,9 +22,9 @@ on:
         options: [english, hinglish, hindi]
         default: hinglish
       upload:
-        description: "Automatically upload the generated Short to YouTube as PRIVATE after strict machine QA passes"
+        description: "Upload the generated Short to YouTube as PRIVATE after strict machine QA passes (leave false for voice tests)"
         type: boolean
-        default: true
+        default: false
       force:
         description: "Build even if this topic was already produced"
         type: boolean
