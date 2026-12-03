@@ -20,7 +20,7 @@ from pathlib import Path
 from core import config as _cfg
 from core.config import DB_PATH
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 FORMAT_ALIASES = {"long": "longform", "short": "shorts", "news": "news_short"}
 
 _VIDEO_COLUMNS = {
@@ -138,7 +138,7 @@ def _needs_migration(conn) -> bool:
     if not tables:
         return False  # brand-new file: nothing to protect
     required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta", "studio_projects",
-                "project_plans", "project_plan_events", "script_revisions", "script_reviews"}
+                "project_plans", "project_plan_events", "script_revisions", "script_reviews", "project_assets"}
     if not required.issubset(tables):
         return True
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
@@ -205,6 +205,17 @@ def init_db():
             reviewed_at TEXT NOT NULL DEFAULT (datetime('now')),
             PRIMARY KEY (revision_id, kind, item_id)
         );
+        CREATE TABLE IF NOT EXISTS project_assets (
+            id TEXT PRIMARY KEY,
+            project_id INTEGER NOT NULL REFERENCES studio_projects(id),
+            revision_id INTEGER REFERENCES script_revisions(id),
+            unit_index INTEGER,
+            provider TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('running','completed','failed')),
+            metadata_json TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
         CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             created_at TEXT DEFAULT (datetime('now')),
@@ -250,6 +261,7 @@ def init_db():
         if "revision" not in project_columns:
             conn.execute("ALTER TABLE studio_projects ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
         for statement in (
+            "CREATE INDEX IF NOT EXISTS idx_assets_project ON project_assets(project_id, created_at DESC)",
             "CREATE INDEX IF NOT EXISTS idx_plans_project ON project_plans(project_id, id)",
             "CREATE INDEX IF NOT EXISTS idx_plan_events ON project_plan_events(plan_id, id)",
             "CREATE INDEX IF NOT EXISTS idx_videos_project ON videos(project_id, id)",
