@@ -20,7 +20,7 @@ from pathlib import Path
 from core import config as _cfg
 from core.config import DB_PATH
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 FORMAT_ALIASES = {"long": "longform", "short": "shorts", "news": "news_short"}
 
 _VIDEO_COLUMNS = {
@@ -138,7 +138,7 @@ def _needs_migration(conn) -> bool:
     if not tables:
         return False  # brand-new file: nothing to protect
     required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta", "studio_projects",
-                "project_plans", "project_plan_events"}
+                "project_plans", "project_plan_events", "script_revisions", "script_reviews"}
     if not required.issubset(tables):
         return True
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
@@ -187,6 +187,23 @@ def init_db():
             status TEXT NOT NULL,
             actor TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS script_revisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id INTEGER NOT NULL REFERENCES project_plans(id),
+            version INTEGER NOT NULL,
+            script_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (plan_id, version)
+        );
+        CREATE TABLE IF NOT EXISTS script_reviews (
+            revision_id INTEGER NOT NULL REFERENCES script_revisions(id),
+            kind TEXT NOT NULL CHECK (kind IN ('sources', 'claims')),
+            item_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            notes TEXT NOT NULL,
+            reviewed_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (revision_id, kind, item_id)
         );
         CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -507,3 +507,5 @@ See [Universal Free Documentary Media Stack](docs/UNIVERSAL_FREE_DOCUMENTARY_MED
 ### Project AI workspace
 
 From **Projects**, open a General Shorts or Documentary project and enter creative direction under **AI workspace**. **Plan script draft** saves the request and the current project brief. Review the topic and runtime, approve the plan, then select **Generate script draft**. This uses the existing configured script providers and editorial rules. A completed draft can be viewed and downloaded from its plan. Cancel a pending plan before generation or create a fresh plan after changing the brief.
+
+Open **Script Studio** to import a completed plan, create script versions, edit or reorder storyboard entries, and review source-to-claim links. The page exports JSON, text, Markdown and a revision-specific evidence dossier. Evidence notes recorded here belong to the draft. Release review still runs on the built artifact.
