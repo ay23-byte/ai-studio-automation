@@ -19,23 +19,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      # The unit-test runner is isolated from ffmpeg-smoke. Install the media
-      # tools here as well so FFmpeg-dependent tests execute instead of skip.
-      - name: Install FFmpeg and FFprobe
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
-            sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg
-          fi
-          command -v ffmpeg
-          command -v ffprobe
-          ffmpeg -version | head -n 1
-          ffprobe -version | head -n 1
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      # The test job is isolated from ffmpeg-smoke. Install both tools here so
+      # media tests actually run, using pinned binaries if apt mirrors stall.
+      - name: Install FFmpeg and FFprobe
+        timeout-minutes: 5
+        shell: bash
+        run: bash scripts/ci/install_media_tools.sh
       - name: Install lightweight test dependencies
         run: python -m pip install -r requirements-ci.txt -r requirements-dev.txt
       - name: Compile all Python modules

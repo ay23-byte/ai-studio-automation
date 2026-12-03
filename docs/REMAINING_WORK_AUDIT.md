@@ -51,6 +51,8 @@ open for the owner to merge or close; this branch does not close them.
 | 47120731351 | Documentary build on PR #352 (first attempt) | FAIL, same step | Same class of failure. |
 | 47123928240 | `validate` on PR #352 | FAIL, job `unit-tests` | Root cause in §6.2. `news-collect-minimal-env` and `ffmpeg-smoke` passed. |
 | 47120316902 | `validate` on `main` (`62bbdd2`) | pass | All three jobs. |
+| 47161709859 | `validate` on PR #358, head `6246ffe` | CANCELLED / not verified | `unit-tests` exhausted its 20-minute job limit at `Install FFmpeg and FFprobe`; both test steps were skipped. The other two jobs passed. No CI test-suite success may be claimed for this run. |
+| 47161710112 | Documentary build on PR #358, head `6246ffe` | FAIL | Claim integrity reported nine errors, including `S1`, `S2`, `S3`, `S4`, `S8` used as unknown `claim_refs` in section 4. The script failed before rendering; no MP4 was produced. A different failure does not establish that the original C6 production case is resolved. |
 | 47024098304 | General Shorts (scheduled) | FAIL | Private voice repository unreadable; diagnosed by #353. |
 | 47146535514 | Daily news Short | pass | Build for automatic private release; upload read-back not visible from here. |
 
@@ -104,10 +106,13 @@ open for the owner to merge or close; this branch does not close them.
   fails. In the failing run the dossier passed that gate and failed later at Stage 2.
 * **Fix on this branch.** `core/claim_integrity.py` and `core/claim_repair.py` (commit
   `f0ff8ae`), wired into `core/script_engine.py` and `core/documentary_editorial_engine.py`.
-  Validation is stricter than before, not weaker: sources must have valid URLs, every
-  spoken number must be recorded in a referenced claim, and an unmapped claim is an error
-  unless it is explicitly declared unspoken with a reason (capped at 20% of the ledger and
-  always reported for human review).
+  Follow-up work retains the old gate: every unmapped claim remains an error even if labelled
+  `unspoken`. Source IDs used as claim IDs can be corrected only against an existing source
+  link and a matching narration anchor, with an audit record and pending human review.
+  Numeric checks are heuristic, not a proof of coverage or source support; written-out
+  numbers and semantic meaning require human review. Machine repair no longer creates
+  claim-to-source links from an unverified model suggestion. The original C6 case has
+  offline regression coverage but has **not** been verified by a successful production run.
 
 ### 6.2 Failing `unit-tests` job on PR #352 (P0, reproduced)
 
@@ -119,6 +124,10 @@ open for the owner to merge or close; this branch does not close them.
   `docs/audit/protected-workflow-manifest.json`. The manifest test is doing its job.
 * **Process gap.** Nothing forces a protected-file change and the manifest to move
   together, so a production trial can leave the branch red.
+* **New CI blocker.** Run 47161709859 was cancelled after 20 minutes in the unit job's
+  FFmpeg installation step. Neither unittest nor pytest ran. A pinned, checksum-locked
+  fallback installer replaces that apt-dependent step on this branch; both full test
+  commands and the separate FFmpeg smoke job remain in place. The new CI result is pending.
 
 ### 6.3 Chatterbox reference fingerprint cache (P1, reproduced)
 
@@ -169,6 +178,13 @@ Risks and gaps to address:
    the static pass did not find a user-controlled path that reaches the filesystem without
    validation, but this needs a dedicated test, not a grep.
 7. **No dependency scanning** in CI.
+8. **Public-release authorization is not version-bound** in the existing uploader:
+   `ALLOW_PUBLIC_PUBLISH` and `authorized=True` can permit scheduling or a visibility
+   change without matching the exact reviewed video and current remote metadata. This is
+   an open P0 safety gap, not a verified approval policy.
+9. **Some local upload paths treat remote read-back as best-effort**, despite the requested
+   mandatory private-privacy verification. Strict Channel Studio release is different;
+   every upload path must fail closed before recording success.
 
 ## 8. Test failures, flakiness and coverage gaps
 
