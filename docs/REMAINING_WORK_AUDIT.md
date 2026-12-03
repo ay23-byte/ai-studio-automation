@@ -1,0 +1,237 @@
+# Remaining work audit (Phase 0)
+
+Baseline: `main` at `62bbdd2` (M10 merged, PR #351), audited on 2026-12-03 from the
+`arena/cfb906b7-ai-studio-automation` branch.
+
+## 1. Scope, method and evidence limits
+
+Inspected: every Python package (`core/`, `src/production_v2/`, `scripts/`, `pages/`,
+`backend/api/`, `run.py`, `run_daily.py`, `dashboard.py`), all 38 GitHub Actions workflows,
+the 179 test modules, the schemas and configuration, the documentation set, the open pull
+requests and the recent Actions runs.
+
+Evidence that could be collected from the audit sandbox:
+
+* **Actions job and step conclusions, and check-run annotations** (read through the
+  GitHub API). Annotations carry the failure reason a workflow wrote with `::error::`.
+* **Local reproduction.** The complete test suite was run locally against the baseline and
+  against PR #352's head, with FFmpeg 7.0.2 and FFprobe present.
+* **Source reading** of the production data flow.
+
+Evidence that could **not** be collected here, and is therefore never claimed:
+
+* Raw Actions logs (`results-receiver.actions.githubusercontent.com` is unreachable) and
+  job summaries.
+* Workflow artifacts, including rendered MP4 files (`productionresultssa*.blob.core.windows.net`
+  is unreachable). A run that uploads an MP4 is not a reviewed MP4 in this audit.
+* Any live provider, YouTube channel or OAuth account.
+
+Status vocabulary: IMPLEMENTED, UNIT TESTED, INTEGRATION TESTED, CI VERIFIED, PRODUCTION
+VERIFIED, PARTIAL, NOT VERIFIED, BLOCKED (needs external access), FAIL.
+
+## 2. Pull-request reconciliation
+
+| PR | Branch | `validate` | Finding |
+|---|---|---|---|
+| #352 | `studio/documentary-production-certification` | **FAIL** (`unit-tests`) | Review-only documentary trial. The build fails at "Build long-form video" with `Claims are not mapped to narration via claim_refs: C6.` (annotation on run 47123928250). The PR also replaced the Japan request with a GPS request and left the protected manifest stale. |
+| #353 | `studio/production-evidence-hardening` | pass | Diagnoses a General Shorts run that could not read the private voice repository. Useful, independent of this work. |
+| #354 | `studio/project-thumbnail-studio` | pass | Project Thumbnail Studio with editable designs and JPEG export. Not merged; its work is not present on `main`. |
+| #355 | `studio/verified-build-checkpoints` | pass | Resume validates outputs against recorded checksums. Not merged. |
+| #356 | `studio/master-prompt-evidence` | pass | Documentation only (`docs/MASTER_PROMPT_STATUS.md`). |
+| #357 | `studio/documentary-claim-repair` | pass | Focused claim repair. **Does not fix the C6 failure**: it runs only when the research-quality gate fails, while C6 is raised later by the editorial gate. Its approach (anchored, source-constrained repair) is sound and is superseded by `core/claim_integrity.py` + `core/claim_repair.py`. |
+
+No open PR duplicates merged work. #353–#356 are independent of the claim fix and remain
+open for the owner to merge or close; this branch does not close them.
+
+## 3. Actions evidence (recent runs)
+
+| Run | Workflow | Result | Note |
+|---|---|---|---|
+| 47123928250 | Documentary build on PR #352 | FAIL, step "Build long-form video" | `[Research] Long-form script failed, nothing was built: ValueError: Claims are not mapped to narration via claim_refs: C6.` No MP4 was produced (`No files were found with the provided path: output/longform_*.mp4`). |
+| 47120731351 | Documentary build on PR #352 (first attempt) | FAIL, same step | Same class of failure. |
+| 47123928240 | `validate` on PR #352 | FAIL, job `unit-tests` | Root cause in §6.2. `news-collect-minimal-env` and `ffmpeg-smoke` passed. |
+| 47120316902 | `validate` on `main` (`62bbdd2`) | pass | All three jobs. |
+| 47024098304 | General Shorts (scheduled) | FAIL | Private voice repository unreadable; diagnosed by #353. |
+| 47146535514 | Daily news Short | pass | Build for automatic private release; upload read-back not visible from here. |
+
+## 4. Existing functionality
+
+| Area | What exists | Status |
+|---|---|---|
+| Projects | Persistent SQLite projects, plans, jobs, stages (`core/projects.py`, `core/db.py`, `backend/api/app.py`) | INTEGRATION TESTED |
+| AI workspace | Approved script plans per project (`core/workspace.py`) | UNIT TESTED |
+| Script Studio | Versioned revisions, storyboard edits, per-source and per-claim human review (`core/script_studio.py`, `pages/6_Script_Studio.py`) | INTEGRATION TESTED |
+| Research | Documentary research engine, source-evidence capture, research verification reports, human review states (`core/documentary_research_engine.py`, `core/research_verification.py`, `core/source_evidence.py`) | INTEGRATION TESTED; live providers NOT VERIFIED here |
+| Claims | Claim ledger with source IDs and evidence notes; Stage 2 editorial gate | PARTIAL — see §6.1 |
+| Storyboard | Visual beats, anchors, completion and validation (`core/documentary_storyboard.py`) | UNIT TESTED |
+| Assets | Asset Studio, licensing, provenance, archival and footage providers (`core/asset_studio.py`, `core/footage_*.py`, `core/asset_licensing.py`) | INTEGRATION TESTED with offline providers; live providers NOT VERIFIED here |
+| Voice | Edge, Chatterbox, Magpie and espeak providers, auditions, pronunciation map, fallback report (`core/voice.py`) | UNIT TESTED; production voice depends on runner access to the private reference |
+| Editing | Long-form and Shorts editors, EDL, finishing, timeline previews (`core/editor_*.py`, `core/documentary_edl.py`, `core/timeline*.py`) | INTEGRATION TESTED with real FFmpeg |
+| Rendering | FFmpeg pipeline with real renders in CI (`ffmpeg-smoke`) | CI VERIFIED for Shorts, review packages and cinematic renders |
+| QA | Content, visual, audio, caption, semantic and release QA; stage gates; release certification | INTEGRATION TESTED |
+| Checkpoints | Job checkpoints, resume, recovery scripts (`core/jobs.py`, `core/recovery.py`, `scripts/build_with_recovery.py`) | PARTIAL — #355 adds output verification on resume and is unmerged |
+| Thumbnails | Pipeline thumbnail compositor and uploader (`core/thumbnail.py`) | PARTIAL — the project Thumbnail Studio is only in #354 |
+| Publishing | Private-by-default uploader, approval gate, read-back verification, duplicate ledger (`core/uploader.py`, `core/publish.py`, `core/release_gate.py`) | UNIT TESTED with a fake uploader; no fresh YouTube read-back on this baseline |
+| Channel Studio | Channel identity, analytics shapes (`core/channel_studio.py`) | UNIT TESTED; credentialed analytics NOT VERIFIED |
+| Backups | Studio backup, integrity check and isolated restore drill (`core/studio_backup.py`) | UNIT TESTED |
+| Shorts | Daily news and general Shorts pipelines, dedupe, schedules | CI VERIFIED builds; scheduled run 47024098304 failed on the private voice |
+
+## 5. Verified functionality
+
+* `validate` on `main` (`62bbdd2`): `unit-tests`, `news-collect-minimal-env` and
+  `ffmpeg-smoke` all pass (run 47120316902).
+* Locally, on the baseline: 1,547 tests collected; the suite passes except for the two
+  manifest tests that this branch's own edits are expected to invalidate.
+* FFmpeg-dependent tests execute with a real encoder in the `ffmpeg-smoke` job; they are
+  not skipped there.
+* The private-release code path is exercised end to end with a fake uploader and real
+  FFmpeg (`tests/test_review_release_e2e.py`).
+
+## 6. Critical bugs
+
+### 6.1 Documentary claim mapping (P0, reproduced)
+
+* **Symptom.** `Claims are not mapped to narration via claim_refs: C6.`
+* **Data flow.** `generate_longform_script` → language gate → storyboard gate →
+  research-quality gate → `validate_documentary_script` (Stage 2) → runtime gate.
+  The Stage 2 gate raised on the *first* problem with a one-line message.
+* **Root cause.** A model draft may contain a claim that no section references. The only
+  response was a full-script rewrite (up to three attempts), which is expensive, loses
+  good material and often reproduces the same orphan. There was no data model that
+  distinguished a mapping error from a claim the narration never states, no stable
+  section identity, and no validation output that named the segments to fix.
+* **Why #357 does not fix it.** Its repair runs only when `validate_longform_research_quality`
+  fails. In the failing run the dossier passed that gate and failed later at Stage 2.
+* **Fix on this branch.** `core/claim_integrity.py` and `core/claim_repair.py` (commit
+  `f0ff8ae`), wired into `core/script_engine.py` and `core/documentary_editorial_engine.py`.
+  Validation is stricter than before, not weaker: sources must have valid URLs, every
+  spoken number must be recorded in a referenced claim, and an unmapped claim is an error
+  unless it is explicitly declared unspoken with a reason (capped at 20% of the ledger and
+  always reported for human review).
+
+### 6.2 Failing `unit-tests` job on PR #352 (P0, reproduced)
+
+* **Failing tests.** `test_protected_workflow_manifest`:
+  `test_manifest_matches_a_fresh_read_of_the_checkout` and
+  `test_protected_workflow_file_set_and_hashes_are_unchanged`.
+* **Root cause.** Commit `a77715e` changed the protected file
+  `.github/documentary-production-request.json` without regenerating
+  `docs/audit/protected-workflow-manifest.json`. The manifest test is doing its job.
+* **Process gap.** Nothing forces a protected-file change and the manifest to move
+  together, so a production trial can leave the branch red.
+
+### 6.3 Chatterbox reference fingerprint cache (P1, reproduced)
+
+`core/voice.py` memoised the reference-audio digest on
+`(st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns)`. Two in-place writes of the same
+size inside one filesystem timestamp tick leave that tuple unchanged, so the previous
+speaker's fingerprint was reused. The test
+`test_reference_identity_is_part_of_phrase_cache_signature` fails on filesystems with
+coarse timestamps and passes elsewhere: a flaky test and a real voice-consistency bug.
+Fixed on this branch by hashing the content on every call.
+
+### 6.4 Documentary production has no completed MP4 (P0)
+
+Both trial runs failed during research, before any render. No documentary MP4 exists on
+the current implementation, so nothing downstream of the render (QA, approval, private
+upload, read-back) has been exercised for the long-form path on this baseline.
+
+### 6.5 Private YouTube upload is not verified on this baseline (P0)
+
+Uploads are private by default and read-back is implemented, but the only recorded
+read-backs are from older runs and were not inspected here. A fresh private upload and
+remote privacy read-back are required before any upload claim.
+
+## 7. Security review (preliminary)
+
+Positive findings from a static pass over `core/`, `scripts/`, `src/`, `pages/`, `backend/`:
+
+* no `shell=True`, `eval`, `exec`, `pickle.load` or `yaml.load` in production code;
+* every `subprocess` call site is covered by a static timeout test
+  (`tests/test_runtime_limits.py`), and every HTTP request by a timeout test;
+* no hardcoded key, token or secret pattern; secrets come from the environment;
+* the local API requires a ≥32-character bearer token compared with
+  `secrets.compare_digest`, validates input with strict pydantic models and restricts
+  hosts with `TrustedHostMiddleware`;
+* uploads are private by default; public release is gated on an explicit approval.
+
+Risks and gaps to address:
+
+1. **No rate limiting** on the local API or the Streamlit dashboard.
+2. **The dashboard has no authentication.** It is safe only as a localhost application;
+   a hosted deployment would expose project data and actions.
+3. **OAuth refresh tokens live in environment variables / GitHub secrets.** There is no
+   encrypted token store, rotation or per-channel scoping.
+4. **Actions are pinned by tag, not by commit SHA** (supply chain).
+5. **The protected manifest is regenerated by hand.** A stale manifest is a review-process
+   failure, not a code failure, and nothing prevents it.
+6. **Path handling** for artifacts and downloads must be reviewed for traversal and SSRF;
+   the static pass did not find a user-controlled path that reaches the filesystem without
+   validation, but this needs a dedicated test, not a grep.
+7. **No dependency scanning** in CI.
+
+## 8. Test failures, flakiness and coverage gaps
+
+* PR #352: two manifest tests fail (§6.2). Reproduced locally.
+* Chatterbox fingerprint test: environment-dependent (§6.3).
+* 18 tests skip when optional tools are absent. The `ffmpeg-smoke` job installs FFmpeg so
+  the render tests run there; the `unit-tests` job also installs FFmpeg.
+* No test covers a *successful* `generate_longform_script` run with claim repair before
+  this branch; no test covers claim references through reordering, regeneration or
+  versioning before this branch.
+* CI has no lint, static-analysis, type-check, security or workflow-lint job.
+
+## 9. Technical debt
+
+* `core/pipeline.py` (1,941 lines) and `core/script_engine.py` (~1,800 lines) are large;
+  `generate_longform_script` mixes generation, repair and validation.
+* 38 workflows, several of them near-duplicates for the three pipelines.
+* Model IDs and provider lists are configured per workflow.
+* The documentation set is large (43 files) but has no installation, configuration,
+  provider, runbook, security, backup, CI-policy, acceptance or release documents.
+* No container or compose definition; deployment is local-only by design.
+
+## 10. Missing production capabilities
+
+* Long-form documentary: no completed, validated MP4; no production report.
+* Shorts: reproducible generation exists; a fresh private-reference run is blocked on
+  runner access to the private voice repository (#353).
+* Checkpoint resume verification (#355) and the project Thumbnail Studio (#354) are
+  unmerged.
+* Analytics has no credentialed run; date and channel filters exist only in part.
+* Backup and restore drill exists in tests; no disaster-recovery document.
+* No Docker/Compose, health checks or structured deployment story.
+* Eleven of the thirteen required documents do not exist.
+
+## 11. Prioritized plan
+
+**P0 — unblock production**
+
+1. Claim-integrity model, evidence-based repair and tests (done on this branch, commit
+   `f0ff8ae`).
+2. Fix the failing `unit-tests` root causes: regenerate the protected manifest with every
+   protected-file change; remove the stat-keyed reference digest cache (done).
+3. Re-run the documentary production trial on this branch and validate the MP4.
+4. Verify the private upload path with a remote privacy read-back.
+5. Confirm that missing narration or invalid output stops the stage (fail-closed tests
+   exist; re-verify after the claim change).
+
+**P1 — reliability**
+
+6. Merge or supersede #353–#356; add resume output verification and the Thumbnail Studio.
+7. Voice: deterministic provider tests, silence/corrupt-audio detection evidence,
+   Japanese pronunciation entries.
+8. CI: lint, static analysis, security and workflow validation; a CI policy document.
+
+**P2 — product completeness**
+
+9. Research quality report per production; contradiction and freshness checks.
+10. Dashboard states and real metrics; analytics with freshness indicators.
+11. Channel Studio upload history and audit trail.
+
+**P3 — commercial readiness**
+
+12. Security audit with automated boundary tests; dependency scanning; action pinning.
+13. Backup and disaster-recovery drill and document.
+14. Docker/Compose for optional hosted deployment, with the local path kept primary.
+15. Acceptance report and release certification with evidence for every claim.
