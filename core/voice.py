@@ -151,7 +151,7 @@ def _apply_pronunciation_map(text, mapping=None):
     if not isinstance(mapping, dict):
         return str(text or "")
     result = str(text or "")
-    for source, spoken in mapping.items():
+    for source, spoken in sorted(mapping.items(), key=lambda entry: -len(str(entry[0]).strip())):
         source, spoken = str(source).strip(), str(spoken)
         if source:
             pattern = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(source) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
@@ -419,6 +419,31 @@ def chatterbox_reference_fingerprint():
     return _reference_digest(path, (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
 
 
+# Spell common loanwords and initialisms for Chatterbox's Hindi token.
+# Keep the original script for subtitle alignment and the English token for English phrases.
+CHATTERBOX_PRONUNCIATION_VERSION = "1"
+_HINDI_LOANWORDS = {
+    "quantum": "क्वांटम", "physics": "फ़िज़िक्स", "technology": "टेक्नोलॉजी",
+    "sensor": "सेंसर", "sensors": "सेंसर्स", "satellite": "सैटेलाइट",
+    "satellites": "सैटेलाइट्स", "mission": "मिशन", "launch": "लॉन्च",
+    "data": "डेटा", "energy": "एनर्जी", "electron": "इलेक्ट्रॉन",
+    "electrons": "इलेक्ट्रॉन्स", "frequency": "फ़्रीक्वेंसी", "laser": "लेज़र",
+    "research": "रिसर्च", "government": "गवर्नमेंट", "inflation": "इन्फ़्लेशन",
+    "ISRO": "इसरो", "NASA": "नासा", "AI": "ए आई", "API": "ए पी आई",
+    "GPU": "जी पी यू", "CPU": "सी पी यू", "GDP": "जी डी पी", "RBI": "आर बी आई",
+}
+_HINDI_LOANWORD_PATTERN = re.compile(r"\b[A-Za-z]+\b")
+
+
+def _chatterbox_spoken_text(text, language_id):
+    if language_id != "hi":
+        return text
+    return _HINDI_LOANWORD_PATTERN.sub(
+        lambda match: _HINDI_LOANWORDS.get(match[0], _HINDI_LOANWORDS.get(match[0].lower(), match[0])),
+        text,
+    )
+
+
 def _synth_chatterbox(text, language, path):
     import torchaudio
     model = _get_chatterbox()
@@ -431,20 +456,21 @@ def _synth_chatterbox(text, language, path):
     if reference is not None:
         generation_options["audio_prompt_path"] = str(reference)
         print(f"Chatterbox voice conditioning enabled (private reference; language={language_id}).", flush=True)
-    audio = model.generate(text, **generation_options)
+    audio = model.generate(_chatterbox_spoken_text(text, language_id), **generation_options)
     torchaudio.save(str(path), audio.detach().cpu(), model.sr)
     return language_id
 
 
 def _chatterbox_phrase_signature(sentence, language):
     """Stable cache key for one completed Chatterbox phrase and speaker reference."""
+    language_id = _chatterbox_language_id(sentence, language)
     payload = {
-        "schema": 3,
+        "schema": 4,
         "model": os.getenv("CHATTERBOX_CACHE_MODEL_TAG", "multilingual-v3"),
         "reference_voice": chatterbox_reference_fingerprint(),
         "cfg_weight": os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"),
-        "language": _chatterbox_language_id(sentence, language),
-        "text": str(sentence),
+        "language": language_id,
+        "text": _chatterbox_spoken_text(str(sentence), language_id),
     }
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -783,7 +809,8 @@ def _playback_speed(engine):
 def synthesise(text, build_dir, language="hindi", gender="male"):
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
-    sentences = _speech_chunks(_apply_pronunciation_map(text), language=language)
+    original_chunks = _speech_chunks(text, language=language)
+    sentences = [_apply_pronunciation_map(chunk) for chunk in original_chunks]
     if not sentences:
         raise ValueError("No narration text was provided.")
     # Pause after the phrase that was just spoken (not the next phrase).
@@ -884,7 +911,7 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
     out = build_dir / "voice.wav"
     _join(wavs, pauses, out, speed=playback_speed)
     timings, current = [], 0.0
-    for duration, pause, sentence in zip(durations, pauses, sentences):
+    for duration, pause, sentence in zip(durations, pauses, original_chunks):
         timings.append((current, current + duration, sentence))
         current += duration + pause
     # Chatterbox multilingual currently uses its checkpoint's default speaker in
@@ -912,6 +939,7 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
         "providers_available": provider_status(),
         "language": language,
         "chatterbox_phrase_languages": list(_LAST_CHATTERBOX_LANGUAGES),
+        "chatterbox_pronunciation_version": CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
         "hinglish_language_policy": (
             "Hindi-script phrases use the Hindi multilingual token; English-only phrases use English. "
             "Keep Hindi words in Devanagari and English terms in Latin script."

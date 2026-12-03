@@ -299,6 +299,7 @@ jobs:
           FOOTAGE_MAX_DOWNLOAD_ATTEMPTS: "8"
           FOOTAGE_CANDIDATE_VISION_MAX_PER_SCENE: "4"
           TTS_ENGINE: "chatterbox"
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
           TTS_REQUIRE_ENGINE: "chatterbox"
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "4"

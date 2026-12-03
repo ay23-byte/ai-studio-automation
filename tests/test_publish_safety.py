@@ -424,5 +424,22 @@ class PublishJobTests(_Sandbox):
         self.assertEqual(publish.latest_unuploaded("long")["format"], "longform")
 
 
+
+
+class SourceLinkMetadataTests(unittest.TestCase):
+    def test_long_description_retains_whole_unique_source_links(self):
+        from core.publish import _description_with_sources
+
+        source = "https://example.com/research/satellite"
+        description = _description_with_sources(
+            ["https://example.com/channel", "Opening sentence. " * 400],
+            [{"title": "Satellite study", "url": source}, {"url": source}],
+        )
+        self.assertLessEqual(len(description), 4650)
+        self.assertIn("https://example.com/channel", description)
+        self.assertEqual(description.count(source), 1)
+        self.assertTrue(description.endswith(source))
+
+
 if __name__ == "__main__":
     unittest.main()

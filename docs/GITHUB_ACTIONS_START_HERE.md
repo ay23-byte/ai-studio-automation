@@ -37,3 +37,10 @@ Enter the build run id, the MP4 SHA-256 from the dashboard and the copied decisi
 ## Other workflows
 
 Workflows prefixed with **⚙ Internal** are specialist steps, diagnostics, provider checks, experimental renderers, or parts of multi-step handoffs. Do not run them as the normal video-build entry point unless a specific handoff explicitly instructs you to. They do not replace the main video-build workflow. `manual-youtube-private-upload.yml` is retired and uploads nothing.
+
+
+## Narration pronunciation
+
+The three production workflows read the repository variable `TTS_PRONUNCIATION_MAP`. Set it to a JSON object with exact words or phrases as keys and how you want them spoken as values. For example, `{"Chandrayaan-3":"चंद्रयान तीन","NISAR":"निसार"}`. Use the same setting in your local environment if you render locally. Overrides affect speech. The script and caption text keep their original spellings.
+
+Chatterbox applies a small built-in list of common technical terms when it uses its Hindi language token. English-only Hinglish passages keep the English language token. Listen to your review render for unfamiliar names, acronyms and pacing before release.
