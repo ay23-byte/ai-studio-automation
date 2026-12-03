@@ -60,3 +60,10 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - Render a 720p portrait or landscape draft using FFmpeg. Probe the video and any requested audio stream before publishing the preview file to the workspace.
 - Reuse unchanged visual segments when captions or narration change. Reject media that no longer matches its registered checksum.
 - Verify the preview and stateful edit flow with browser and FFmpeg tests. This preview does not confer a production approval.
+
+## M7 local preview worker slice
+
+- Timeline requests persist across dashboard and worker processes. Duplicate active requests reuse the same job. Workers claim at most one active preview per project.
+- Persist queued, running, completed, failed and cancelled states and stage history. Reclaim a stopped worker's job after lease expiry, with a bounded attempt count.
+- Honour queued cancellation immediately and running cancellation at the next render checkpoint. Superseded claims cannot finalize a preview.
+- Run the standalone worker against a saved timeline and inspect the actual MP4. Production builds, provider requests and publishing retain their existing paths.

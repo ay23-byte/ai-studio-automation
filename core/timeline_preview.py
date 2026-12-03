@@ -68,18 +68,22 @@ def _visual(cache: Path, directory: Path, media: tuple[dict, Path], clip: dict,
     return destination, False
 
 
-def _render(project_id: int, master: dict, output: Path) -> dict:
+def _render(project_id: int, master: dict, output: Path, checkpoint, publish) -> dict:
     sizes = (1280, 720) if master["format"] == "longform" else (720, 1280)
     source_ids = {clip["asset_id"] for clip in master["visuals"]}
     audio = master["audio"]
     if audio:
         source_ids.add(audio["asset_id"])
+    checkpoint("Checking source assets")
     sources = {asset_id: _read_asset(project_id, asset_id) for asset_id in source_ids}
     cache = output.parent / "segments"
     cache.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         directory = Path(work)
-        segments = [_visual(cache, directory, sources[clip["asset_id"]], clip, *sizes) for clip in master["visuals"]]
+        segments = []
+        for index, clip in enumerate(master["visuals"], 1):
+            checkpoint(f'Preparing visual {index} of {len(master["visuals"])}')
+            segments.append(_visual(cache, directory, sources[clip["asset_id"]], clip, *sizes))
 
         # The concat list points to fixed hexadecimal names under this project. Paths from user input never enter it.
         concat = directory / "concat.txt"
@@ -106,23 +110,29 @@ def _render(project_id: int, master: dict, output: Path) -> dict:
         else:
             cmd += ["-c:v", "copy"]
         duration = master["total_frames"] / _FPS
+        checkpoint("Encoding the preview")
         ffmpeg_utils.run(cmd + ["-t", f"{duration:.6f}", "-movflags", "+faststart", draft], timeout=180)
+        checkpoint("Checking the exported preview")
         probe = ffmpeg_utils.probe_streams(draft)
         if (not probe["has_video"] or bool(audio) != probe["has_audio"]
                 or (probe["width"], probe["height"]) != sizes
                 or abs(probe["duration_seconds"] - duration) > 0.08):
             raise RuntimeError("The exported file does not match the timeline.")
-        os.replace(draft, output)
+        publish(draft, output)
         return {"path": output, "segments_reused": sum(reused for _, reused in segments), "duration_seconds": duration}
 
 
-def render_preview(project_id: int, version_id: int) -> dict:
+def _no_checkpoint(_message: str) -> None:
+    pass
+
+
+def render_preview(project_id: int, version_id: int, *, checkpoint=_no_checkpoint, publish=os.replace) -> dict:
     master = timeline.get_version(project_id, version_id)["timeline"]
     ffmpeg_utils.require_tools()
     directory = _project_dir(project_id)
     directory.mkdir(parents=True, exist_ok=True)
     try:
         with FileLock(str(directory / ".render.lock"), timeout=0):
-            return _render(project_id, master, directory / f"draft-{version_id}.mp4")
+            return _render(project_id, master, directory / f"draft-{version_id}.mp4", checkpoint, publish)
     except Timeout:
         raise ValueError("This project is already rendering a preview.") from None

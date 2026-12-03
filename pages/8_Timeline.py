@@ -1,12 +1,11 @@
 """Arrange project assets and export a local edit preview."""
 
 import json
-import subprocess
 
 import pandas as pd
 import streamlit as st
 
-from core import asset_studio, projects, timeline, timeline_preview
+from core import asset_studio, preview_queue, projects, timeline, timeline_preview
 
 st.set_page_config(page_title="Timeline · AI Studio", layout="wide")
 st.title("Timeline")
@@ -124,16 +123,27 @@ with st.form(f"timeline_edit_{project_id}_{selected}"):
 if selected is not None:
     st.subheader("Export preview")
     st.caption("Exports use the saved timeline version. Review the media and rights before using a draft externally.")
-    if st.button("Render preview", key=f"render_preview_{selected}"):
-        try:
-            with st.spinner("Rendering edit preview with FFmpeg…"):
-                result = timeline_preview.render_preview(project_id, selected)
-        except ValueError as exc:
-            st.error(str(exc))
-        except (RuntimeError, subprocess.SubprocessError, OSError):
-            st.error("FFmpeg could not render this timeline. Check media compatibility and the FFmpeg installation.")
+    job = preview_queue.latest(project_id, selected)
+    active = job is not None and job["status"] in {"queued", "running"}
+    actions = st.columns(3)
+    if actions[0].button("Queue preview", key=f"queue_preview_{selected}", disabled=active):
+        preview_queue.enqueue(project_id, selected)
+        st.rerun()
+    actions[1].button("Refresh status", key=f"refresh_preview_{selected}")
+    if active and actions[2].button("Cancel preview", key=f"cancel_preview_{selected}",
+                                   disabled=bool(job["cancel_requested"])):
+        preview_queue.cancel(project_id, job["id"])
+        st.rerun()
+    if job:
+        st.write(f'Job #{job["id"]} · {job["status"].title()} · Attempts {job["attempts"]}')
+        if active and job["cancel_requested"]:
+            st.info("Cancellation requested. The worker will stop at the next render checkpoint.")
         else:
-            st.success(f'Preview rendered. Reused {result["segments_reused"]} visual segments.')
+            st.text(job["message"])
+        with st.expander("Preview activity"):
+            st.dataframe(job["events"], hide_index=True)
+    if not job or job["status"] == "queued":
+        st.caption("Use python -m scripts.preview_worker to process queued previews.")
     preview = timeline_preview.get_preview(project_id, selected)
     if preview:
         st.video(str(preview))
