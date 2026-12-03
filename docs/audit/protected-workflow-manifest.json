@@ -170,7 +170,7 @@
     ".github/workflows/release_shorts_private.yml": "7e926ded85642534d58fc9fd7fe0542885629a4e871c5a9c010750d9c2d64eef",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
     ".github/workflows/v2-animation-integration.yml": "1d3c46e06f1c029046b731425727f197988b414e99e265b6555366d61d80166c",
-    ".github/workflows/validate.yml": "1701b490e0a8444e3a83e094b033ffb5802da7f9581f2df6bb5438a084f4849f",
+    ".github/workflows/validate.yml": "728cbac1ac0335d87d8db37bb5febe04b8db5efe6ba484ec3debe912faae6968",
     ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505",
     ".github/documentary-production-request.json": "a7152b7dbf2146151c8f8c46311d5821871532ba4c1b333a9ed0fddb357048cf",
     ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
@@ -2282,7 +2282,7 @@
       "upload_lines": []
     },
     "validate.yml": {
-      "sha256": "1701b490e0a8444e3a83e094b033ffb5802da7f9581f2df6bb5438a084f4849f",
+      "sha256": "728cbac1ac0335d87d8db37bb5febe04b8db5efe6ba484ec3debe912faae6968",
       "display_name": "validate",
       "on_sha256": "821160c60cf0ec596f01b036e5543df8ab330c6e857c89c93cea228821c8ea01",
       "triggers": [
