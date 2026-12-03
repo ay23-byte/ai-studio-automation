@@ -881,6 +881,8 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
             wavs = _synth_all_edge(sentences, language, gender, build_dir)
             engine = "edge"
         except Exception as edge_exc:
+            if require_requested_engine:
+                raise VoiceProviderUnavailable("The required Edge narration engine failed.") from edge_exc
             if str(edge_exc).startswith("All Edge TTS voices failed"):
                 fallback_reason = f"{edge_exc}; using offline espeak-ng."
             else:

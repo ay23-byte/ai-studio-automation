@@ -44,3 +44,11 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - Download script JSON, narration text, Markdown and the evidence dossier.
 - Record source and claim decisions for the open version. A claim requires linked reviewed sources and an evidence note before it can be marked verified. Reviews do not carry across revisions.
 - Scope versions, edits and decisions to their project. The Script Studio does not run production builds or grant upload approval.
+
+## M5 local Asset Studio slice
+
+- The workspace offers explicit still, footage and voice providers and reports missing local dependencies. Network availability is established separately by a real provider request.
+- Successful media is validated, hashed and stored with the actual recorded provider, available source terms and optional storyboard linkage. Draft media remains subject to production rights and editorial review.
+- Invalid or missing media produces a failed attempt without a completed preview. Provider output paths and raw exception details do not appear in the UI.
+- An audition uses the requested neural engine without adopting a robotic fallback. A valid WAV shows a waveform and a downloadable preview.
+- OpenVINO uses a local model. The Studio does not start a paid AI-video API or substitute synthetic media for a request for archival footage.

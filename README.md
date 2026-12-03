@@ -509,3 +509,7 @@ See [Universal Free Documentary Media Stack](docs/UNIVERSAL_FREE_DOCUMENTARY_MED
 From **Projects**, open a General Shorts or Documentary project and enter creative direction under **AI workspace**. **Plan script draft** saves the request and the current project brief. Review the topic and runtime, approve the plan, then select **Generate script draft**. This uses the existing configured script providers and editorial rules. A completed draft can be viewed and downloaded from its plan. Cancel a pending plan before generation or create a fresh plan after changing the brief.
 
 Open **Script Studio** to import a completed plan, create script versions, edit or reorder storyboard entries, and review source-to-claim links. The page exports JSON, text, Markdown and a revision-specific evidence dossier. Evidence notes recorded here belong to the draft. Release review still runs on the built artifact.
+
+### Asset Studio
+
+Open **Asset Studio** to request an image, find stock or archival footage, or audition a short narration. Select a saved Script Studio revision and storyboard entry to prefill the request and record its origin. The studio keeps the provider, asset hash and available attribution together with a playable preview. OpenVINO video is optional and uses a local exported model. Voice auditions use the selected neural engine and the configured pronunciation map.
