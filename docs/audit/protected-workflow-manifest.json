@@ -156,7 +156,7 @@
     ".github/workflows/live-documentary-production-validation.yml": "d406844413a466028d8801fc3edc0f0fdacb0cbb2c960a92a57df2ec3d63d616",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
     ".github/workflows/make_longform.yml": "c959b340c416247ec6182ba2ae50e887b94ff68dd81ad5aff350eb696bd6eeba",
-    ".github/workflows/make_shorts.yml": "b5fb102763019b423b071ff0e4d84ac6b043f32c5e4b0ec7b8e79ad1227dbd8e",
+    ".github/workflows/make_shorts.yml": "27b8f7d11fe29ecb30944ac199cad9c4f6f0c94a334b3711357cb93faec1e20d",
     ".github/workflows/manual-live-documentary-e2e.yml": "df1a06e4e83686e95711c88c72cad61ecbbf6964dc6d510f00a8196b1a1d7f0a",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
     ".github/workflows/news-script-draft.yml": "a270fcc86e2772c56bfd7167ca325918206dee7cf491749c92b304ebcef626b2",
@@ -1463,7 +1463,7 @@
       "upload_lines": []
     },
     "make_shorts.yml": {
-      "sha256": "b5fb102763019b423b071ff0e4d84ac6b043f32c5e4b0ec7b8e79ad1227dbd8e",
+      "sha256": "27b8f7d11fe29ecb30944ac199cad9c4f6f0c94a334b3711357cb93faec1e20d",
       "display_name": "1. Daily general Shorts — build and package",
       "on_sha256": "265e1251a96fa902219cb7717d14b22b81af5181a01c16a62f353df00ec1b606",
       "triggers": [
