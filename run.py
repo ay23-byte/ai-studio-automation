@@ -180,19 +180,21 @@ def cmd_resume(args):
     row = get_video(args.id)
     if not row:
         raise SystemExit(f"Job #{args.id} not found")
+    if row.get("youtube_id") or row.get("status") not in {"script_ready", "building", "failed"}:
+        raise SystemExit(f"Job #{args.id} is no longer an unfinished build. Start a new job to render another version.")
     script = json.loads(row.get("script_json") or "{}")
     fmt = normalize_format(row.get("format"))
+    if fmt not in {"shorts", "news_short", "longform"}:
+        raise SystemExit(f"Job #{args.id} has format '{fmt}', which this command cannot resume.")
     language = row.get("language") or "english"
     gender = args.voice_gender or script.get("voice_gender") or "male"
     update_video(args.id, attempts=int(row.get("attempts") or 0) + 1)
     print(f"Resuming job #{args.id} ({fmt}): {row.get('title')}")
     if fmt in {"shorts", "news_short"}:
         out = build_shorts(script, args.id, language=language, voice_gender=gender)
-    elif fmt == "longform":
+    else:
         out = build_longform(script, args.id, language=language, voice_gender=gender,
                              subtitle_language=script.get("subtitle_language"))
-    else:
-        raise SystemExit(f"Job #{args.id} has format '{fmt}', which this command cannot resume.")
     from core.recovery import finalise
     finalise(get_video(args.id))
     print(f"Done: {out}")

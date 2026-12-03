@@ -7,7 +7,7 @@ the script, narration and every earlier download again on the next attempt.
 
 ``Checkpoint`` persists each completed stage in ``build/job_<id>/checkpoint.json``
 (and mirrors it to the ``job_stages`` table). Re-running the same job id skips
-stages whose inputs are unchanged *and* whose output files still exist.
+stages whose inputs are unchanged and whose recorded output files are intact.
 """
 from __future__ import annotations
 
@@ -89,20 +89,32 @@ class Checkpoint:
     def get(self, stage: str) -> dict | None:
         return self.data["stages"].get(stage)
 
+    def _output_digest(self, name) -> str | None:
+        path = self.build_dir / Path(name)
+        try:
+            if not path.is_file() or path.stat().st_size == 0:
+                return None
+            with path.open("rb") as handle:
+                return hashlib.file_digest(handle, "sha256").hexdigest()
+        except OSError:
+            return None
+
     def is_done(self, stage: str, input_hash: str | None = None, files=()) -> bool:
         record = self.get(stage)
         if not record or record.get("status") != "done":
             return False
         if input_hash is not None and record.get("input_hash") != input_hash:
             return False
-        for name in list(files or ()) + list(record.get("files") or ()):
-            path = Path(name)
-            if not path.is_absolute():
-                path = self.build_dir / path
+        digests = record.get("output_sha256") or {}
+        recorded_files = record.get("files") or ()
+        for name in {str(file) for file in (*(files or ()), *recorded_files)}:
+            path = self.build_dir / Path(name)
             try:
                 if not path.is_file() or path.stat().st_size == 0:
                     return False
             except OSError:
+                return False
+            if name in digests and (not digests[name] or self._output_digest(name) != digests[name]):
                 return False
         return True
 
@@ -133,28 +145,34 @@ class Checkpoint:
             record["result"] = previous["result"]
         if error:
             record["error"] = str(error)[:1000]
+        if status == "done" and record["files"]:
+            record["output_sha256"] = {name: self._output_digest(name) for name in record["files"]}
         self.data["stages"][stage] = record
         self._save()
         self._mirror(stage, record)
         return record
 
     def run(self, stage: str, fn: Callable[[], Any], *, input_hash: str | None = None,
-            files=(), to_result: Callable[[Any], Any] | None = None,
+            files=(), output_files: Callable[[Any], list] | None = None, to_result: Callable[[Any], Any] | None = None,
             from_result: Callable[[Any], Any] | None = None) -> Any:
         """Run ``fn`` unless an identical, intact checkpoint already exists.
 
         ``to_result`` converts the return value into a JSON-safe record;
         ``from_result`` rebuilds the return value from that record on resume.
+        ``output_files`` identifies paths chosen by the stage itself.
         """
-        if resume_enabled() and self.is_done(stage, input_hash, files):
-            record = self.get(stage)
+        files = list(files or ())
+        record = self.get(stage) or {}
+        stored = record.get("result")
+        legacy_files = output_files(stored) if output_files is not None and stored and not record.get("files") else ()
+        if resume_enabled() and self.is_done(stage, input_hash, [*files, *legacy_files]):
             print(f"[checkpoint] job {self.job_id}: reusing completed stage '{stage}'.")
-            stored = record.get("result")
             return from_result(stored) if from_result else stored
         started_at, started = _now(), time.monotonic()
         self.mark(stage, "running", input_hash=input_hash, started_at=started_at)
         try:
             value = fn()
+            produced = output_files(value) if output_files is not None else ()
         except BaseException as exc:
             self.mark(stage, "failed", input_hash=input_hash, error=f"{type(exc).__name__}: {exc}",
                       started_at=started_at, duration_seconds=round(time.monotonic() - started, 3))
@@ -164,7 +182,7 @@ class Checkpoint:
             json.dumps(stored, default=str)
         except (TypeError, ValueError):
             stored = None
-        self.mark(stage, "done", input_hash=input_hash, result=stored, files=files,
+        self.mark(stage, "done", input_hash=input_hash, result=stored, files=[*files, *produced],
                   started_at=started_at, duration_seconds=round(time.monotonic() - started, 3))
         return value
 

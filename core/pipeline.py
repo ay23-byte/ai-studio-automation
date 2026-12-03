@@ -838,7 +838,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                 checkpoint.mark(f"visual_{i}", "stale", input_hash="retry-card")
             item = checkpoint.run(
                 f"visual_{i}", acquire, input_hash=signature,
-                files=[Path(stored["path"]).name] if stored.get("path") else (),
+                output_files=lambda result: [Path(result["path"]).resolve()] if result.get("path") else [],
             )
             media.append({"type": item["type"], "path": Path(item["path"]), "provider": item.get("provider")})
 
@@ -1550,11 +1550,10 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             visual_stage = f"visual_{i}_{j}"
             previous = (checkpoint.get(visual_stage) or {})
             previous_result = previous.get("result") or {}
-            if (previous.get("status") == "done" and previous.get("input_hash") == prompt_signature
-                    and previous_result.get("path") and not previous_result.get("fallback_card")
-                    and Path(previous_result["path"]).is_file()
-                    and Path(previous_result["path"]).stat().st_size > 1000
-                    and os.getenv("AI_STUDIO_RESUME", "1").strip().lower() not in {"0", "false", "no"}):
+            if (previous_result.get("path") and not previous_result.get("fallback_card")
+                    and os.getenv("AI_STUDIO_RESUME", "1").strip().lower() not in {"0", "false", "no"}
+                    and checkpoint.is_done(visual_stage, prompt_signature, [Path(previous_result["path"]).resolve()])
+                    and Path(previous_result["path"]).stat().st_size > 1000):
                 shot["_media"] = {"type": previous_result.get("type", "image"),
                                   "path": previous_result["path"]}
                 fallback_state["reused"] += 1
@@ -1641,7 +1640,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             checkpoint.mark(visual_stage, "done", input_hash=prompt_signature, result={
                 "type": shot["_media"]["type"], "path": str(shot["_media"]["path"]),
                 "fallback_card": str(shot["_media"]["path"]) in fallback_state["cards"],
-            })
+            }, files=[Path(shot["_media"]["path"]).resolve()])
             # A beat longer than the shot limit gets further, different pictures for the same
             # narration. Explainer cards and context graphics are not multiplied.
             is_substitute = (str(shot["_media"]["path"]) in fallback_state["cards"]
