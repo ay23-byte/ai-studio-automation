@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-03T01:43:52+00:00",
+  "updated_at": "2026-12-03T16:28:50+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -789,6 +789,19 @@
         "5b45bac2b349cd743816"
       ],
       "job_id": 7
+    },
+    {
+      "kind": "news_short",
+      "key": "1eee71fc33f1c4ac17f7ea25",
+      "created_at": "2026-12-03T16:28:50+00:00",
+      "title": "Star Explosion Reveals Link Between Two Supernova Types",
+      "status": "built",
+      "updated_at": "2026-12-03T16:28:50+00:00",
+      "topic": "Star explosion revealing link between two types of supernovae provide fresh insights on their classification",
+      "source_refs": [
+        "4b3125b8da90e4f3cbce"
+      ],
+      "job_id": 1
     }
   ]
 }
