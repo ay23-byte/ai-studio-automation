@@ -167,6 +167,40 @@ class CheckpointTests(unittest.TestCase):
             checkpoint.run("voice", produce, input_hash="a", files=[artifact])
             self.assertEqual(len(calls), 2)
 
+    def test_reloads_nested_stage_output_and_rebuilds_changed_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            artifact = root / "animation" / "scene.mp4"
+            artifact.parent.mkdir()
+            calls = []
+
+            def create():
+                calls.append(artifact)
+                artifact.write_bytes(b"original")
+                return {"path": str(artifact)}
+
+            def resume():
+                checkpoint = jobs.Checkpoint(902, root, mirror_to_db=False)
+                return checkpoint.run("visual", create, input_hash="scene-1",
+                                      output_files=lambda result: [result["path"]])
+
+            resume()
+            resume()
+            self.assertEqual(len(calls), 1)
+            artifact.write_bytes(b"modified")  # Same length as the saved output.
+            resume()
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(artifact.read_bytes(), b"original")
+
+    def test_legacy_checkpoint_with_dynamic_output_never_reuses_a_missing_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkpoint = jobs.Checkpoint(902, root, mirror_to_db=False)
+            checkpoint.mark("visual", "done", input_hash="scene-1", result={"path": "missing.mp4"})
+            result = checkpoint.run("visual", lambda: {"path": "rebuilt.mp4"}, input_hash="scene-1",
+                                    output_files=lambda item: [item["path"]])
+            self.assertEqual(result["path"], "rebuilt.mp4")
+
     def test_failure_is_recorded_and_retried(self):
         with tempfile.TemporaryDirectory() as tmp:
             checkpoint = jobs.Checkpoint(903, Path(tmp), mirror_to_db=False)
