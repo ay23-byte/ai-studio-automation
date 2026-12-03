@@ -1,5 +1,7 @@
 """Persistent project briefs in the existing creator dashboard."""
 
+import json
+
 import streamlit as st
 
 from core import projects
@@ -104,3 +106,74 @@ if jobs:
         st.dataframe(job["stages"], hide_index=True)
     else:
         st.info("This job has no recorded stages.")
+
+
+st.subheader("AI workspace")
+if project["format"] == "news_short":
+    st.info("Daily news drafts use the existing source and evidence review workflow.")
+else:
+    from core import workspace
+
+    with st.form(f"propose_plan_{project_id}", clear_on_submit=True):
+        request = st.text_area("What should the draft do?", max_chars=1200,
+                               placeholder="Explain the concept with an everyday example.")
+        runtime = None
+        if project["format"] == "longform":
+            runtime = st.number_input("Target runtime in minutes", min_value=10, max_value=30, value=20, step=1)
+        if st.form_submit_button("Plan script draft"):
+            try:
+                new_plan = workspace.propose(project_id, request, target_minutes=runtime)
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                st.session_state[f"active_plan_{project_id}"] = new_plan
+                st.rerun()
+
+    history = workspace.list_plans(project_id)
+    if history:
+        labels = {item["id"]: f"#{item['id']} · {item['status'].title()}" for item in history}
+        plan_id = st.selectbox("Plan history", list(labels), format_func=labels.get, key=f"active_plan_{project_id}")
+        plan = workspace.get_plan(project_id, plan_id)
+        with st.chat_message("user"):
+            st.text(plan["request"])
+        with st.chat_message("assistant"):
+            st.write("Draft a script with the existing editorial checks.")
+            st.text(f'{plan["topic"]}\nNarration language: {plan["language"].title()}')
+            if plan["target_minutes"]:
+                st.text(f'Target runtime: {plan["target_minutes"]} minutes')
+            st.caption("Generation uses configured text providers and may use their quota. The result is a saved JSON draft.")
+        stale = plan["project_revision"] != project["revision"]
+        if stale and plan["status"] in {"proposed", "approved"}:
+            st.warning("The project brief changed. Create a fresh plan before generation.")
+        if plan["status"] in {"proposed", "approved"}:
+            action, cancel_action = st.columns(2)
+            try:
+                if plan["status"] == "proposed":
+                    if action.button("Approve draft plan", key=f"approve_{plan_id}", disabled=stale):
+                        workspace.approve(project_id, plan_id)
+                        st.rerun()
+                elif action.button("Generate script draft", key=f"run_{plan_id}", disabled=stale):
+                    with st.spinner("The script service is generating and checking the draft…"):
+                        workspace.run(project_id, plan_id)
+                    st.rerun()
+                if cancel_action.button("Cancel plan", key=f"cancel_{plan_id}"):
+                    workspace.cancel(project_id, plan_id)
+                    st.rerun()
+            except (ValueError, RuntimeError) as exc:
+                st.session_state["project_warning"] = str(exc)
+                st.rerun()
+        if plan["status"] == "failed":
+            st.warning("Script generation failed. Check the provider, then create a new plan to retry.")
+        if plan["status"] == "running":
+            st.info("Generation started. Refresh to read the saved status.")
+            st.button("Refresh plan", key=f"refresh_plan_{plan_id}")
+        if plan["script"] is not None:
+            st.download_button("Download script draft", json.dumps(plan["script"], ensure_ascii=False, indent=2),
+                               file_name=f"project-{project_id}-draft-{plan_id}.json",
+                               mime="application/json", key=f"download_{plan_id}")
+            with st.expander("Preview script"):
+                st.json(plan["script"])
+        with st.expander("Plan activity"):
+            st.dataframe(plan["events"], hide_index=True)
+    else:
+        st.info("Enter a request to save your first plan.")

@@ -503,3 +503,7 @@ The certificate is an internal production checklist and artifact-integrity recor
 ## Universal free documentary production stack
 
 See [Universal Free Documentary Media Stack](docs/UNIVERSAL_FREE_DOCUMENTARY_MEDIA_STACK.md) for the provider-agnostic media strategy, free tools, licensing rules, visual QA workflow and limitations.
+
+### Project AI workspace
+
+From **Projects**, open a General Shorts or Documentary project and enter creative direction under **AI workspace**. **Plan script draft** saves the request and the current project brief. Review the topic and runtime, approve the plan, then select **Generate script draft**. This uses the existing configured script providers and editorial rules. A completed draft can be viewed and downloaded from its plan. Cancel a pending plan before generation or create a fresh plan after changing the brief.

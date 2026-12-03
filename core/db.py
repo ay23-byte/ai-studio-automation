@@ -20,7 +20,7 @@ from pathlib import Path
 from core import config as _cfg
 from core.config import DB_PATH
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 FORMAT_ALIASES = {"long": "longform", "short": "shorts", "news": "news_short"}
 
 _VIDEO_COLUMNS = {
@@ -137,7 +137,8 @@ def _needs_migration(conn) -> bool:
     tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not tables:
         return False  # brand-new file: nothing to protect
-    required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta", "studio_projects"}
+    required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta", "studio_projects",
+                "project_plans", "project_plan_events"}
     if not required.issubset(tables):
         return True
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
@@ -165,6 +166,27 @@ def init_db():
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
             updated_at TEXT NOT NULL DEFAULT (datetime('now')),
             revision INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS project_plans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES studio_projects(id),
+            project_revision INTEGER NOT NULL,
+            request TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            format TEXT NOT NULL,
+            language TEXT NOT NULL,
+            target_minutes INTEGER,
+            operation TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('proposed','approved','running','completed','failed','cancelled')),
+            result_json TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS project_plan_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id INTEGER NOT NULL REFERENCES project_plans(id),
+            status TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -211,6 +233,8 @@ def init_db():
         if "revision" not in project_columns:
             conn.execute("ALTER TABLE studio_projects ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
         for statement in (
+            "CREATE INDEX IF NOT EXISTS idx_plans_project ON project_plans(project_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_plan_events ON project_plan_events(plan_id, id)",
             "CREATE INDEX IF NOT EXISTS idx_videos_project ON videos(project_id, id)",
             "CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status)",
             "CREATE INDEX IF NOT EXISTS idx_videos_topic_key ON videos(topic_key)",

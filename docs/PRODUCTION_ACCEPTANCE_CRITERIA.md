@@ -26,3 +26,12 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - A job is visible only through its associated project. API responses omit local filesystem paths and raw checkpoint details.
 - The Projects page displays actual attached-job counts and the selected job's stored stages. Refresh rereads saved data. A missing stage history has an explicit empty state.
 - Hosted identity, live job events and a standalone frontend still require their own acceptance tests.
+
+## M3 project workspace slice
+
+- A Shorts or documentary request creates a proposed plan and makes no provider calls.
+- Approval records the exact brief revision. A subsequent brief edit blocks execution of the prior plan.
+- An action from another project cannot read, approve or run the plan. Concurrent execution attempts produce one provider invocation.
+- An approved plan can call only the registered script service. A successful result and each transition remain visible after reload. Provider failures make a failed plan without persisting the raw provider exception.
+- The operator can cancel before execution. Execution currently runs synchronously and is bound by the existing script service retries. Durable workers, a cooperative interruption mechanism and hosted project memberships remain future work.
+- Daily news uses its existing source verification and editorial workflow.
