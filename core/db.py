@@ -20,7 +20,7 @@ from pathlib import Path
 from core import config as _cfg
 from core.config import DB_PATH
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 FORMAT_ALIASES = {"long": "longform", "short": "shorts", "news": "news_short"}
 
 _VIDEO_COLUMNS = {
@@ -141,7 +141,8 @@ def _needs_migration(conn) -> bool:
     if not required.issubset(tables):
         return True
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
-    return not set(_VIDEO_COLUMNS).issubset(columns)
+    project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(studio_projects)")}
+    return "revision" not in project_columns or not set(_VIDEO_COLUMNS).issubset(columns)
 
 
 def init_db():
@@ -162,7 +163,8 @@ def init_db():
             format TEXT NOT NULL CHECK (format IN ('shorts', 'longform', 'news_short')),
             language TEXT NOT NULL CHECK (language IN ('english', 'hindi', 'hinglish')),
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
-            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            revision INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -205,6 +207,9 @@ def init_db():
         for name, definition in _VIDEO_COLUMNS.items():
             if name not in columns:
                 conn.execute(f"ALTER TABLE videos ADD COLUMN {name} {definition}")
+        project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(studio_projects)")}
+        if "revision" not in project_columns:
+            conn.execute("ALTER TABLE studio_projects ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
         for statement in (
             "CREATE INDEX IF NOT EXISTS idx_videos_project ON videos(project_id, id)",
             "CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status)",
