@@ -70,6 +70,7 @@ RESEARCH & EVIDENCE RULES:
 - Do not turn an observed outcome into an unverified technical cause. For example, a published statement about excessive descent velocity does not establish a software glitch or a landing-leg design defect unless a public source explicitly documents that cause.
 - Never claim a source supports more than its accessible text actually says; narrow the claim or mark it unverified.
 - Every material factual/numeric claim must be traceable to one or more source records. Include source title, publisher, publication date (if known), URL and claim supported. If publication date is unavailable, say so.
+- Every number spoken in a narration sentence (years, percentages, quantities, units) must appear in the text or evidence of a claim that the same section lists in claim_refs.
 - Include an exhaustive top-level claims array for every material factual/numeric assertion in the narration. Each claim needs claim_id, exact concise claim text, claim_type (fact, estimate, allegation or analysis), source_ids that refer to the sources array, and an evidence note identifying the relevant source passage/table/dataset. Every section must include a claim_refs array listing the claim_id values supporting its material factual narration; map every claim to at least one section and do not invent IDs. If no source supports it, use an empty source_ids array and state that it is unverified; never invent evidence.
 - Do not label any claim as verified. Verification is an editorial decision made only after a human opens and inspects the original source.
 - Distinguish measured fact, attributed claim, estimate, inference and allegation. Attribute allegations and include relevant response/context when available.
@@ -115,7 +116,7 @@ SOUND & EDITORIAL:
 
 OUTPUT:
 Return ONLY valid JSON with this structure:
-{{"title":"Accurate compelling title","description":"Natural SEO description","tags":["..."],"hook":"Cold-open line","category":"{category}","format":"longform","estimated_minutes":{duration_max},"editorial_style":"first_person_investigative","fact_check_notes":["..."],"sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","published_at":"date or unknown","url":"https://...","supports":["specific claim"]}}],"claims":[{{"claim_id":"C1","text":"One concise checkable factual claim","claim_type":"fact|estimate|allegation|analysis","source_ids":["S1"],"evidence":"Relevant source passage, table, dataset or section; paraphrase only"}}],"sections":[{{"title":"Chapter title","section_type":"cold_open|context|case_study|mechanism|expert_perspective|consequences|outro","narration":"Complete spoken narration in natural paragraphs","claim_refs":["C1","C2"],"visuals":[{{"narration_anchor":"Exact short phrase copied verbatim from this narration","visual_prompt":"Specific cinematic 16:9 shot depicting this exact narration moment","visual_type":"stock","subject":"Specific subject","location":"Named location or unknown","time_period":"Supported period or unknown","shot_size":"close-up, medium, wide or macro","camera_movement":"subtle push-in, tracking, locked-off, etc.","keywords":["precise stock term one","precise stock term two"],"search_queries":["specific search phrase one","specific search phrase two"],"source_refs":["S1"],"chart_spec":null,"timeline_events":[],"on_screen_text":"Short sourced text or empty string","sound_design":"Subtle scene-specific sound cue","visual_guardrail":"Evidence and authenticity constraints"}}],"image":"Fallback key visual prompt","keywords":["chapter backup term one","chapter backup term two"]}}]}}
+{{"title":"Accurate compelling title","description":"Natural SEO description","tags":["..."],"hook":"Cold-open line","category":"{category}","format":"longform","estimated_minutes":{duration_max},"editorial_style":"first_person_investigative","fact_check_notes":["..."],"sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","published_at":"date or unknown","url":"https://...","supports":["specific claim"]}}],"claims":[{{"claim_id":"C1","text":"One concise checkable factual claim","claim_type":"fact|estimate|allegation|analysis","source_ids":["S1"],"evidence":"Relevant source passage, table, dataset or section; paraphrase only","status":"narrated"}}],"sections":[{{"section_id":"sec-1","title":"Chapter title","section_type":"cold_open|context|case_study|mechanism|expert_perspective|consequences|outro","narration":"Complete spoken narration in natural paragraphs","claim_refs":["C1","C2"],"visuals":[{{"narration_anchor":"Exact short phrase copied verbatim from this narration","visual_prompt":"Specific cinematic 16:9 shot depicting this exact narration moment","visual_type":"stock","subject":"Specific subject","location":"Named location or unknown","time_period":"Supported period or unknown","shot_size":"close-up, medium, wide or macro","camera_movement":"subtle push-in, tracking, locked-off, etc.","keywords":["precise stock term one","precise stock term two"],"search_queries":["specific search phrase one","specific search phrase two"],"source_refs":["S1"],"chart_spec":null,"timeline_events":[],"on_screen_text":"Short sourced text or empty string","sound_design":"Subtle scene-specific sound cue","visual_guardrail":"Evidence and authenticity constraints"}}],"image":"Fallback key visual prompt","keywords":["chapter backup term one","chapter backup term two"]}}]}}
 
 Return raw JSON only. No markdown fences or commentary. Ensure valid JSON and complete narration. Do not invent missing evidence to satisfy the requested structure."""
 
@@ -1239,9 +1240,58 @@ def validate_longform_research_quality(script: dict, min_sources: int = 8,
     return script
 
 
+def _claim_integrity_snapshot(report: dict) -> dict:
+    """Compact, JSON-safe copy of a claim-integrity report for the saved script."""
+    return {
+        "schema_version": report.get("schema_version"),
+        "passed": report.get("passed"),
+        "error_count": report.get("error_count"),
+        "warning_count": report.get("warning_count"),
+        "summary": report.get("summary"),
+        "issues": report.get("issues", [])[:200],
+    }
+
+
+def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15) -> dict:
+    """Make claim references complete without weakening any validation rule.
+
+    1. normalise IDs and give every section a stable ``section_id``;
+    2. map an orphaned claim only when its text or anchor is verbatim in exactly
+       one section's narration;
+    3. when errors remain (or the ledger is below the minimum), ask the model for
+       one repair pass and accept only anchors, sources and numbers that can be
+       verified deterministically (see :mod:`core.claim_repair`).
+
+    Claims are never deleted and sources are never invented.  Anything that
+    cannot be verified is left for the editorial gate to reject with a report
+    that names the exact sections and sentences needing correction.
+    """
+    from core import claim_integrity, claim_repair
+
+    script, _ = claim_integrity.normalize_script(script)
+    script, changes = claim_integrity.repair_claim_references(script)
+    for change in changes:
+        print(f"Claim {change['claim_id']} mapped to section {change['section_index']} "
+              f"by {change['method']}.")
+    report = claim_integrity.analyze_claim_integrity(script)
+    deficit = max(0, minimum_claims - len(script.get("claims") or []))
+    if not report["passed"] or deficit > 0:
+        try:
+            repaired = claim_repair.repair(script, report, _ask_gemini, deficit=deficit)
+        except (ValueError, RuntimeError) as exc:
+            print(f"Focused claim repair could not complete the dossier: {exc}. "
+                  "Existing research and editorial rules still apply.")
+        else:
+            script = repaired
+            print("Focused claim repair passed; narration, sources and existing claims are "
+                  "unchanged and every repair is pending human verification.")
+            report = claim_integrity.analyze_claim_integrity(script)
+    script["claim_integrity"] = _claim_integrity_snapshot(report)
+    return script
+
+
 def longform_target_wpm() -> int:
     """Return the narration word-rate target used to size long-form scripts.
-
     Chatterbox's measured delivery in production is materially faster than the
     old 140 WPM drafting assumption (run 44903253753 measured 181 WPM). A
     185 WPM target prevents scripts that look long enough on paper from failing
@@ -1539,6 +1589,10 @@ def generate_longform_script(topic: str, category: str = "finance",
         script = _repair_longform_visual_anchors(script)
         script = _normalize_longform_visual_fields(script, topic)
         script = validate_longform_storyboard(script)
+        # Claim integrity before the dossier and editorial gates: stable IDs, evidence-based
+        # mapping and at most one verified machine repair, so an orphaned claim no longer
+        # costs a full-script rewrite.
+        script = _repair_claim_integrity(script)
         try:
             script = validate_longform_research_quality(script)
         except ValueError as exc:
@@ -1569,6 +1623,14 @@ def generate_longform_script(topic: str, category: str = "finance",
                 "include claim_refs on every section; map every claim to at least one section; keep a cold_open "
                 "first and resolved outro last; cover context, case_study, mechanism and consequences; remove "
                 "repeated narration. Do not invent evidence or pad with generic material."
+                + (
+                    " CLAIM RULES: keep every existing claim_id and its text; never delete a claim or invent a "
+                    "source. For each claim listed as not mapped, add its ID to the claim_refs of the section "
+                    "whose narration states it, or set that claim's status to \"unspoken\" with an "
+                    "unspoken_reason if no narration states it. Every number spoken in a sentence must appear "
+                    "in the text or evidence of a claim that the same section references."
+                    if "Claim integrity failed" in str(exc) else ""
+                )
             )
             print(f"Documentary editorial contract failed; requesting rewrite {attempt + 1}/2: {exc}")
             continue
@@ -1594,6 +1656,7 @@ def generate_longform_script(topic: str, category: str = "finance",
                     # four small, bounded chapter passes before failing closed.
                     max_passes=4,
                 )
+                script = _repair_claim_integrity(script)
                 script = validate_longform_runtime(script, duration_max)
                 from core.documentary_editorial_engine import validate_documentary_script
                 validate_documentary_script(script, duration_min=duration_min, duration_max=duration_max)
