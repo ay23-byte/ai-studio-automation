@@ -136,7 +136,7 @@ class QualityReport:
 
 @dataclass
 class UploadResult:
-    state: str  # SUCCESS|FAILED|SKIPPED|QUALITY_REJECTED|UPLOAD_FAILED|UPLOADED_PRIVATE
+    state: str  # SUCCESS|FAILED|SKIPPED|QUALITY_REJECTED|REVIEW_REQUIRED|UPLOAD_FAILED|UPLOADED_PRIVATE
     video_id: str = ""
     privacy: str = ""
     uploaded_at: str = ""

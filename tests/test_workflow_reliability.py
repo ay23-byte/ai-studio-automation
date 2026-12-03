@@ -78,55 +78,46 @@ class ActionVersionTests(unittest.TestCase):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"require\(['\"]@actions/github['\"]\)", path.name)
 
 
-    def test_standard_shorts_build_is_isolated_and_scheduled_release_is_private(self):
+    def test_standard_shorts_build_is_isolated_and_scheduled_release_requires_review(self):
         text = _text("make_shorts.yml")
         build = _job_block(text, "build")
         release = _job_block(text, "release")
         self.assertNotIn("run_daily.py --format shorts --upload-latest", build)
-        self.assertNotIn("YT_REFRESH_TOKEN", build)
-        self.assertNotIn("YT_CLIENT_SECRET", build)
-        self.assertIn("UPLOAD_REQUESTED: ${{ github.event_name == 'schedule' || inputs.upload }}", build)
+        self.assertIn('UPLOAD_REQUESTED: "false"', build)
         self.assertIn("shorts-review-${{ github.run_id }}", build)
         self.assertIn('SHORTS_SUBTITLE_LANGUAGE: "english"', build)
         self.assertIn("Acquire::Retries=3", build)
         self.assertIn("--fix-missing ffmpeg espeak-ng libraqm0", build)
         self.assertIn("command -v ffprobe", build)
         self.assertIn("pip install --retries 5 --timeout 60", build)
-        self.assertIn("pip install --retries 5 --timeout 60", release)
         self.assertIn("needs: build", release)
-        self.assertIn("github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.upload)", release)
         self.assertIn("default: false", text[text.index("      upload:"):text.index("      force:")])
-        self.assertIn("run_daily.py --format shorts --upload-latest --auto-private-release", release)
-        self.assertIn("YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}", release)
-        self.assertIn('PRIVACY: "private"', release)
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', release)
-        self.assertIn('PUBLISH_AT_IST: ""', release)
-        self.assertIn('YT_CHANNEL_VERIFY: "1"', release)
-        self.assertIn("REQUIRE_ASSET_PROVENANCE: \"1\"", release)
-        self.assertIn("shorts-review-${{ github.run_id }}", release)
+        self.assertIn("REVIEW_REQUIRED", release)
+        self.assertIn("no upload performed", release)
+        self.assertIn("Release approved Short (Private)", release)
+        for secret in ("YT_REFRESH_TOKEN", "YT_CLIENT_SECRET", "YT_CLIENT_ID"):
+            self.assertNotIn(secret, text)
+        self.assertNotIn("--auto-private-release", release)
 
     def test_daily_news_workflow_builds_for_review_and_never_uploads(self):
         text = _text("daily-news-auto-short.yml")
         self.assertNotIn("run_daily_news_short.py --upload", text)
         self.assertNotIn("--upload-after-recovery", text)
-        # Production news must fail closed instead of publishing generic template filler.
         self.assertNotIn('NEWS_TEMPLATE_FALLBACK: "1"', text)
         self.assertIn("No generic template fallback", text)
         self.assertIn("python scripts/build_with_recovery.py -- python scripts/run_daily_news_short.py", text)
-        build = _job_block(text, "news-short")
         release = _job_block(text, "release")
         for secret in ("YT_REFRESH_TOKEN", "YT_CLIENT_SECRET", "YT_CLIENT_ID"):
-            self.assertNotIn(secret, build)
-        self.assertIn("scripts/release_news_private_artifact.py", release)
-        self.assertIn("YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}", release)
-        self.assertIn('PRIVACY: "private"', release)
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', release)
-        self.assertIn('PUBLISH_AT_IST: ""', release)
-        self.assertIn('YT_CHANNEL_VERIFY: "1"', release)
+            self.assertNotIn(secret, text)
+        self.assertNotIn("scripts/release_news_private_artifact.py", release)
+        self.assertIn("REVIEW_REQUIRED", release)
+        self.assertIn("no upload performed", release)
+        self.assertIn("Release approved Short (Private)", release)
         self.assertIn("db/studio.sqlite", text)
         self.assertIn('UPLOAD_REQUESTED: "false"', text)
         self.assertIn("news-short-auto-${{ github.run_id }}", text)
         self.assertIn('SHORTS_SUBTITLE_LANGUAGE: "english"', text)
+
 
 
 RELEASE_WORKFLOWS = ("release_shorts_private.yml", "release_documentary_private.yml")
@@ -159,9 +150,12 @@ class SharedReleaseWorkflowTests(unittest.TestCase):
                 self.assertIn("workflow_dispatch:", trigger)                 # a person starts it; nothing else does
                 for other in ("schedule:", "push:", "pull_request", "workflow_run:", "issues:", "issue_comment:"):
                     self.assertNotIn(other, trigger)
-                for required in ("source_run_id", "video_sha256", "review_decisions", "confirm_private_upload"):
+                for required in ("source_run_id", "video_sha256", "review_decisions", "confirm_private_upload",
+                                 "confirm_prior_attempts_checked"):
                     self.assertIn(f"      {required}:", trigger)
-                self.assertIn("default: false", trigger)                     # the confirmation is never pre-ticked
+                self.assertGreaterEqual(trigger.count("default: false"), 2)  # neither confirmation is pre-ticked
+                self.assertIn('[[ "$PRIOR_CHECKED" == "true" ]]', text)
+                self.assertIn("cross-runner retries are not deduplicated reliably", text)
                 self.assertIn("  actions: read\n  contents: read\n", text)   # no write permission at all
                 self.assertNotIn("write", text[text.index("permissions:"):text.index("concurrency:")])
                 self.assertIn("cancel-in-progress: false", text)
@@ -198,22 +192,22 @@ class SharedReleaseWorkflowTests(unittest.TestCase):
                 with self.subTest(workflow=name, step=block.splitlines()[0].strip()):
                     self.assertNotRegex(script, r"\$\{\{\s*(inputs|github\.event)\.")
 
-    def test_documentary_build_and_private_release_are_separate_and_trusted(self):
+    def test_documentary_build_and_review_reminder_are_isolated(self):
         build = _text("make_longform.yml")
-        release = _text("release_documentary_auto.yml")
+        reminder = _text("release_documentary_auto.yml")
         self.assertNotRegex(build, r"(?m)^  release:\s*$")
-        self.assertNotIn("YT_REFRESH_TOKEN", build)
-        self.assertNotIn("YT_CLIENT_SECRET", build)
-        self.assertIn("workflow_run:", release)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", release)
-        self.assertIn("github.event.workflow_run.head_branch == 'main'", release)
-        self.assertIn("github.event.workflow_run.repository.full_name == github.repository", release)
-        self.assertIn("scripts/verify_source_run.py --run-id \"$SOURCE_RUN_ID\" --mode longform --ref \"$RELEASE_REF\"", release)
-        self.assertIn("run-id: ${{ github.event.workflow_run.id }}", release)
-        self.assertIn('PRIVACY: "private"', release)
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', release)
-        self.assertIn('PUBLISH_AT_IST: ""', release)
-        self.assertIn("scripts/upload_documentary_artifact.py", release)
+        self.assertIn("workflow_run:", reminder)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", reminder)
+        self.assertIn("github.event.workflow_run.head_branch == 'main'", reminder)
+        self.assertIn("github.event.workflow_run.repository.full_name == github.repository", reminder)
+        self.assertIn("SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}", reminder)
+        self.assertIn("REVIEW_REQUIRED", reminder)
+        self.assertIn("no upload performed", reminder)
+        self.assertIn("Release approved documentary (Private)", reminder)
+        for secret in ("YT_REFRESH_TOKEN", "YT_CLIENT_SECRET", "YT_CLIENT_ID"):
+            self.assertNotIn(secret, build)
+            self.assertNotIn(secret, reminder)
+        self.assertNotIn("scripts/upload_documentary_artifact.py", reminder)
 
     def test_release_evidence_is_kept_for_every_outcome(self):
         for name in RELEASE_WORKFLOWS:
@@ -258,7 +252,7 @@ class SharedReleaseWorkflowTests(unittest.TestCase):
     def test_only_the_two_release_workflows_can_reach_youtube(self):
         holders = sorted(path.name for path in WORKFLOWS
                          if re.search(r"secrets\.YT_(REFRESH_TOKEN|CLIENT_SECRET)", path.read_text(encoding="utf-8")))
-        self.assertEqual(holders, sorted((*RELEASE_WORKFLOWS, "make_shorts.yml", "release_documentary_auto.yml", "daily-news-auto-short.yml")))
+        self.assertEqual(holders, sorted(RELEASE_WORKFLOWS))
         for path in WORKFLOWS:
             text = path.read_text(encoding="utf-8")
             with self.subTest(workflow=path.name):
@@ -341,8 +335,8 @@ class WorkflowStructureTests(unittest.TestCase):
             text = _text(name)
             self.assertIn("scripts/build_with_recovery.py", text, name)
             self.assertIn("BUILD_RECOVERY_ATTEMPTS", text, name)
-        # The news renderer is credential-isolated; a dependent job releases the
-        # exact artifact PRIVATE after the existing machine-only gate passes.
+        # A completed build cannot contain its later human decision; the dependent
+        # job is only a review reminder and never receives upload credentials.
         news = _text("daily-news-auto-short.yml")
         build = _job_block(news, "news-short")
         release = _job_block(news, "release")
@@ -352,10 +346,11 @@ class WorkflowStructureTests(unittest.TestCase):
         self.assertIn("needs: news-short", release)
         self.assertIn("needs.news-short.outputs.outcome == 'built'", release)
         self.assertIn("github.event_name == 'schedule' || inputs.upload", release)
-        self.assertIn("scripts/release_news_private_artifact.py", release)
+        self.assertIn("REVIEW_REQUIRED", release)
+        self.assertNotIn("scripts/release_news_private_artifact.py", release)
         self.assertNotIn("YT_REFRESH_TOKEN", build)
         self.assertNotIn("YT_CLIENT_SECRET", build)
-        self.assertIn('PRIVACY: "private"', release)
+        self.assertNotIn("YT_REFRESH_TOKEN", release)
 
     def test_state_is_saved_even_when_the_build_fails(self):
         for name in ("make_shorts.yml", "daily-news-auto-short.yml"):
@@ -639,51 +634,37 @@ if __name__ == "__main__":
 
 
 class LongformAutomaticPrivateReleaseTests(unittest.TestCase):
-    def test_documentary_build_is_review_only_and_separate_release_is_machine_gated(self):
+    def test_documentary_build_and_reminder_never_upload_without_review(self):
         build = _text("make_longform.yml")
-        release = _text("release_documentary_auto.yml")
-        self.assertNotRegex(build, r"(?m)^  release:\s*$")
-        self.assertNotIn("YT_REFRESH_TOKEN", build)
-        self.assertNotIn("YT_CLIENT_SECRET", build)
+        reminder = _text("release_documentary_auto.yml")
         self.assertIn("longform-review-${{ github.run_id }}", build)
         self.assertIn("longform-qa-diagnostics-${{ github.run_id }}", build)
         self.assertIn("longform-mp4-${{ github.run_id }}", build)
-        self.assertIn("workflow_run:", release)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", release)
-        self.assertIn("github.event.workflow_run.head_branch == 'main'", release)
-        self.assertIn("github.event.workflow_run.repository.full_name == github.repository", release)
-        self.assertIn("verify_source_run.py --run-id", release)
-        self.assertIn("longform-qa-diagnostics-${{ github.event.workflow_run.id }}", release)
-        self.assertIn("longform-mp4-${{ github.event.workflow_run.id }}", release)
-        self.assertIn("upload_documentary_artifact.py", release)
-        self.assertIn("--machine-only", release)
-        self.assertIn("YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}", release)
-        self.assertIn('YT_CHANNEL_VERIFY: "1"', release)
-        self.assertIn('PRIVACY: "private"', release)
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', release)
-        self.assertIn('PUBLISH_AT_IST: ""', release)
-        self.assertIn("documentary-private-release-${{ github.run_id }}", release)
-        self.assertIn('privacy_status="private"', (ROOT / "scripts" / "upload_documentary_artifact.py").read_text(encoding="utf-8"))
+        self.assertIn("workflow_run:", reminder)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", reminder)
+        self.assertIn("github.event.workflow_run.head_branch == 'main'", reminder)
+        self.assertIn("REVIEW_REQUIRED", reminder)
+        self.assertIn("no upload performed", reminder)
+        self.assertNotIn("YT_REFRESH_TOKEN", reminder)
+        self.assertNotIn("--machine-only", reminder)
+        self.assertNotIn("upload_documentary_artifact.py", reminder)
+
 
 
 
 class DailyNewsAutomaticPrivateReleaseTests(unittest.TestCase):
-    def test_news_release_is_a_credential_isolated_dependent_job(self):
+    def test_news_reminder_is_a_credential_isolated_dependent_job(self):
         text = _text("daily-news-auto-short.yml")
         build = _job_block(text, "news-short")
-        release = _job_block(text, "release")
-        self.assertIn("needs: news-short", release)
-        self.assertIn("needs.news-short.outputs.outcome == 'built'", release)
-        self.assertIn("github.event_name == 'schedule' || inputs.upload", release)
-        self.assertIn("github.ref == 'refs/heads/main'", release)
+        reminder = _job_block(text, "release")
+        self.assertIn("needs: news-short", reminder)
+        self.assertIn("needs.news-short.outputs.outcome == 'built'", reminder)
+        self.assertIn("github.ref == 'refs/heads/main'", reminder)
+        self.assertIn("REVIEW_REQUIRED", reminder)
+        self.assertIn("no upload performed", reminder)
         self.assertNotIn("YT_REFRESH_TOKEN", build)
-        self.assertIn("YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}", release)
-        self.assertIn("scripts/release_news_private_artifact.py", release)
-        self.assertIn("news-short-auto-${{ github.run_id }}", release)
-        self.assertIn('PRIVACY: "private"', release)
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', release)
-        self.assertIn('PUBLISH_AT_IST: ""', release)
-        self.assertIn("YT_CHANNEL_VERIFY: \"1\"", release)
+        self.assertNotIn("YT_REFRESH_TOKEN", reminder)
+        self.assertNotIn("scripts/release_news_private_artifact.py", reminder)
 
     def test_news_release_helper_uses_existing_fail_closed_gate(self):
         helper = (ROOT / "scripts" / "release_news_private_artifact.py").read_text(encoding="utf-8")

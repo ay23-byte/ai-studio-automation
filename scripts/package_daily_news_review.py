@@ -63,6 +63,14 @@ def _sub_report(root: Path, name: str, report, *, missing_blocks: bool, label: s
 
 def create_package(script_path: str | Path, render_dir: str | Path,
                    qa_report_path: str | Path, output_dir: str | Path) -> Path:
+    root = Path(output_dir).resolve()
+    packaging.require_dedicated_output(root, script_path, render_dir, qa_report_path)
+    with packaging.package_build_lock(root):
+        return _create_package_locked(script_path, render_dir, qa_report_path, output_dir)
+
+
+def _create_package_locked(script_path: str | Path, render_dir: str | Path,
+                           qa_report_path: str | Path, output_dir: str | Path) -> Path:
     script_path, render_dir = Path(script_path).resolve(), Path(render_dir).resolve()
     qa_report_path, root = Path(qa_report_path).resolve(), Path(output_dir).resolve()
     script = _json(script_path)
@@ -76,11 +84,20 @@ def create_package(script_path: str | Path, render_dir: str | Path,
         raise FileNotFoundError("Renderer must produce review_short.mp4, captions.ass and production_manifest.json.")
     if not isinstance(qa, dict):
         raise ValueError("Technical QA report is missing or invalid.")
-    if root in (render_dir, script_path.parent) or root in render_dir.parents:
-        raise ValueError("output_dir must be a dedicated package directory.")
-    if root.exists():
-        shutil.rmtree(root)  # only ever the dedicated package directory
-    (root / "qa").mkdir(parents=True)
+    source_scenes = script.get("scenes") or []
+    shot_rows = renderer_manifest.get("shots") or []
+    if not source_scenes or len(source_scenes) != len(shot_rows):
+        raise ValueError("Renderer shot count does not match the approved script scene count.")
+    source_assets = [scene.get("asset_path") for scene in source_scenes
+                     if isinstance(scene, dict) and scene.get("asset_path")]
+    packaging.require_dedicated_output(root, script_path, render_dir, qa_report_path, *source_assets)
+    for index, scene in enumerate(source_scenes, 1):
+        if not isinstance(scene, dict):
+            raise ValueError(f"Scene {index} must be an object.")
+        asset = Path(str(scene.get("asset_path") or "")).resolve()
+        if not asset.is_file() or not asset.with_suffix(asset.suffix + ".source.json").is_file():
+            raise FileNotFoundError(f"Scene {index} source asset or provenance sidecar is missing.")
+    packaging.reset_package_root(root)
 
     packaging.copy_into(video, root, "video.mp4")
     packaging.copy_into(captions, root, "captions.ass")
@@ -91,10 +108,6 @@ def create_package(script_path: str | Path, render_dir: str | Path,
         if (render_dir / filename).is_file():
             packaging.copy_into(render_dir / filename, root, f"evidence/{filename}")
 
-    source_scenes = script.get("scenes") or []
-    shot_rows = renderer_manifest.get("shots") or []
-    if not source_scenes or len(source_scenes) != len(shot_rows):
-        raise ValueError("Renderer shot count does not match the approved script scene count.")
     scenes = []
     for index, (scene, shot) in enumerate(zip(source_scenes, shot_rows), 1):
         asset = Path(str(scene.get("asset_path") or "")).resolve()
@@ -154,6 +167,7 @@ def create_package(script_path: str | Path, render_dir: str | Path,
                                "category": "news"}, script, render_dir)
         publish = packaging.publish_metadata(meta["title"], meta["description"], meta["tags"])
         publish["category_id"] = meta.get("category_id")
+        publish["contains_synthetic"] = meta.get("contains_synthetic")
     except Exception as exc:
         publish = packaging.publish_metadata(title, script.get("description") or "", script.get("tags") or [])
         publish["note"] = f"Derived from the script only ({type(exc).__name__})."

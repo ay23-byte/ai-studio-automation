@@ -38,6 +38,14 @@ class QATests(unittest.TestCase):
             self.assertEqual(report.upload_eligibility, "FAIL")
             self.assertTrue(any("unsupported claim" in issue for issue in report.issues))
 
+    def test_failed_content_check_cannot_leave_upload_eligible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = parts()
+            data["content"]["status"] = "FAIL"
+            report = build_report(data, ArtifactStore(Path(tmp), "qa-run"),
+                                  content_type="news_short", run_id="qa-run")
+            self.assertEqual(report.upload_eligibility, "FAIL")
+
     def test_copyright_gate_fails_on_incomplete_evidence(self):
         library = AssetLibrary()
         library.add(AssetRecord("a", "https://example.org", "X", "CC BY 4.0", sha256="abc"))

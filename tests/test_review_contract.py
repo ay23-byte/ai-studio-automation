@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from core import review_contract as contract
 from tests.review_package_fixture import NOTE, approve, fake_media, make_package, source_asset
@@ -92,6 +93,37 @@ class ApprovalTests(_Package):
 
 
 class BindingTests(_Package):
+    def test_rebuilding_same_run_with_identical_files_and_clock_requires_fresh_review(self):
+        # Workflow/job ID and all second-resolution timestamps can be equal.
+        with patch.object(contract, "now_iso", return_value="2026-12-03T00:00:00+00:00"):
+            first = self.build()
+            previous = approve(self.root)
+            self.assertTrue(self.evaluate(previous)["allowed"])
+            second = make_package(self.root, mode=self.mode)
+            self.assertEqual(first["job_id"], second["job_id"])
+            self.assertEqual(first["created_at"], second["created_at"])
+            self.assertEqual(first["video"]["sha256"], second["video"]["sha256"])
+            self.assertNotEqual(first["package_instance_id"], second["package_instance_id"])
+            self.assertNotEqual(first["fingerprint"], second["fingerprint"])
+            self.assertBlocked(self.evaluate(previous), "different manifest")
+            self.assertTrue(self.evaluate(approve(self.root))["allowed"])
+
+    def test_old_or_invalid_package_instance_cannot_be_released(self):
+        manifest = self.build()
+        decisions = approve(self.root)
+        for instance in (None, "not-a-package-instance"):
+            with self.subTest(instance=instance):
+                edited = dict(manifest)
+                if instance is None:
+                    edited.pop("package_instance_id")
+                else:
+                    edited["package_instance_id"] = instance
+                # Even if an old fingerprint is recalculated, the new contract
+                # will not silently migrate the package or its prior approval.
+                edited["fingerprint"] = contract.manifest_fingerprint(edited)
+                (self.root / contract.MANIFEST_NAME).write_text(json.dumps(edited))
+                self.assertBlocked(self.evaluate(decisions), "no valid package_instance_id")
+
     def test_stale_approval_for_another_video_is_rejected(self):
         self.build()
         report = self.evaluate(approve(self.root, video_sha256="f" * 64))
@@ -136,6 +168,51 @@ class BindingTests(_Package):
         manifest["scenes"][0]["narration"] = "A different claim entirely."
         (self.root / "production_manifest.json").write_text(json.dumps(manifest))
         self.assertBlocked(self.evaluate(decisions), "manifest was edited")
+
+    def test_publish_research_and_rights_changes_invalidate_existing_decisions(self):
+        for field in ("title", "description", "tags", "source_run", "attribution", "claim"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temp:
+                self.root = Path(temp)
+                self.build(research={"sources": [{"source_id": "S1", "title": "Paper", "publisher": "Journal",
+                                                   "url": "https://example.org/paper"}],
+                                     "claims": [{"claim_id": "C1", "text": "Original claim", "source_ids": ["S1"]}]})
+                decisions = approve(self.root)
+                manifest_path = self.root / contract.MANIFEST_NAME
+                manifest = json.loads(manifest_path.read_text())
+                if field == "title":
+                    manifest["publish"]["title"] = "Different title"
+                elif field == "description":
+                    manifest["publish"]["description"] = "Different description"
+                elif field == "tags":
+                    manifest["publish"]["tags"] = ["different"]
+                elif field == "source_run":
+                    manifest["source"]["workflow_run_id"] = "999"
+                elif field == "attribution":
+                    manifest["scenes"][0]["assets"][0]["rights"]["attribution"] = "Another credit"
+                else:
+                    manifest["research"]["claims"][0]["text"] = "A different claim"
+                manifest_path.write_text(json.dumps(manifest))
+                self.assertBlocked(self.evaluate(decisions), "manifest was edited")
+                # Recomputing the fingerprint cannot reuse the old decision.
+                manifest["fingerprint"] = contract.manifest_fingerprint(manifest)
+                manifest_path.write_text(json.dumps(manifest))
+                self.assertBlocked(self.evaluate(decisions), "different manifest")
+
+    def test_captions_and_qa_file_changes_invalidate_a_review(self):
+        for relative, text, reason in (("captions.ass", "changed caption", "captions file changed"),
+                                       ("qa/semantic.json", '{"status": "PASS"}', "qa/semantic.json changed")):
+            with self.subTest(file=relative), tempfile.TemporaryDirectory() as temp:
+                self.root = Path(temp)
+                self.build()
+                decisions = approve(self.root)
+                (self.root / relative).write_text(text)
+                self.assertBlocked(self.evaluate(decisions), reason)
+
+    def test_metadata_requires_its_own_explicit_human_confirmation(self):
+        self.build()
+        decisions = approve(self.root)
+        decisions["confirmations"]["metadata"] = "pending"
+        self.assertBlocked(self.evaluate(decisions), "Human metadata confirmation")
 
     def test_release_request_must_match_hash_mode_job_and_run(self):
         manifest = self.build()

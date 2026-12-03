@@ -1,10 +1,13 @@
 """Milestone 8: private-only upload, read-back and duplicate prevention."""
 from __future__ import annotations
 
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from tests.review_package_fixture import approve, fake_media, make_package
 from src.production_v2.config import V2Config
 from src.production_v2.models import QualityReport, UploadResult
 from src.production_v2.publishing import PrivatePublisher, UploaderAdapter
@@ -17,26 +20,37 @@ class FakeUploader:
         self.fail = fail
         self.channel_id = channel_id
         self.calls = 0
+        digest = hashlib.sha256(b"\0" * 4096).hexdigest()
+        self.remote_metadata = {"title": "Test title",
+                                "description": f"Test description\n\nAI-STUDIO-REVIEWED-SHA256:{digest}\n\nPV2-CONTENT:{digest}:v1",
+                                "tags": ["physics"], "categoryId": "27"}
+        self.synthetic = None
 
     def verify_channel(self) -> dict:
         return {"verified": True, "id": self.channel_id, "handle": "@engineeringphysics-n5g"}
 
     def upload(self, video: Path, title: str, description: str, tags: list,
-               *, privacy_status: str, disable_scheduling: bool, marker: str) -> str:
+               *, privacy_status: str, disable_scheduling: bool, marker: str,
+               category_id: str, contains_synthetic: bool | None, expected_sha256: str) -> str:
         self.calls += 1
         assert privacy_status == "private"
         assert disable_scheduling is True
         assert marker.startswith("PV2-CONTENT:")
+        assert hashlib.sha256(video.read_bytes()).hexdigest() == expected_sha256
         if self.fail:
             raise RuntimeError("quota exceeded")
+        self.remote_metadata = {"title": title, "description": description + "\n\n" + marker,
+                                "tags": tags, "categoryId": category_id}
+        self.synthetic = contains_synthetic
         return "VIDEO123"
 
     def find_private_video_by_marker(self, marker: str) -> str | None:
         return None
 
-    def get_video_status(self, video_id: str) -> dict:
+    def get_video_release_snapshot(self, video_id: str) -> dict:
         return {"found": True, "privacy_status": self.privacy, "publish_at": self.publish_at,
-                "channel_id": self.channel_id, "title": "t"}
+                "upload_status": "uploaded", "channel_id": self.channel_id,
+                "metadata": self.remote_metadata, "contains_synthetic": self.synthetic}
 
 
 def quality(passed: bool = True) -> QualityReport:
@@ -51,11 +65,19 @@ class PublishingTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
+        self.media = fake_media("shortform")
+        self.media.__enter__()
+        package = self.root / "shared_review_package"
+        package.mkdir()
+        self.manifest = make_package(package)
+        (package / "review_decisions.json").write_text(json.dumps(approve(package)))
         self.video = self.root / "video.mp4"
-        self.video.write_bytes(b"x" * 1000)
+        self.video.write_bytes((package / "video.mp4").read_bytes())
+        self.digest = hashlib.sha256(self.video.read_bytes()).hexdigest()
         self.config = V2Config.from_env({"PV2_UPLOAD": "1"})
 
     def tearDown(self):
+        self.media.__exit__(None, None, None)
         self.tmp.cleanup()
 
     def publisher(self) -> PrivatePublisher:
@@ -63,7 +85,7 @@ class PublishingTests(unittest.TestCase):
 
     def test_quality_rejection_never_calls_uploader(self):
         uploader = FakeUploader()
-        result = self.publisher().publish(video=self.video, metadata={"title": "t"},
+        result = self.publisher().publish(video=self.video, metadata={"title": "Test title"},
                                           quality=quality(False), uploader=uploader)
         self.assertEqual(result.state, "QUALITY_REJECTED")
         self.assertEqual(uploader.calls, 0)
@@ -71,16 +93,61 @@ class PublishingTests(unittest.TestCase):
     def test_disabled_upload_is_skipped(self):
         self.config.upload_enabled = False
         uploader = FakeUploader()
-        result = self.publisher().publish(video=self.video, metadata={"title": "t"},
+        result = self.publisher().publish(video=self.video, metadata={"title": "Test title"},
                                           quality=quality(), uploader=uploader)
         self.assertEqual(result.state, "SKIPPED")
         self.assertEqual(uploader.calls, 0)
 
+    def test_package_build_lock_blocks_v2_release_before_any_upload(self):
+        from core.upload_guard import review_package_lock
+        uploader = FakeUploader()
+        with review_package_lock(self.root / "shared_review_package"):
+            result = self.publisher().publish(video=self.video, metadata={}, quality=quality(), uploader=uploader)
+        self.assertEqual(result.state, "UPLOAD_FAILED")
+        self.assertIn("already in progress", result.error)
+        self.assertEqual(uploader.calls, 0)
+
+    def test_machine_qa_cannot_replace_a_missing_or_stale_human_review(self):
+        path = self.root / "shared_review_package" / "review_decisions.json"
+        original = path.read_text()
+        uploader = FakeUploader()
+        path.unlink()
+        result = self.publisher().publish(video=self.video, metadata={}, quality=quality(), uploader=uploader)
+        self.assertEqual(result.state, "REVIEW_REQUIRED")
+        decisions = json.loads(original)
+        decisions["video_sha256"] = "f" * 64
+        path.write_text(json.dumps(decisions))
+        result = self.publisher().publish(video=self.video, metadata={}, quality=quality(), uploader=uploader)
+        self.assertEqual(result.state, "REVIEW_REQUIRED")
+        self.assertEqual(uploader.calls, 0)
+
+    def test_changed_metadata_or_spoofed_content_hash_cannot_upload(self):
+        uploader = FakeUploader()
+        result = self.publisher().publish(video=self.video, metadata={"title": "Unreviewed"},
+                                          quality=quality(), uploader=uploader)
+        self.assertEqual(result.state, "REVIEW_REQUIRED")
+        self.assertIn("differs", result.error)
+        result = self.publisher().publish(video=self.video, metadata={}, quality=quality(), uploader=uploader,
+                                          content_hash="not-the-file-hash")
+        self.assertEqual(result.state, "REVIEW_REQUIRED")
+        self.assertEqual(uploader.calls, 0)
+
+    def test_id_from_failed_readback_is_kept_in_the_ledger(self):
+        from core.uploader import UploadVerificationError
+        uploader = FakeUploader()
+        def uncertain(*args, **kwargs):
+            raise UploadVerificationError("uncertain-123", "API read-back failed")
+        uploader.upload = uncertain
+        result = self.publisher().publish(video=self.video, metadata={}, quality=quality(), uploader=uploader)
+        self.assertEqual(result.state, "UPLOAD_FAILED")
+        self.assertEqual(result.video_id, "uncertain-123")
+        self.assertEqual(json.loads((self.root / "last_upload_result.json").read_text())["video_id"], "uncertain-123")
+
     def test_private_upload_is_verified_and_recorded(self):
         uploader = FakeUploader()
-        result = self.publisher().publish(video=self.video, metadata={"title": "t"},
+        result = self.publisher().publish(video=self.video, metadata={"title": "Test title"},
                                           quality=quality(), uploader=uploader,
-                                          content_hash="abc123def456")
+                                          content_hash=self.digest)
         self.assertEqual(result.state, "UPLOADED_PRIVATE")
         self.assertEqual(result.video_id, "VIDEO123")
         self.assertEqual(result.privacy, "private")
@@ -88,22 +155,22 @@ class PublishingTests(unittest.TestCase):
 
     def test_wrong_privacy_readback_blocks_success(self):
         uploader = FakeUploader(privacy="public")
-        result = self.publisher().publish(video=self.video, metadata={"title": "t"},
+        result = self.publisher().publish(video=self.video, metadata={"title": "Test title"},
                                           quality=quality(), uploader=uploader)
         self.assertEqual(result.state, "UPLOAD_FAILED")
         self.assertIn("privacy", result.error)
 
     def test_scheduled_publish_time_blocks_success(self):
         uploader = FakeUploader(publish_at="2026-11-20T00:00:00Z")
-        result = self.publisher().publish(video=self.video, metadata={"title": "t"},
+        result = self.publisher().publish(video=self.video, metadata={"title": "Test title"},
                                           quality=quality(), uploader=uploader)
         self.assertEqual(result.state, "UPLOAD_FAILED")
 
     def test_retry_reuses_marker_and_never_uploads_twice(self):
         uploader = FakeUploader()
         publisher = self.publisher()
-        kwargs = dict(video=self.video, metadata={"title": "t"}, quality=quality(),
-                      uploader=uploader, content_hash="samehash")
+        kwargs = dict(video=self.video, metadata={"title": "Test title"}, quality=quality(),
+                      uploader=uploader, content_hash=self.digest)
         first = publisher.publish(**kwargs)
         second = publisher.publish(**kwargs)
         self.assertEqual(first.state, "UPLOADED_PRIVATE")
@@ -151,7 +218,7 @@ class PublishingTests(unittest.TestCase):
 
     def test_missing_video_channel_blocks_success(self):
         uploader = FakeUploader()
-        uploader.get_video_status = lambda _: {"found": True, "privacy_status": "private"}
+        uploader.get_video_release_snapshot = lambda _: {"found": True, "privacy_status": "private"}
         result = self.publisher().publish(video=self.video, metadata={}, quality=quality(), uploader=uploader)
         self.assertEqual(result.state, "UPLOAD_FAILED")
         self.assertEqual(result.video_id, "VIDEO123")
@@ -176,7 +243,7 @@ class PublishingTests(unittest.TestCase):
 
     def test_upload_exception_is_recorded_without_hiding_video(self):
         uploader = FakeUploader(fail=True)
-        result = self.publisher().publish(video=self.video, metadata={"title": "t"},
+        result = self.publisher().publish(video=self.video, metadata={"title": "Test title"},
                                           quality=quality(), uploader=uploader)
         self.assertEqual(result.state, "UPLOAD_FAILED")
         self.assertTrue(self.video.is_file())

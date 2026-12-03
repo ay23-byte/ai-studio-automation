@@ -64,7 +64,7 @@ so later changes to them require a deliberate manifest update.
 | 5 — Documentary v2 | **Offline test render complete** | 1920×1080 H.264/AAC demo documentary rendered and inspected; opt-in Commons and two renderer examples exist; real Manim/Blender smoke tests pass, Commons live verification remains outstanding |
 | 6 — News Shorts v2 | **Offline test render complete** | 1080×1920 source-attributed script, labelled news graphics, 27 s render |
 | 7 — Physics Shorts v2 | **Offline test render complete** | 1080×1920 concept script, animated diagram graphics, 26 s render |
-| 8 — Private publishing | **Complete with fake uploader** | private-only adapter, channel check, marker idempotency, read-back verification, all failure states tested; **no live upload performed** |
+| 8 — Private publishing | **Offline tests with fake uploader** | private-only adapter, channel check, local intent/ledger and marker-assisted recovery, read-back verification; **no live upload performed**, and independent runners are not deduplicated |
 | 9 — Production readiness | **Partially complete** | full offline suite + real-FFmpeg renders passed; live provider, real narration, real YouTube upload and human video inspection remain outstanding |
 
 ### Honest limitation
@@ -89,8 +89,11 @@ report does **not** claim a verified YouTube upload or a professional-quality fi
 - Demo sources using `*.invalid` URLs are allowed only when `PV2_DEMO_MODE=1`, and research QA
   **always fails** for demo sources. A demo video can therefore never be uploaded.
 - A missing or failed check becomes `FAILED`, `QUALITY_REJECTED` or `UPLOAD_FAILED`, never success.
-- Upload idempotency uses a content-hash marker; a retried run reuses the recorded video ID.
-- No new workflow file, schedule, cron expression or protected workflow edit was added.
+- A content-hash marker can help recover a recorded video ID; it is not a YouTube
+  idempotency key, and a failed lookup cannot prove absence. Locks and intents coordinate
+  only processes sharing their configured storage.
+- The original isolated v2 milestone added no workflow or schedule; this branch also
+  changes existing workflows to require review before private release.
 
 ---
 
@@ -131,7 +134,23 @@ python -m src.production_v2.cli demo --content-type documentary
 python -m src.production_v2.cli demo --content-type news_short
 python -m src.production_v2.cli demo --content-type physics_short
 python -m src.production_v2.cli publish-dry-run build/v2/<run-id>
+# After a non-demo, machine-QA-passing run: watch and inspect its shared review
+# dashboard; export the complete decisions for that exact package and MP4.
+PV2_UPLOAD=1 python -m src.production_v2.cli release-private build/v2/<run-id> \
+  --decisions /path/to/review_decisions.json --confirm-private-upload
 ```
+
+`release-private` resumes only the private upload; it does not rerender or schedule.
+`PV2_OUTPUT_DIR` must be the run directory's parent. This handoff rejects demo research,
+declared mock/tone/espeak/silence narrators, stale decisions and modified files. A narrator
+label does not prove the audio contains natural speech. Source licences
+and generated-graphic provenance still require human inspection. The current v2 pipeline
+records synthetic-media disclosure as unspecified; the reviewer must inspect that setting
+in YouTube Studio before public release. An unspecified value is not read-back verified as
+true or false. Local locks and the v2 ledger protect only processes sharing that storage;
+inspect YouTube and preserve the ledger before retrying an uncertain upload on another
+machine. The real-FFmpeg v2 integration test uses a fixture tone, supplied QA decisions and
+a fake YouTube adapter; it is not proof of a production voice or live upload.
 
 Environment (all optional, safe defaults):
 

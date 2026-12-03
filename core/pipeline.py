@@ -323,8 +323,7 @@ def _apply_fallback_gate(report_path, fallback_report):
         report["upload_blocked"] = True
         report["upload_block_reason"] = (
             message + f" This exceeds the allowed share ({fallback_report['max_share_allowed']:.0%}); "
-            "automatic upload is blocked until visuals are replaced or a human overrides "
-            "with ALLOW_FALLBACK_VISUAL_UPLOAD=1.")
+            "upload is blocked until the visuals are replaced and a new review is completed.")
     Path(report_path).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"QUALITY WARNING: {message}")
     # The line printed by the technical check precedes this deduction; print the

@@ -89,7 +89,8 @@ def download_commons(title: str, destination: Path, scene_id: str, *, timeout: f
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(data)
     record = AssetRecord(id="visual_" + scene_id, source_url=source_url, creator=creator,
-        license=license_name, attribution_text=f"{page.get('title', title)} by {creator}; {license_name} ({license_url}); {source_url}",
+        license=license_name, license_url=license_url,
+        attribution_text=f"{page.get('title', title)} by {creator}; {license_name} ({license_url}); {source_url}",
         downloaded_at=dt.datetime.now(dt.timezone.utc).isoformat(), sha256=sha256_file(destination),
         media_type="video" if mime.startswith("video/") else "image", resolution=f"{info.get('width', '')}x{info.get('height', '')}",
         restrictions="Review source page, depicted rights, attribution and relevance before use.", used_in=scene_id)

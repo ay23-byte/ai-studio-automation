@@ -7,9 +7,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.upload_documentary_artifact import _find_video, _validate_release_evidence, upload_automated_artifact
+from tests.review_package_fixture import approve, fake_media, make_package, snapshot_from_upload_call
 
 
 class DocumentaryUploadEvidenceTests(unittest.TestCase):
+    def _approved_package(self, build_dir, video):
+        package = build_dir / "shared_review_package"
+        package.mkdir()
+        make_package(package, mode="longform", environ={"GITHUB_RUN_ID": "42"})
+        (package / "review_decisions.json").write_text(json.dumps(approve(package)), encoding="utf-8")
+        video.write_bytes((package / "video.mp4").read_bytes())
+        return package
+
     def _build(self, root):
         media = root / "shot_0001.mp4"
         media.write_bytes(b"test media fixture")
@@ -204,14 +213,14 @@ class DocumentaryUploadEvidenceTests(unittest.TestCase):
             build_dir.mkdir(parents=True)
             video = root / "output" / "longform_42.mp4"
             video.parent.mkdir(parents=True)
-            video.write_bytes(b"documentary mp4 fixture")
+            self._approved_package(build_dir, video)
             metadata_path = build_dir / "release_metadata.json"
             metadata_path.write_text("{}", encoding="utf-8")
             metadata = {"title": "Test Documentary", "description": "Test description", "tags": ["test"]}
             probe = {"duration_seconds": 600, "width": 1920, "height": 1080}
             channel = {"verified": True, "id": "channel-123", "title": "Engineering Physics"}
-            stored = {"found": True, "privacy_status": "private", "publish_at": None, "channel_id": "channel-123"}
-            with patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, metadata)), \
+            stored = {"found": True, "privacy_status": "private", "publish_at": None, "channel_id": "channel-123", "upload_status": "uploaded"}
+            with fake_media("longform"), patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, metadata)), \
                  patch("scripts.upload_documentary_artifact._find_video", return_value=(video, probe)), \
                  patch("scripts.upload_documentary_artifact._validate_release_evidence", return_value={"release_mode": "machine_only"}), \
                  patch("core.documentary_release_qa.certify_release_candidate", side_effect=lambda path, build: {"status": "CERTIFIED", "video_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "video_path": str(Path(path).resolve())}), \
@@ -219,16 +228,89 @@ class DocumentaryUploadEvidenceTests(unittest.TestCase):
                  patch("scripts.upload_documentary_artifact.find_private_video_by_marker", return_value=None), \
                  patch("scripts.upload_documentary_artifact.upload", return_value="video-456") as upload_mock, \
                  patch("scripts.upload_documentary_artifact.wait_processed", return_value="ok"), \
-                 patch("core.uploader.get_video_status", return_value=stored):
+                 patch("core.uploader.get_video_release_snapshot", \
+                       side_effect=lambda _: snapshot_from_upload_call(upload_mock, channel_id="channel-123")):
                 result = upload_automated_artifact(root, "42", machine_only=True)
             upload_mock.assert_called_once()
             self.assertEqual(upload_mock.call_args.kwargs["privacy_status"], "private")
             self.assertTrue(upload_mock.call_args.kwargs["disable_scheduling"])
+            # The separate release_metadata.json has a different title/tags; the
+            # exact values displayed in the reviewed manifest must win.
+            self.assertEqual(upload_mock.call_args.args[1], "Test title")
+            self.assertEqual(upload_mock.call_args.args[3], ["physics"])
+            self.assertIn("AI-STUDIO-REVIEWED-SHA256:" + result["sha256"], upload_mock.call_args.args[2])
+            self.assertEqual(upload_mock.call_args.kwargs["expected_sha256"], result["sha256"])
             self.assertTrue(result["privacy_verified"])
             self.assertEqual(result["privacy_status"], "private")
             self.assertIsNone(result["publish_at"])
             saved = json.loads((root / "youtube-upload-result.json").read_text(encoding="utf-8"))
             self.assertTrue(saved["privacy_verified"])
+
+    def test_machine_mode_never_bypasses_the_real_human_review_contract(self):
+        from core import review_contract as contract
+        for scenario in ("missing", "stale", "wrong_run", "changed_video", "changed_metadata"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                build_dir = root / "build" / "job_42"
+                build_dir.mkdir(parents=True)
+                video = root / "output" / "longform_42.mp4"
+                video.parent.mkdir()
+                package = self._approved_package(build_dir, video)
+                decisions_path = package / contract.DECISIONS_NAME
+                if scenario == "missing":
+                    decisions_path.unlink()
+                elif scenario == "stale":
+                    decisions = json.loads(decisions_path.read_text())
+                    decisions["manifest_fingerprint"] = "0" * 64
+                    decisions_path.write_text(json.dumps(decisions))
+                elif scenario == "changed_video":
+                    video.write_bytes(video.read_bytes() + b"changed")
+                elif scenario == "changed_metadata":
+                    manifest_path = package / contract.MANIFEST_NAME
+                    manifest = json.loads(manifest_path.read_text())
+                    manifest["publish"]["title"] = "A different unreviewed title"
+                    manifest_path.write_text(json.dumps(manifest))
+                source_run = "43" if scenario == "wrong_run" else "42"
+                metadata_path = build_dir / "release_metadata.json"
+                with fake_media("longform"), \
+                     patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, {})), \
+                     patch("scripts.upload_documentary_artifact._find_video", return_value=(video, {})), \
+                     patch("scripts.upload_documentary_artifact.upload") as upload_mock:
+                    with self.assertRaisesRegex(ValueError, "human review"):
+                        upload_automated_artifact(root, source_run, machine_only=True)
+                upload_mock.assert_not_called()
+
+    def test_documentary_final_readback_rejects_changed_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            build_dir = root / "build" / "job_42"
+            build_dir.mkdir(parents=True)
+            video = root / "output" / "longform_42.mp4"
+            video.parent.mkdir()
+            self._approved_package(build_dir, video)
+            metadata_path = build_dir / "release_metadata.json"
+            channel = {"verified": True, "id": "channel-123", "title": "Engineering Physics"}
+            def drift(upload):
+                snapshot = snapshot_from_upload_call(upload, channel_id="channel-123")
+                snapshot["metadata"]["description"] = "Changed remotely"
+                return snapshot
+            with fake_media("longform"), \
+                 patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, {})), \
+                 patch("scripts.upload_documentary_artifact._find_video", return_value=(video, {})), \
+                 patch("scripts.upload_documentary_artifact._validate_release_evidence", return_value={}), \
+                 patch("core.documentary_release_qa.certify_release_candidate", side_effect=lambda path, build: {
+                     "status": "CERTIFIED", "video_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+                     "video_path": str(Path(path).resolve())}), \
+                 patch("core.uploader.verify_channel", return_value=channel), \
+                 patch("scripts.upload_documentary_artifact.find_private_video_by_marker", return_value=None), \
+                 patch("scripts.upload_documentary_artifact.upload", return_value="video-456") as upload, \
+                 patch("scripts.upload_documentary_artifact.wait_processed", return_value="ok"), \
+                 patch("core.uploader.get_video_release_snapshot", side_effect=lambda _: drift(upload)):
+                with self.assertRaisesRegex(RuntimeError, "description differs"):
+                    upload_automated_artifact(root, "42", machine_only=True)
+            receipt = json.loads((root / "youtube-upload-result.json").read_text())
+            self.assertEqual(receipt["video_id"], "video-456")
+            self.assertFalse(receipt["privacy_verified"])
 
     def test_automatic_documentary_upload_fails_if_youtube_reports_public(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -237,14 +319,14 @@ class DocumentaryUploadEvidenceTests(unittest.TestCase):
             build_dir.mkdir(parents=True)
             video = root / "output" / "longform_42.mp4"
             video.parent.mkdir(parents=True)
-            video.write_bytes(b"documentary mp4 fixture")
+            self._approved_package(build_dir, video)
             metadata_path = build_dir / "release_metadata.json"
             metadata_path.write_text("{}", encoding="utf-8")
             metadata = {"title": "Test Documentary", "description": "Test description", "tags": ["test"]}
             probe = {"duration_seconds": 600, "width": 1920, "height": 1080}
             channel = {"verified": True, "id": "channel-123", "title": "Engineering Physics"}
-            stored = {"found": True, "privacy_status": "public", "publish_at": None, "channel_id": "channel-123"}
-            with patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, metadata)), \
+            stored = {"found": True, "privacy_status": "public", "publish_at": None, "channel_id": "channel-123", "upload_status": "uploaded"}
+            with fake_media("longform"), patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, metadata)), \
                  patch("scripts.upload_documentary_artifact._find_video", return_value=(video, probe)), \
                  patch("scripts.upload_documentary_artifact._validate_release_evidence", return_value={"release_mode": "machine_only"}), \
                  patch("core.documentary_release_qa.certify_release_candidate", side_effect=lambda path, build: {"status": "CERTIFIED", "video_sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "video_path": str(Path(path).resolve())}), \
@@ -252,7 +334,7 @@ class DocumentaryUploadEvidenceTests(unittest.TestCase):
                  patch("scripts.upload_documentary_artifact.find_private_video_by_marker", return_value=None), \
                  patch("scripts.upload_documentary_artifact.upload", return_value="video-456") as upload_mock, \
                  patch("scripts.upload_documentary_artifact.wait_processed", return_value="ok"), \
-                 patch("core.uploader.get_video_status", return_value=stored):
+                 patch("core.uploader.get_video_release_snapshot", return_value=stored):
                 with self.assertRaisesRegex(RuntimeError, "Private upload could not be verified"):
                     upload_automated_artifact(root, "42", machine_only=True)
             upload_mock.assert_called_once()

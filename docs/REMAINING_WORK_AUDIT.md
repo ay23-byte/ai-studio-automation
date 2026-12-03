@@ -1,7 +1,74 @@
 # Remaining work audit (Phase 0)
 
 Baseline: `main` at `62bbdd2` (M10 merged, PR #351), audited on 2026-12-03 from the
-`arena/cfb906b7-ai-studio-automation` branch.
+`arena/cfb906b7-ai-studio-automation` branch. Sections 1–11 retain the baseline findings
+and original plan; this update distinguishes later work from production verification.
+
+## Branch update — 2026-12-03
+
+### Implemented and locally tested
+
+* Claim integrity now reports all detected issues, keeps all claims mapped even when
+  labelled unspoken, constrains automatic repair to existing anchored evidence, and
+  invalidates stale claim attestations after revisions. This is a heuristic traceability
+  check, not independent fact-checking or proof of the production C6 case.
+* Scheduled Shorts/news builds and the documentary follow-on are review-only; private
+  release requires separate, complete human decisions for the exact package. The complete
+  manifest, a per-build random package identity, video, captions, optional thumbnail and
+  QA hashes bind the decisions, including publish metadata. Older packages without the
+  instance ID or with a partial fingerprint require rebuilding and new review.
+* Local, news, documentary, shared-package and v2 private-release paths recheck the
+  reviewed metadata, verified channel and remote privacy. The local public calendar requires
+  a separate exact-snapshot approval for the video, remote metadata, disclosure and schedule.
+  Decision files and UI confirmations are attestations, not authentication; do not expose
+  the unauthenticated dashboard. YouTube does not provide a reliable original-file or
+  thumbnail checksum: the SHA marker is description metadata, and the thumbnail still
+  needs inspection in Studio.
+* Review-package builders, decision writes and release readers share a lock outside the
+  replaceable package directory. Rebuilds refuse to erase upload intents, legacy release
+  locks, receipts or release reports, and reject unrecognised nonempty output directories.
+  A second local content-hash intent guards reviewed core uploads sharing the configured
+  build directory. Regression tests cover a real concurrent build/release, process exit,
+  ambiguous retries, known-ID recovery and multiple local entry points.
+* V2 can produce a shared review package and resume a reviewed private release without
+  re-rendering; it rejects demo research and declared mock/tone/espeak/silence narrators,
+  retains licence URLs and fails closed on unknown remote synthetic provenance. Narrator
+  labels are not proof of speech quality. Its disclosure remains unspecified unless
+  explicitly supplied; unspecified is not a verified true/false value.
+
+### Validation evidence for the later local changes
+
+* Full `unittest discover`: **1,590 passed**. Full pytest: **1,628 passed, 18 skipped,
+  799 subtests passed**, with one Starlette/httpx deprecation warning. The 18 skips are
+  the opt-in real Manim/Blender animation cases (`PV2_TEST_REAL_ANIMATIONS` was unset).
+* Minimal news environment (requests and Pillow only): **164 tests passed**, with
+  non-fatal unclosed-file `ResourceWarning`s in the news writer and one test.
+* Explicit FFmpeg smoke: Shorts render **3 passed**; shared/local/v2 review handoff
+  **27 passed**; cinematic **2 passed**; release certification **1 passed**; archival
+  integration **3 passed**; footage/source adapters **83 passed, 41 subtests passed**.
+  Local FFmpeg was 7.0.2; FFprobe was the static build reported as `N-66595-gc2b38619c0`.
+* The v2 handoff test uses the real v2 Editor, FFmpeg and FFprobe for a 1080×1920
+  H.264/AAC render and decode. Its one-second tone is **not speech**; the QA verdict,
+  review decisions and YouTube adapter are fixtures. It does not demonstrate a real
+  narrator, an independently reviewed production video or a YouTube upload.
+* PR #358's validation run 47167713815 passed all three jobs at the older head `e56c56e`.
+  It does not validate subsequent branch changes. Documentary run 47167713774 failed
+  before rendering; its full generated script and report could not be recovered here.
+
+### Open safety and production limits
+
+The local locks and intent records do not coordinate independent machines, build roots or
+fresh GitHub Actions runners, and are not power-loss durability guarantees. Uploads-playlist
+and search results can lag: a missing marker does not establish that an ambiguous upload
+failed. The manual workflow's prior-attempt checkbox is a human attestation, not durable
+cross-runner deduplication. Preserve prior evidence, inspect YouTube Studio and reconcile
+any known ID before considering a retry. A distributed durable coordination mechanism is
+still needed for a stronger guarantee.
+
+No completed Japan documentary MP4, independent full-video QA, fresh authorized YouTube
+upload/read-back or production release certification has been obtained in this audit.
+The security, deployment, restore-drill and missing-capability items below remain open.
+No merge should be inferred from local tests or older CI results.
 
 ## 1. Scope, method and evidence limits
 
@@ -53,6 +120,8 @@ open for the owner to merge or close; this branch does not close them.
 | 47120316902 | `validate` on `main` (`62bbdd2`) | pass | All three jobs. |
 | 47161709859 | `validate` on PR #358, head `6246ffe` | CANCELLED / not verified | `unit-tests` exhausted its 20-minute job limit at `Install FFmpeg and FFprobe`; both test steps were skipped. The other two jobs passed. No CI test-suite success may be claimed for this run. |
 | 47161710112 | Documentary build on PR #358, head `6246ffe` | FAIL | Claim integrity reported nine errors, including `S1`, `S2`, `S3`, `S4`, `S8` used as unknown `claim_refs` in section 4. The script failed before rendering; no MP4 was produced. A different failure does not establish that the original C6 production case is resolved. |
+| 47167713815 | `validate` on PR #358, head `e56c56e` | pass | All three jobs passed at this older head. This does not validate subsequent changes. |
+| 47167713774 | Documentary build on PR #358, head `e56c56e` | FAIL | Four integrity errors and one warning, including unknown `S1`, `S5`, `S8` claim references and unsupported numeric narration. Failed before rendering; no MP4. Full script and report were not recovered. |
 | 47024098304 | General Shorts (scheduled) | FAIL | Private voice repository unreadable; diagnosed by #353. |
 | 47146535514 | Daily news Short | pass | Build for automatic private release; upload read-back not visible from here. |
 
@@ -127,7 +196,8 @@ open for the owner to merge or close; this branch does not close them.
 * **New CI blocker.** Run 47161709859 was cancelled after 20 minutes in the unit job's
   FFmpeg installation step. Neither unittest nor pytest ran. A pinned, checksum-locked
   fallback installer replaces that apt-dependent step on this branch; both full test
-  commands and the separate FFmpeg smoke job remain in place. The new CI result is pending.
+  commands and the separate FFmpeg smoke job remain in place. Run 47167713815 passed
+  all jobs at head `e56c56e`; later branch changes need their own CI result.
 
 ### 6.3 Chatterbox reference fingerprint cache (P1, reproduced)
 

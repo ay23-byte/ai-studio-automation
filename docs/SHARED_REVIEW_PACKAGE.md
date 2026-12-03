@@ -40,8 +40,9 @@ shared_review_package/
   evidence/                        licence register, credits, research ledger, source reports
 ```
 
-The job id is `<mode>-run<workflow run id>-a<attempt>-j<pipeline job id>`, so every
-build has a distinct identity and a decision file cannot be reused for another build.
+The job id identifies the workflow run and pipeline job (or a local timestamp). Each
+package additionally has a random `package_instance_id` included in its fingerprint.
+Even a same-run rebuild with identical files and timestamps needs fresh decisions.
 
 ## Package status
 
@@ -60,9 +61,13 @@ the reviewer, not the approval.
 1. Open the build run, download its artifact, unzip it.
 2. Open `shared_review_package/review_dashboard.html` (inside `build/job_<id>/`).
 3. Watch the whole video. Decide every scene, every asset (open the source, confirm the
-   licence), every claim and source, and each QA report. Nothing is pre-selected and there
-   is no "approve all".
-4. Enter your name, then **Copy for the release workflow** (or download `review_decisions.json`).
+   licence), every claim and source, and each QA report. Nothing is pre-selected. Optional
+   bulk controls require an explicit attestation and notes for each group; they do not
+   remove the obligation to inspect each item or resolve missing evidence.
+4. Review and confirm the exact title, description, tags, category and synthetic-media
+   disclosure. If disclosure is unspecified, inspect it in YouTube Studio before public
+   release; the upload does not assert or verify a value in that case.
+5. Enter your name, then **Copy for the release workflow** (or download `review_decisions.json`).
 
 The dashboard works offline and stores progress in the browser. It was tested with an
 automated DOM (jsdom); opening it from disk in each real browser has not been tested.
@@ -77,7 +82,8 @@ Run **Release approved documentary (Private)** or **Release approved Short (Priv
 | `video_sha256` | Shown at the top of the dashboard and in the build run summary. |
 | `review_decisions` | The text copied from the dashboard. |
 | `review_decisions_path` | Alternative for very large reviews: path of a committed decisions file. |
-| `confirm_private_upload` | Tick it. It is never pre-ticked. |
+| `confirm_private_upload` | Tick it after reviewing the exact MP4. It is never pre-ticked. |
+| `confirm_prior_attempts_checked` | Check previous attempts and YouTube Studio; tick only if this video is not already uploaded and no outcome is unresolved. It is never pre-ticked. |
 
 The release is refused, and nothing is uploaded, when any of these is true:
 
@@ -91,16 +97,43 @@ The release is refused, and nothing is uploaded, when any of these is true:
 - the YouTube channel cannot be verified as the configured channel.
 
 After the upload the workflow reads the video back from YouTube and requires privacy
-`private`, no scheduled publish time, and the expected channel. The description carries
-`AI-STUDIO-REVIEWED-SHA256:<sha>`; a rerun finds that marker and reuses the existing
-private upload instead of uploading twice.
+`private`, no schedule, the expected channel and the reviewed title, description, tags,
+category and any explicitly specified disclosure. The description carries
+`AI-STUDIO-REVIEWED-SHA256:<sha>`; this is an identity marker, **not** a checksum of
+YouTube's transcoded copy.
+
+On shared local storage, a lock beside the package serializes its builders, decision
+writer and release paths. The package's `upload_intent.json` survives ordinary process
+termination; a second content-hash lock and intent under the configured build directory
+also guard reviewed uploads through `core.uploader`. These guards depend on all processes
+using the same paths and functioning filesystem locks. They are not power-loss durability
+guarantees. When a known marker and video ID are confirmed, the existing video may be
+reused; an unresolved intent on that storage blocks another insertion.
+
+A normal rebuild refuses to overwrite a package containing an upload intent, a legacy
+release lock, a release report or an upload result. Preserve those files and choose a new
+output directory; do not delete the evidence to bypass recovery. A nonempty directory
+that is not a completed review package is also preserved. Any rebuilt package requires
+fresh decisions.
+
+**Independent GitHub Actions runners do not automatically restore the prior intent or
+share either lock.** Search and uploads-playlist visibility may be delayed or incomplete,
+and an interrupted runner might not preserve its evidence artifact. A missing marker is
+not proof that no upload occurred, and cross-runner duplicate prevention is not
+guaranteed. After any interrupted, failed, or unverified attempt, do not retry blindly:
+inspect the prior run's reports/intent and the target channel in YouTube Studio, and
+reconcile the known video ID and privacy before deciding what to do next. The prior-attempt
+checkbox is a human attestation, not durable coordination. Cross-runner coordination
+remains an open safety issue.
 
 Exit codes of `scripts/release_review_package.py`: `0` uploaded and verified private,
 `2` blocked before upload, `3` uploaded but verification failed (check YouTube Studio),
-`1` error. `release_report.json`, `release_report.md` and `youtube-upload-result.json`
-are kept as an artifact for every outcome.
+`1` error. The workflows attempt to retain `release_report.json`, `release_report.md`,
+`youtube-upload-result.json` and `upload_intent.json`; a runner failure may prevent this.
 
-Making a video public is not part of any workflow. Do it in YouTube Studio.
+Making a video public is not part of an Actions workflow. Use YouTube Studio or the local
+Content Calendar's separate exact-snapshot approval; thumbnail URLs are not reliable image
+checksums, so inspect the thumbnail in Studio before approving.
 
 ## Local uploads
 
@@ -131,8 +164,11 @@ python -m pytest tests/test_review_contract.py tests/test_review_release_e2e.py 
 
 ## Older packages
 
-Packages with `schema_version: 1` can still be validated, but they name no job, no video
-hash and no reviewer, so they can never be released. Rebuild the video to get a v2 package.
+Packages with `schema_version: 1` can still be inspected, but they name no job, no video
+hash and no reviewer, so they can never be released. Earlier v2 packages with the old
+partial fingerprint, or without the package instance ID, caption/QA hashes or metadata
+confirmation, must also be rebuilt and reviewed again; old decisions are not silently
+migrated. Preserve any release-attempt evidence and rebuild into a new directory.
 `manual-youtube-private-upload.yml` is retired and uploads nothing.
 
 ## What is not verified

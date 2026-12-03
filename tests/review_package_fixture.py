@@ -156,6 +156,17 @@ def approve(root, manifest: dict | None = None, **changes) -> dict:
     return decisions
 
 
+def snapshot_from_upload_call(upload_mock, *, channel_id="UC_test", privacy="private") -> dict:
+    """Fake a YouTube read-back using the exact arguments recorded by a patched upload."""
+    from core.uploader import description_with_marker
+    args, kwargs = upload_mock.call_args
+    return {"found": True, "privacy_status": privacy, "publish_at": None,
+            "upload_status": "uploaded", "channel_id": channel_id,
+            "metadata": {"title": args[1], "description": description_with_marker(args[2], kwargs["marker"]),
+                         "tags": args[3], "categoryId": kwargs["category_id"]},
+            "contains_synthetic": kwargs["contains_synthetic"]}
+
+
 class FakeUploader:
     """Stands in for core.uploader; records calls.  Nothing leaves the machine."""
 
@@ -179,8 +190,11 @@ class FakeUploader:
         return self.existing
 
     def upload(self, video_path, title, description, tags, **kwargs):
-        self.uploads.append({"video_path": Path(video_path), "title": title, "description": description,
-                             "tags": tags, **kwargs})
+        self.last_request = {"video_path": Path(video_path), "title": title, "description": description,
+                             "tags": tags, **kwargs}
+        if self.existing:
+            return self.existing
+        self.uploads.append(self.last_request)
         self.existing = "vid_new"
         return "vid_new"
 
@@ -192,3 +206,14 @@ class FakeUploader:
             return {"found": False}
         return {"found": True, "privacy_status": self.privacy, "publish_at": self.publish_at,
                 "upload_status": "processed", "channel_id": self.video_channel_id, "title": "Test title"}
+
+    def get_video_release_snapshot(self, video_id):
+        from core.uploader import description_with_marker
+        snapshot = self.get_video_status(video_id)
+        if snapshot.get("found"):
+            request = self.last_request
+            snapshot["metadata"] = {"title": request["title"], "description": description_with_marker(
+                request["description"], request["marker"]), "tags": request["tags"],
+                "categoryId": request["category_id"]}
+            snapshot["contains_synthetic"] = request["contains_synthetic"]
+        return snapshot

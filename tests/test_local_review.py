@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 from core import config, dedupe, local_review, publish, release_gate
 from core import review_contract as contract
-from tests.review_package_fixture import approve, fake_media, have_ffmpeg, make_package, render_real_video
+from tests.review_package_fixture import (approve, fake_media, have_ffmpeg, make_package, render_real_video,
+                                          snapshot_from_upload_call)
 
 NASA = {"provider": "NASA", "page_url": "https://images.nasa.gov/details/PIA00001", "title": "Mars",
         "creator": "NASA/JPL", "licence": "Public Domain", "licence_url": "https://www.nasa.gov/media-guidelines",
@@ -165,6 +166,17 @@ class ReviewStatusTests(_Sandbox):
         (local_review.package_dir(second) / contract.DECISIONS_NAME).write_text(json.dumps(decisions))
         self.assertFalse(self.status(second)["ok"])
 
+    def test_copying_a_whole_package_to_another_job_with_identical_bytes_is_refused(self):
+        first, second = self.make_job(), self.make_job(title="Another job with identical file bytes")
+        self.build_package(first)
+        self.save_decisions(first)
+        shutil.copytree(local_review.package_dir(first), local_review.package_dir(second))
+        self.assertEqual(contract.sha256_file(self.row(first)["video_path"]),
+                         contract.sha256_file(self.row(second)["video_path"]))
+        state = self.status(second)
+        self.assertFalse(state["ok"])
+        self.assertIn("Wrong local job", " ".join(state["blocking"]))
+
     def test_record_decisions_writes_nothing_when_refused(self):
         from scripts.apply_review_decisions import DecisionsRejected
         job_id = self.make_job()
@@ -206,8 +218,9 @@ class ReviewStatusTests(_Sandbox):
 class LocalUploadTests(_Sandbox):
     def _uploader(self):
         mocks = {"upload": patch("core.uploader.upload", return_value="yt_new"),
-                 "status": patch("core.uploader.get_video_status",
-                                 return_value={"found": True, "privacy_status": "private", "publish_at": None}),
+                 "status": patch("core.uploader.get_video_release_snapshot",
+                                 side_effect=lambda _: snapshot_from_upload_call(started["upload"])),
+                 "channel": patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC_test"}),
                  "privacy": patch("core.uploader.set_video_privacy"),
                  "playlist": patch("core.uploader.add_to_playlist"),
                  "thumb": patch("core.uploader.set_video_thumbnail")}
@@ -237,6 +250,20 @@ class LocalUploadTests(_Sandbox):
         sha = contract.sha256_file(self.row(job_id)["video_path"])
         self.assertIn(f"AI-STUDIO-REVIEWED-SHA256:{sha}", args[2])
         self.assertEqual(Path(args[0]), Path(self.row(job_id)["video_path"]))
+
+    def test_private_upload_uses_reviewed_not_later_job_metadata(self):
+        mocks = self._uploader()
+        job_id = self.make_job()
+        self.build_package(job_id)
+        self.save_decisions(job_id)
+        manifest = contract.read_manifest(local_review.package_dir(job_id))
+        self.db.update_video(job_id, title="Changed after the review")
+        with fake_media("shortform"), contextlib.redirect_stdout(io.StringIO()):
+            publish.publish_job(job_id, notify=False)
+        args = mocks["upload"].call_args.args
+        self.assertEqual(args[1], manifest["publish"]["title"])
+        self.assertIn(manifest["publish"]["description"], args[2])
+        self.assertEqual(args[3], manifest["publish"]["tags"])
 
     def test_run_py_review_and_upload_commands(self):
         import run
@@ -279,6 +306,88 @@ class LocalUploadTests(_Sandbox):
         mocks["upload"].assert_not_called()
         self.assertIn("cannot be uploaded before a person has reviewed it", buffer.getvalue())
         self.assertTrue((local_review.package_dir(job_id) / "review_dashboard.html").is_file())
+
+
+class NewsHumanReleaseTests(_Sandbox):
+    def _news(self):
+        return self.make_job(fmt="news_short", title="Why the Mars surface appears red")
+
+    def test_news_requires_real_bound_human_decisions_even_when_automatic_checks_pass(self):
+        from core.news_private_release import NewsAutoReleaseBlocked, publish_news_job
+        job_id = self._news()
+        self.build_package(job_id)
+        with fake_media("daily_news"), patch("core.uploader.upload") as upload:
+            with self.assertRaisesRegex(NewsAutoReleaseBlocked, "human_review"):
+                publish_news_job(job_id, wait=False)
+            decisions = self.save_decisions(job_id, video_sha256="f" * 64)
+            with self.assertRaisesRegex(NewsAutoReleaseBlocked, "human_review"):
+                publish_news_job(job_id, wait=False)
+        upload.assert_not_called()
+        self.assertIsNone(self.row(job_id)["youtube_id"])
+        self.assertEqual(decisions["video_sha256"], "f" * 64)
+
+    def test_reviewed_news_uploads_private_with_reviewed_metadata_and_hash_receipt(self):
+        from core.news_private_release import publish_news_job
+        job_id = self._news()
+        self.build_package(job_id)
+        self.save_decisions(job_id)
+        manifest = contract.read_manifest(local_review.package_dir(job_id))
+        with fake_media("daily_news"), \
+             patch("core.news_private_release._probe", return_value={"width": 1080, "height": 1920, "duration_seconds": 30}), \
+             patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC_test"}), \
+             patch("core.uploader.find_private_video_by_marker", return_value=None), \
+             patch("core.uploader.upload", return_value="yt_news") as upload, \
+             patch("core.uploader.get_video_release_snapshot", side_effect=lambda _: snapshot_from_upload_call(upload)):
+            result = publish_news_job(job_id, wait=False)
+        self.assertTrue(result["privacy_verified"])
+        self.assertEqual(result["video_sha256"], manifest["video"]["sha256"])
+        self.assertEqual(upload.call_args.args[1], manifest["publish"]["title"])
+        self.assertIn("AI-STUDIO-REVIEWED-SHA256:" + result["video_sha256"], upload.call_args.args[2])
+        self.assertEqual(upload.call_args.kwargs["expected_sha256"], result["video_sha256"])
+        receipt = json.loads((self.build / f"job_{job_id}" / "upload_result.json").read_text())
+        self.assertTrue(receipt["privacy_verified"])
+        self.assertEqual(receipt["channel_id"], "UC_test")
+        self.assertEqual(receipt["video_sha256"], result["video_sha256"])
+
+    def test_news_final_readback_rejects_changed_metadata(self):
+        from core.news_private_release import NewsAutoReleaseBlocked, publish_news_job
+        job_id = self._news()
+        self.build_package(job_id)
+        self.save_decisions(job_id)
+        def drift(upload):
+            snapshot = snapshot_from_upload_call(upload)
+            snapshot["metadata"]["title"] = "Changed remotely"
+            return snapshot
+        with fake_media("daily_news"), \
+             patch("core.news_private_release._probe", return_value={"width": 1080, "height": 1920, "duration_seconds": 30}), \
+             patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC_test"}), \
+             patch("core.uploader.find_private_video_by_marker", return_value=None), \
+             patch("core.uploader.upload", return_value="yt_news") as upload, \
+             patch("core.uploader.get_video_release_snapshot", side_effect=lambda _: drift(upload)):
+            with self.assertRaisesRegex(NewsAutoReleaseBlocked, "title differs"):
+                publish_news_job(job_id, wait=False)
+        receipt = json.loads((self.build / f"job_{job_id}" / "upload_result.json").read_text())
+        self.assertEqual(receipt["youtube_id"], "yt_news")
+        self.assertFalse(receipt["privacy_verified"])
+        self.assertIsNone(self.row(job_id)["youtube_id"])
+
+    def test_news_readback_exception_keeps_the_youtube_id(self):
+        from core.news_private_release import NewsAutoReleaseBlocked, publish_news_job
+        from core.uploader import UploadVerificationError
+        job_id = self._news()
+        self.build_package(job_id)
+        self.save_decisions(job_id)
+        with fake_media("daily_news"), \
+             patch("core.news_private_release._probe", return_value={"width": 1080, "height": 1920, "duration_seconds": 30}), \
+             patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC_test"}), \
+             patch("core.uploader.find_private_video_by_marker", return_value=None), \
+             patch("core.uploader.upload", side_effect=UploadVerificationError("uncertain-news", "read-back failed")):
+            with self.assertRaises(NewsAutoReleaseBlocked):
+                publish_news_job(job_id, wait=False)
+        receipt = json.loads((self.build / f"job_{job_id}" / "automatic_private_release.json").read_text())
+        self.assertEqual(receipt["youtube_id"], "uncertain-news")
+        self.assertFalse(receipt["privacy_verified"])
+        self.assertIsNone(self.row(job_id)["youtube_id"])
 
 
 class ScheduledBuildTests(_Sandbox):

@@ -1,4 +1,4 @@
-name: '2. Build a Documentary — automatic PRIVATE release'
+name: '2. Build a Documentary — human review required'
 on:
   workflow_dispatch:
     inputs:
@@ -49,7 +49,7 @@ on:
     - cron: "0 13 * * 0"  # Every Sunday at 18:30 IST; topic is selected automatically.
   # Same-repository PRs targeting main may request a documentary review build.
   # PR builds produce review artifacts only and never receive YouTube credentials.
-  # Automatic PRIVATE release is limited to successful main-branch schedule/dispatch runs.
+  # All builds require a separate human review before any private upload.
   pull_request:
     branches: [main]
     paths: [".github/documentary-production-request.json"]
@@ -357,8 +357,8 @@ jobs:
           path: build/chatterbox-cache
           key: ${{ runner.os }}-longform-chatterbox-${{ github.run_id }}
 
-      # Build and release remain separate jobs. The release job receives YouTube secrets;
-      # the renderer never does. It uploads only after the strict machine-only documentary gate passes.
+      # This renderer never receives YouTube upload secrets. A separate manual
+      # release workflow requires explicit decisions on this exact review package.
       - name: Assemble the documentary QA package (no upload)
         if: success()
         run: python scripts/package_build_for_review.py --mode longform
@@ -366,7 +366,7 @@ jobs:
       - name: Mark build as ready for the separate private-release gate
         if: always()
         run: |
-          echo "The build is complete. The dependent release job will independently validate the package and upload PRIVATE only."
+          echo "A completed build is REVIEW_REQUIRED. Nothing is uploaded until explicit human decisions are supplied to the approved private-release workflow."
 
       - name: Write job summary and run report
         if: always()

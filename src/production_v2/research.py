@@ -55,6 +55,8 @@ def validate_source(source: Source, *, demo_mode: bool, today: dt.date) -> list[
     allowed = STRONG_TIERS | {DEMO_TIER, "independent", "unverified"}
     if source.reliability not in allowed:
         issues.append(f"{source.id}: unknown reliability tier {source.reliability!r}")
+    if source.reliability == DEMO_TIER and not demo_mode:
+        issues.append(f"{source.id}: demonstration sources cannot support a production dossier")
     return issues
 
 
@@ -83,6 +85,8 @@ def validate_dossier(dossier: ResearchDossier, *, min_sources: int = 2,
         issues.append("no primary, official or reputable source is available")
 
     for claim in dossier.claims:
+        if claim.demonstration_only and not dossier.demo_mode:
+            issues.append(f"{claim.id}: demonstration-only claims cannot support production")
         if not claim.text.strip():
             issues.append(f"{claim.id}: empty claim")
         if claim.status not in {"established", "interpretation", "allegation", "speculation",

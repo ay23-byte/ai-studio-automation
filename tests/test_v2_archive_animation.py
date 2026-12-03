@@ -34,6 +34,7 @@ class ArchiveAnimationTests(unittest.TestCase):
             self.assertEqual(record.media_type, "video")
             self.assertEqual(record.creator, "Alice")
             self.assertIn("CC BY 4.0", record.attribution_text)
+            self.assertEqual(record.license_url, "https://creativecommons.org/licenses/by/4.0/")
             self.assertEqual(len(record.sha256), 64)
             self.assertTrue(AssetLibrary().add(record).eligible)
 

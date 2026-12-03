@@ -29,6 +29,9 @@ class AssetRecord:
     restrictions: str = ""
     used_in: str = ""
     synthetic: bool = False
+    # Keep the actual terms URL separate from attribution text so it can be
+    # carried unchanged into the human-review package.
+    license_url: str = ""
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -82,14 +85,14 @@ class AssetLibrary:
             writer = csv.writer(handle)
             writer.writerow(["asset_id", "source_url", "creator", "license", "attribution",
                              "downloaded_at", "sha256", "media_type", "resolution",
-                             "duration_seconds", "restrictions", "used_in", "rights_status"])
+                             "duration_seconds", "restrictions", "used_in", "rights_status", "license_url"])
             for record in self.records.values():
                 decision = validate_asset(record)
                 writer.writerow([record.id, record.source_url, record.creator, record.license,
                                  record.attribution_text, record.downloaded_at or dt.date.today().isoformat(),
                                  record.sha256, record.media_type, record.resolution,
                                  record.duration_seconds, record.restrictions, record.used_in,
-                                 decision.status])
+                                 decision.status, record.license_url])
         return path
 
     def write_credits(self, path: Path) -> Path:

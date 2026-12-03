@@ -103,6 +103,10 @@ def _parser() -> argparse.ArgumentParser:
     p_demo.add_argument("--content-type", choices=sorted(DEMO_DOSSIERS))
     p_check = sub.add_parser("publish-dry-run", help="show the private-upload decision for a run")
     p_check.add_argument("run_dir", type=Path)
+    p_release = sub.add_parser("release-private", help="resume an exact reviewed run; never re-render or publish")
+    p_release.add_argument("run_dir", type=Path)
+    p_release.add_argument("--decisions", type=Path, required=True, help="decisions exported from the review dashboard")
+    p_release.add_argument("--confirm-private-upload", action="store_true", help="explicitly approve this private upload")
     return parser
 
 
@@ -143,6 +147,20 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"quality_decision": decision, "upload_result": upload,
                           "privacy": "private", "public_release": False}, indent=2))
         return 0
+    if args.command == "release-private":
+        if not args.confirm_private_upload:
+            print("Explicit --confirm-private-upload is required; nothing was uploaded.", file=sys.stderr)
+            return 2
+        try:
+            from scripts.apply_review_decisions import apply_decisions
+            from .review import PACKAGE_NAME, resume_private
+            apply_decisions(args.run_dir / PACKAGE_NAME, args.decisions)
+            result = resume_private(args.run_dir, config)
+        except (OSError, ValueError) as exc:
+            print(f"Review or release refused: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(result.__dict__, indent=2, ensure_ascii=False))
+        return 0 if result.state == "UPLOADED_PRIVATE" else 1
     return 2
 
 

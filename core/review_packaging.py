@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
 
 from core import review_contract as contract
@@ -18,6 +19,50 @@ from core import review_contract as contract
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 #: Engines that are a last-resort synthetic voice, never an intended narrator.
 ROBOTIC_ENGINES = {"espeak", "espeak-ng", "tone", "silence"}
+
+
+def require_dedicated_output(root: Path, *inputs: Path) -> None:
+    """Never remove an input, its containing directory, or a filesystem root."""
+    root = Path(root).resolve()
+    if root == root.parent:
+        raise ValueError("The filesystem root cannot be a review package.")
+    for item in inputs:
+        if item is not None:
+            source = Path(item).resolve()
+            if root == source or root in source.parents:
+                raise ValueError("output_dir must be a dedicated package directory, not an input or its parent.")
+
+
+@contextmanager
+def package_build_lock(root: Path):
+    """Serialize builders with each other and with all shared-package releases."""
+    from core.upload_guard import ReviewPackageBusy, review_package_lock
+    try:
+        with review_package_lock(root):
+            yield
+    except ReviewPackageBusy as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def reset_package_root(root: Path) -> None:
+    """Replace a previous package only while holding ``review_package_lock``.
+
+    A release may have succeeded even if its response was lost. Never erase an
+    intent, legacy lock, receipt or report through an ordinary rebuild. A
+    nonempty unrecognised directory is not a disposable package either.
+    """
+    root = Path(root)
+    evidence_names = ("upload_intent.json", ".private-release.lock", "release_report.json",
+                      "release_report.md", "youtube-upload-result.json")
+    evidence = [name for name in evidence_names if (root / name).exists() or (root / name).is_symlink()]
+    if evidence:
+        raise ValueError("The existing review package contains release recovery evidence "
+                         f"({', '.join(evidence)}); preserve it and build into a new directory.")
+    if root.is_dir() and any(root.iterdir()) and not (root / contract.MANIFEST_NAME).is_file():
+        raise ValueError("The output is a nonempty unrecognised directory; preserve it and choose a new directory.")
+    if root.exists():
+        shutil.rmtree(root)
+    (root / "qa").mkdir(parents=True)
 
 
 def load_json(path, default=None):

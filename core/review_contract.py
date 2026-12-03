@@ -24,8 +24,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -43,7 +45,7 @@ MODES = {
 ASPECT_TOLERANCE = 0.02
 
 #: Human confirmations for the video as a whole.  Each is a separate decision.
-CONFIRMATIONS = ("editorial", "factual", "visual", "audio", "rights", "disclosure")
+CONFIRMATIONS = ("editorial", "factual", "visual", "audio", "rights", "disclosure", "metadata")
 #: Automated reports whose ``REVIEW`` status a human may resolve with notes.
 HUMAN_RESOLVABLE_QA = ("semantic", "audio", "captions", "assets")
 #: Automated reports that must be ``PASS``; no human note can replace them.
@@ -160,11 +162,10 @@ def looks_like_search_url(value) -> bool:
 
 
 def make_job_id(mode: str, pipeline_job_id=None, environ=None) -> str:
-    """Stable job identifier that is unique across runners.
+    """Identify a pipeline job and its workflow run (or local timestamp).
 
-    Database ids restart at 1 on every fresh runner, so the workflow run (and
-    its attempt) is part of the identity.  Outside Actions a UTC timestamp is
-    used instead.
+    A new package for the same job can have the same job ID. Its independent
+    package_instance_id is included in the review fingerprint instead.
     """
     env = os.environ if environ is None else environ
     run_id = str(env.get("GITHUB_RUN_ID") or "").strip()
@@ -306,32 +307,46 @@ def profile_problems(mode: str, probe: dict) -> list[str]:
 # ---------------------------------------------------------------------------
 # Manifest
 # ---------------------------------------------------------------------------
-def manifest_fingerprint(manifest: dict) -> str:
-    """Hash of everything a reviewer's decision depends on.
+def approved_publish_metadata(manifest: dict) -> dict:
+    """Return the release metadata displayed to and bound by the reviewer.
 
-    Review states and upload status are deliberately excluded so recording an
-    approval does not invalidate it.
+    Reject invalid or oversized values instead of silently changing reviewed
+    metadata on upload. The system adds its own short identity markers later.
     """
-    video = manifest.get("video") if isinstance(manifest.get("video"), dict) else {}
-    research = manifest.get("research") if isinstance(manifest.get("research"), dict) else {}
-    identity = {
-        "schema_version": manifest.get("schema_version"),
-        "job_id": manifest.get("job_id"),
-        "mode": manifest.get("mode"),
-        "video_sha256": video.get("sha256"),
-        "scenes": [
-            {"scene_id": scene.get("scene_id"), "narration": scene.get("narration"),
-             "assets": [{"asset_id": asset.get("asset_id"), "path": asset.get("path"),
-                         "sha256": asset.get("sha256"),
-                         "origin": (asset.get("provenance") or {}).get("origin"),
-                         "source_url": (asset.get("provenance") or {}).get("source_url"),
-                         "license": (asset.get("rights") or {}).get("license")}
-                        for asset in (scene.get("assets") or []) if isinstance(asset, dict)]}
-            for scene in (manifest.get("scenes") or []) if isinstance(scene, dict)],
-        "claims": [item.get("claim_id") for item in (research.get("claims") or []) if isinstance(item, dict)],
-        "sources": [item.get("source_id") for item in (research.get("sources") or []) if isinstance(item, dict)],
-    }
-    encoded = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    publish = manifest.get("publish")
+    if not isinstance(publish, dict):
+        raise ContractError("The package has no publish metadata to review.")
+    title = publish.get("title")
+    description = publish.get("description")
+    tags = publish.get("tags")
+    category = publish.get("category_id") or "27"
+    synthetic = publish.get("contains_synthetic")
+    if not isinstance(title, str) or not title.strip() or len(title) > 100:
+        raise ContractError("The reviewed publish title is missing or exceeds 100 characters.")
+    if not isinstance(description, str) or len(description.encode("utf-8")) > 4500:
+        raise ContractError("The reviewed publish description is missing or exceeds 4500 UTF-8 bytes.")
+    if (not isinstance(tags, list) or len(tags) > 30
+            or any(not isinstance(tag, str) or not tag.strip() for tag in tags)):
+        raise ContractError("The reviewed publish tags must be a list of at most 30 non-empty strings.")
+    if not str(category).isdigit() or (synthetic is not None and type(synthetic) is not bool):
+        raise ContractError("The reviewed category or synthetic-media disclosure is invalid.")
+    return {"title": title, "description": description, "tags": list(tags),
+            "category_id": str(category), "contains_synthetic": synthetic}
+
+
+def manifest_fingerprint(manifest: dict) -> str:
+    """Bind approval to the complete reviewable manifest, including metadata.
+
+    Only the fingerprint itself and the mutable review/upload bookkeeping are
+    excluded. This binds title, description, tags, source/claim contents, assets,
+    source run, captions metadata and other package fields to the decision.
+    A random per-package instance ID prevents approval reuse even when the same
+    job is rebuilt within one timestamp or workflow run. Older packages without
+    it or with a partial fingerprint need rebuilding and new human decisions.
+    """
+    identity = {key: value for key, value in manifest.items()
+                if key not in {"fingerprint", "review", "upload"}}
+    encoded = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
@@ -351,6 +366,12 @@ def build_manifest(root, *, mode: str, topic: str, scenes: list[dict], video_fil
         raise ContractError(f"mode must be one of {', '.join(MODES)}; got {mode!r}.")
     video_path = inside(root, video_file)
     probe = probe_video(video_path)
+    captions_path = inside(root, captions_file)
+    captions_sha = sha256_file(captions_path) if captions_path.is_file() else None
+    thumbnail_path = inside(root, thumbnail_file) if thumbnail_file else None
+    thumbnail_sha = sha256_file(thumbnail_path) if thumbnail_path and thumbnail_path.is_file() else None
+    qa_hashes = {name: sha256_file(inside(root, relative)) if inside(root, relative).is_file() else None
+                 for name, relative in QA_FILES.items()}
     clean_scenes = []
     seen = set()
     for index, scene in enumerate(scenes, 1):
@@ -382,6 +403,9 @@ def build_manifest(root, *, mode: str, topic: str, scenes: list[dict], video_fil
     manifest = {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "job_id": job_id or make_job_id(mode, pipeline_job_id, environ),
+        # A second build of the same job/run must never inherit its old decisions,
+        # even when all files and second-resolution timestamps are identical.
+        "package_instance_id": uuid.uuid4().hex,
         "mode": mode,
         "topic": str(topic or "").strip(),
         "title": str(title or topic or "").strip(),
@@ -392,13 +416,16 @@ def build_manifest(root, *, mode: str, topic: str, scenes: list[dict], video_fil
         # v1 readers look for these two keys; keep them in step with the above.
         "video_file": Path(video_file).as_posix(),
         "captions_file": Path(captions_file).as_posix(),
-        "captions": {"file": Path(captions_file).as_posix(), "language": captions_language},
+        "captions": {"file": Path(captions_file).as_posix(), "language": captions_language,
+                     "sha256": captions_sha},
         "thumbnail_file": Path(thumbnail_file).as_posix() if thumbnail_file else None,
+        "thumbnail_sha256": thumbnail_sha,
         "script": script or {},
         "narration": narration or {},
         "scenes": clean_scenes,
         "research": research or {"claims": [], "sources": []},
         "qa": dict(QA_FILES),
+        "qa_sha256": qa_hashes,
         "review": {"editorial": "pending", "visual": "pending", "source": "pending",
                    "rights": "pending", "attribution": "pending", "technical": "see qa/technical.json",
                    "reviewer": None, "decision_notes": None,
@@ -430,10 +457,16 @@ def manifest_structure_problems(manifest: dict) -> list[str]:
                 "cannot be tied to a job id and video hash; rebuild it with the current build workflow."]
     if not str(manifest.get("job_id") or "").strip():
         problems.append("The manifest has no job_id.")
+    if not re.fullmatch(r"[0-9a-f]{32}", str(manifest.get("package_instance_id") or "")):
+        problems.append("The manifest has no valid package_instance_id; rebuild it and obtain fresh review.")
     if manifest.get("mode") not in MODES:
         problems.append("The manifest mode must be longform, shortform or daily_news.")
     if not str(manifest.get("topic") or "").strip():
         problems.append("The manifest has no topic.")
+    try:
+        approved_publish_metadata(manifest)
+    except ContractError as exc:
+        problems.append(str(exc))
     video = manifest.get("video")
     if not isinstance(video, dict) or len(str(video.get("sha256") or "")) != 64:
         problems.append("The manifest does not record the video SHA-256.")
@@ -466,9 +499,13 @@ def manifest_structure_problems(manifest: dict) -> list[str]:
             seen_assets.add(asset_id)
             if (asset.get("provenance") or {}).get("origin") not in ORIGINS:
                 problems.append(f"{asset_id or scene_id}: provenance origin is missing or invalid.")
-    if manifest.get("fingerprint") != manifest_fingerprint(manifest):
+    try:
+        matches = manifest.get("fingerprint") == manifest_fingerprint(manifest)
+    except (TypeError, ValueError):
+        matches = False
+    if not matches:
         problems.append("The manifest fingerprint does not match its contents; the manifest was edited "
-                        "after the package was built.")
+                        "after the package was built, or uses an older fingerprint. Rebuild and review it.")
     return problems
 
 
@@ -662,7 +699,7 @@ def decision_problems(manifest: dict, decisions: Any, statuses: dict, *, now: da
 
     confirmations = decisions.get("confirmations") if isinstance(decisions.get("confirmations"), dict) else {}
     target = {"editorial": "editorial", "factual": "research", "visual": "visual", "audio": "qa",
-              "rights": "rights", "disclosure": "editorial"}
+              "rights": "rights", "disclosure": "editorial", "metadata": "editorial"}
     for name in CONFIRMATIONS:
         value = confirmations.get(name)
         if value != "approved":
@@ -853,12 +890,26 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
         if statuses.get(name) not in {"PASS", "REVIEW"}:
             technical.append(f"qa/{name}.json is {statuses.get(name)}; a FAIL or missing report cannot be "
                              "resolved by a reviewer." + _qa_failures(root, name))
+    for name, relative in QA_FILES.items():
+        qa_path = inside(root, relative)
+        expected_qa = (manifest.get("qa_sha256") or {}).get(name)
+        if qa_path.is_file() and (not expected_qa or sha256_file(qa_path) != expected_qa):
+            technical.append(f"qa/{name}.json changed after the package was built, or its hash is missing.")
     try:
         captions = inside(root, (manifest.get("captions") or {}).get("file") or manifest.get("captions_file"))
         if not captions.is_file() or captions.stat().st_size == 0:
             technical.append("The captions file is missing or empty.")
+        elif (manifest.get("captions") or {}).get("sha256") != sha256_file(captions):
+            technical.append("The captions file changed after the package was built, or its hash is missing.")
     except ContractError as exc:
         technical.append(str(exc))
+    if manifest.get("thumbnail_file"):
+        try:
+            thumbnail = inside(root, manifest["thumbnail_file"])
+            if not thumbnail.is_file() or manifest.get("thumbnail_sha256") != sha256_file(thumbnail):
+                technical.append("The thumbnail changed after the package was built, or its hash is missing.")
+        except ContractError as exc:
+            technical.append(str(exc))
     for scene in manifest.get("scenes") or []:
         for asset in (scene.get("assets") or []) if isinstance(scene, dict) else []:
             try:

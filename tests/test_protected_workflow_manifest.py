@@ -66,11 +66,8 @@ EXPECTED_TRIGGERS = {
     "release_shorts_private.yml": ["workflow_dispatch"],
     "manual-youtube-private-upload.yml": ["workflow_dispatch"],
 }
-UPLOAD_WORKFLOWS = {
-    "make_shorts.yml", "daily-news-auto-short.yml",
-    "release_documentary_auto.yml", "release_documentary_private.yml",
-    "release_shorts_private.yml",
-}
+UPLOAD_WORKFLOWS = {"release_documentary_private.yml", "release_shorts_private.yml"}
+REVIEW_ONLY_WORKFLOWS = {"make_shorts.yml", "daily-news-auto-short.yml", "release_documentary_auto.yml"}
 
 
 def _load_generator():
@@ -173,9 +170,11 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
                                   "channel_profile", "voice_gender", "presenter_mode", "visual_mode"},
             "daily-news-auto-short.yml": {"language", "upload"},
             "release_documentary_private.yml": {"source_run_id", "video_sha256", "review_decisions",
-                                                "review_decisions_path", "confirm_private_upload"},
+                                                "review_decisions_path", "confirm_private_upload",
+                                                "confirm_prior_attempts_checked"},
             "release_shorts_private.yml": {"mode", "source_run_id", "video_sha256", "review_decisions",
-                                           "review_decisions_path", "confirm_private_upload"},
+                                           "review_decisions_path", "confirm_private_upload",
+                                           "confirm_prior_attempts_checked"},
         }
         for name, input_names in expected.items():
             with self.subTest(workflow=name):
@@ -198,14 +197,17 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
                 self.assertNotIn("PRIVACY: unlisted", text)
 
     def test_release_workflows_still_target_the_configured_channel(self):
-        release_workflows = ["make_shorts.yml", "daily-news-auto-short.yml",
-                             "release_documentary_auto.yml", "release_documentary_private.yml",
-                             "release_shorts_private.yml"]
+        release_workflows = ["release_documentary_private.yml", "release_shorts_private.yml"]
         for name in release_workflows:
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
             with self.subTest(workflow=name):
                 self.assertIn("@engineeringphysics-n5g", text)
                 self.assertIn("YT_REFRESH_TOKEN", text)
+        for name in REVIEW_ONLY_WORKFLOWS:
+            text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertNotIn("YT_REFRESH_TOKEN", text, name)
+            self.assertEqual(self.manifest["workflows"][name]["upload_lines"], [], name)
+            self.assertIn("REVIEW_REQUIRED", text, name)
 
     def test_private_release_entrypoints_are_monitored(self):
         monitored = set(self.manifest["monitored_files"])

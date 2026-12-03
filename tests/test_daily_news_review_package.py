@@ -65,6 +65,35 @@ class DailyNewsPackageTests(unittest.TestCase):
         return root, json.loads((root / "production_manifest.json").read_text()), \
             json.loads((root / "package_summary.json").read_text())
 
+    def test_rebuild_preserves_recovery_evidence_and_respects_release_lock(self):
+        from core.upload_guard import review_package_lock
+
+        script, render, qa = self.fixture()
+        with fake_media("daily_news"):
+            root = create_package(script, render, qa, self.root / "review_package")
+            manifest = (root / contract.MANIFEST_NAME).read_bytes()
+            for name in ("upload_intent.json", ".private-release.lock", "release_report.json",
+                         "release_report.md", "youtube-upload-result.json"):
+                with self.subTest(name=name):
+                    evidence = root / name
+                    evidence.write_text("earlier release evidence")
+                    with self.assertRaisesRegex(ValueError, "release recovery evidence"):
+                        create_package(script, render, qa, root)
+                    self.assertEqual(evidence.read_text(), "earlier release evidence")
+                    self.assertEqual((root / contract.MANIFEST_NAME).read_bytes(), manifest)
+                    evidence.unlink()
+            with review_package_lock(root):
+                with self.assertRaisesRegex(ValueError, "already in progress"):
+                    create_package(script, render, qa, root)
+
+    def test_output_cannot_be_an_ancestor_of_the_script_or_qa(self):
+        script, render, qa = self.fixture()
+        for root in (self.root, render, script.parent):
+            with self.subTest(root=root), self.assertRaisesRegex(ValueError, "dedicated"):
+                create_package(script, render, qa, root)
+            self.assertTrue(script.is_file())
+            self.assertTrue(qa.is_file())
+
     def test_reviewed_news_render_becomes_a_reviewable_package(self):
         root, manifest, summary = self.package()
         self.assertEqual(summary["status"], "REVIEW_REQUIRED", summary["errors"])

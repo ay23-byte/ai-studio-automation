@@ -64,6 +64,20 @@ class SourceRunTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertIn(fragment, " ".join(self.problems(**changes)))
 
+    def test_pull_request_uses_real_github_run_api_repository_ids(self):
+        payload = run(event="pull_request", head_branch="feature", path=".github/workflows/make_longform.yml",
+                      repository={"id": 42, "full_name": REPO},
+                      head_repository={"id": 42, "full_name": REPO},
+                      pull_requests=[{"number": 8, "base": {"ref": "main", "repo": {"id": 42, "name": "repo"}},
+                                      "head": {"ref": "feature", "repo": {"id": 42, "name": "repo"}}}])
+        def check(data):
+            return source_run.problems_with(data, repository=REPO, mode="longform", ref="main", run_id="77")
+        self.assertEqual(check(payload), [])
+        payload["pull_requests"][0]["head"]["repo"]["id"] = 999
+        self.assertTrue(check(payload))
+        payload["head_repository"] = {}
+        self.assertTrue(check(payload))
+
     def test_cli_refuses_non_numeric_ids_and_missing_runs_without_guessing(self):
         code, output = quiet(source_run.main, ["--run-id", "latest", "--mode", "shortform", "--repository", REPO])
         self.assertEqual(code, 2)

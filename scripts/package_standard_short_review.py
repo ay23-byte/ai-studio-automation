@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -95,6 +94,23 @@ def _research(script: dict, build: Path, mode: str) -> dict:
 
 def create_review_package(script: dict, build_dir, render_dir=None, *, video=None, mode: str = "shortform",
                           output_dir=None, pipeline_job_id=None, language: str | None = None) -> Path:
+    """Build or safely rebuild a package, excluding concurrent releases."""
+    build = Path(build_dir).resolve()
+    if mode not in SHORT_MODES:
+        raise ValueError(f"mode must be one of {SHORT_MODES}; got {mode!r}.")
+    if not build.is_dir():
+        raise FileNotFoundError(f"Build directory does not exist: {build}")
+    render = Path(render_dir).resolve() if render_dir is not None else None
+    root = Path(output_dir).resolve() if output_dir else (render or build) / "shared_review_package"
+    packaging.require_dedicated_output(root, build, render, video)
+    with packaging.package_build_lock(root):
+        return _create_review_package_locked(script, build_dir, render_dir, video=video, mode=mode,
+                                             output_dir=output_dir, pipeline_job_id=pipeline_job_id,
+                                             language=language)
+
+
+def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, video=None, mode: str = "shortform",
+                                  output_dir=None, pipeline_job_id=None, language: str | None = None) -> Path:
     """Build ``shared_review_package`` and return its path.
 
     ``render_dir`` (legacy call style) is a folder holding ``video.mp4`` and
@@ -122,11 +138,8 @@ def create_review_package(script: dict, build_dir, render_dir=None, *, video=Non
     scenes_in = script.get("scenes") if isinstance(script, dict) else None
     if not isinstance(scenes_in, list) or not scenes_in:
         raise ValueError("The script contains no scenes.")
-    if root == build:
-        raise ValueError("The package needs its own directory, not the build directory.")
-    if root.exists():
-        shutil.rmtree(root)  # only ever the dedicated package directory
-    (root / "qa").mkdir(parents=True)
+    packaging.require_dedicated_output(root, build, video_path, captions)
+    packaging.reset_package_root(root)
 
     packaging.copy_into(video_path, root, "video.mp4")
     packaging.copy_into(captions, root, "captions.ass")
@@ -208,6 +221,7 @@ def create_review_package(script: dict, build_dir, render_dir=None, *, video=Non
         meta = build_metadata(row, script, build)
         publish = packaging.publish_metadata(meta["title"], meta["description"], meta["tags"])
         publish["category_id"] = meta.get("category_id")
+        publish["contains_synthetic"] = meta.get("contains_synthetic")
     except Exception as exc:  # metadata is fixed at build time; say so if it could not be derived
         publish = packaging.publish_metadata(title, script.get("description") or "", script.get("tags") or [])
         publish["note"] = f"Derived from the script only ({type(exc).__name__})."

@@ -89,6 +89,27 @@ class LongformReviewPackageTests(unittest.TestCase):
     def qa(self, root, name):
         return json.loads((root / "qa" / f"{name}.json").read_text())
 
+    def test_rebuild_preserves_uncertain_upload_and_obeys_shared_lock(self):
+        from core.upload_guard import review_package_lock
+
+        build, video = self._fixture()
+        with fake_media("longform"):
+            root = create_package(build, video, pipeline_job_id=42)
+            evidence = root / "upload_intent.json"
+            evidence.write_text('{"status":"unknown"}')
+            with self.assertRaisesRegex(ValueError, "release recovery evidence"):
+                create_package(build, video, pipeline_job_id=42)
+            self.assertEqual(evidence.read_text(), '{"status":"unknown"}')
+            evidence.unlink()
+            with review_package_lock(root):
+                with self.assertRaisesRegex(ValueError, "already in progress"):
+                    create_package(build, video, pipeline_job_id=42)
+        for unsafe in (self.root, build.parent, build, video.parent):
+            with self.subTest(unsafe=unsafe), self.assertRaisesRegex(ValueError, "dedicated"):
+                create_package(build, video, unsafe, pipeline_job_id=42)
+            self.assertTrue(video.is_file())
+            self.assertTrue((build / "licenses.csv").is_file())
+
     def test_creates_review_required_package_without_approving_anything(self):
         root, manifest, summary = self.package()
         self.assertEqual(summary["status"], "REVIEW_REQUIRED", summary["errors"])

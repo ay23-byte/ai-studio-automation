@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -134,6 +135,65 @@ class StandardShortPackageTests(unittest.TestCase):
         (build / "subs.ass").write_text("")
         with fake_media(), self.assertRaisesRegex(FileNotFoundError, "captions file is missing or empty"):
             create_review_package(self.script, build, video=video)
+
+    def test_rebuild_cannot_race_or_erase_a_release_attempt(self):
+        from scripts.release_review_package import release_package
+        from tests.review_package_fixture import FakeUploader
+
+        build, video = self.build()
+        started, resume = threading.Event(), threading.Event()
+        errors = []
+
+        class BlockingUploader(FakeUploader):
+            def upload(self, *args, **kwargs):
+                started.set()
+                if not resume.wait(10):
+                    raise RuntimeError("test timed out waiting to resume")
+                return super().upload(*args, **kwargs)
+
+        with fake_media():
+            root = create_review_package(self.script, build, video=video, pipeline_job_id=7)
+            decisions = approve(root)
+            digest = contract.read_manifest(root)["video"]["sha256"]
+            before = (root / contract.MANIFEST_NAME).read_bytes()
+
+            def release():
+                try:
+                    release_package(root, decisions, digest, True, uploader=BlockingUploader(),
+                                    processing_wait_seconds=0)
+                except BaseException as exc:
+                    errors.append(exc)
+
+            worker = threading.Thread(target=release)
+            worker.start()
+            try:
+                self.assertTrue(started.wait(10), "release did not reach the upload")
+                with self.assertRaisesRegex(ValueError, "already in progress"):
+                    create_review_package(self.script, build, video=video, pipeline_job_id=7)
+                self.assertEqual((root / contract.MANIFEST_NAME).read_bytes(), before)
+            finally:
+                resume.set()
+                worker.join(10)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(errors, [])
+            intent = (root / "upload_intent.json").read_bytes()
+            with self.assertRaisesRegex(ValueError, "release recovery evidence"):
+                create_review_package(self.script, build, video=video, pipeline_job_id=7)
+            self.assertEqual((root / "upload_intent.json").read_bytes(), intent)
+
+    def test_output_must_not_remove_inputs_or_unrecognised_files(self):
+        build, video = self.build()
+        for root in (self.root, self.root / "build", build, video.parent):
+            with self.subTest(root=root), self.assertRaisesRegex(ValueError, "dedicated"):
+                create_review_package(self.script, build, video=video, output_dir=root)
+            self.assertTrue(video.is_file())
+            self.assertTrue((build / "script.json").is_file())
+        other = self.root / "not-a-package"
+        other.mkdir()
+        (other / "important.txt").write_text("keep")
+        with self.assertRaisesRegex(ValueError, "unrecognised"):
+            create_review_package(self.script, build, video=video, output_dir=other)
+        self.assertEqual((other / "important.txt").read_text(), "keep")
 
     def test_cli_and_legacy_render_dir_call(self):
         build, video = self.build()
