@@ -537,3 +537,14 @@ python -m scripts.studio_backup restore /path/to/new-workspace.zip /path/to/new-
 ```
 
 The archive includes the SQLite database, completed Asset Studio files and available Timeline draft exports. Restore requires a new directory and verifies checksums and SQLite relationships before writing recovered files. The archive can contain private project data. Provider credentials, raw build and publishing artifacts, generated output folders and render caches are outside this backup's scope. Keep those separately if you need to recover a full production build.
+
+### Project release evidence
+
+Run this read-only check against a project job and the review package for its exact MP4. Use the full commit SHA recorded at build time and include the workflow run ID when available.
+
+```bash
+python -m scripts.certify_studio_release --project-id 1 --job-id 7 \
+  --package-dir /path/to/review-package --commit BUILD_COMMIT_SHA --run-id RUN_ID
+```
+
+The JSON receipt records the linked project and build identity, video checksum, review outcome, and automated QA. Add `--live-readback` only when the job already has a YouTube video ID and the studio has credentials for the expected channel. That check requires a processed, private, unscheduled video and the expected reviewed-hash marker in its description. The marker checks release metadata rather than the bytes of YouTube's transcoded copy. A local pass does not establish live provider or YouTube behavior.
