@@ -82,3 +82,10 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - Verify the SQLite snapshot, foreign key relationships, media catalog and file contents. Reject changed assets, unsupported entries, damaged archives and output paths that already exist.
 - Restore to an isolated directory and reopen the project, Timeline edit decisions and asset without touching the live records. Probe a restored MP4 in the media test.
 - Keep secrets files, release artifacts, unrelated media and caches outside the archive. Deployment hardening and recovering full production builds require separate evidence.
+
+## M10 project release evidence slice
+
+- Check a project-scoped job against the original build commit, pipeline job ID and the optional known workflow run ID.
+- Hash the registered job video and re-run the shared review contract against the matching package. Require real FFmpeg decoding and the existing human and technical review evidence. Emit a JSON receipt with the artifact hash, QA results and recorded provider identities.
+- Block live read-back when artifact or review checks fail. When explicitly requested, read the existing YouTube ID, require verified channel ownership, private unscheduled visibility, completed processing and one matching review marker. Do not create or change a YouTube video.
+- Test all three delivery modes with real local FFmpeg and use API fixtures for the remote branch. Record live production runs and recovery drills separately under issue #263 before declaring the whole platform production verified.

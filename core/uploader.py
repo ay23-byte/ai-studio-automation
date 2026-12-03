@@ -171,17 +171,20 @@ def upload(video_path: Path, title: str, description: str, tags: list,
     return resp["id"]
 
 
-def get_video_status(vid: str) -> dict:
+def get_video_status(vid: str, *, include_description: bool = False) -> dict:
     """Read back the privacy/processing state YouTube actually stored."""
     yt = build("youtube", "v3", credentials=_creds(), cache_discovery=False)
     items = yt.videos().list(part="status,snippet", id=vid).execute(num_retries=3).get("items") or []
     if not items:
         return {"found": False}
     status = items[0].get("status") or {}
-    return {"found": True, "privacy_status": status.get("privacyStatus"),
-            "publish_at": status.get("publishAt"), "upload_status": status.get("uploadStatus"),
-            "channel_id": (items[0].get("snippet") or {}).get("channelId"),
-            "title": (items[0].get("snippet") or {}).get("title")}
+    snippet = items[0].get("snippet") or {}
+    result = {"found": True, "privacy_status": status.get("privacyStatus"),
+              "publish_at": status.get("publishAt"), "upload_status": status.get("uploadStatus"),
+              "channel_id": snippet.get("channelId"), "title": snippet.get("title")}
+    if include_description:
+        result["description"] = snippet.get("description")
+    return result
 
 
 def schedule_video(vid: str, publish_at: datetime.datetime, *, authorized: bool = False):

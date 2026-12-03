@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from core import review_contract as contract
@@ -120,7 +121,7 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
     # ---- the workflow steps -------------------------------------------------------
     def _package_like_a_workflow(self, mode):
         env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
-        env.update({"GITHUB_RUN_ID": "7001", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_STEP_SUMMARY": str(self.root / "s.md"),
+        env.update({"GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "7001", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_STEP_SUMMARY": str(self.root / "s.md"),
                     "AI_STUDIO_DB_PATH": str(self.root / "db.sqlite"), "AI_STUDIO_STATE_DIR": str(self.root / "state")})
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "package_build_for_review.py"), "--mode", mode,
@@ -165,6 +166,22 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
         self.assertEqual(upload["privacy_status"], "private")
         self.assertIn(f"AI-STUDIO-REVIEWED-SHA256:{sha}", upload["description"])
         self.assertEqual(contract.sha256_file(upload["video_path"]), sha)            # the reviewed bytes, not a copy
+
+        # The project certification command reuses the packaged file, real
+        # media checks and the decisions already exercised above.
+        from core import db, production_evidence, projects
+        contract.write_json(package / contract.DECISIONS_NAME, decisions)
+        with patch.object(db, "DB_PATH", self.root / "company.sqlite"):
+            db.init_db()
+            format = {"shortform": "shorts", "daily_news": "news_short", "longform": "longform"}[mode]
+            project = projects.create_project("Certification project", "Test topic", format, "english")
+            with db.transaction() as conn:
+                conn.execute("INSERT INTO videos(id,format,project_id,video_path) VALUES (5,?,?,?)",
+                             (format, project, str(package / "video.mp4")))
+            evidence = production_evidence.certify(project, 5, package, commit="a" * 40, run_id="7001")
+        self.assertEqual(evidence["status"], "artifact_review_passed", evidence["blocking"])
+        self.assertEqual(evidence["video_sha256"], sha)
+        self.assertEqual(evidence["youtube"]["status"], "not_checked")
         for name in ("release_report.json", "release_report.md", "youtube-upload-result.json"):
             self.assertTrue((self.root / "r1" / name).is_file(), name)
 
