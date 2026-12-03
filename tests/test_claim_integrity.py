@@ -198,8 +198,10 @@ class ClaimIntegrityValidationTests(unittest.TestCase):
         script["claims"][5]["status"] = "unspoken"
         script["claims"][5]["unspoken_reason"] = "Background research the narration never states."
         report = claim_integrity.analyze_claim_integrity(script)
-        self.assertTrue(report["passed"], report["issues"])
+        self.assertFalse(report["passed"], "An unspoken label must not bypass the orphan gate")
+        self.assertIn("claim_orphaned", _codes(report))
         self.assertEqual(report["summary"]["unspoken_claim_ids"], ["C6"])
+        self.assertEqual(report["summary"]["orphaned_claim_count"], 1)
 
         script["claims"][5]["unspoken_reason"] = "too short"
         self.assertIn("unspoken_claim_missing_reason",
@@ -335,7 +337,7 @@ class EvidenceBasedRepairTests(unittest.TestCase):
             report)
         self.assertEqual(repaired["claims"][5]["status"], "unspoken")
         self.assertEqual(repaired["claims"][5]["unspoken_declared_by"], "model")
-        self.assertTrue(claim_integrity.analyze_claim_integrity(repaired)["passed"])
+        self.assertIn("claim_orphaned", _codes(claim_integrity.analyze_claim_integrity(repaired)))
         self.assertEqual(audit[0]["action"], "declare_unspoken")
 
         with self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
@@ -349,24 +351,22 @@ class EvidenceBasedRepairTests(unittest.TestCase):
                                          "reason": "Recorded for context; no chapter narrates it."}]},
                 claim_integrity.analyze_claim_integrity(narrated))
 
-    def test_machine_repair_adds_a_sourced_claim_for_an_unsupported_number(self):
+    def test_machine_repair_cannot_invent_a_claim_source_mapping(self):
         script = documentary_script()
         script["sections"][1]["narration"] += (
             " A further 1951 survey counted 7 million displaced workers in the ports.")
         report = claim_integrity.analyze_claim_integrity(script)
+        original = copy.deepcopy(script)
         response = {"new_claims": [{
             "section_index": 1,
             "narration_anchor": "A further 1951 survey counted 7 million displaced workers",
             "text": "A 1951 survey counted 7 million displaced workers in the ports.",
             "claim_type": "fact", "source_ids": ["S3"],
             "evidence": "Survey table 4, page 12"}]}
-        repaired, audit = claim_repair.apply_response(script, response, report)
-        added = next(claim for claim in repaired["claims"] if claim["claim_id"] == "C17")
-        self.assertEqual(added["origin"], "machine_repair")
-        self.assertEqual(added["verification_status"], "pending_human")
-        self.assertIn("C17", repaired["sections"][1]["claim_refs"])
-        self.assertTrue(claim_integrity.analyze_claim_integrity(repaired)["passed"])
-        self.assertEqual(audit[0]["action"], "add_claim")
+        with self.assertRaisesRegex(ValueError, "human review"):
+            claim_repair.apply_response(script, response, report)
+        self.assertEqual(script, original)
+        self.assertIn("unsupported_numeric_narration", _codes(report))
 
     def test_machine_repair_never_invents_a_source_or_changes_the_numbers(self):
         script = documentary_script()

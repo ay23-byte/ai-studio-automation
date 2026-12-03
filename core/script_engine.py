@@ -71,7 +71,7 @@ RESEARCH & EVIDENCE RULES:
 - Never claim a source supports more than its accessible text actually says; narrow the claim or mark it unverified.
 - Every material factual/numeric claim must be traceable to one or more source records. Include source title, publisher, publication date (if known), URL and claim supported. If publication date is unavailable, say so.
 - Every number spoken in a narration sentence (years, percentages, quantities, units) must appear in the text or evidence of a claim that the same section lists in claim_refs.
-- Include an exhaustive top-level claims array for every material factual/numeric assertion in the narration. Each claim needs claim_id, exact concise claim text, claim_type (fact, estimate, allegation or analysis), source_ids that refer to the sources array, and an evidence note identifying the relevant source passage/table/dataset. Every section must include a claim_refs array listing the claim_id values supporting its material factual narration; map every claim to at least one section and do not invent IDs. If no source supports it, use an empty source_ids array and state that it is unverified; never invent evidence.
+- Include an exhaustive top-level claims array for every material factual/numeric assertion in the narration. Each claim needs claim_id, exact concise claim text, claim_type (fact, estimate, allegation or analysis), source_ids that refer to the sources array, and an evidence note identifying the relevant source passage/table/dataset. Every section must include a claim_refs array listing the claim_id values supporting its material factual narration; map every claim to at least one section and do not invent IDs. A source ID such as S1 is never a claim ID: use S1 only in source_ids/source_refs, and use an actual claim_id such as C1 in claim_refs. If no source supports it, use an empty source_ids array and state that it is unverified; never invent evidence.
 - Do not label any claim as verified. Verification is an editorial decision made only after a human opens and inspects the original source.
 - Distinguish measured fact, attributed claim, estimate, inference and allegation. Attribute allegations and include relevant response/context when available.
 - For calculations, show formula, source values, units, assumptions and result; mark illustrative calculations as illustrative and never disguise assumptions as observed facts.
@@ -1256,26 +1256,28 @@ def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15) -> dict:
     """Make claim references complete without weakening any validation rule.
 
     1. normalise IDs and give every section a stable ``section_id``;
-    2. map an orphaned claim only when its text or anchor is verbatim in exactly
-       one section's narration;
-    3. when errors remain (or the ledger is below the minimum), ask the model for
-       one repair pass and accept only anchors, sources and numbers that can be
-       verified deterministically (see :mod:`core.claim_repair`).
+    2. correct a source ID accidentally used as a claim ID only when an existing
+       claim already cites that source and appears verbatim in the chapter;
+    3. map other claims only when a narration anchor passes surface checks.
 
-    Claims are never deleted and sources are never invented.  Anything that
-    cannot be verified is left for the editorial gate to reject with a report
-    that names the exact sections and sentences needing correction.
+    All changes are recorded and need human review. Matching text is not proof
+    of semantic or factual support. Claims and source links are never invented
+    in this repair; unresolved problems remain editorial errors.
     """
     from core import claim_integrity, claim_repair
 
     script, _ = claim_integrity.normalize_script(script)
-    script, changes = claim_integrity.repair_claim_references(script)
+    script, source_changes = claim_integrity.repair_source_references(script)
+    script, claim_changes = claim_integrity.repair_claim_references(script)
+    changes = source_changes + claim_changes
+    if changes:
+        script["claim_repair_audit"] = list(script.get("claim_repair_audit") or []) + changes
     for change in changes:
         print(f"Claim {change['claim_id']} mapped to section {change['section_index']} "
-              f"by {change['method']}.")
+              f"by {change['method']} (pending human review).")
     report = claim_integrity.analyze_claim_integrity(script)
     deficit = max(0, minimum_claims - len(script.get("claims") or []))
-    if not report["passed"] or deficit > 0:
+    if not report["passed"]:
         try:
             repaired = claim_repair.repair(script, report, _ask_gemini, deficit=deficit)
         except (ValueError, RuntimeError) as exc:
@@ -1283,9 +1285,9 @@ def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15) -> dict:
                   "Existing research and editorial rules still apply.")
         else:
             script = repaired
-            print("Focused claim repair passed; narration, sources and existing claims are "
-                  "unchanged and every repair is pending human verification.")
             report = claim_integrity.analyze_claim_integrity(script)
+            print(f"Focused claim repair completed with {report['error_count']} remaining error(s); "
+                  "all proposed mappings still require human verification.")
     script["claim_integrity"] = _claim_integrity_snapshot(report)
     return script
 
@@ -1626,9 +1628,10 @@ def generate_longform_script(topic: str, category: str = "finance",
                 + (
                     " CLAIM RULES: keep every existing claim_id and its text; never delete a claim or invent a "
                     "source. For each claim listed as not mapped, add its ID to the claim_refs of the section "
-                    "whose narration states it, or set that claim's status to \"unspoken\" with an "
-                    "unspoken_reason if no narration states it. Every number spoken in a sentence must appear "
-                    "in the text or evidence of a claim that the same section references."
+                    "whose narration states it. An unspoken label does not waive the mapping requirement. "
+                    "Source IDs such as S1 belong only in source_ids, not section claim_refs; use the "
+                    "existing claim IDs instead. Numbers spoken in a sentence should be supported by "
+                    "a claim referenced by that section."
                     if "Claim integrity failed" in str(exc) else ""
                 )
             )

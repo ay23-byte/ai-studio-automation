@@ -102,9 +102,24 @@ def save_revision(project_id: int, base_id: int, script: dict) -> int:
         if not isinstance(script, dict):
             raise ValueError("The draft must be a JSON object.")
         script = {**script, "format": base["format"], "language": base["language"]}
+        if base["format"] == "longform":
+            from core.claim_integrity import claim_ledger_diff, reconcile_claim_ids
+            previous = base["script"]
+            script, id_changes = reconcile_claim_ids(script, previous)
+            # Derive history from the saved version, not from editable input.
+            # Prior versions remain immutable in script_revisions; removals are
+            # explicitly recorded rather than disappearing from the audit trail.
+            prior = previous.get("claim_revision_history")
+            history = list(prior) if isinstance(prior, list) else []
+            history.append({"base_revision_id": base_id, "base_version": base["version"],
+                            "ledger_diff": claim_ledger_diff(previous, script),
+                            "id_changes": id_changes})
+            script["claim_revision_history"] = history
+            if isinstance(previous.get("claim_repair_audit"), list):
+                script["claim_repair_audit"] = previous["claim_repair_audit"]
         for key in ("content_qa", "runtime_validation", "editorial_validation", "narration_word_count",
                     "estimated_narration_minutes", "research_verification", "fact_check_complete",
-                    "storyboard_completion", "research_quality", "language_quality"):
+                    "storyboard_completion", "research_quality", "language_quality", "claim_integrity"):
             script.pop(key, None)
         payload = _encode_script(script, base["format"])
         return conn.execute(

@@ -15,13 +15,12 @@ Rules enforced here (errors block production, warnings are reported):
   existing source, and every cited source has a valid HTTP(S) URL;
 * every section carries a ``claim_refs`` list and every reference resolves to a
   claim in the same script version;
-* every claim is either *narrated* (referenced by at least one section) or
-  explicitly declared *unspoken* with a reason.  An orphan is an error; an
-  unspoken claim is never deleted, is capped at 20% of the ledger and is always
-  surfaced for human review;
-* every number spoken in a factual sentence is covered by a claim that the
-  section references, so unsupported narration is reported with the exact
-  sentence that needs correction.
+* every claim must be referenced by at least one section. An ``unspoken``
+  annotation is useful to a reviewer, but never exempts an orphan from the
+  existing editorial gate. Claims are not silently deleted;
+* obvious numeric statements are compared with claims referenced by the
+  section. This heuristic is not exhaustive: written-out numbers and semantic
+  support need independent human review.
 
 Nothing in this module invents sources, deletes claims or maps a claim to
 narration without verbatim evidence.  Machine-proposed repairs are recorded in
@@ -126,8 +125,8 @@ def numbers_in(value: Any) -> set[str]:
 
 def _sentences(value: Any) -> list[str]:
     text = _WHITESPACE.sub(" ", str(value or "")).strip()
-    return [item.strip() for item in _SENTENCE_SPLIT.split(text)
-            if len(_WORD.findall(item)) >= 8]
+    # Short statements can be factual too (for example, "Seven died in 1945.").
+    return [item.strip() for item in _SENTENCE_SPLIT.split(text) if item.strip()]
 
 
 def factual_numbers(sentence: str) -> set[str]:
@@ -137,7 +136,6 @@ def factual_numbers(sentence: str) -> set[str]:
     magnitude word, or is not merely enumerating a chapter/figure/record.
     """
     text = str(sentence or "")
-    words = _WORD.findall(text.casefold())
     factual: set[str] = set()
     for match in _NUMBER.finditer(text):
         token = match.group(0).replace(",", "").rstrip(".")
@@ -156,12 +154,10 @@ def factual_numbers(sentence: str) -> set[str]:
         if is_year or has_unit or is_decimal:
             factual.add(canonical)
             continue
-        # A bare integer only enumerates something ("chapter 2", "table 4") or opens a sentence.
-        if previous_word[0] in _ENUMERATION_WORDS:
-            continue
-        if not previous_word[0]:
+        # Only an explicit list/chapter label is excluded. Bare quantities such
+        # as "7 workers" or "killed 7" are factual even mid-sentence.
+        if previous_word[0] not in _ENUMERATION_WORDS:
             factual.add(canonical)
-    del words
     return factual
 
 
@@ -200,11 +196,18 @@ def _contains(haystack: str, needle: str) -> bool:
 
 
 def _without_title(sentence: str, title: str) -> str:
-    """Drop a spoken chapter title so its years are not read as narrated facts."""
-    if not title or not _contains(sentence, title):
+    """Exclude only an explicitly introduced chapter label, not factual prose.
+
+    A title that happens to contain a year must not erase that year everywhere
+    it is spoken in the narration.
+    """
+    if not title:
         return sentence
-    pattern = re.compile(re.escape(title), re.IGNORECASE)
-    return pattern.sub(" ", sentence)
+    pattern = re.compile(
+        r"\b(?:chapter|section|part)\s*[,:\-–—]\s*" + re.escape(title)
+        + r"\s*[,:\-–—]", re.IGNORECASE,
+    )
+    return pattern.sub("chapter ", sentence)
 
 
 # --------------------------------------------------------------------------- normalisation
@@ -253,8 +256,8 @@ def normalize_script(script: dict[str, Any]) -> tuple[dict[str, Any], list[dict[
             item["claim_id"] = _clean_id(item.get("claim_id") or item.get("id"))
             item["status"] = _clean_id(item.get("status")).lower() or "narrated"
             item["claim_type"] = _clean_id(item.get("claim_type")).lower()
-            item["source_ids"] = [_clean_id(ref) for ref in _as_list(item.get("source_ids"))
-                                  if _clean_id(ref)]
+            if isinstance(item.get("source_ids"), list):
+                item["source_ids"] = [_clean_id(ref) for ref in item["source_ids"] if _clean_id(ref)]
             item["text"] = _WHITESPACE.sub(" ", str(item.get("text") or "")).strip()
             item["evidence"] = _WHITESPACE.sub(" ", str(item.get("evidence") or "")).strip()
             normalized_claims.append(item)
@@ -374,7 +377,12 @@ def analyze_claim_integrity(script: dict[str, Any], *, strict_numbers: bool = Tr
         evidence = _WHITESPACE.sub(" ", str(claim.get("evidence") or "")).strip()
         kind = _clean_id(claim.get("claim_type")).lower()
         status = _clean_id(claim.get("status")).lower() or "narrated"
-        refs = [_clean_id(ref) for ref in _as_list(claim.get("source_ids")) if _clean_id(ref)]
+        raw_refs = claim.get("source_ids")
+        if not isinstance(raw_refs, list):
+            add("error", "claim_source_ids_not_list",
+                f"Claim {claim_id} source_ids must be a list.",
+                remediation="Provide a list of existing source IDs, not a scalar.", claim_id=claim_id)
+        refs = [_clean_id(ref) for ref in _as_list(raw_refs) if _clean_id(ref)]
         if not text:
             add("error", "claim_missing_text", f"Claim {claim_id} has no claim text.",
                 remediation="State the exact checkable claim.", claim_id=claim_id)
@@ -455,12 +463,16 @@ def analyze_claim_integrity(script: dict[str, Any], *, strict_numbers: bool = Tr
                 remediation="Replace it with a section object.")
             continue
         identifier = section_id_for(section, taken_ids)
+        duplicate_section_id = identifier in taken_ids
         taken_ids.add(identifier)
         row = {"index": position, "section_id": identifier,
                "title": _clean_id(section.get("title")) or f"Section {position}",
                "claim_refs": [], "unknown_claim_refs": [], "unsupported_sentences": [],
                "narration": str(section.get("narration") or "")}
         section_rows.append(row)
+        if duplicate_section_id:
+            add("error", "section_duplicate_id", f"Section ID {identifier} is used more than once.",
+                remediation="Assign each chapter a unique section_id and retain it across edits.", section=row)
         refs = section.get("claim_refs")
         if not isinstance(refs, list):
             add("error", "section_missing_claim_refs",
@@ -555,16 +567,12 @@ def analyze_claim_integrity(script: dict[str, Any], *, strict_numbers: bool = Tr
         mapped = referenced.get(claim_id, [])
         claim["mapped_sections"] = [row["section_id"] for row in mapped]
         claim["mapped_section_indexes"] = [row["index"] for row in mapped]
-        if claim["status"] == "unspoken":
-            if mapped:
-                continue
-            continue
         if not mapped:
             add("error", "claim_orphaned",
                 f"Claim {claim_id} is not mapped to narration via claim_refs.",
-                remediation="Add it to the claim_refs of the section whose narration states it, "
-                            "or declare status='unspoken' with a reason if the narration never "
-                            "states it.", claim_id=claim_id)
+                remediation="Map the claim to the section that states it, or correct the draft "
+                            "through an explicitly reviewed revision. An unspoken annotation "
+                            "does not waive this requirement.", claim_id=claim_id)
 
     total_claims = len(claim_rows)
     unspoken = [cid for cid in claim_order if claim_rows[cid]["status"] == "unspoken"]
@@ -613,8 +621,7 @@ def _finish(issues: list[dict[str, Any]], sections: list[dict[str, Any]],
     errors = [issue for issue in issues if issue["severity"] == "error"]
     warnings = [issue for issue in issues if issue["severity"] == "warning"]
     mapped = [claim for claim in claims if claim.get("mapped_sections")]
-    orphaned = [claim for claim in claims
-                if not claim.get("mapped_sections") and claim.get("status") != "unspoken"]
+    orphaned = [claim for claim in claims if not claim.get("mapped_sections")]
     unspoken = [claim for claim in claims if claim.get("status") == "unspoken"]
     machine = [claim for claim in claims if claim.get("origin") == "machine_repair"]
     needing = sorted({issue["section_index"] for issue in errors if "section_index" in issue})
@@ -641,10 +648,10 @@ def _finish(issues: list[dict[str, Any]], sections: list[dict[str, Any]],
             "human_review_required": True,
         },
         "limitations": [
-            "Traceability metadata only: this proves that references resolve and that spoken "
-            "numbers are recorded in a claim, not that a source supports a claim.",
+            "Traceability metadata and numeric heuristics do not prove claim coverage, "
+            "semantic support or source reliability; written-out numbers may not be detected.",
             "Wording-overlap warnings cannot judge meaning; a human must read every chapter.",
-            "Unspoken and machine-repaired claims always require a human decision before release.",
+            "Unspoken claims remain blocking; machine-repaired mappings require human review.",
         ],
     }
 
@@ -725,34 +732,85 @@ def _overlap(left: Iterable[str], right: Iterable[str]) -> int:
 
 
 def _anchor_supports_claim(claim: dict[str, Any], anchor: str, narration: str) -> bool:
-    """Reject anchors that share nothing with the claim they would map.
+    """Check surface plausibility, not semantic entailment or source support.
 
-    The anchor is verbatim narration, so the only question is whether it could
-    plausibly state the claim: it must share wording, or carry every number the
-    claim records, or cover a meaningful share of the claim's content words.
+    Never treat shared dates alone as evidence for a mapping. A human must still
+    inspect any proposed mapping; matching words cannot detect reversed causality.
     """
-    tokens = content_tokens(claim.get("text"))
-    if not tokens:
+    text = str(claim.get("text") or "")
+    if len(text) >= MIN_ANCHOR_LENGTH and _contains(anchor, text):
+        return True
+    tokens = {token for token in content_tokens(text) if not token.isdigit()}
+    anchor_tokens = {token for token in content_tokens(anchor) if not token.isdigit()}
+    if len(tokens & anchor_tokens) < 2:
         return False
-    anchor_tokens = set(content_tokens(anchor))
-    shared = len(set(tokens) & anchor_tokens)
-    if shared >= 2:
-        return True
-    claim_numbers = numbers_in(claim.get("text"))
-    if claim_numbers and claim_numbers <= numbers_in(_sentence_around(narration, anchor)):
-        return True
-    return shared / len(tokens) >= 0.3
+    claim_numbers = factual_numbers(text)
+    return not claim_numbers or claim_numbers <= numbers_in(_sentence_around(narration, anchor))
 
 
 def _sentence_around(narration: str, anchor: str) -> str:
-    """Return the narration sentence that contains ``anchor``."""
-    text = _WHITESPACE.sub(" ", str(narration or "")).strip()
-    position = normalize_text(text).find(normalize_text(anchor))
-    if position < 0:
-        return text
-    start = text.rfind(".", 0, position) + 1
-    end = text.find(".", position)
-    return text[start:end if end >= 0 else len(text)]
+    """Return the single narration sentence that contains ``anchor``."""
+    if not anchor:
+        return ""
+    for sentence in _sentences(narration):
+        if _contains(sentence, anchor):
+            return sentence
+    return ""
+
+
+def repair_source_references(script: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Repair a source ID in ``claim_refs`` only when the mapping is unambiguous.
+
+    The claim must already cite that source and its complete text must occur
+    verbatim in the chapter. Unknown, duplicate, or ambiguous IDs remain errors.
+    The returned changes are audit records, not proof of factual support.
+    """
+    if not isinstance(script, dict):
+        return script, []
+    result, _ = normalize_script(script)
+    sources = [s for s in _as_list(result.get("sources")) if isinstance(s, dict)]
+    claims = [c for c in _as_list(result.get("claims")) if isinstance(c, dict)]
+    source_ids = [_clean_id(s.get("source_id")) for s in sources]
+    claim_ids = [_clean_id(c.get("claim_id")) for c in claims]
+    if (not all(source_ids) or not all(claim_ids)
+            or len(source_ids) != len(set(source_ids)) or len(claim_ids) != len(set(claim_ids))):
+        return result, []
+    usable_sources = {_clean_id(s.get("source_id")) for s in sources if _valid_url(s.get("url"))}
+    known_claims = set(claim_ids)
+    changes: list[dict[str, Any]] = []
+    for index, section in enumerate(_as_list(result.get("sections"))):
+        if not isinstance(section, dict) or not isinstance(section.get("claim_refs"), list):
+            continue
+        refs = section["claim_refs"]
+        narration = str(section.get("narration") or "")
+        updated: list[str] = []
+        for ref in refs:
+            ref = _clean_id(ref)
+            if ref in known_claims or ref not in usable_sources or refs.count(ref) != 1:
+                updated.append(ref)
+                continue
+            candidates = [c for c in claims
+                          if isinstance(c.get("source_ids"), list) and ref in c["source_ids"]
+                          and _clean_id(c.get("status")) != "unspoken"
+                          and len(str(c.get("text") or "")) >= MIN_ANCHOR_LENGTH
+                          and len(content_tokens(c.get("text"))) >= 4
+                          and _contains(narration, str(c.get("text") or ""))]
+            if len(candidates) != 1:
+                updated.append(ref)
+                continue
+            claim = candidates[0]
+            target = _clean_id(claim.get("claim_id"))
+            if target not in refs and target not in updated:
+                updated.append(target)
+            changes.append({"action": "replace_source_ref", "source_id": ref,
+                            "claim_id": target, "section_index": index + 1,
+                            "section_id": _clean_id(section.get("section_id")),
+                            "method": "existing_source_and_verbatim_claim",
+                            "evidence": str(claim.get("text") or "")[:200],
+                            "verification_status": "pending_human"})
+        if updated != refs:
+            section["claim_refs"] = updated
+    return result, changes
 
 
 def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -769,6 +827,9 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
     sections = [s for s in _as_list(result.get("sections")) if isinstance(s, dict)]
     claims = [c for c in _as_list(result.get("claims")) if isinstance(c, dict)]
     if not sections or not claims:
+        return result, []
+    claim_ids = [_clean_id(claim.get("claim_id")) for claim in claims]
+    if not all(claim_ids) or len(claim_ids) != len(set(claim_ids)):
         return result, []
     referenced = {ref for section in sections for ref in _as_list(section.get("claim_refs"))
                   if _clean_id(ref)}
@@ -803,7 +864,8 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
         changes.append({"action": "map_claim", "claim_id": claim_id,
                         "section_index": index + 1,
                         "section_id": _clean_id(section.get("section_id")),
-                        "method": method, "evidence": evidence_text[:200]})
+                        "method": method, "evidence": evidence_text[:200],
+                        "verification_status": "pending_human"})
     return result, changes
 
 
@@ -837,71 +899,74 @@ def claim_ledger_diff(previous: dict[str, Any] | None, current: dict[str, Any]) 
 
 def reconcile_claim_ids(script: dict[str, Any], previous: dict[str, Any] | None
                         ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Keep claim IDs stable across regeneration.
+    """Reconcile identities simultaneously; never transfer a review to new content.
 
-    A regenerated claim whose text, type and sources match a previous claim
-    adopts that claim's ID.  An ID that the previous version used for different
-    content is never reused: the claim receives a fresh ID and the replacement
-    is recorded so review history is not silently transferred.
+    Exact, unambiguous matches retain their prior IDs even if a model swapped the
+    IDs of two claims. Changed claims cannot reuse an old ID. The input and the
+    previous version are not mutated; every reassignment is returned for audit.
     """
     result, _ = normalize_script(script)
-    if not isinstance(previous, dict):
+    if not isinstance(result, dict) or not isinstance(previous, dict):
         return result, []
-    old: dict[str, dict[str, Any]] = {}
-    for claim in _as_list(previous.get("claims")):
-        if isinstance(claim, dict):
-            claim_id = _clean_id(claim.get("claim_id") or claim.get("id"))
-            if claim_id:
-                old[claim_id] = claim
-    if not old:
+    old_rows = [row for row in _as_list(previous.get("claims")) if isinstance(row, dict)]
+    rows = [row for row in _as_list(result.get("claims")) if isinstance(row, dict)]
+    old_ids = [_clean_id(row.get("claim_id") or row.get("id")) for row in old_rows]
+    current_ids = [_clean_id(row.get("claim_id")) for row in rows]
+    duplicated = sorted({cid for cid in current_ids if cid and current_ids.count(cid) > 1})
+    if duplicated:
+        return result, [{"action": "duplicate_claim_id", "claim_id": cid} for cid in duplicated]
+    duplicated_old = sorted({cid for cid in old_ids if cid and old_ids.count(cid) > 1})
+    if duplicated_old:
+        return result, [{"action": "previous_duplicate_claim_id", "claim_id": cid}
+                        for cid in duplicated_old]
+    if not old_rows or not all(old_ids) or not all(current_ids):
         return result, []
-    by_text = {claim_fingerprint(claim): claim_id for claim_id, claim in old.items()}
-    used = {_clean_id(claim.get("claim_id")) for claim in _as_list(result.get("claims"))
-            if isinstance(claim, dict)}
-    # A duplicated ID makes every reference to it ambiguous, so such a script is left
-    # for the validator to reject instead of being silently renumbered.
-    duplicates = {claim_id for claim_id in used
-                  if sum(1 for claim in _as_list(result.get("claims"))
-                         if isinstance(claim, dict) and _clean_id(claim.get("claim_id")) == claim_id) > 1}
-    audit: list[dict[str, Any]] = [
-        {"action": "duplicate_claim_id", "claim_id": claim_id} for claim_id in sorted(duplicates)]
-    if duplicates:
-        return result, audit
-    audit = []
-    numeric = [int(match.group(1)) for value in used | set(old)
-               for match in [re.match(r"^C(\d+)$", value)] if match]
+
+    old = dict(zip(old_ids, old_rows))
+    old_by_fingerprint: dict[str, list[str]] = {}
+    current_by_fingerprint: dict[str, list[str]] = {}
+    for cid, row in old.items():
+        old_by_fingerprint.setdefault(claim_fingerprint(row), []).append(cid)
+    for cid, row in zip(current_ids, rows):
+        current_by_fingerprint.setdefault(claim_fingerprint(row), []).append(cid)
+
+    used = set(current_ids) | set(old_ids)
+    numeric = [int(match.group(1)) for value in used
+               for match in [re.fullmatch(r"C(\d+)", value)] if match]
     next_number = max(numeric or [0]) + 1
 
     def fresh_id() -> str:
         nonlocal next_number
-        while f"C{next_number}" in used or f"C{next_number}" in old:
+        while f"C{next_number}" in used:
             next_number += 1
-        value = f"C{next_number}"
-        used.add(value)
+        cid = f"C{next_number}"
+        used.add(cid)
         next_number += 1
-        return value
+        return cid
 
-    for claim in _as_list(result.get("claims")):
-        if not isinstance(claim, dict):
-            continue
-        claim_id = _clean_id(claim.get("claim_id"))
+    remap: dict[str, str] = {}
+    audit: list[dict[str, Any]] = []
+    for cid, claim in zip(current_ids, rows):
         fingerprint = claim_fingerprint(claim)
-        previous_id = by_text.get(fingerprint)
-        if previous_id and previous_id not in used:
-            if claim_id != previous_id:
-                claim["previous_claim_id"] = claim_id
-                claim["claim_id"] = previous_id
-                used.add(previous_id)
-                audit.append({"action": "adopt_previous_id", "from": claim_id, "to": previous_id})
-            continue
-        if claim_id in old and claim_fingerprint(old[claim_id]) != fingerprint:
-            replacement = fresh_id()
-            claim["replaces_claim_id"] = claim_id
-            claim["claim_id"] = replacement
-            audit.append({"action": "reassign_reused_id", "from": claim_id, "to": replacement})
-    # keep section references consistent with any reassignment
-    remap = {entry["from"]: entry["to"] for entry in audit
-             if entry["action"] in {"adopt_previous_id", "reassign_reused_id"}}
+        old_matches = old_by_fingerprint.get(fingerprint, [])
+        # Preserve a same-ID, same-content claim even if the ledger contains
+        # duplicate text. Otherwise only a unique match may inherit an old ID.
+        if cid in old and claim_fingerprint(old[cid]) == fingerprint:
+            target = cid
+        elif len(old_matches) == 1 and len(current_by_fingerprint[fingerprint]) == 1:
+            target = old_matches[0]
+            claim["previous_claim_id"] = cid
+            audit.append({"action": "adopt_previous_id", "from": cid, "to": target})
+        elif cid in old:
+            target = fresh_id()
+            claim["replaces_claim_id"] = cid
+            audit.append({"action": "reassign_reused_id", "from": cid, "to": target})
+        else:
+            target = cid
+        claim["claim_id"] = target
+        if target != cid:
+            remap[cid] = target
+
     if remap:
         for section in _as_list(result.get("sections")):
             if isinstance(section, dict) and isinstance(section.get("claim_refs"), list):
