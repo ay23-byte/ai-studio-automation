@@ -295,6 +295,8 @@ To enable cloud builds, open **GitHub → repository → Settings → Secrets an
 
 The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the private narrator by default. Set the repository variable `GENERAL_SHORTS_VOICE=studio` to use the built-in voice on schedule. Scheduled releases and opted-in manual Shorts releases require automated QA and target private visibility.
 
+If the requested private voice is blocked before rendering, the job summary identifies the secret, repository access, or reference file to check. Verify that the token can read the configured private repository and that `reference.wav` is nonempty at its root. After fixing the configuration, manually run a preview with `narration_voice=private_reference` and `upload=false` to inspect pronunciation and delivery before relying on the schedule.
+
 ## Project structure
 
 ```text
