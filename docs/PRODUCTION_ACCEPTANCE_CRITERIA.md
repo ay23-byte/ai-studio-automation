@@ -52,3 +52,11 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - Invalid or missing media produces a failed attempt without a completed preview. Provider output paths and raw exception details do not appear in the UI.
 - An audition uses the requested neural engine without adopting a robotic fallback. A valid WAV shows a waveform and a downloadable preview.
 - OpenVINO uses a local model. The Studio does not start a paid AI-video API or substitute synthetic media for a request for archival footage.
+
+## M6 local timeline preview slice
+
+- Arrange up to 12 project images or video clips. Trim video, attach one narration track with offset and level, and add timed non-overlapping captions.
+- Save the timeline and reopen its historical versions without overwriting edits. Reject assets outside the project, trim ranges outside the source and stale saves.
+- Render a 720p portrait or landscape draft using FFmpeg. Probe the video and any requested audio stream before publishing the preview file to the workspace.
+- Reuse unchanged visual segments when captions or narration change. Reject media that no longer matches its registered checksum.
+- Verify the preview and stateful edit flow with browser and FFmpeg tests. This preview does not confer a production approval.

@@ -20,7 +20,7 @@ from pathlib import Path
 from core import config as _cfg
 from core.config import DB_PATH
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 FORMAT_ALIASES = {"long": "longform", "short": "shorts", "news": "news_short"}
 
 _VIDEO_COLUMNS = {
@@ -138,7 +138,7 @@ def _needs_migration(conn) -> bool:
     if not tables:
         return False  # brand-new file: nothing to protect
     required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta", "studio_projects",
-                "project_plans", "project_plan_events", "script_revisions", "script_reviews", "project_assets"}
+                "project_plans", "project_plan_events", "script_revisions", "script_reviews", "project_assets", "timeline_versions"}
     if not required.issubset(tables):
         return True
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
@@ -215,6 +215,14 @@ def init_db():
             status TEXT NOT NULL CHECK (status IN ('running','completed','failed')),
             metadata_json TEXT,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS timeline_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES studio_projects(id),
+            version INTEGER NOT NULL,
+            timeline_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (project_id, version)
         );
         CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
