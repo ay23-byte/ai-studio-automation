@@ -27,7 +27,7 @@ def _media(project_id: int, asset_id: str, kinds: set[str]) -> dict:
     if not isinstance(asset_id, str) or not asset_id:
         raise ValueError("Select an asset from this project.")
     asset = asset_studio.get_asset(project_id, asset_id)
-    kind = asset_studio.PROVIDERS[asset["provider"]][1]
+    kind = asset_studio.ASSET_TYPES[asset["provider"]][1]
     if asset["status"] != "completed" or kind not in kinds:
         raise ValueError("Select a completed asset of the requested media type.")
     return asset
@@ -43,7 +43,7 @@ def validate(project_id: int, visuals: list[dict], audio: dict | None, captions:
             raise ValueError(f"Visual clip {index} must be an object.")
         asset_id = clip.get("asset_id")
         asset = _media(project_id, asset_id, {"image", "video"})
-        kind = asset_studio.PROVIDERS[asset["provider"]][1]
+        kind = asset_studio.ASSET_TYPES[asset["provider"]][1]
         start = _frame(clip.get("start", 0), "Clip in point")
         length = _frame(clip.get("duration"), "Clip duration", 0.1)
         if kind == "image" and start:

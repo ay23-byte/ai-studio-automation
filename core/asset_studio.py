@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -24,6 +25,7 @@ PROVIDERS = {
     "edge": ("Edge neural voice", "audio"),
     "chatterbox": ("Chatterbox multilingual", "audio"),
 }
+ASSET_TYPES = {**PROVIDERS, "thumbnail": ("Thumbnail Studio", "image")}
 _EXTENSIONS = {"image": {"png", "jpg", "webp"}, "video": {"mp4"}, "audio": {"wav"}}
 _MAX_BYTES = 100 * 1024 * 1024
 
@@ -229,11 +231,71 @@ def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: in
     return asset_id
 
 
-def list_assets(project_id: int) -> list[dict]:
+def save_thumbnail(project_id: int, background_id: str, title: str, *, style: str,
+                   position: str, bold: bool, parent_id: str | None = None) -> str:
+    """Save an immutable thumbnail and link its exact background in the asset catalog."""
+    from PIL import Image
+    from core import thumbnail
+
+    title = " ".join(title.split())
+    if not 1 <= len(title) <= 120:
+        raise ValueError("Enter a title between 1 and 120 characters.")
+    if style not in thumbnail.STUDIO_STYLES or position not in thumbnail.TITLE_POSITIONS or type(bold) is not bool:
+        raise ValueError("Choose a supported style, title position and font weight.")
+    source = get_asset(project_id, background_id)
+    if PROVIDERS.get(source["provider"], (None, None))[1] != "image":
+        raise ValueError("Choose a project image for the background.")
+    if parent_id is not None:
+        parent = get_asset(project_id, parent_id)
+        if parent["provider"] != "thumbnail" or parent["status"] != "completed":
+            raise ValueError("Choose a completed thumbnail to revise.")
+    path = asset_path(project_id, background_id)
+    with path.open("rb") as handle:
+        content = handle.read(_MAX_BYTES + 1)
+    evidence = source["media"]
+    if len(content) > _MAX_BYTES or hashlib.sha256(content).hexdigest() != evidence.get("sha256"):
+        raise ValueError("The background no longer matches its registered checksum.")
+
+    with Image.open(BytesIO(content)) as background:
+        image = thumbnail.compose_project_thumbnail(background, title, style=style, position=position, bold=bold)
+    with BytesIO() as encoded:
+        image.save(encoded, "JPEG", quality=92, optimize=True)
+        jpeg = encoded.getvalue()
+    metadata = {
+        **{key: evidence[key] for key in ("creator", "licence", "license", "licence_url", "page_url", "source_url",
+                                         "attribution_text", "licence_status", "model_license_review", "synthetic_visual")
+           if key in evidence},
+        "extension": "jpg", "width": image.width, "height": image.height, "provider": "Thumbnail Studio",
+        "background_id": background_id, "background_sha256": evidence["sha256"],
+        "background_provider": evidence.get("provider") or evidence.get("source"),
+        "parent_id": parent_id, "style": style, "position": position, "bold": bold, "review_required": True,
+        "size_bytes": len(jpeg), "sha256": hashlib.sha256(jpeg).hexdigest(),
+    }
+    asset_id = uuid4().hex
+    root = _root()
+    target = root / f"{asset_id}.jpg"
+    root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root) as directory:
+        temporary = Path(directory) / target.name
+        temporary.write_bytes(jpeg)
+        try:
+            with db.transaction() as conn:
+                conn.execute("""INSERT INTO project_assets (id, project_id, provider, prompt, status, metadata_json)
+                                VALUES (?, ?, 'thumbnail', ?, 'completed', ?)""",
+                             (asset_id, project_id, title, json.dumps(metadata, ensure_ascii=False)))
+                os.replace(temporary, target)
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+    return asset_id
+
+
+def list_assets(project_id: int, *, provider: str | None = None) -> list[dict]:
     with db.transaction() as conn:
         return [dict(row) for row in conn.execute(
-            "SELECT id, provider, status, created_at FROM project_assets WHERE project_id=? ORDER BY created_at DESC, rowid DESC LIMIT 100",
-            (project_id,),
+            """SELECT id, provider, prompt, status, created_at FROM project_assets
+               WHERE project_id=? AND (? IS NULL OR provider=?) ORDER BY created_at DESC, rowid DESC LIMIT 100""",
+            (project_id, provider, provider),
         )]
 
 
@@ -251,7 +313,7 @@ def get_asset(project_id: int, asset_id: str) -> dict:
 def asset_path(project_id: int, asset_id: str) -> Path:
     asset = get_asset(project_id, asset_id)
     extension = (asset["media"] or {}).get("extension")
-    kind = PROVIDERS[asset["provider"]][1]
+    kind = ASSET_TYPES[asset["provider"]][1]
     if asset["status"] != "completed" or extension not in _EXTENSIONS[kind] or UUID(asset_id).hex != asset_id:
         raise ValueError("No completed media is available.")
     path = _root() / f"{asset_id}.{extension}"
