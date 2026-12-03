@@ -68,7 +68,7 @@ def evaluate(row: dict, build_dir: Path | None = None, *, require_human_review: 
         check("qa_matches_video", same_file,
               "quality report describes this file" if same_file
               else "quality report belongs to a different file")
-    if quality.get("upload_blocked") and not _flag("ALLOW_FALLBACK_VISUAL_UPLOAD"):
+    if quality.get("upload_blocked"):
         check("visual_fallback_share", False, str(quality.get("upload_block_reason") or
                                                   "too many fallback visuals"))
 
@@ -142,7 +142,8 @@ def evaluate(row: dict, build_dir: Path | None = None, *, require_human_review: 
             "human_review": {"approved": bool(review and review["ok"]),
                              "reviewer": review.get("reviewer") if review else None,
                              "video_sha256": review.get("video_sha256") if review else None,
-                             "package_dir": review.get("package_dir") if review else None}}
+                             "package_dir": review.get("package_dir") if review else None,
+                             "publish": review.get("publish") if review else None}}
 
 
 def assert_uploadable(row: dict, build_dir: Path | None = None, *, require_human_review: bool = True) -> dict:

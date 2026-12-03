@@ -92,9 +92,8 @@ def _validate_release_evidence(build_dir: Path, *, machine_only: bool = False) -
     visual = reports["visual_review_report.json"]
     if not isinstance(visual.get("shots"), list) or not visual["shots"]:
         raise ValueError("Visual review report contains no shot manifest.")
-    # Normal/manual release requires the recorded human decision store. The
-    # autonomous mode replaces that attestation with stricter machine checks;
-    # it never fabricates a reviewer or marks a human decision as approved.
+    # The machine-QA variant uses stricter automated checks here; it never
+    # substitutes for the separately enforced shared exact-file human review.
     if not machine_only:
         from core.editorial_review import assert_visual_review_ready
         try:
@@ -200,6 +199,28 @@ def _validate_release_evidence(build_dir: Path, *, machine_only: bool = False) -
             "technical_review_warning_count": review_count if machine_only else 0}
 
 
+def _require_reviewed_package(build_dir: Path, video_path: Path, source_run_id: str) -> dict:
+    """Require the shared exact-file human review, even for machine-QA mode."""
+    from core import review_contract as contract
+
+    package = build_dir / "shared_review_package"
+    decisions_path = package / contract.DECISIONS_NAME
+    try:
+        decisions = contract.load_decisions_text(decisions_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, contract.ContractError) as exc:
+        raise ValueError(
+            "An exact-video human review is required before private upload. "
+            "Use the review package and the approved documentary release workflow.") from exc
+    evaluation = contract.evaluate_release(
+        package, decisions, expected_sha256=contract.sha256_file(video_path),
+        expected_mode="longform", expected_run_id=source_run_id)
+    if not evaluation.get("allowed"):
+        raise ValueError("Documentary human review is incomplete or stale; nothing was uploaded: "
+                         + "; ".join(evaluation.get("blocking", [])[:8]))
+    evaluation["publish"] = contract.approved_publish_metadata(contract.read_manifest(package))
+    return evaluation
+
+
 def upload_automated_artifact(artifact_dir: Path, source_run_id: str, *, machine_only: bool = False) -> dict:
     if not source_run_id.isdigit():
         raise ValueError("Source workflow run ID must be numeric.")
@@ -207,42 +228,79 @@ def upload_automated_artifact(artifact_dir: Path, source_run_id: str, *, machine
     if not root.is_dir():
         raise FileNotFoundError(f"Artifact directory does not exist: {root}")
 
-    metadata_path, metadata = _find_release_metadata(root)
+    metadata_path, _unreviewed_metadata = _find_release_metadata(root)
+    from core.upload_guard import ReviewPackageBusy, review_package_lock
+    try:
+        with review_package_lock(metadata_path.parent / "shared_review_package"):
+            return _upload_artifact_locked(root, source_run_id, metadata_path, machine_only=machine_only)
+    except ReviewPackageBusy as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def _upload_artifact_locked(root: Path, source_run_id: str, metadata_path: Path, *, machine_only: bool) -> dict:
     video_path, probe = _find_video(root, metadata_path.parent)
+    # "machine_only" controls additional diagnostics; it is never an exemption
+    # from the human approval of this exact build and MP4.
+    review = _require_reviewed_package(metadata_path.parent, video_path, source_run_id)
+    # release_metadata.json is a build input, not the human-approved metadata.
+    metadata = review["publish"]
     evidence = _validate_release_evidence(metadata_path.parent, machine_only=machine_only)
     from core.documentary_release_qa import certify_release_candidate
     release_qa = certify_release_candidate(video_path, metadata_path.parent)
     if release_qa.get("status") != "CERTIFIED":
         blockers = release_qa.get("blockers") or ["Unknown final QA blocker."]
         raise ValueError("Documentary release QA is BLOCKED; upload was not attempted: " + "; ".join(str(item) for item in blockers))
-    digest = hashlib.sha256(video_path.read_bytes()).hexdigest()
+    from core.review_contract import sha256_file
+    digest = sha256_file(video_path)
+    # Certification describes the bytes it just checked, not what the reviewer
+    # approved. The render can change between the two checks even while all
+    # cooperating package operations hold the package lock.
+    if digest != review.get("video_sha256"):
+        raise ValueError("Final MP4 changed after human review; upload was not attempted.")
     if release_qa.get("video_sha256") != digest or release_qa.get("video_path") != str(video_path.resolve()):
         raise ValueError("Final MP4 changed after release QA certification; upload was not attempted.")
 
     # Verify the destination before the upload. Search errors fail closed.
-    from core.uploader import verify_channel, get_video_status
+    from core.uploader import (description_with_marker, verify_channel, get_video_release_snapshot,
+                               release_metadata_problems)
     channel = verify_channel(force=True)
-    if not channel.get("verified"):
+    if not channel.get("verified") or not channel.get("id"):
         raise ValueError("Authenticated YouTube channel does not match the configured Engineering Physics channel.")
-    # A stable source-run marker makes retries idempotent. Search errors fail closed.
+    # Preserve both markers: the source run helps reconciliation and the
+    # reviewed-hash marker identifies the approved file. Neither proves absence.
     marker = f"AI_STUDIO_SOURCE_RUN_ID:{source_run_id}"
-    existing_video_id = find_private_video_by_marker(marker)
-    if existing_video_id:
-        video_id = existing_video_id
-        print(f"Found existing private upload for source run {source_run_id}; skipping duplicate upload.")
-    else:
-        # Hard-code privacy and disable scheduling: this workflow must never publish.
-        description = (metadata["description"].rstrip() + "\n\n" + marker).strip()
+    from core.upload_guard import UploadIntent
+    intent = UploadIntent(root, marker, digest)
+    reconciled = intent.begin(find_private_video_by_marker)
+    existing_video_id = reconciled or find_private_video_by_marker(marker)
+    description = description_with_marker(metadata["description"], f"AI-STUDIO-REVIEWED-SHA256:{digest}")
+    expected_remote = {"title": metadata["title"], "description": description_with_marker(description, marker),
+                       "tags": metadata["tags"], "categoryId": metadata["category_id"],
+                       "contains_synthetic": metadata["contains_synthetic"]}
+    video_id = None
+    try:
+        # Even on reuse, upload() verifies channel, privacy and reviewed metadata.
         video_id = upload(
-            video_path,
-            metadata["title"],
-            description,
-            metadata["tags"],
-            privacy_status="private",
-            disable_scheduling=True,
-        )
+            video_path, metadata["title"], description, metadata["tags"],
+            category_id=metadata["category_id"], contains_synthetic=metadata["contains_synthetic"],
+            privacy_status="private", disable_scheduling=True, marker=marker, expected_sha256=digest,
+            expected_existing_id=existing_video_id)
+        intent.unverified(video_id)
+    except Exception as exc:
+        uncertain_id = getattr(exc, "video_id", None) or video_id
+        intent.unverified(uncertain_id)
+        if uncertain_id:
+            (root / "youtube-upload-result.json").write_text(json.dumps({
+                "source_run_id": source_run_id, "video_id": uncertain_id, "sha256": digest,
+                "privacy_verified": False, "status": "verification_failed",
+                "error": f"{type(exc).__name__}: {exc}"[:1000]}, indent=2) + "\n", encoding="utf-8")
+        raise
+    output = root / "youtube-upload-result.json"
+    output.write_text(json.dumps({"source_run_id": source_run_id, "video_id": video_id,
+                                  "sha256": digest, "privacy_verified": False,
+                                  "status": "uploaded_unverified"}, indent=2) + "\n", encoding="utf-8")
     processing = wait_processed(video_id, max_wait=600)
-    stored = get_video_status(video_id)
+    stored = get_video_release_snapshot(video_id)
     problems = []
     if not stored.get("found"):
         problems.append("YouTube did not return the uploaded documentary.")
@@ -251,8 +309,11 @@ def upload_automated_artifact(artifact_dir: Path, source_run_id: str, *, machine
             problems.append(f"YouTube stored privacy {stored.get('privacy_status')!r}, not 'private'.")
         if stored.get("publish_at"):
             problems.append("YouTube returned a scheduled publish time; this release must never schedule.")
+        if stored.get("upload_status") not in {"uploaded", "processed"}:
+            problems.append("YouTube did not confirm that the video was accepted.")
         if stored.get("channel_id") != channel.get("id"):
             problems.append("YouTube video channel ID does not match the verified Engineering Physics channel.")
+        problems.extend(release_metadata_problems(stored, expected_remote))
     if processing != "ok":
         problems.append(f"YouTube processing status is {processing!r}, not 'ok'.")
     result = {
@@ -266,12 +327,15 @@ def upload_automated_artifact(artifact_dir: Path, source_run_id: str, *, machine
         "privacy_verified": not problems,
         "verification_problems": problems,
         "processing_status": processing,
+        "reused_existing_upload": bool(existing_video_id),
+        "status": "verification_failed" if problems else "uploaded",
         "title": metadata["title"],
         "file": str(video_path.relative_to(root)),
         "size_bytes": video_path.stat().st_size,
         "sha256": digest,
         "duration_seconds": probe.get("duration_seconds"),
         "release_evidence": evidence,
+        "human_review": {"reviewer": review.get("reviewer"), "video_sha256": review.get("video_sha256")},
         "release_qa_certificate": release_qa,
     }
     output = root / "youtube-upload-result.json"
@@ -279,6 +343,7 @@ def upload_automated_artifact(artifact_dir: Path, source_run_id: str, *, machine
     print(json.dumps(result, indent=2, ensure_ascii=False))
     if problems:
         raise RuntimeError("Private upload could not be verified: " + "; ".join(problems))
+    intent.verified(video_id)
     return result
 
 
@@ -287,7 +352,7 @@ def main() -> int:
     parser.add_argument("--artifact-dir", type=Path, required=True)
     parser.add_argument("--source-run-id", required=True)
     parser.add_argument("--machine-only", action="store_true",
-                        help="Replace human attestations with strict automated semantic, technical, research and rights-evidence gates.")
+                        help="Use the strict machine-QA policy in addition to the mandatory exact-file human review.")
     args = parser.parse_args()
     failure_path = args.artifact_dir / "youtube-upload-failure.json"
     try:

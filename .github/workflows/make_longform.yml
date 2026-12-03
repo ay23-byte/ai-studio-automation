@@ -1,4 +1,4 @@
-name: '2. Build a Documentary — automatic PRIVATE release'
+name: '2. Build a Documentary — human review required'
 on:
   workflow_dispatch:
     inputs:
@@ -49,7 +49,7 @@ on:
     - cron: "0 13 * * 0"  # Every Sunday at 18:30 IST; topic is selected automatically.
   # Same-repository PRs targeting main may request a documentary review build.
   # PR builds produce review artifacts only and never receive YouTube credentials.
-  # Automatic PRIVATE release is limited to successful main-branch schedule/dispatch runs.
+  # All builds require a separate human review before any private upload.
   pull_request:
     branches: [main]
     paths: [".github/documentary-production-request.json"]
@@ -325,6 +325,8 @@ jobs:
           CHANNEL_NAME: "Engineering Physics"
           CHANNEL_PROFILE: ${{ needs.request.outputs.channel_profile || 'beyond_science' }}
           LONGFORM_LANGUAGE: ${{ needs.request.outputs.language || 'hinglish' }}
+          # Rejected candidates are diagnostic-only and never approve a render.
+          AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR: "build/longform-generation-diagnostics"
           # Narration may be Hindi or Hinglish; subtitles are English only.
           SUBTITLE_LANGUAGE: "english"
           VISUAL_SEMANTIC_CHECK: ${{ needs.request.outputs.semantic_review == 'true' && '1' || '0' }}
@@ -348,6 +350,10 @@ jobs:
             --voice-gender "$INPUT_VOICE_GENDER" \
             --force
 
+      - name: Summarize rejected generation issue codes (no candidate text)
+        if: failure()
+        run: python scripts/annotate_generation_diagnostics.py
+
       # Save even a partially completed narration after a cancelled/failed build.
       # The next run restores it and synthesizes only phrases that are still missing.
       - name: Save completed Chatterbox narration phrases
@@ -357,8 +363,8 @@ jobs:
           path: build/chatterbox-cache
           key: ${{ runner.os }}-longform-chatterbox-${{ github.run_id }}
 
-      # Build and release remain separate jobs. The release job receives YouTube secrets;
-      # the renderer never does. It uploads only after the strict machine-only documentary gate passes.
+      # This renderer never receives YouTube upload secrets. A separate manual
+      # release workflow requires explicit decisions on this exact review package.
       - name: Assemble the documentary QA package (no upload)
         if: success()
         run: python scripts/package_build_for_review.py --mode longform
@@ -366,7 +372,7 @@ jobs:
       - name: Mark build as ready for the separate private-release gate
         if: always()
         run: |
-          echo "The build is complete. The dependent release job will independently validate the package and upload PRIVATE only."
+          echo "A completed build is REVIEW_REQUIRED. Nothing is uploaded until explicit human decisions are supplied to the approved private-release workflow."
 
       - name: Write job summary and run report
         if: always()
@@ -398,6 +404,7 @@ jobs:
             output/*.mp4
             output/run_report.json
             build/job_*/
+            build/longform-generation-diagnostics/
             youtube-upload-result.json
             youtube-upload-failure.json
           if-no-files-found: error
@@ -412,6 +419,7 @@ jobs:
           name: longform-qa-diagnostics-${{ github.run_id }}
           path: |
             output/run_report.json
+            build/longform-generation-diagnostics/
             build/job_*/quality_report.json
             build/job_*/release_metadata.json
             build/job_*/script.json

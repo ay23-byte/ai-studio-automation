@@ -1,15 +1,16 @@
-"""YouTube uploader: private by default, channel-verified and idempotent.
+"""YouTube uploader: private by default with channel verification.
 
 Safety model (see docs/ARCHITECTURE.md, "Publishing safety"):
 
-* Every upload is PRIVATE and unscheduled unless the operator explicitly opts in
-  with ``ALLOW_PUBLIC_PUBLISH=1`` (environment) or ``authorized=True`` (a human
-  pressing a clearly labelled dashboard button).
+* Every new upload is PRIVATE and unscheduled. A global environment flag or a
+  boolean argument cannot authorize publication. A scheduled public release
+  requires a separate human decision tied to the exact file and remote metadata.
 * Before the first write the authenticated channel is compared with
   ``YT_CHANNEL_ID`` / ``YT_CHANNEL_HANDLE``; a refresh token for a different
   channel can no longer upload to the wrong place.
-* An idempotency marker in the description lets a retried job find its earlier
-  upload instead of creating a duplicate.
+* A description marker can help find an earlier upload, but absence from a
+  search is not proof of absence. Independent runners do not share local intent
+  or locks; YouTube offers no guaranteed idempotency key for this operation.
 """
 import datetime, os, time
 from pathlib import Path
@@ -32,20 +33,27 @@ class PublicPublishNotAuthorized(RuntimeError):
     """A non-private visibility change was requested without explicit authorization."""
 
 
+class UploadVerificationError(RuntimeError):
+    """The request may have uploaded a video, but private read-back failed."""
+
+    def __init__(self, video_id: str, detail: str):
+        self.video_id = str(video_id)
+        super().__init__(f"Upload {self.video_id} is unverified: {detail}")
+
+
 def public_publish_allowed() -> bool:
-    return os.getenv("ALLOW_PUBLIC_PUBLISH", "").strip().lower() in {"1", "true", "yes"}
+    """Legacy switch: global public authorization is deliberately unsupported."""
+    return False
 
 
 def resolve_privacy(requested=None, authorized=False) -> str:
-    """Visibility actually sent to YouTube. Anything but private needs opt-in."""
+    """New videos and playlists always start private; approval is separate."""
+    del authorized
     value = str(requested or PRIVACY or "private").strip().lower()
-    if value not in {"private", "unlisted", "public"}:
-        value = "private"
-    if value != "private" and not (authorized or public_publish_allowed()):
-        print(f"Upload visibility '{value}' was requested but public publishing is not "
-              "authorized (ALLOW_PUBLIC_PUBLISH is not set); uploading as PRIVATE.")
-        return "private"
-    return value
+    if value != "private":
+        print(f"Visibility '{value}' requested; new uploads remain PRIVATE. "
+              "Public scheduling requires a separate exact-video approval.")
+    return "private"
 
 
 def _normalise_handle(value) -> str:
@@ -127,40 +135,149 @@ def _publish_time():
         target += datetime.timedelta(days=1)
     return target.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
+def description_with_marker(description: str, marker: str) -> str:
+    """Append a complete marker without truncating the reviewed description."""
+    if not isinstance(description, str) or not isinstance(marker, str) or not marker.strip() or "\n" in marker or "\r" in marker:
+        raise ValueError("A single-line upload marker and description are required.")
+    if marker in description.splitlines():
+        return description
+    return description + "\n\n" + marker if description else marker
+
+
+def release_metadata_problems(stored: dict, expected: dict) -> list[str]:
+    """Compare the publish metadata returned by YouTube with the reviewed request."""
+    metadata = stored.get("metadata") if isinstance(stored.get("metadata"), dict) else {}
+    problems = []
+    for key in ("title", "description", "tags", "categoryId"):
+        actual = metadata.get(key)
+        if key == "tags" and actual is None:
+            actual = []
+        if actual != expected.get(key):
+            problems.append(f"YouTube {key} differs from the reviewed upload metadata.")
+    disclosure = expected.get("contains_synthetic")
+    if disclosure is not None and stored.get("contains_synthetic") is not disclosure:
+        problems.append("YouTube synthetic-media disclosure differs from the reviewed value.")
+    return problems
+
+
 def upload(video_path: Path, title: str, description: str, tags: list,
-           category_id: str = "27", contains_synthetic: bool = True,
+           category_id: str = "27", contains_synthetic: bool | None = None,
            privacy_status: str | None = None,
            disable_scheduling: bool = False, *,
-           marker: str | None = None, authorized: bool = False) -> str:
-    """Upload a video as PRIVATE unless public publishing is explicitly authorized.
+           marker: str | None = None, authorized: bool = False,
+           expected_sha256: str | None = None, expected_existing_id: str | None = None) -> str:
+    """Serialize reviewed uploads by content hash on this shared build storage.
 
-    ``disable_scheduling`` guarantees a private upload with no ``publishAt``.
-    ``marker`` is an idempotency token appended to the description: when a
-    private upload carrying it already exists, that video id is returned and
-    nothing is uploaded again.
+    This additional intent protects different local release entry points from
+    inserting the same reviewed bytes concurrently or after an ambiguous crash.
+    It cannot coordinate different build directories or ephemeral runners. The
+    low-level call without a reviewed hash is retained for legacy integrations
+    and is not a human-review or deduplication boundary.
     """
+    kwargs = {"category_id": category_id, "contains_synthetic": contains_synthetic,
+              "privacy_status": privacy_status, "disable_scheduling": disable_scheduling,
+              "marker": marker, "authorized": authorized, "expected_sha256": expected_sha256,
+              "expected_existing_id": expected_existing_id}
+    if not expected_sha256:
+        return _upload_private(video_path, title, description, tags, **kwargs)
+    import re
+    from filelock import FileLock, Timeout
+    from core.review_contract import sha256_file
+    from core.upload_guard import UploadIntent
+
+    digest = str(expected_sha256).lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest) or sha256_file(video_path) != digest:
+        raise ValueError("The upload file changed after its human review.")
+    identity_marker = f"AI-STUDIO-REVIEWED-SHA256:{digest}"
+    description = description_with_marker(description, identity_marker)
+    # Every reviewed upload carries the common content marker even when its
+    # caller uses a second job-specific marker.
+    kwargs["marker"] = marker or identity_marker
+    directory = Path(_cfg.BUILD_DIR) / ".content-upload" / digest
+    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(str(directory / "upload.lock"), timeout=0):
+            intent = UploadIntent(directory, identity_marker, digest)
+            existing = intent.begin(find_private_video_by_marker)
+            video_id = None
+            try:
+                existing = existing or find_private_video_by_marker(identity_marker)
+                if existing and expected_existing_id and str(existing) != str(expected_existing_id):
+                    raise UploadVerificationError(str(expected_existing_id),
+                                                  "The content marker points to a different video.")
+                kwargs["expected_existing_id"] = existing or expected_existing_id
+                video_id = _upload_private(video_path, title, description, tags, **kwargs)
+                intent.verified(video_id)
+                return video_id
+            except Exception as exc:
+                known = getattr(exc, "video_id", None) or video_id or existing or expected_existing_id
+                try:
+                    intent.unverified(known)
+                except OSError:
+                    # The pending record is still safer than an unrecorded retry.
+                    pass
+                if video_id and not getattr(exc, "video_id", None):
+                    raise UploadVerificationError(video_id, "Local upload-intent persistence failed.") from exc
+                raise
+    except Timeout as exc:
+        raise RuntimeError("Another upload of these reviewed bytes is already in progress.") from exc
+
+
+def _upload_private(video_path: Path, title: str, description: str, tags: list,
+                    category_id: str = "27", contains_synthetic: bool | None = None,
+                    privacy_status: str | None = None,
+                    disable_scheduling: bool = False, *,
+                    marker: str | None = None, authorized: bool = False,
+                    expected_sha256: str | None = None, expected_existing_id: str | None = None) -> str:
+    """Upload a video as PRIVATE with no scheduled public release.
+
+    ``disable_scheduling`` and ``authorized`` are retained for compatibility,
+    but neither can bypass private-by-default uploads.
+    ``marker`` is appended to the description. A matching, verified private
+    upload is reused when the lookup finds it; a missing result is not proof
+    that no upload exists. Callers must also preserve their local intent.
+    """
+    if not isinstance(title, str) or not title.strip() or len(title) > 100:
+        raise ValueError("The approved title must contain 1–100 characters.")
+    if not isinstance(description, str) or not isinstance(tags, list) or len(tags) > 30:
+        raise ValueError("The approved description or tags are invalid.")
+    if any(not isinstance(tag, str) or not tag.strip() for tag in tags):
+        raise ValueError("Every approved tag must be a non-empty string.")
+    if contains_synthetic is not None and type(contains_synthetic) is not bool:
+        raise ValueError("Synthetic-media disclosure must be true, false, or unspecified.")
+    if marker:
+        description = description_with_marker(description, marker)
+    if len(description.encode("utf-8")) > 5000:
+        raise ValueError("The approved description and identity markers exceed the YouTube limit.")
+    video_path = Path(video_path)
+    if expected_sha256:
+        from core.review_contract import sha256_file
+        if sha256_file(video_path) != str(expected_sha256).lower():
+            raise ValueError("The upload file changed after its human review.")
+    expected = {"title": title, "description": description, "tags": list(tags),
+                "categoryId": str(category_id), "contains_synthetic": contains_synthetic}
     yt = build("youtube", "v3", credentials=_creds(), cache_discovery=False)
-    verify_channel(yt)
-    description = str(description or "")
+    channel = verify_channel(yt, force=True)
+    if not channel.get("verified") or not channel.get("id"):
+        raise ChannelMismatchError("Configure and verify the target YouTube channel before uploading.")
+    if expected_existing_id and not marker:
+        raise ValueError("Reconciling an upload requires its original idempotency marker.")
     if marker:
         existing = find_private_video_by_marker(marker)
+        if expected_existing_id and str(existing or "") != str(expected_existing_id):
+            raise UploadVerificationError(expected_existing_id,
+                                          "The previously found marker is no longer confirmed; no new upload was attempted.")
         if existing:
             print(f"An upload carrying marker {marker} already exists ({existing}); not uploading again.")
+            _confirm_private_upload(yt, existing, expected_channel_id=channel["id"], expected_metadata=expected)
             return existing
-        if marker not in description:
-            description = (description.rstrip() + "\n\n" + marker).strip()
-    status = {"selfDeclaredMadeForKids": False, "containsSyntheticMedia": contains_synthetic}
-    may_publish = not disable_scheduling and (authorized or public_publish_allowed())
-    pt = _publish_time() if may_publish else None
-    if not may_publish and not disable_scheduling and PUBLISH_AT_IST:
-        print("PUBLISH_AT_IST is set but public publishing is not authorized "
-              "(ALLOW_PUBLIC_PUBLISH is not set); uploading PRIVATE with no publish time.")
-    if pt:
-        status.update({"privacyStatus": "private", "publishAt": pt})
-    else:
-        status["privacyStatus"] = "private" if disable_scheduling else resolve_privacy(privacy_status, authorized)
-    body = {"snippet": {"title": title[:100], "description": description[:5000],
-                        "tags": list(tags or [])[:30], "categoryId": category_id},
+    # Legacy flags cannot schedule or change visibility of a new upload.
+    del disable_scheduling
+    status = {"selfDeclaredMadeForKids": False, "privacyStatus": resolve_privacy(privacy_status, authorized)}
+    if contains_synthetic is not None:
+        status["containsSyntheticMedia"] = contains_synthetic
+    body = {"snippet": {"title": title, "description": description,
+                        "tags": list(tags), "categoryId": str(category_id)},
             "status": status}
     req = yt.videos().insert(part="snippet,status", body=body,
                               media_body=MediaFileUpload(str(video_path),
@@ -168,7 +285,64 @@ def upload(video_path: Path, title: str, description: str, tags: list,
     resp = None
     while resp is None:
         _, resp = req.next_chunk(num_retries=5)
-    return resp["id"]
+    video_id = str(resp.get("id") or "")
+    if not video_id:
+        raise RuntimeError("YouTube did not return an upload ID.")
+    _confirm_private_upload(yt, video_id, expected_channel_id=channel["id"], expected_metadata=expected)
+    if expected_sha256 and sha256_file(video_path) != str(expected_sha256).lower():
+        raise UploadVerificationError(video_id, "The local video changed while the upload was in progress.")
+    return video_id
+
+
+def get_video_release_snapshot(vid: str, *, youtube=None) -> dict:
+    """Read privacy, channel and publish-relevant metadata from YouTube."""
+    yt = youtube or build("youtube", "v3", credentials=_creds(), cache_discovery=False)
+    items = yt.videos().list(part="status,snippet", id=vid).execute(num_retries=3).get("items") or []
+    if not items:
+        return {"found": False}
+    status = items[0].get("status") or {}
+    snippet = items[0].get("snippet") or {}
+    metadata = {key: snippet.get(key) for key in (
+        "title", "description", "tags", "categoryId", "defaultLanguage", "defaultAudioLanguage", "thumbnails")}
+    return {"found": True, "privacy_status": status.get("privacyStatus"),
+            "publish_at": status.get("publishAt"), "upload_status": status.get("uploadStatus"),
+            "channel_id": snippet.get("channelId"), "metadata": metadata,
+            "contains_synthetic": status.get("containsSyntheticMedia")}
+
+
+def _confirm_private_upload(youtube, video_id: str, *, expected_channel_id: str,
+                            expected_metadata: dict, attempts: int = 3) -> dict:
+    """Require remote acceptance and an unscheduled PRIVATE read-back.
+
+    A successful insert response alone is not an upload receipt. A few bounded
+    retries handle a newly created video not being visible to ``videos.list`` yet.
+    The exception carries the ID so callers can recover without a duplicate.
+    """
+    detail = "YouTube did not return the video."
+    for attempt in range(max(1, attempts)):
+        try:
+            stored = get_video_release_snapshot(video_id, youtube=youtube)
+        except Exception as exc:
+            stored = {"found": False}
+            detail = f"Could not read back privacy ({type(exc).__name__})."
+        if stored.get("found"):
+            privacy = stored.get("privacy_status")
+            state = stored.get("upload_status")
+            if privacy != "private" or stored.get("publish_at"):
+                raise UploadVerificationError(video_id, "YouTube did not store an unscheduled PRIVATE video.")
+            if not expected_channel_id or stored.get("channel_id") != expected_channel_id:
+                raise UploadVerificationError(video_id, "The upload is not on the verified YouTube channel.")
+            problems = release_metadata_problems(stored, expected_metadata)
+            if problems:
+                raise UploadVerificationError(video_id, " ".join(problems))
+            if state in {"uploaded", "processed"}:
+                return stored
+            if state in {"failed", "rejected", "deleted"}:
+                raise UploadVerificationError(video_id, f"YouTube upload status is {state!r}.")
+            detail = f"YouTube upload status is {state!r}, not accepted."
+        if attempt + 1 < attempts:
+            time.sleep(min(4, 2 ** attempt))
+    raise UploadVerificationError(video_id, detail)
 
 
 def get_video_status(vid: str, *, include_description: bool = False) -> dict:
@@ -187,23 +361,33 @@ def get_video_status(vid: str, *, include_description: bool = False) -> dict:
     return result
 
 
-def schedule_video(vid: str, publish_at: datetime.datetime, *, authorized: bool = False):
-    """Schedule an already-uploaded video for PUBLIC release; input must be timezone-aware.
+def schedule_video(vid: str, publish_at: datetime.datetime, *, authorized: bool = False,
+                   job_id: int | None = None):
+    """Serialize a human-approved public schedule against local metadata changes."""
+    del authorized  # A boolean and the legacy environment switch are not approval.
+    if type(job_id) is not int or job_id < 1:
+        raise PublicPublishNotAuthorized("Public scheduling needs an exact-video approval for a local job.")
+    from filelock import Timeout
+    from core.upload_guard import job_lock
+    try:
+        with job_lock(_cfg.BUILD_DIR, job_id):
+            return _schedule_video_locked(vid, publish_at, job_id=job_id)
+    except Timeout as exc:
+        raise PublicPublishNotAuthorized("Another release operation is already in progress for this job.") from exc
 
-    This makes a video public at ``publish_at``, so it requires explicit
-    authorization: ``authorized=True`` from a human-triggered action, or
-    ``ALLOW_PUBLIC_PUBLISH=1``.
-    """
-    if not (authorized or public_publish_allowed()):
-        raise PublicPublishNotAuthorized(
-            "Scheduling a public release requires explicit authorization "
-            "(a confirmed dashboard action or ALLOW_PUBLIC_PUBLISH=1).")
-    if publish_at.tzinfo is None:
+
+def _schedule_video_locked(vid: str, publish_at: datetime.datetime, *, job_id: int):
+    if not isinstance(publish_at, datetime.datetime) or publish_at.tzinfo is None:
         raise ValueError("Publishing date/time must include a timezone.")
     publish_utc = publish_at.astimezone(datetime.timezone.utc)
     if publish_utc <= datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15):
         raise ValueError("Choose a publishing time at least 15 minutes in the future.")
     yt = build("youtube", "v3", credentials=_creds(), cache_discovery=False)
+    from core.public_release import PublicApprovalRequired, assert_schedule_approved
+    try:
+        approval = assert_schedule_approved(job_id, vid, publish_utc, youtube=yt)
+    except PublicApprovalRequired as exc:
+        raise PublicPublishNotAuthorized(str(exc)) from exc
     yt.videos().update(
         part="status",
         body={"id": vid, "status": {
@@ -211,14 +395,29 @@ def schedule_video(vid: str, publish_at: datetime.datetime, *, authorized: bool 
             "publishAt": publish_utc.strftime("%Y-%m-%dT%H:%M:%S.000Z")
         }}
     ).execute()
+    stored = get_video_release_snapshot(vid, youtube=yt)
+    try:
+        read_back = datetime.datetime.fromisoformat(str(stored.get("publish_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        read_back = None
+    approved_snapshot = approval["snapshot"]
+    if (not stored.get("found") or stored.get("privacy_status") != "private" or not read_back
+            or stored.get("channel_id") != approved_snapshot["channel_id"]
+            or stored.get("metadata") != approved_snapshot["metadata"]
+            or stored.get("contains_synthetic") != approved_snapshot.get("contains_synthetic")
+            or read_back.tzinfo is None
+            or read_back.astimezone(datetime.timezone.utc).replace(microsecond=0)
+            != publish_utc.replace(microsecond=0)):
+        raise RuntimeError("YouTube did not confirm the requested public schedule; check the channel before retrying.")
+
 
 def set_video_privacy(vid: str, privacy: str, *, authorized: bool = False):
+    del authorized
     if privacy not in {"private", "unlisted", "public"}:
         raise ValueError("Privacy must be private, unlisted, or public.")
-    if privacy != "private" and not (authorized or public_publish_allowed()):
+    if privacy != "private":
         raise PublicPublishNotAuthorized(
-            f"Changing visibility to {privacy} requires explicit authorization "
-            "(a confirmed dashboard action or ALLOW_PUBLIC_PUBLISH=1).")
+            "Direct non-private visibility changes are unavailable; use the exact-video public approval workflow.")
     yt = build("youtube", "v3", credentials=_creds(), cache_discovery=False)
     yt.videos().update(
         part="status",
@@ -228,9 +427,11 @@ def set_video_privacy(vid: str, privacy: str, *, authorized: bool = False):
 def add_to_playlist(vid: str, playlist_title: str):
     yt = build("youtube", "v3", credentials=_creds(), cache_discovery=False)
     pid = None
-    r = yt.playlists().list(part="snippet", mine=True, maxResults=50).execute()
+    r = yt.playlists().list(part="snippet,status", mine=True, maxResults=50).execute()
     for it in r.get("items", []):
-        if it["snippet"]["title"] == playlist_title:
+        if (it.get("snippet") or {}).get("title") == playlist_title:
+            if (it.get("status") or {}).get("privacyStatus") != "private":
+                raise RuntimeError("The existing playlist is not private; refusing to expose this video's title.")
             pid = it["id"]
             break
     if not pid:
@@ -263,16 +464,17 @@ def _marker_match(yt, video_ids, marker: str) -> str | None:
         details = yt.videos().list(part="snippet,status", id=",".join(batch)).execute(num_retries=5)
         for video in details.get("items", []):
             description = str((video.get("snippet") or {}).get("description") or "")
-            if marker not in description:
+            if marker not in description.splitlines():
                 continue
             video_id = str(video.get("id") or (batch[0] if len(batch) == 1 else ""))
             if not video_id:
                 raise RuntimeError("YouTube returned a matching video without an id; refusing to upload again.")
-            privacy = str((video.get("status") or {}).get("privacyStatus") or "")
-            if privacy != "private":
+            status = video.get("status") or {}
+            privacy = str(status.get("privacyStatus") or "")
+            if privacy != "private" or status.get("publishAt"):
                 raise RuntimeError(
-                    f"Existing video {video_id} has the source-run marker but is not private; "
-                    "refusing another upload. Review its privacy manually.")
+                    f"Existing video {video_id} has the source-run marker but is not private or has "
+                    "a public schedule; refusing another upload. Review its privacy manually.")
             return video_id
     return None
 
@@ -280,8 +482,8 @@ def _marker_match(yt, video_ids, marker: str) -> str | None:
 def _recent_upload_ids(yt, limit: int = 100) -> list[str]:
     """Ids of the channel's most recent uploads, read from its uploads playlist.
 
-    Unlike ``search().list`` this has no indexing delay, so an upload made a
-    minute ago is found.  One quota unit per page instead of 100.
+    This does not depend on search indexing and uses fewer quota units, but
+    the playlist can also lag or omit an upload. A miss never proves absence.
     """
     channels = yt.channels().list(part="contentDetails", mine=True).execute(num_retries=5)
     items = channels.get("items") or []
@@ -305,11 +507,11 @@ def _recent_upload_ids(yt, limit: int = 100) -> list[str]:
 
 
 def find_private_video_by_marker(marker: str) -> str | None:
-    """Find an existing private upload carrying this immutable idempotency marker.
+    """Try to find a private upload carrying this exact description marker.
 
-    The channel's recent uploads are checked first (no indexing delay), then
-    YouTube search.  Any API failure is raised to the caller: uncertainty must
-    never trigger a duplicate upload.
+    The channel's recent uploads are checked first, then YouTube search. API
+    failures propagate. Either source can be incomplete or delayed, and remote
+    descriptions can change; a missing result does not make a retry safe.
     """
     marker = str(marker or "").strip()
     if not marker:
@@ -341,13 +543,38 @@ def wait_processed(vid: str, max_wait: int = 600) -> str:
         time.sleep(20)
     return "timeout"
 
-def set_video_thumbnail(vid: str, image_path: Path):
-    """Set a custom thumbnail on an existing YouTube video."""
+def set_video_thumbnail(vid: str, image_path: Path, *, job_id: int | None = None):
+    """Change a local job's private, unscheduled thumbnail and invalidate public approval.
+
+    YouTube does not return a reliable thumbnail checksum. The operator must
+    inspect the resulting image and approve a new public snapshot afterward.
+    """
+    if type(job_id) is not int or job_id < 1:
+        raise PublicPublishNotAuthorized("Thumbnail changes require the associated local job ID.")
     image_path = Path(image_path)
     if not image_path.is_file():
         raise FileNotFoundError(f"Thumbnail file not found: {image_path}")
-    yt = build("youtube", "v3", credentials=_creds(), cache_discovery=False)
-    yt.thumbnails().set(
-        videoId=vid,
-        media_body=MediaFileUpload(str(image_path), mimetype="image/jpeg")
-    ).execute()
+    from filelock import Timeout
+    from core.upload_guard import job_lock
+    try:
+        with job_lock(_cfg.BUILD_DIR, job_id):
+            from core.db import get_video
+            from core.public_release import APPROVAL_FILE
+            row = get_video(job_id)
+            if not row or str(row.get("youtube_id") or "") != str(vid) or row.get("scheduled_at"):
+                raise PublicPublishNotAuthorized("This thumbnail is not linked to an unscheduled local job.")
+            yt = build("youtube", "v3", credentials=_creds(), cache_discovery=False)
+            channel = verify_channel(yt, force=True)
+            remote = get_video_release_snapshot(vid, youtube=yt)
+            if (not channel.get("verified") or not channel.get("id") or not remote.get("found")
+                    or remote.get("channel_id") != channel["id"] or remote.get("privacy_status") != "private"
+                    or remote.get("publish_at") or remote.get("upload_status") not in {"uploaded", "processed"}):
+                raise PublicPublishNotAuthorized("Thumbnail changes require an unscheduled PRIVATE video on the verified channel.")
+            # Invalidate before the write, even if the API response is ambiguous.
+            (Path(_cfg.BUILD_DIR) / f"job_{job_id}" / APPROVAL_FILE).unlink(missing_ok=True)
+            yt.thumbnails().set(
+                videoId=vid,
+                media_body=MediaFileUpload(str(image_path), mimetype="image/jpeg")
+            ).execute()
+    except Timeout as exc:
+        raise PublicPublishNotAuthorized("Another release operation is already in progress for this job.") from exc

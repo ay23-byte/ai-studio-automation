@@ -173,9 +173,9 @@ with review_tab:
                     if youtube_id and st.button("Upload thumbnail to YouTube", key=f"thumb_upload_{job_id}"):
                         try:
                             from core.uploader import set_video_thumbnail
-                            set_video_thumbnail(youtube_id, chosen_path)
+                            set_video_thumbnail(youtube_id, chosen_path, job_id=job_id)
                             update_video(job_id, thumb_path=str(chosen_path))
-                            st.success("YouTube thumbnail updated.")
+                            st.success("Thumbnail updated for the private, unscheduled video. Inspect it in YouTube Studio; any public-release approval must be recorded again.")
                         except Exception as exc:
                             st.error(f"Thumbnail upload failed: {exc}")
                 elif row.get("thumb_path") and Path(row["thumb_path"]).is_file():
@@ -278,33 +278,8 @@ with review_tab:
                         except Exception as exc:
                             st.error(f"Upload blocked or failed: {exc}")
             if youtube_id:
-                st.markdown("**Schedule public release (India Standard Time)**")
-                with st.form(f"schedule_{job_id}"):
-                    chosen_date = st.date_input("Date", value=date.today() + timedelta(days=1), key=f"date_{job_id}")
-                    chosen_time = st.time_input("Time (24-hour format)", value=time(19, 0), key=f"time_{job_id}")
-                    confirmed = st.checkbox(
-                        "I have watched this video and authorise making it PUBLIC at this time.",
-                        key=f"confirm_public_{job_id}")
-                    submit = st.form_submit_button("Schedule public release")
-                if submit and not confirmed:
-                    st.error("Tick the confirmation box to authorise a public release.")
-                elif submit:
-                    try:
-                        from core.release_gate import assert_uploadable
-                        assert_uploadable(row, BUILD_DIR / f"job_{job_id}")
-                        if row.get("format") == "longform":
-                            from core.release_certification import assert_release_certified
-                            assert_release_certified(BUILD_DIR / f"job_{job_id}", path)
-                        from core.uploader import schedule_video
-                        publish_at = datetime.combine(chosen_date, chosen_time).replace(tzinfo=IST)
-                        # Explicit, per-video human authorisation from the form above.
-                        schedule_video(youtube_id, publish_at, authorized=True)
-                        update_video(job_id, status="scheduled", scheduled_at=publish_at.isoformat(),
-                                     privacy_status="private")
-                        st.success(f"Scheduled for {publish_at.strftime('%d %b %Y, %H:%M')} IST.")
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(f"Scheduling failed: {exc}")
+                st.info("To schedule a public release, open Content Calendar. It requires a separate "
+                        "approval for this exact video, its current YouTube metadata, and the scheduled time.")
 
 with calendar_tab:
     scheduled = [r for r in rows if r.get("scheduled_at")]

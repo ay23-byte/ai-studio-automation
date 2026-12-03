@@ -90,6 +90,26 @@ class ApprovedReleaseTests(_Release):
                 self.assertEqual(report["outcome"], "uploaded_private_verified")
                 self.assertEqual(len(uploader.uploads), 1)
 
+    def test_report_path_changes_cannot_erase_an_uncertain_upload(self):
+        uploader = FakeUploader()
+        with patch.object(uploader, "upload", side_effect=RuntimeError("connection dropped")) as upload:
+            with self.assertRaisesRegex(RuntimeError, "connection dropped"):
+                self.release(uploader=uploader)
+            self.reports = Path(self._temp.name) / "other-reports"
+            with self.assertRaisesRegex(ReleaseBlocked, "unresolved"):
+                self.release(uploader=uploader)
+            self.assertEqual(upload.call_count, 1)
+            record = json.loads((self.reports / "upload_intent.json").read_text())
+            self.assertEqual(record["status"], "unknown")
+
+    def test_same_package_releases_are_serialized(self):
+        from core.upload_guard import review_package_lock
+        uploader = FakeUploader()
+        with review_package_lock(self.root):
+            with self.assertRaisesRegex(ReleaseBlocked, "already in progress"):
+                self.release(uploader=uploader)
+        self.assertEqual(uploader.uploads, [])
+
     def test_running_the_release_twice_never_uploads_twice(self):
         uploader = FakeUploader()
         self.release(uploader=uploader)
@@ -175,6 +195,41 @@ class VerificationTests(_Release):
         self.assertEqual(report["upload"]["video_id"], "vid_new")   # the id is kept for manual follow-up
         return report
 
+    def test_final_readback_blocks_metadata_or_disclosure_drift(self):
+        for field in ("title", "description", "tags", "categoryId", "contains_synthetic"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temp:
+                self.root = Path(temp) / "package"
+                self.root.mkdir()
+                self.manifest = make_package(self.root, self.mode)
+                self.sha = self.manifest["video"]["sha256"]
+                self.decisions = approve(self.root)
+                self.reports = Path(temp) / "reports"
+                uploader = FakeUploader()
+                original = uploader.get_video_release_snapshot
+                def changed(video_id, field=field):
+                    snapshot = original(video_id)
+                    if field == "contains_synthetic":
+                        snapshot[field] = True
+                    else:
+                        snapshot["metadata"][field] = "changed"
+                    return snapshot
+                uploader.get_video_release_snapshot = changed
+                if field == "contains_synthetic":
+                    # Bind an explicit disclosure so it is verifiable.
+                    manifest_path = self.root / contract.MANIFEST_NAME
+                    original_manifest = manifest_path.read_text()
+                    manifest = json.loads(original_manifest)
+                    manifest["publish"][field] = False
+                    manifest["fingerprint"] = contract.manifest_fingerprint(manifest)
+                    manifest_path.write_text(json.dumps(manifest))
+                    self.decisions = approve(self.root)
+                try:
+                    self.expect_unverified(uploader, "differs")
+                finally:
+                    if field == "contains_synthetic":
+                        manifest_path.write_text(original_manifest)
+                        self.decisions = approve(self.root)
+
     def test_privacy_is_read_back_not_assumed(self):
         report = self.expect_unverified(FakeUploader(privacy="public"), "stored privacy 'public'")
         self.assertEqual(report["upload"]["privacy_status_read_back"], "public")
@@ -183,10 +238,31 @@ class VerificationTests(_Release):
         self.assertIs(result["privacy_verified"], False)
 
     def test_scheduled_or_wrong_channel_or_missing_video_fails_verification(self):
-        self.expect_unverified(FakeUploader(publish_at="2026-12-01T00:00:00Z"), "scheduled publish time")
-        self.expect_unverified(FakeUploader(video_channel_id="UC_OTHER"), "not the verified channel")
-        self.expect_unverified(FakeUploader(found=False), "did not return the uploaded video")
-        self.expect_unverified(FakeUploader(processing="failed"), "processing status: failed")
+        cases = ((FakeUploader(publish_at="2026-12-01T00:00:00Z"), "scheduled publish time"),
+                 (FakeUploader(video_channel_id="UC_OTHER"), "not the verified channel"),
+                 (FakeUploader(found=False), "did not return the uploaded video"),
+                 (FakeUploader(processing="failed"), "processing status: failed"))
+        for uploader, message in cases:
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as temp:
+                # Independent remotes need independent packages and intent ledgers.
+                self.root = Path(temp) / "package"
+                self.root.mkdir()
+                self.manifest = make_package(self.root, self.mode)
+                self.sha = self.manifest["video"]["sha256"]
+                self.decisions = approve(self.root)
+                self.reports = Path(temp) / "reports"
+                self.expect_unverified(uploader, message)
+
+    def test_id_from_failed_uploader_readback_is_preserved_for_reconciliation(self):
+        from core.uploader import UploadVerificationError
+        uploader = FakeUploader()
+        with patch.object(uploader, "upload", side_effect=UploadVerificationError("uncertain-id", "read-back failed")):
+            with self.assertRaises(ReleaseUnverified):
+                self.release(uploader=uploader)
+        report = self.report()
+        self.assertEqual(report["outcome"], "uploaded_unverified")
+        self.assertEqual(report["upload"]["video_id"], "uncertain-id")
+        self.assertEqual(report["upload"]["sha256"], self.sha)
 
     def test_upload_failure_is_reported_not_hidden(self):
         uploader = FakeUploader()

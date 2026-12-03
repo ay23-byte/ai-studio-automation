@@ -59,6 +59,8 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
         raise ValidationError(f"unknown content type {content_type!r}")
     rules = config.rules_for(content_type)
     run_id = run_id or _run_id(content_type, title)
+    if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", run_id):
+        raise ValidationError("run ID must be a simple identifier, not a path")
     store = ArtifactStore(config.output_dir, run_id)
     logger = JsonLogger(store.path("events.jsonl"), run_id=run_id)
     checkpoints = CheckpointStore(store.path("checkpoints.json"))
@@ -74,6 +76,7 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
         if dossier.rejected_reason or dossier.content_type != content_type:
             raise ResearchRejected(dossier.rejected_reason or "dossier content type mismatch")
         research = validate_dossier(dossier, min_sources=rules.min_sources)
+        store.write_json("research_dossier.json", to_dict(dossier))
         store.write_json("research_assessment.json", research.as_dict())
         if not research.accepted:
             raise ResearchRejected("research dossier failed validation: "
@@ -144,18 +147,31 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
             "content": qa.content(script, dossier, script_assessment, history),
             "copyright": qa.copyright(library),
         }
+        narrator_name = str(getattr(backend, "backend", "") or "")
+        if not narrator_name or any(word in narrator_name.lower() for word in ("mock", "tone", "espeak", "silence")):
+            parts["audio"]["status"] = "FAIL"
+            parts["audio"].setdefault("issues", []).append(
+                "mock, tone, silence or robotic fallback narration is not publication-ready")
         report = qa.build_report(parts, store, content_type=content_type, run_id=run_id)
         checkpoints.done("qa")
         logger.info("qa", decision=report.decision())
         history.record(title, content_type, "PLANNED")
 
+        metadata = {"title": script.title, "description": script.central_question + "\n\n" + script.takeaway,
+                    "tags": ["engineering", "physics", content_type], "category_id": "27",
+                    "contains_synthetic": None}
+        if report.upload_eligibility == "PASS":
+            from .review import create_review_package
+            result["review_package"] = create_review_package(
+                store.root, content_type=content_type, script=script, dossier=dossier,
+                visuals=visuals, quality=report, metadata=metadata, narrator=narrator_name)
         publisher = PrivatePublisher(config.output_dir / "publish_ledger.json", config)
-        upload = publisher.publish(video=video, metadata={
-            "title": script.title, "description": script.central_question + "\n\n" + script.takeaway,
-            "tags": ["engineering", "physics", content_type]},
-            quality=report, version="v1", uploader=uploader,
-            content_hash=sha256_file(video))
-        checkpoints.done("publish")
+        upload = publisher.publish(video=video, metadata=metadata, quality=report, version="v1", uploader=uploader,
+                                   content_hash=sha256_file(video), expected_mode={
+                                       "documentary": "longform", "news_short": "daily_news",
+                                       "physics_short": "shortform"}[content_type])
+        if upload.state == "UPLOADED_PRIVATE":
+            checkpoints.done("publish")
         store.write_json("upload_result.json", upload.__dict__)
         result["state"] = upload.state
         result["upload"] = upload.__dict__

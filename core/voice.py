@@ -404,8 +404,15 @@ def _chatterbox_reference_audio():
     return reference
 
 
-@lru_cache(maxsize=8)
-def _reference_digest(path, identity):
+def _reference_digest(path, identity=None):
+    """Content hash of the reference recording.
+
+    This is deliberately not memoised on ``stat`` metadata.  An in-place rewrite
+    of the same size inside one filesystem timestamp tick leaves
+    ``(dev, ino, size, mtime_ns, ctime_ns)`` unchanged, so a metadata-keyed
+    cache returned the previous speaker's fingerprint and reused its cached
+    phrases.  Hashing a few megabytes per phrase signature costs milliseconds.
+    """
     with path.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 

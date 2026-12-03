@@ -6,7 +6,7 @@ Automated Hindi/Hinglish YouTube video creator for **Shorts (9:16)** and **long-
 
 ## GitHub Actions: generate a video (not just collect news)
 
-For a daily news Short, run [Daily news Short](.github/workflows/daily-news-auto-short.yml). Manual runs default to review only. Select **upload** to allow private release on main after QA. Scheduled runs also allow private release. The run summary records whether the build produced an MP4 or skipped the story.
+For a daily news Short, run [Daily news Short](.github/workflows/daily-news-auto-short.yml). Both manual and scheduled runs build for human review; neither uploads. The **upload** option requests a reminder, not an upload. After inspecting the exact package and exporting decisions, use [Release approved Short (Private)](.github/workflows/release_shorts_private.yml) with that build's run ID and video SHA-256. The run summary records whether a video was built or the story was skipped.
 
 Do **not** use [Research queue — NO VIDEO](.github/workflows/daily-news-shorts.yml) when you need an MP4. That workflow only collects candidate headlines into a JSON/ZIP artifact; it never generates narration or renders video.
 
@@ -167,7 +167,7 @@ python -m pip install -r requirements.txt
 streamlit run dashboard.py
 ```
 
-The dashboard shows local video jobs, previews available local files, records approval decisions, uploads approved local videos as **private** and unscheduled, lets you (as an explicit, confirmed action) schedule an already-uploaded video for public release using India Standard Time, automatically generates three topic-based thumbnail options after rendering, can regenerate them from the title and script without a local MP4, saves a selected thumbnail, and can upload that thumbnail to an existing YouTube video. Configure `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, and `YT_REFRESH_TOKEN` in your local `.env` file to enable YouTube actions. The dashboard uses a local SQLite database created at runtime. GitHub Actions runners are ephemeral: their SQLite state is not persisted between runs or synced to your PC. Do not commit the database; use explicit export/import or a protected external database service if durable shared state is required.
+The dashboard previews local jobs and uploads reviewed videos as **private** and unscheduled. Content Calendar requires a separate per-video approval of the current YouTube metadata and exact public-release time. The dashboard can generate and select thumbnails; it changes a thumbnail only on an unscheduled private video and invalidates any earlier public approval. Inspect the thumbnail in YouTube Studio before approving it again. Configure `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, and `YT_REFRESH_TOKEN` in your local `.env` file to enable YouTube actions. The local SQLite database is not synced with ephemeral GitHub Actions runners; do not commit it. The Streamlit dashboard is not an authentication boundary: run it only on an access-controlled local machine, not the public internet.
 
 Open **Projects** to save a creative brief and attach existing video jobs by Job ID. See the [implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) for the architecture and rollout.
 
@@ -293,7 +293,7 @@ To enable cloud builds, open **GitHub → repository → Settings → Secrets an
 - `TELEGRAM_BOT_TOKEN` (optional)
 - `TELEGRAM_CHAT_ID` (optional)
 
-The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the private narrator by default. Set the repository variable `GENERAL_SHORTS_VOICE=studio` to use the built-in voice on schedule. Scheduled releases and opted-in manual Shorts releases require automated QA and target private visibility.
+The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the private narrator by default. Set the repository variable `GENERAL_SHORTS_VOICE=studio` to use the built-in voice on schedule. Scheduled and manual builds are review-only; a separate manual workflow requires human decisions before a private upload.
 
 ## Project structure
 

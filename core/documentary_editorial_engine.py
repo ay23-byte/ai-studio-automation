@@ -24,7 +24,7 @@ def validate_documentary_script(script, *, duration_min=18, duration_max=30):
     sections = script.get("sections")
     if not isinstance(sections, list) or len(sections) < 5:
         raise ValueError("Documentary needs at least five sections, including a cold open and resolved outro.")
-    types, sizes, refs, sentences = [], [], [], []
+    types, sizes, sentences = [], [], []
     for index, section in enumerate(sections, 1):
         if not isinstance(section, dict):
             raise ValueError(f"Section {index} must be an object.")
@@ -38,10 +38,6 @@ def validate_documentary_script(script, *, duration_min=18, duration_max=30):
         kind = str(section.get("section_type") or "").strip().lower()
         types.append(_ALIASES.get(kind, kind))
         sizes.append(count)
-        claim_refs = section.get("claim_refs")
-        if not isinstance(claim_refs, list):
-            raise ValueError(f"Section {index} must include claim_refs for its material factual narration.")
-        refs.extend(str(item).strip() for item in claim_refs if str(item).strip())
         sentences.extend(_sentences(narration))
     if types[0] != "cold_open":
         raise ValueError("The first documentary section must be a cold_open.")
@@ -56,55 +52,43 @@ def validate_documentary_script(script, *, duration_min=18, duration_max=30):
     largest = max(sizes) / max(1, total)
     if largest > 0.38:
         raise ValueError(f"Chapter balance is too uneven: one section contains {largest:.0%} of narration (maximum 38%).")
-    sources = script.get("sources") if isinstance(script.get("sources"), list) else []
-    source_ids = {str(item.get("source_id") or item.get("id") or "").strip()
-                  for item in sources if isinstance(item, dict)}
-    source_ids.discard("")
     claims = script.get("claims")
     if not isinstance(claims, list) or len(claims) < 15:
         raise ValueError("Documentary needs at least 15 structured, checkable claims.")
-    claim_map = {}
-    for index, claim in enumerate(claims, 1):
-        if not isinstance(claim, dict):
-            raise ValueError(f"Claim {index} must be an object.")
-        cid = str(claim.get("claim_id") or "").strip()
-        text = str(claim.get("text") or "").strip()
-        evidence = str(claim.get("evidence") or "").strip()
-        kind = str(claim.get("claim_type") or "").strip().lower()
-        claim_sources = claim.get("source_ids")
-        if not cid or cid in claim_map:
-            raise ValueError(f"Claim {index} has a missing or duplicate claim_id.")
-        if not text or not evidence or kind not in _ALLOWED:
-            raise ValueError(f"Claim {cid} needs text, an evidence note and a valid claim_type.")
-        if not isinstance(claim_sources, list):
-            raise ValueError(f"Claim {cid} source_ids must be a list.")
-        unknown = [str(item) for item in claim_sources if str(item) not in source_ids]
-        if unknown:
-            raise ValueError(f"Claim {cid} references unknown source IDs: {', '.join(unknown)}.")
-        if kind in {"fact", "estimate", "allegation"} and not claim_sources:
-            raise ValueError(f"Material {kind} claim {cid} has no source IDs.")
-        claim_map[cid] = claim
-    unknown_refs = sorted(set(refs) - set(claim_map))
-    if unknown_refs:
-        raise ValueError("Sections reference unknown claim IDs: " + ", ".join(unknown_refs) + ".")
-    unused = sorted(set(claim_map) - set(refs))
-    if unused:
-        raise ValueError("Claims are not mapped to narration via claim_refs: " + ", ".join(unused[:12]) + ".")
+    # One deterministic pass reports every claim, source and narration problem at once,
+    # instead of failing on the first orphan or stale reference.
+    from core.claim_integrity import ClaimIntegrityError, analyze_claim_integrity, format_report
+    integrity = analyze_claim_integrity(script)
+    if not integrity["passed"]:
+        raise ClaimIntegrityError(format_report(integrity), integrity)
+    claim_map = {row["claim_id"]: row for row in integrity["claims"]}
+    refs = {ref for row in integrity["sections"] for ref in row["claim_refs"]}
     counts = Counter(sentences)
     repeated = sum(len(_words(sentence)) * (count - 1) for sentence, count in counts.items() if count > 1)
     repetition = repeated / max(1, sum(len(_words(sentence)) for sentence in sentences))
     if repetition > 0.12:
         raise ValueError(f"Documentary repeats too much narration ({repetition:.1%}; maximum 12%).")
+    summary = integrity["summary"]
     report = {
         "status":"PASS", "stage":"editorial_script",
         "target_runtime_minutes":{"minimum":float(duration_min),"maximum":float(duration_max)},
         "section_count":len(sections), "section_types":types, "narration_words":total,
         "largest_section_share":round(largest,4), "claim_count":len(claim_map),
-        "claim_refs_in_sections":len(set(refs)), "claim_coverage":round(len(set(refs))/max(1,len(claim_map)),4),
+        "claim_refs_in_sections":len(refs), "claim_coverage":round(len(refs)/max(1,len(claim_map)),4),
         "repeated_sentence_word_ratio":round(repetition,4), "human_editorial_review_required":True,
+        "claim_integrity": {
+            "schema_version": integrity["schema_version"],
+            "error_count": integrity["error_count"], "warning_count": integrity["warning_count"],
+            "unspoken_claim_ids": summary["unspoken_claim_ids"],
+            "machine_repaired_claim_count": summary["machine_repaired_claim_count"],
+            "source_count": summary["source_count"],
+            "warnings": [issue["message"] for issue in integrity["issues"]
+                         if issue["severity"] == "warning"][:40],
+        },
         "limitations":[
             "Structure and lexical checks do not prove factual truth or source authority.",
             "Claim references are traceability metadata, not semantic proof that every spoken clause is supported.",
+            "Unspoken and machine-repaired claims need an explicit human decision before release.",
             "Human review remains required for interpretation, causality, contested claims and storytelling quality."
         ]
     }

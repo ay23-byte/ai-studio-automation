@@ -131,6 +131,9 @@ table{border-collapse:collapse;width:100%;font-size:.92rem}td,th{border-bottom:1
 <p class="note">Nothing on this page is approved until you approve it. Decisions are saved in this browser and exported as a file tied to this exact video.</p>
 
 <section class="panel" aria-labelledby="h-job"><h2 id="h-job">Production job</h2><dl class="meta" id="job-meta"></dl></section>
+<section class="panel" aria-labelledby="h-publish"><h2 id="h-publish">Metadata for private upload</h2>
+<p class="note">Review these exact values. A short SHA-256 marker is appended to the description for upload verification. Public release requires a separate approval.</p>
+<dl class="meta" id="publish-meta"></dl></section>
 
 <section class="panel" aria-labelledby="h-video"><h2 id="h-video">1. Watch the complete video</h2>
 <video class="main" id="main-video" controls preload="metadata"></video>
@@ -150,14 +153,14 @@ table{border-collapse:collapse;width:100%;font-size:.92rem}td,th{border-bottom:1
 <div class="panel"><h3>Research sources</h3><label><input type="checkbox" data-bulk-confirm="sources"> I opened and read every listed research source.</label><textarea data-bulk-notes="sources" placeholder="What did you verify in the sources? (minimum 20 characters)"></textarea><button type="button" data-bulk="sources">Record review for all sources</button></div>
 <div class="panel"><h3>Research claims</h3><label><input type="checkbox" data-bulk-confirm="claims"> I reviewed every listed factual claim against its cited evidence.</label><textarea data-bulk-notes="claims" placeholder="What did you verify about the claims? (minimum 20 characters)"></textarea><button type="button" data-bulk="claims">Record review for all claims</button></div>
 <div class="panel"><h3>QA reports marked REVIEW</h3><label><input type="checkbox" data-bulk-confirm="qa"> I read each REVIEW report and accept its documented limitations.</label><textarea data-bulk-notes="qa" placeholder="Which QA findings did you inspect and why are they acceptable? (minimum 20 characters)"></textarea><button type="button" data-bulk="qa">Record acceptance for REVIEW reports</button></div>
-<div class="panel"><h3>Whole-video confirmations</h3><label><input type="checkbox" data-bulk-confirm="confirmations"> I personally completed all six checks: editorial, factual, visual, audio, rights and AI disclosure.</label><textarea data-bulk-notes="confirmations" placeholder="Summarise the checks you personally completed. (minimum 20 characters)"></textarea><button type="button" data-bulk="confirmations">Record all six confirmations</button></div>
+<div class="panel"><h3>Whole-video confirmations</h3><label><input type="checkbox" data-bulk-confirm="confirmations"> I personally completed all seven checks: editorial, factual, visual, audio, rights, AI disclosure and upload metadata.</label><textarea data-bulk-notes="confirmations" placeholder="Summarise the checks you personally completed. (minimum 20 characters)"></textarea><button type="button" data-bulk="confirmations">Record all seven confirmations</button></div>
 <p id="bulk-status" role="status" aria-live="polite"></p></section>
 <section aria-labelledby="h-shots"><h2 id="h-shots" style="margin-top:1.5rem">3. Shots, sources and rights</h2><div id="shots"></div></section>
 
 <section class="panel" id="research-panel" aria-labelledby="h-research" hidden><h2 id="h-research">4. Research claims and sources</h2><div id="research"></div></section>
 
 <section class="panel" aria-labelledby="h-confirm"><h2 id="h-confirm">5. Whole-video confirmations</h2>
-<p class="note">Six separate decisions. Approving one does not approve another.</p><div id="confirmations"></div></section>
+<p class="note">Seven separate decisions. Approving one does not approve another.</p><div id="confirmations"></div></section>
 
 <section class="panel" aria-labelledby="h-overall"><h2 id="h-overall">6. Overall decision</h2>
 <label for="reviewer">Your name (the named human reviewer)</label><input type="text" id="reviewer" data-path="reviewer" autocomplete="name">
@@ -233,6 +236,12 @@ function renderStatic(){
   ["Script",esc([scr.provider,scr.model].filter(Boolean).join(" / ")||"not recorded")+(scr.fallback_used?' <span class="tag warn">fallback model used</span>':"")],
   ["Narration",esc([nar.provider,nar.voice,nar.language].filter(Boolean).join(" / ")||"not recorded")+(nar.fallback_used?' <span class="tag bad">fallback voice used</span>':"")]];
  document.getElementById("job-meta").innerHTML=rows.map(function(r){return "<dt>"+r[0]+"</dt><dd>"+r[1]+"</dd>";}).join("");
+ var pub=M.publish||{};
+ var pubRows=[["Title",pub.title||"not recorded"],["Description",pub.description||""],
+  ["Tags",Array.isArray(pub.tags)?pub.tags.join(", "):"not recorded"],
+  ["Category",pub.category_id||"27"],
+  ["Synthetic media",pub.contains_synthetic===true?"Yes":pub.contains_synthetic===false?"No":"Not specified; review disclosure in YouTube Studio"]];
+ document.getElementById("publish-meta").innerHTML=pubRows.map(function(r){return "<dt>"+esc(r[0])+"</dt><dd style=\"white-space:pre-wrap\">"+esc(r[1])+"</dd>";}).join("");
  var mv=document.getElementById("main-video");mv.src=relPath(v.file||"video.mp4");
  var cap=relPath((M.captions||{}).file||M.captions_file);var cl=document.getElementById("captions-link");if(cap){cl.href=cap;}else{cl.remove();}
  if(M.thumbnail_file&&relPath(M.thumbnail_file)){document.getElementById("thumb-link").innerHTML=' · <a href="'+relPath(M.thumbnail_file)+'" target="_blank" rel="noopener">Open the thumbnail</a>';}
@@ -258,7 +267,7 @@ function renderShots(){var html="",ai=0;
    var media=!path?"":(a.asset_type==="video"||/\.(mp4|webm|mov)$/i.test(path))?'<video controls preload="metadata" src="'+path+'"></video>':'<img loading="lazy" src="'+path+'" alt="Visual used in '+esc(sc.scene_id)+'">';
    var probs=DATA.rights_evidence_problems[a.asset_id]||[];
    html+='<div class="shot"><div>'+media+'<p class="note"><code>'+esc(a.path)+'</code></p></div><div>';
-   html+='<dl class="meta"><dt>Origin</dt><dd>'+esc(p.origin)+(p.origin==="ai_generated"?' <span class="tag warn">AI-generated</span>':"")+'</dd><dt>Provider</dt><dd>'+esc(p.provider||"not recorded")+'</dd><dt>Original title</dt><dd>'+esc(p.title||"not recorded")+'</dd><dt>Creator</dt><dd>'+esc(p.creator||"not recorded")+'</dd><dt>Source page</dt><dd>'+(p.origin==="source"?link(p.source_url,"Open the original source page"):esc(p.source_url||"n/a"))+'</dd><dt>Licence recorded</dt><dd>'+esc(r.license||"none")+'</dd><dt>Licence URL</dt><dd>'+(r.license_url?link(r.license_url):"not recorded")+'</dd><dt>Attribution</dt><dd>'+esc(r.attribution||"not recorded")+'</dd>'+(p.prompt?'<dt>Prompt</dt><dd>'+esc(p.prompt)+'</dd>':"")+'</dl>';
+   html+='<dl class="meta"><dt>Origin</dt><dd>'+esc(p.origin)+(p.origin==="ai_generated"?' <span class="tag warn">AI-generated</span>':"")+'</dd>'+(typeof p.recorded_synthetic==="boolean"?'<dt>Recorded synthetic asset</dt><dd>'+(p.recorded_synthetic?"Yes":"No")+'</dd>':"")+'<dt>Provider</dt><dd>'+esc(p.provider||"not recorded")+'</dd><dt>Original title</dt><dd>'+esc(p.title||"not recorded")+'</dd><dt>Creator</dt><dd>'+esc(p.creator||"not recorded")+'</dd><dt>Source page</dt><dd>'+(p.origin==="source"?link(p.source_url,"Open the original source page"):esc(p.source_url||"n/a"))+'</dd><dt>Licence recorded</dt><dd>'+esc(r.license||"none")+'</dd><dt>Licence URL</dt><dd>'+(r.license_url?link(r.license_url):"not recorded")+'</dd><dt>Attribution</dt><dd>'+esc(r.attribution||"not recorded")+'</dd>'+(p.prompt?'<dt>Prompt</dt><dd>'+esc(p.prompt)+'</dd>':"")+'</dl>';
    if(probs.length){html+='<div class="blocked"><b>Blocked by missing rights evidence.</b> Approval here cannot fix it; the asset must be replaced in a new build.<br>'+probs.map(esc).join("<br>")+'</div>';}
    if(k>=0){html+='<div class="choice"><label><input type="checkbox" data-path="asset_reviews.'+k+'.source_verified"'+(state.asset_reviews[k].source_verified?" checked":"")+'> I opened the original source and it is this item</label></div>';
     html+=radio("asset_reviews."+k+".rights_decision",[["pending","Pending"],["approved","Rights approved"],["rejected","Rights rejected"]],"Rights decision for "+a.asset_id);
@@ -272,7 +281,7 @@ function renderResearch(){var R=M.research||{},claims=R.claims||[],sources=R.sou
  sources.forEach(function(s,i){html+='<article><h3>Source '+esc(s.source_id)+'</h3><p>'+esc(s.title||"untitled")+(s.publisher?" — "+esc(s.publisher):"")+'<br>'+link(s.url,"Open the source")+'</p>'+radio("source_reviews."+i+".decision",[["pending","Pending"],["reviewed","I read this source"],["rejected","Reject"]],"Decision for source "+s.source_id)+notes("source_reviews."+i+".notes","Notes")+'</article><hr style="border:0;border-top:1px solid var(--line)">';});
  claims.forEach(function(c,i){html+='<article><h3>Claim '+esc(c.claim_id)+'</h3><p>'+esc(c.text||c.claim||"")+'</p><p class="note">Evidence: '+esc(c.evidence||"none recorded")+'<br>Sources: '+esc((c.source_ids||c.valid_source_ids||[]).join(", ")||"none")+'</p>'+radio("claim_reviews."+i+".decision",[["pending","Pending"],["verified","Verified against the source"],["rejected","Reject"]],"Decision for claim "+c.claim_id)+notes("claim_reviews."+i+".notes","Notes")+'</article><hr style="border:0;border-top:1px solid var(--line)">';});
  document.getElementById("research").innerHTML=html;}
-var CONFIRM_TEXT={editorial:"Editorial: structure, pacing and wording are fit to publish",factual:"Factual: the claims are accurate and supported",visual:"Visual: every visual suits its narration and none misleads",audio:"Audio: I listened to the whole narration and mix",rights:"Rights: every asset may be used on this channel",disclosure:"Disclosure: AI-generated content is declared as required"};
+var CONFIRM_TEXT={editorial:"Editorial: structure, pacing and wording are fit to publish",factual:"Factual: the claims are accurate and supported",visual:"Visual: every visual suits its narration and none misleads",audio:"Audio: I listened to the whole narration and mix",rights:"Rights: every asset may be used on this channel",disclosure:"Disclosure: AI-generated content is declared as required",metadata:"Metadata: I reviewed the exact title, description, tags, category and disclosure shown above"};
 function renderConfirm(){document.getElementById("confirmations").innerHTML=RULES.confirmations.map(function(k){return "<h3>"+esc(CONFIRM_TEXT[k]||k)+"</h3>"+radio("confirmations."+k,[["pending","Pending"],["approved","Approved"],["rejected","Rejected"]],k+" confirmation");}).join("");
  document.getElementById("overall-choice").innerHTML=radio("overall.decision",[["pending","Pending"],["approved","Approve this exact video for PRIVATE upload"],["rejected","Reject this video"]],"Overall decision");
  document.getElementById("reviewer").value=state.reviewer||"";document.getElementById("overall-notes").value=state.overall.notes||"";}

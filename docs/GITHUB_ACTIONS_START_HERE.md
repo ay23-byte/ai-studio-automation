@@ -7,8 +7,8 @@ Use the **video build** workflow when you want an MP4. The research queue is a s
 
 | Your goal | Workflow | What it actually produces |
 |---|---|---|
-| **Generate a video (use this)** | [Daily news Short](../actions/workflows/daily-news-auto-short.yml) | Eligible story: MP4 and review package. Skipped story: diagnostic artifact. Manual runs enable private release only when **upload** is selected on main. Scheduled builds on main allow private release after QA. |
-| Collect possible news topics only | [Research queue — NO VIDEO](../actions/workflows/daily-news-shorts.yml) | JSON candidate queue ZIP only; no script approval, narration, rendering, MP4 or upload |
+| **Generate a video (use this)** | [Daily news Short](../.github/workflows/daily-news-auto-short.yml) | Eligible story: MP4 and review package. Skipped story: diagnostic artifact. Manual and scheduled builds never upload; **upload** requests a review reminder. |
+| Collect possible news topics only | [Research queue — NO VIDEO](../.github/workflows/daily-news-shorts.yml) | JSON candidate queue ZIP only; no script approval, narration, rendering, MP4 or upload |
 
 **Do not run the Research queue expecting a video.** A green research-queue run only means headline collection and its tests completed.
 
@@ -18,8 +18,17 @@ The video-build workflow runs the complete news Short build and creates a review
 
 | Workflow | Produces |
 |---|---|
-| [Create a Short](../actions/workflows/make_shorts.yml) | `shorts-review-<run id>` |
-| [Create a Documentary](../actions/workflows/make_longform.yml) | `longform-review-<run id>` |
+| [Create a Short](../.github/workflows/make_shorts.yml) | `shorts-review-<run id>` |
+| [Create a Documentary](../.github/workflows/make_longform.yml) | `longform-review-<run id>` |
+
+If documentary generation rejects a parsed draft before a job exists, the build now
+attempts to retain each rejected candidate and its claim-integrity report in
+`longform-qa-diagnostics-<run id>` (14-day retention). Annotations show issue codes,
+not the draft text. These files are **unapproved diagnostics**, not a video, fact check,
+or review package. Provider failures before a draft is parsed, abrupt runner loss, or
+diagnostic-write failures may leave none. They include generated narration and source
+leads; redaction is best-effort, so avoid sensitive input in a public repository and
+consider artifact access before sharing.
 
 ## Review
 
@@ -29,10 +38,12 @@ Download the artifact, open the review dashboard/package, watch the exact MP4 an
 
 | Workflow | For |
 |---|---|
-| [Release approved Short (Private)](../actions/workflows/release_shorts_private.yml) | Standard and daily-news Shorts |
-| [Release approved documentary (Private)](../actions/workflows/release_documentary_private.yml) | Documentaries |
+| [Release approved Short (Private)](../.github/workflows/release_shorts_private.yml) | Standard and daily-news Shorts |
+| [Release approved documentary (Private)](../.github/workflows/release_documentary_private.yml) | Documentaries |
 
-Enter the build run id, the MP4 SHA-256 from the dashboard and the copied decisions, and tick the confirmation. The video is uploaded as **private** and unscheduled. Publishing is done by you in YouTube Studio.
+Enter the build run id, the MP4 SHA-256 from the dashboard and the copied decisions. Tick the private-upload confirmation and the separate confirmation that you checked prior attempts and YouTube Studio, and found no existing or unresolved upload. The video is uploaded as **private** and unscheduled. Publishing is a separate action in YouTube Studio or through the local calendar's exact-snapshot public approval.
+
+**Before retrying an interrupted or unverified release**, inspect YouTube Studio and the previous run's release report and `upload_intent.json`. Separate Actions runners do not share the local intent ledger, and marker search can be delayed or incomplete: a missing search result does not prove an upload never happened. Do not blindly dispatch another release. See [the recovery limitations](SHARED_REVIEW_PACKAGE.md#release).
 
 ## Other workflows
 

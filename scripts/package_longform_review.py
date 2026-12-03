@@ -128,6 +128,26 @@ def _research(build: Path) -> tuple[dict, list[str]]:
 
 def create_package(build_dir, video_file, output_dir=None, *, pipeline_job_id=None) -> Path:
     build = Path(build_dir).resolve()
+    if not build.is_dir():
+        raise FileNotFoundError(f"Documentary build directory does not exist: {build}")
+    root = Path(output_dir).resolve() if output_dir else build / "shared_review_package"
+    packaging.require_dedicated_output(root, build, video_file)
+    with packaging.package_build_lock(root):
+        return _create_package_locked(build_dir, video_file, output_dir, pipeline_job_id=pipeline_job_id)
+
+
+def _shot_media(build: Path, shot: dict) -> Path | None:
+    raw = str(shot.get("media_path") or "").strip()
+    media = Path(raw) if raw else None
+    if media is not None and not media.is_absolute():
+        # Dossier paths are relative to the repository or to the build directory.
+        media = next((base / media for base in (Path.cwd(), build, build.parent.parent)
+                      if (base / media).is_file()), media)
+    return media
+
+
+def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_job_id=None) -> Path:
+    build = Path(build_dir).resolve()
     video = Path(video_file).resolve()
     if not build.is_dir():
         raise FileNotFoundError(f"Documentary build directory does not exist: {build}")
@@ -148,11 +168,11 @@ def create_package(build_dir, video_file, output_dir=None, *, pipeline_job_id=No
     else:
         licence_blocks_reason = ""
     root = Path(output_dir).resolve() if output_dir else build / "shared_review_package"
-    if root == build:
-        raise ValueError("output_dir must be a dedicated directory, not the build root.")
-    if root.exists():
-        shutil.rmtree(root)  # only ever the dedicated package directory
-    (root / "qa").mkdir(parents=True)
+    input_media = [_shot_media(build, shot) for shot in shots if isinstance(shot, dict)]
+    input_frames = [frame for shot in shots if isinstance(shot, dict)
+                    for frame in (shot.get("sample_frames") or []) if frame]
+    packaging.require_dedicated_output(root, build, video, captions, *input_media, *input_frames)
+    packaging.reset_package_root(root)
     frames_dir = root / "preview" / "frames"
     frames_dir.mkdir(parents=True)
 
@@ -168,11 +188,7 @@ def create_package(build_dir, video_file, output_dir=None, *, pipeline_job_id=No
             raise ValueError(f"Visual review shot {index} is not an object.")
         shot_id = str(shot.get("shot_id") or f"shot_{index:04d}")
         raw_media = str(shot.get("media_path") or "").strip()
-        media = Path(raw_media) if raw_media else None
-        if media is not None and not media.is_absolute():
-            # Dossier paths are relative to the repository or to the build directory.
-            media = next((base / media for base in (Path.cwd(), build, build.parent.parent)
-                          if (base / media).is_file()), media)
+        media = _shot_media(build, shot)
         if media is None or not media.is_file():
             raise FileNotFoundError(f"Documentary media for {shot_id} is missing: {raw_media!r}")
         relative = packaging.copy_into(media, root, f"assets/{shot_id}{media.suffix.lower() or '.bin'}")
@@ -288,6 +304,7 @@ def create_package(build_dir, video_file, output_dir=None, *, pipeline_job_id=No
                                "category": script.get("category")}, script, build)
         publish = packaging.publish_metadata(meta["title"], meta["description"], meta["tags"])
         publish["category_id"] = meta.get("category_id")
+        publish["contains_synthetic"] = meta.get("contains_synthetic")
     except Exception as exc:
         publish = packaging.publish_metadata(topic, release.get("description") or script.get("description") or "",
                                              release.get("tags") or script.get("tags") or [])

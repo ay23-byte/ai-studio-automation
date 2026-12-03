@@ -39,8 +39,18 @@ def load_decisions(path) -> dict:
 
 
 def apply_decisions(package_dir, decisions_path, *, decode: bool = True) -> dict:
-    """Validate, then record.  Raises :class:`DecisionsRejected` and writes nothing on refusal."""
+    """Validate, then record without racing a package rebuild or release."""
+    from core.upload_guard import ReviewPackageBusy, review_package_lock
     root = Path(package_dir).resolve()
+    try:
+        with review_package_lock(root):
+            return _apply_decisions_locked(root, decisions_path, decode=decode)
+    except ReviewPackageBusy as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _apply_decisions_locked(root: Path, decisions_path, *, decode: bool) -> dict:
+    """Write nothing when decisions do not authorize this package."""
     decisions = load_decisions(decisions_path)
     report = contract.evaluate_release(root, decisions, decode=decode)
     if not report["allowed"]:

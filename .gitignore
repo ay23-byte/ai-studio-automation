@@ -49,5 +49,6 @@ client_secret*.json
 oauth_token*.json
 token.json
 
-# Offline presenter renderer dependencies (installed with npm ci in CI)
+# Offline presenter and pinned CI media dependencies (installed with npm ci)
 avatar_studio/node_modules/
+scripts/ci/media-tools/node_modules/

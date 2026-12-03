@@ -67,6 +67,15 @@ class ResearchTests(unittest.TestCase):
         real.sources[0].url = "https://example.invalid/a"
         self.assertFalse(validate_dossier(real, min_sources=1, today=self.today).accepted)
 
+    def test_demo_flags_cannot_be_hidden_inside_a_production_dossier(self):
+        data = dossier()
+        data.sources[0].reliability = "demo"
+        data.claims[0].demonstration_only = True
+        result = validate_dossier(data, min_sources=2, today=self.today)
+        self.assertFalse(result.accepted)
+        self.assertTrue(any("demonstration sources" in issue for issue in result.issues))
+        self.assertTrue(any("demonstration-only claims" in issue for issue in result.issues))
+
     def test_allegation_warning_never_becomes_established(self):
         data = dossier()
         data.claims[0].status = "allegation"

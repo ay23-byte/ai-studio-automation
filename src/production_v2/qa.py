@@ -153,6 +153,10 @@ def build_report(parts: dict[str, dict], store, *, content_type: str, run_id: st
                   "details": to_dict({name: part.get("evidence", {}) for name, part in parts.items()})},
     )
     report.finalize()
+    # Content/duplicate safety is a separate check even though the legacy
+    # seven-field report has no dedicated content_quality field.
+    if parts["content"]["status"] != "PASS":
+        report.upload_eligibility = "FAIL"
     store.write_json("quality_report.json", to_dict(report))
     store.write_json("quality_decision.json", report.decision())
     return report

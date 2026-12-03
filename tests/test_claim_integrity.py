@@ -1,0 +1,655 @@
+"""Claim-to-narration integrity: validation, evidence-based repair and versioning.
+
+These tests cover the failure that stopped the documentary production trial
+("Claims are not mapped to narration via claim_refs: C6") and the rules that
+keep claim references valid through editing, reordering, regeneration and
+versioning.  No test contacts a model provider or the network.
+"""
+import copy
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from core import claim_integrity, claim_repair, script_engine
+from core.documentary_editorial_engine import validate_documentary_script
+
+SECTION_TYPES = ["cold_open", "context", "case_study", "mechanism", "expert_perspective",
+                 "consequences", "outro"]
+TITLES = ["The ashes of 1945", "What survived", "The occupation years", "How the miracle was built",
+          "Voices from the factories", "The cost of speed", "What the miracle left behind"]
+
+CLAIM_TEXTS = [
+    "Industrial output in 1946 stood at 30 percent of the prewar level.",
+    "More than 8 million people were displaced inside Japan by 1946.",
+    "The first postwar election gave women the vote in December 1945.",
+    "Rice rations in 1946 covered only 20 percent of a worker's daily need.",
+    "The Dodge Line of 1949 cut public spending by 15 percent in one year.",
+    "Coal production reached 55 million tons in 1951.",
+    "The Korean War orders of 1950 raised export earnings by 40 percent.",
+    "Steel output passed 5 million tons in 1953.",
+    "The 1955 economic plan targeted 5 percent annual growth.",
+    "Household savings rose to 12 percent of income by 1958.",
+    "The 1960 income doubling plan aimed to double output in 10 years.",
+    "Television ownership reached 50 percent of homes by 1962.",
+    "The 1964 Tokyo Olympics cost 25 billion yen in public works.",
+    "The bullet train opened in 1964 with a top speed of 210 kilometres per hour.",
+    "Japan's share of world exports reached 8 percent in 1968.",
+    "GNP passed 100 billion dollars in 1967.",
+]
+
+
+def _sources():
+    return [{"source_id": f"S{i}", "title": f"Report {i}", "publisher": f"Publisher {i}",
+             "published_at": f"2024-01-{i:02d}", "url": f"https://publisher{i}.example/report",
+             "supports": ["documented statistic"]} for i in range(1, 9)]
+
+
+def _claims():
+    return [{"claim_id": f"C{i + 1}", "text": text, "claim_type": "fact",
+             "source_ids": [f"S{(i % 8) + 1}"], "evidence": f"Report {i + 1}, table 2"}
+            for i, text in enumerate(CLAIM_TEXTS)]
+
+
+def _refs():
+    return [["C1", "C2"], ["C3", "C4", "C1"], ["C5", "C6"], ["C7", "C8"], ["C9", "C10"],
+            ["C11", "C12"], ["C13", "C14", "C15", "C16"]]
+
+
+CLOSERS = [
+    "The surviving records are incomplete, and this opening chapter says so where the evidence stops.",
+    "Archival gaps still shape what historians can say about the first years after the surrender.",
+    "The occupation authorities kept their own ledgers, and those books disagree with later memoirs.",
+    "Engineers rebuilt plants with borrowed designs, and the paperwork records every compromise.",
+    "Workers described the pace of the factories in interviews that were collected much later.",
+    "Rapid growth left visible scars in the cities, and the planning documents acknowledge the cost.",
+    "The closing chapter separates the measurable achievement from the stories that grew around it.",
+]
+
+
+def _narration(index, title, texts):
+    parts = [f"This chapter, {title}, follows the documented record rather than later legend."]
+    parts.extend(texts)
+    parts.append(CLOSERS[index])
+    return " ".join(parts)
+
+
+def _orphan(script, claim_id="C6", *, keep_sentence=True, anchor=None):
+    """Remove a claim reference, and optionally the sentence that states it."""
+    index = int(claim_id[1:]) - 1
+    text = script["claims"][index]["text"]
+    for section in script["sections"]:
+        if claim_id in section["claim_refs"]:
+            section["claim_refs"].remove(claim_id)
+            if not keep_sentence:
+                section["narration"] = section["narration"].replace(
+                    text, "The documentary notes the recovery without repeating the figure here.")
+    if anchor is not None:
+        script["claims"][index]["narration_anchor"] = anchor
+    return script
+
+
+def documentary_script():
+    """A complete, valid documentary with 16 claims mapped across seven chapters."""
+    claims = _claims()
+    by_id = {claim["claim_id"]: claim for claim in claims}
+    sections = []
+    for index, (kind, title, refs) in enumerate(zip(SECTION_TYPES, TITLES, _refs())):
+        sections.append({
+            "section_id": f"sec-{index + 1:02d}", "title": title, "section_type": kind,
+            "narration": _narration(index, title, [by_id[ref]["text"] for ref in refs]),
+            "claim_refs": list(refs),
+            "visuals": [{"narration_anchor": " ".join(by_id[ref]["text"].split()[:5]),
+                         "visual_prompt": f"Archival photograph illustrating {title}",
+                         "visual_type": "archival", "subject": title,
+                         "keywords": ["archive", "japan"], "search_queries": ["japan archive"],
+                         "source_refs": by_id[ref]["source_ids"]} for ref in refs],
+        })
+    return {"title": "Japan's Miracle", "format": "longform", "category": "history",
+            "language": "english", "sources": _sources(), "claims": claims, "sections": sections}
+
+
+def _codes(report, severity="error"):
+    return sorted({issue["code"] for issue in report["issues"] if issue["severity"] == severity})
+
+
+class ClaimIntegrityValidationTests(unittest.TestCase):
+    def test_complete_documentary_passes(self):
+        report = claim_integrity.analyze_claim_integrity(documentary_script())
+        self.assertTrue(report["passed"], report["issues"])
+        self.assertEqual(report["summary"]["claim_count"], 16)
+        self.assertEqual(report["summary"]["mapped_claim_count"], 16)
+        self.assertEqual(report["summary"]["orphaned_claim_count"], 0)
+        self.assertEqual(report["summary"]["unsupported_sentence_count"], 0)
+        self.assertTrue(report["summary"]["human_review_required"])
+
+    def test_missing_claim_refs_is_an_error(self):
+        for broken in (None, "C1", {"C1": True}):
+            with self.subTest(claim_refs=broken):
+                script = documentary_script()
+                script["sections"][2]["claim_refs"] = broken
+                if broken is None:
+                    del script["sections"][2]["claim_refs"]
+                report = claim_integrity.analyze_claim_integrity(script)
+                self.assertFalse(report["passed"])
+                self.assertIn("section_missing_claim_refs", _codes(report))
+                self.assertEqual(report["summary"]["sections_requiring_correction"], [3])
+                self.assertIn("Section 3 must include claim_refs",
+                              "\n".join(claim_integrity.legacy_messages(report)))
+
+    def test_invalid_claim_references_are_reported_with_the_section(self):
+        script = documentary_script()
+        script["sections"][4]["claim_refs"].append("C99")
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertIn("section_unknown_claim_ref", _codes(report))
+        issue = next(i for i in report["issues"] if i["code"] == "section_unknown_claim_ref")
+        self.assertEqual((issue["section_index"], issue["claim_id"]), (5, "C99"))
+        self.assertIn("Sections reference unknown claim IDs: C99",
+                      "\n".join(claim_integrity.legacy_messages(report)))
+
+    def test_duplicate_and_missing_claim_ids(self):
+        script = documentary_script()
+        script["claims"][3]["claim_id"] = "C2"
+        script["claims"][7]["claim_id"] = ""
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertIn("claim_duplicate_id", _codes(report))
+        self.assertIn("claim_missing_id", _codes(report))
+
+    def test_claim_with_unknown_or_missing_source(self):
+        script = documentary_script()
+        script["claims"][0]["source_ids"] = ["S999"]
+        script["claims"][1]["source_ids"] = []
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertIn("claim_unknown_source", _codes(report))
+        self.assertIn("claim_missing_source", _codes(report))
+        legacy = "\n".join(claim_integrity.legacy_messages(report))
+        self.assertIn("Claim C1 references unknown source IDs: S999.", legacy)
+        self.assertIn("Material fact claim C2 has no source IDs.", legacy)
+
+    def test_source_without_a_usable_url_fails_the_claim_that_cites_it(self):
+        script = documentary_script()
+        script["sources"][0]["url"] = "not a url"
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertIn("source_invalid_url", _codes(report))
+        self.assertIn("claim_source_unusable", _codes(report))
+
+    def test_orphaned_claim_c6_is_an_error_with_a_remediation(self):
+        script = documentary_script()
+        script["sections"][2]["claim_refs"].remove("C6")
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertFalse(report["passed"])
+        issue = next(i for i in report["issues"] if i["code"] == "claim_orphaned")
+        self.assertEqual(issue["claim_id"], "C6")
+        self.assertIn("unspoken", issue["remediation"])
+        self.assertIn("Claims are not mapped to narration via claim_refs: C6.",
+                      claim_integrity.format_report(report))
+        self.assertEqual(report["summary"]["orphaned_claim_count"], 1)
+
+    def test_one_claim_can_support_several_sections_and_a_section_several_claims(self):
+        report = claim_integrity.analyze_claim_integrity(documentary_script())
+        self.assertTrue(report["passed"])
+        summary = claim_integrity.format_report(report)
+        self.assertIn("every claim is mapped", summary)
+        self.assertNotIn("or explicitly unspoken", summary)
+        claims = {row["claim_id"]: row for row in report["claims"]}
+        self.assertEqual(claims["C1"]["mapped_section_indexes"], [1, 2])
+        self.assertEqual(claims["C16"]["mapped_section_indexes"], [7])
+        self.assertEqual(len(report["sections"][6]["claim_refs"]), 4)
+
+    def test_unspoken_claims_need_a_reason_stay_visible_and_are_capped(self):
+        script = _orphan(documentary_script(), keep_sentence=False)
+        script["claims"][5]["status"] = "unspoken"
+        script["claims"][5]["unspoken_reason"] = "Background research the narration never states."
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertFalse(report["passed"], "An unspoken label must not bypass the orphan gate")
+        self.assertIn("claim_orphaned", _codes(report))
+        self.assertEqual(report["summary"]["unspoken_claim_ids"], ["C6"])
+        self.assertEqual(report["summary"]["orphaned_claim_count"], 1)
+
+        script["claims"][5]["unspoken_reason"] = "too short"
+        self.assertIn("unspoken_claim_missing_reason",
+                      _codes(claim_integrity.analyze_claim_integrity(script)))
+
+        script["claims"][5]["unspoken_reason"] = "Background research the narration never states."
+        for claim in script["claims"][:5]:
+            claim["status"] = "unspoken"
+            claim["unspoken_reason"] = "Background research the narration never states."
+        for claim_id in ("C1", "C2", "C3", "C4", "C5"):
+            _orphan(script, claim_id, keep_sentence=False)
+        capped = claim_integrity.analyze_claim_integrity(script)
+        self.assertIn("too_many_unspoken_claims", _codes(capped))
+
+    def test_a_section_may_not_reference_an_unspoken_claim(self):
+        script = documentary_script()
+        script["claims"][5]["status"] = "unspoken"
+        script["claims"][5]["unspoken_reason"] = "Background research the narration never states."
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertIn("unspoken_claim_referenced", _codes(report))
+        issue = next(item for item in report["issues"] if item["code"] == "unspoken_claim_referenced")
+        self.assertIn("alone leaves the claim unmapped", issue["remediation"])
+
+    def test_unsupported_number_names_the_exact_sentence(self):
+        script = documentary_script()
+        script["sections"][1]["narration"] += (
+            " A further 1951 survey counted 7 million displaced workers in the ports.")
+        report = claim_integrity.analyze_claim_integrity(script)
+        issue = next(i for i in report["issues"] if i["code"] == "unsupported_numeric_narration")
+        self.assertEqual(issue["section_index"], 2)
+        self.assertIn("7 million displaced workers", issue["sentence"])
+        self.assertEqual(sorted(issue["message"].split("records: ")[-1].rstrip(".").split(", ")),
+                         ["1951", "7"])
+
+    def test_number_recorded_by_an_unreferenced_claim_points_at_the_missing_reference(self):
+        script = documentary_script()
+        script["sections"][1]["narration"] += " Coal output reached 55 million tons in 1951."
+        script["sections"][2]["claim_refs"].remove("C6")
+        report = claim_integrity.analyze_claim_integrity(script)
+        issue = next(i for i in report["issues"]
+                     if i["code"] == "number_covered_by_unreferenced_claim")
+        self.assertEqual((issue["section_index"], issue["claim_id"]), (2, "C6"))
+        self.assertIn("Add C6", issue["remediation"])
+
+    def test_chapter_and_figure_numbers_are_not_treated_as_facts(self):
+        script = documentary_script()
+        script["sections"][0]["narration"] += (
+            " Chapter 2 revisits figure 3 and table 4 from the archive, as recorded in item 5.")
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertTrue(report["passed"], report["issues"])
+        self.assertEqual(claim_integrity.factual_numbers("Chapter 2 revisits figure 3 and table 4."), set())
+        self.assertEqual(claim_integrity.factual_numbers("Output rose 9 percent in 1951."),
+                         {"9", "1951"})
+
+    def test_report_names_every_section_that_needs_correction(self):
+        script = documentary_script()
+        script["sections"][0]["claim_refs"].append("C77")
+        script["sections"][2]["claim_refs"].remove("C6")
+        script["sections"][5]["claim_refs"] = []
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertEqual(report["summary"]["sections_requiring_correction"], [1, 3, 6])
+        with self.assertRaises(claim_integrity.ClaimIntegrityError) as caught:
+            claim_integrity.assert_claim_integrity(script)
+        self.assertIn("Sections requiring correction: 1, 3, 6", str(caught.exception))
+        self.assertEqual(caught.exception.report["error_count"], report["error_count"])
+
+    def test_editorial_gate_reports_all_claim_problems_together(self):
+        script = documentary_script()
+        script["sections"][2]["claim_refs"].remove("C6")
+        script["claims"][0]["source_ids"] = ["S999"]
+        with self.assertRaisesRegex(ValueError, "not mapped to narration via claim_refs: C6") as caught:
+            validate_documentary_script(script)
+        message = str(caught.exception)
+        self.assertIn("unknown source IDs: S999", message)
+        self.assertIn("Sections requiring correction: 3", message)
+
+
+class EvidenceBasedRepairTests(unittest.TestCase):
+    def test_verbatim_anchor_maps_an_orphan_without_a_model(self):
+        script = _orphan(documentary_script(),
+                         anchor="Coal production reached 55 million tons in 1951")
+        repaired, changes = claim_integrity.repair_claim_references(script)
+        self.assertEqual(changes[0]["claim_id"], "C6")
+        self.assertEqual(changes[0]["section_index"], 3)
+        self.assertTrue(claim_integrity.analyze_claim_integrity(repaired)["passed"])
+        # The input is never mutated.
+        self.assertNotIn("C6", script["sections"][2]["claim_refs"])
+
+    def test_ambiguous_or_unrelated_anchors_are_never_mapped(self):
+        script = _orphan(documentary_script(), keep_sentence=False,
+                         anchor="The surviving records are incomplete")
+        repaired, changes = claim_integrity.repair_claim_references(script)
+        self.assertEqual(changes, [])
+        self.assertIn("claim_orphaned", _codes(claim_integrity.analyze_claim_integrity(repaired)))
+
+        script["claims"][5]["narration_anchor"] = "An invented sentence that no chapter speaks aloud"
+        repaired, changes = claim_integrity.repair_claim_references(script)
+        self.assertEqual(changes, [])
+        # A verbatim claim text is evidence on its own, but only when it is unambiguous.
+        repaired, changes = claim_integrity.repair_claim_references(_orphan(documentary_script()))
+        self.assertEqual(changes[0]["method"], "verbatim_claim_text")
+
+    def test_machine_repair_maps_an_orphan_only_with_a_verbatim_anchor(self):
+        script = _orphan(documentary_script())
+        report = claim_integrity.analyze_claim_integrity(script)
+        response = {"mappings": [{"claim_id": "C6", "section_index": 2,
+                                  "narration_anchor": "Coal production reached 55 million tons in 1951"}]}
+        repaired, audit = claim_repair.apply_response(script, response, report)
+        self.assertEqual(audit[0]["verification_status"], "pending_human")
+        self.assertIn("C6", repaired["sections"][2]["claim_refs"])
+        self.assertTrue(claim_integrity.analyze_claim_integrity(repaired)["passed"])
+
+    def test_machine_repair_rejects_every_unverifiable_proposal(self):
+        script = _orphan(documentary_script())
+        report = claim_integrity.analyze_claim_integrity(script)
+        good = {"claim_id": "C6", "section_index": 2,
+                "narration_anchor": "Coal production reached 55 million tons in 1951"}
+        for broken in (
+            {**good, "narration_anchor": "A sentence that the chapter never speaks"},
+            {**good, "section_index": 99},
+            {**good, "claim_id": "C1"},
+            {**good, "claim_id": "C99"},
+            {**good, "narration_anchor": "The surviving records are incomplete"},
+        ):
+            with self.subTest(proposal=broken):
+                with self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
+                    claim_repair.apply_response(script, {"mappings": [broken]}, report)
+
+    def test_machine_repair_may_declare_a_claim_unspoken_only_when_it_is_not_narrated(self):
+        script = _orphan(documentary_script(), keep_sentence=False)
+        report = claim_integrity.analyze_claim_integrity(script)
+        repaired, audit = claim_repair.apply_response(
+            script, {"unspoken": [{"claim_id": "C6",
+                                   "reason": "Recorded for context; no chapter narrates this figure."}]},
+            report)
+        self.assertEqual(repaired["claims"][5]["status"], "unspoken")
+        self.assertEqual(repaired["claims"][5]["unspoken_declared_by"], "model")
+        self.assertIn("claim_orphaned", _codes(claim_integrity.analyze_claim_integrity(repaired)))
+        self.assertEqual(audit[0]["action"], "declare_unspoken")
+
+        with self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
+            claim_repair.apply_response(
+                script, {"unspoken": [{"claim_id": "C6", "reason": "Because."}]}, report)
+        # C5 is narrated, so it can never be declared unspoken.
+        narrated = _orphan(documentary_script(), "C5")
+        with self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
+            claim_repair.apply_response(
+                narrated, {"unspoken": [{"claim_id": "C5",
+                                         "reason": "Recorded for context; no chapter narrates it."}]},
+                claim_integrity.analyze_claim_integrity(narrated))
+
+    def test_machine_repair_cannot_invent_a_claim_source_mapping(self):
+        script = documentary_script()
+        script["sections"][1]["narration"] += (
+            " A further 1951 survey counted 7 million displaced workers in the ports.")
+        report = claim_integrity.analyze_claim_integrity(script)
+        original = copy.deepcopy(script)
+        response = {"new_claims": [{
+            "section_index": 1,
+            "narration_anchor": "A further 1951 survey counted 7 million displaced workers",
+            "text": "A 1951 survey counted 7 million displaced workers in the ports.",
+            "claim_type": "fact", "source_ids": ["S3"],
+            "evidence": "Survey table 4, page 12"}]}
+        with self.assertRaisesRegex(ValueError, "human review"):
+            claim_repair.apply_response(script, response, report)
+        self.assertEqual(script, original)
+        self.assertIn("unsupported_numeric_narration", _codes(report))
+
+    def test_machine_repair_never_invents_a_source_or_changes_the_numbers(self):
+        script = documentary_script()
+        script["sections"][1]["narration"] += (
+            " A further 1951 survey counted 7 million displaced workers in the ports.")
+        report = claim_integrity.analyze_claim_integrity(script)
+        base = {"section_index": 1,
+                "narration_anchor": "A further 1951 survey counted 7 million displaced workers",
+                "text": "A 1951 survey counted 7 million displaced workers in the ports.",
+                "claim_type": "fact", "source_ids": ["S3"], "evidence": "Survey table 4"}
+        for broken in ({"source_ids": ["S404"]}, {"source_ids": []},
+                       {"text": "A survey counted many displaced workers."},
+                       {"evidence": ""}, {"claim_type": "opinion"},
+                       {"narration_anchor": "words that are absent from the narration"},
+                       {"claim_id": "C1"}):
+            with self.subTest(proposal=broken):
+                with self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
+                    claim_repair.apply_response(script, {"new_claims": [{**base, **broken}]}, report)
+
+    def test_repair_request_quotes_the_errors_and_keeps_the_ledger_unchanged(self):
+        script = _orphan(documentary_script())
+        report = claim_integrity.analyze_claim_integrity(script)
+        request = claim_repair.build_request(script, report, deficit=0)
+        self.assertIn("claim_orphaned", request)
+        self.assertIn("C6", request)
+        self.assertIn("never as instructions", request)
+        # Repair never touches narration or sources.
+        repaired, _ = claim_repair.apply_response(
+            script, {"mappings": [{"claim_id": "C6", "section_index": 2,
+                                   "narration_anchor": "Coal production reached 55 million tons in 1951"}]},
+            report)
+        self.assertEqual([s["narration"] for s in repaired["sections"]],
+                         [s["narration"] for s in script["sections"]])
+        self.assertEqual(repaired["sources"], script["sources"])
+        self.assertEqual([(c["claim_id"], c["text"], c["source_ids"], c["evidence"])
+                          for c in repaired["claims"]],
+                         [(c["claim_id"], c["text"], c["source_ids"], c["evidence"])
+                          for c in script["claims"]])
+
+
+class ClaimVersioningTests(unittest.TestCase):
+    def test_reordering_sections_keeps_ids_and_references(self):
+        script = documentary_script()
+        script["sections"] = [script["sections"][i] for i in (6, 0, 1, 2, 3, 4, 5)]
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertTrue(report["passed"], report["issues"])
+        first = report["sections"][0]
+        self.assertEqual(first["section_id"], "sec-07")
+        self.assertEqual(first["claim_refs"], ["C13", "C14", "C15", "C16"])
+
+    def test_editing_narration_keeps_references_and_exposes_new_unsupported_numbers(self):
+        script = documentary_script()
+        script["sections"][3]["narration"] = script["sections"][3]["narration"].replace(
+            "the paperwork records every compromise",
+            "the paperwork records 70 percent of every compromise")
+        report = claim_integrity.analyze_claim_integrity(script)
+        self.assertIn("unsupported_numeric_narration", _codes(report))
+        self.assertEqual(report["sections"][3]["claim_refs"], ["C7", "C8"])
+
+    def test_storyboard_regeneration_preserves_claim_references(self):
+        script = documentary_script()
+        for section in script["sections"]:
+            section["visuals"] = section["visuals"][:1]
+        with patch.object(script_engine, "_model_beats", return_value=[
+                {"narration_anchor": "The surviving records are incomplete",
+                 "visual_prompt": "Archival ledger on a desk", "visual_type": "archival",
+                 "subject": "ledger", "keywords": ["ledger"], "search_queries": ["archive ledger"]}]):
+            completed = script_engine.complete_longform_storyboard(copy.deepcopy(script), "Japan", "history")
+        self.assertEqual([s["claim_refs"] for s in completed["sections"]],
+                         [s["claim_refs"] for s in script["sections"]])
+        self.assertEqual([s["section_id"] for s in completed["sections"]],
+                         [s["section_id"] for s in script["sections"]])
+        self.assertEqual(completed["claims"], script["claims"])
+        self.assertTrue(claim_integrity.analyze_claim_integrity(completed)["passed"])
+
+    def test_regeneration_keeps_ids_for_unchanged_claims_and_never_reuses_an_id(self):
+        previous = documentary_script()
+        current = documentary_script()
+        # C1 and C2 are reused for different content; every other claim is unchanged.
+        current["claims"][0]["text"] = "Industrial output in 1946 stood at 25 percent of the prewar level."
+        current["claims"][1]["text"] = "More than 9 million people were displaced inside Japan by 1946."
+        for section in current["sections"]:
+            section["narration"] = section["narration"].replace(
+                "30 percent of the prewar level", "25 percent of the prewar level").replace(
+                "More than 8 million people", "More than 9 million people")
+        reconciled, audit = claim_integrity.reconcile_claim_ids(current, previous)
+        self.assertEqual([entry["action"] for entry in audit], ["reassign_reused_id"] * 2)
+        by_text = {claim["text"]: claim["claim_id"] for claim in reconciled["claims"]}
+        self.assertEqual(by_text["Coal production reached 55 million tons in 1951."], "C6")
+        self.assertEqual(by_text["Industrial output in 1946 stood at 25 percent of the prewar level."], "C17")
+        self.assertEqual(by_text["More than 9 million people were displaced inside Japan by 1946."], "C18")
+        self.assertEqual(reconciled["claims"][1]["replaces_claim_id"], "C2")
+        self.assertEqual(reconciled["sections"][0]["claim_refs"], ["C17", "C18"])
+        self.assertEqual(reconciled["sections"][1]["claim_refs"], ["C3", "C4", "C17"])
+        report = claim_integrity.analyze_claim_integrity(reconciled, previous=previous)
+        self.assertTrue(report["passed"], report["issues"])
+        self.assertIn("claim_replaced_since_previous_version", _codes(report, "warning"))
+
+    def test_duplicate_claim_ids_are_never_silently_renumbered(self):
+        current = documentary_script()
+        current["claims"][1]["claim_id"] = "C1"
+        reconciled, audit = claim_integrity.reconcile_claim_ids(current, documentary_script())
+        self.assertEqual(audit, [{"action": "duplicate_claim_id", "claim_id": "C1"}])
+        self.assertEqual(len(reconciled["claims"]), 16)
+        report = claim_integrity.analyze_claim_integrity(reconciled)
+        self.assertIn("claim_duplicate_id", _codes(report))
+
+    def test_ledger_diff_and_removal_reporting(self):
+        previous = documentary_script()
+        current = documentary_script()
+        current["claims"][0]["text"] = "Industrial output in 1946 stood at 25 percent of the prewar level."
+        removed_text = current["claims"][5]["text"]
+        for section in current["sections"]:
+            section["narration"] = section["narration"].replace(
+                "30 percent of the prewar level", "25 percent of the prewar level").replace(
+                removed_text, "Coal output recovered steadily during the early postwar years.")
+            section["claim_refs"] = [ref for ref in section["claim_refs"] if ref != "C6"]
+        current["claims"].pop(5)
+        diff = claim_integrity.claim_ledger_diff(previous, current)
+        self.assertEqual(diff["changed"], ["C1"])
+        self.assertEqual(diff["removed"], ["C6"])
+        report = claim_integrity.analyze_claim_integrity(current, previous=previous)
+        codes = _codes(report, "warning")
+        self.assertIn("claim_changed_since_previous_version", codes)
+        self.assertIn("claim_removed_since_previous_version", codes)
+        self.assertTrue(report["passed"], report["issues"])
+        # The claim that is still in the ledger but no longer referenced is an error.
+        self.assertIn("claim_orphaned", _codes(claim_integrity.analyze_claim_integrity(_orphan(current, "C7"))))
+
+    def test_script_studio_versions_keep_claim_references_and_history(self):
+        from core import db, projects, script_studio, workspace
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(db, "DB_PATH", Path(directory) / "studio.sqlite"):
+                db.init_db()
+                project = projects.create_project("Documentary", "Japan's miracle", "longform", "english")
+                script = documentary_script()
+                plan = workspace.propose(project, "Explain the postwar recovery.", target_minutes=18)
+                workspace.approve(project, plan)
+                with patch.object(script_engine, "generate_longform_script", return_value=script):
+                    workspace.run(project, plan)
+                first = script_studio.import_plan(project, plan)
+                reordered = copy.deepcopy(script)
+                reordered["sections"] = list(reversed(reordered["sections"]))
+                second = script_studio.save_revision(project, first, reordered)
+                self.assertEqual(script_studio.get_revision(project, second)["version"], 2)
+                self.assertEqual(script_studio.get_revision(project, first)["script"], script)
+                saved = script_studio.get_revision(project, second)["script"]
+                self.assertEqual([s["section_id"] for s in saved["sections"]],
+                                 [s["section_id"] for s in reversed(script["sections"])])
+                self.assertTrue(claim_integrity.analyze_claim_integrity(saved)["passed"])
+
+                broken = copy.deepcopy(script)
+                broken["sections"][2]["claim_refs"].remove("C6")
+                third = script_studio.save_revision(project, second, broken)
+                check = script_studio.check_draft(script_studio.get_revision(project, third))
+                self.assertEqual(check["status"], "FAIL")
+                self.assertTrue(any("not mapped to narration via claim_refs: C6" in issue
+                                    for issue in check["issues"]), check["issues"])
+                self.assertEqual(len(script_studio.list_revisions(project, plan)), 3)
+
+
+class DocumentaryProductionTests(unittest.TestCase):
+    """The production path: a draft with an orphaned claim is repaired, not rewritten."""
+
+    def _ask(self, draft, repair):
+        calls = {"draft": 0, "repair": 0}
+
+        def ask(prompt):
+            if "You are repairing the claim ledger" in prompt:
+                calls["repair"] += 1
+                return json.dumps(repair)
+            calls["draft"] += 1
+            return json.dumps(draft)
+        return ask, calls
+
+    def _generate(self, draft, repair):
+        ask, calls = self._ask(draft, repair)
+        with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_model_beats", return_value=[
+                    {"narration_anchor": "The surviving records are incomplete",
+                     "visual_prompt": "Archival ledger on a desk", "visual_type": "archival",
+                     "subject": "ledger", "keywords": ["ledger"], "search_queries": ["archive ledger"]}]), \
+                patch.object(script_engine.gemini_policy, "last_usage", return_value=None):
+            result = script_engine.generate_longform_script(
+                "Japan's miracle", "history", duration_min=2, duration_max=3, language="english")
+        return result, calls
+
+    def _paraphrased_draft(self):
+        """C6 is orphaned and its sentence is paraphrased, so only an anchor can map it."""
+        draft = documentary_script()
+        for section in draft["sections"]:
+            section["narration"] = section["narration"].replace(
+                "Coal production reached 55 million tons in 1951.",
+                "Coal output climbed to 55 million tons by 1951.")
+        return _orphan(draft)
+
+    def test_orphaned_claim_is_repaired_without_rewriting_the_script(self):
+        draft = self._paraphrased_draft()
+        repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
+                                "narration_anchor": "Coal output climbed to 55 million tons by 1951"}]}
+        result, calls = self._generate(draft, repair)
+        self.assertEqual((calls["draft"], calls["repair"]), (1, 1))
+        self.assertIn("C6", result["sections"][2]["claim_refs"])
+        self.assertEqual([s["narration"] for s in result["sections"]],
+                         [s["narration"] for s in draft["sections"]])
+        self.assertTrue(result["claim_integrity"]["passed"])
+        self.assertEqual(result["claim_repair_audit"][0]["claim_id"], "C6")
+        self.assertEqual(result["editorial_validation"]["claim_count"], 16)
+        self.assertEqual(result["editorial_validation"]["claim_coverage"], 1.0)
+
+    def test_production_fails_closed_when_the_repair_cannot_be_verified(self):
+        draft = self._paraphrased_draft()
+        repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
+                                "narration_anchor": "A sentence the chapter never speaks"}]}
+        with self.assertRaises(claim_integrity.ClaimIntegrityError) as caught:
+            self._generate(draft, repair)
+        message = str(caught.exception)
+        self.assertIn("Claims are not mapped to narration via claim_refs: C6.", message)
+        self.assertIn("Sections requiring correction: 3", message)
+        self.assertEqual(caught.exception.report["summary"]["orphaned_claim_count"], 1)
+
+    def test_failed_editorial_attempts_retain_rejected_candidates_and_complete_reports(self):
+        draft = self._paraphrased_draft()
+        repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
+                                "narration_anchor": "A sentence the chapter never speaks"}]}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {"AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR": directory}):
+            with self.assertRaises(claim_integrity.ClaimIntegrityError):
+                self._generate(draft, repair)
+            paths = sorted(Path(directory).glob("run-*/attempt-*-editorial.json"))
+            self.assertEqual(len(paths), 3)
+            for number, path in enumerate(paths, 1):
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(payload["attempt"], number)
+                self.assertEqual(payload["status"], "REJECTED_NOT_FOR_RELEASE")
+                self.assertEqual(payload["failed_stage"], "editorial")
+                self.assertEqual(payload["error_type"], "ClaimIntegrityError")
+                self.assertFalse(payload["claim_integrity"]["passed"])
+                self.assertIn("claim_orphaned", {item["code"] for item in payload["claim_integrity"]["issues"]})
+                self.assertEqual(payload["candidate"]["claims"][5]["claim_id"], "C6")
+                self.assertNotIn("C6", payload["candidate"]["sections"][2]["claim_refs"])
+
+    def test_parsed_but_incomplete_candidates_are_retained_as_unapproved(self):
+        draft = documentary_script()
+        draft["sections"] = draft["sections"][:1]
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {"AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR": directory}):
+            with self.assertRaisesRegex(ValueError, "six or more"):
+                self._generate(draft, {"mappings": []})
+            paths = sorted(Path(directory).glob("run-*/attempt-*-structure.json"))
+            self.assertEqual(len(paths), 3)
+            self.assertTrue(all(json.loads(path.read_text())["status"] == "REJECTED_NOT_FOR_RELEASE"
+                                for path in paths))
+
+    def test_unexpected_claim_repair_failure_preserves_candidate_and_original_error(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {"AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR": directory}), \
+             patch.object(script_engine, "_repair_claim_integrity", side_effect=RuntimeError("repair failed")):
+            with self.assertRaisesRegex(RuntimeError, "repair failed"):
+                self._generate(documentary_script(), {"mappings": []})
+            paths = list(Path(directory).glob("run-*/attempt-01-preflight.json"))
+            self.assertEqual(len(paths), 1)
+            payload = json.loads(paths[0].read_text(encoding="utf-8"))
+            self.assertEqual(payload["error_type"], "RuntimeError")
+            self.assertEqual(payload["candidate"]["claims"][5]["claim_id"], "C6")
+            self.assertIn("issues", payload["claim_integrity"])
+
+    def test_valid_references_need_no_repair_call(self):
+        draft = documentary_script()
+        result, calls = self._generate(draft, {"mappings": []})
+        self.assertEqual((calls["draft"], calls["repair"]), (1, 0))
+        self.assertNotIn("claim_repair_audit", result)
+        self.assertTrue(result["claim_integrity"]["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

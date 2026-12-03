@@ -57,7 +57,7 @@ class ResolveRequestTests(unittest.TestCase):
         self.assertEqual(result["run"], "true")
         self.assertEqual(result["minutes"], "18")
         self.assertEqual(result["voice_gender"], "female")
-        self.assertIn("machine-gated PRIVATE release", result["reason"])
+        self.assertIn("requires human review", result["reason"])
 
     def test_an_ordinary_push_to_the_pull_request_builds_nothing(self):
         result = self._pull_request(message="Fix a typo")
@@ -145,10 +145,13 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("pull_request", ALLOWED_EVENTS)
 
         def run(head_repo="owner/repo", base="main", pull_requests=None):
+            head_id = 123 if head_repo == "owner/repo" else 999
             if pull_requests is None:
-                pull_requests = [{"base": {"ref": base}, "head": {"repo": {"full_name": head_repo}}}]
-            return {"id": 7, "repository": {"full_name": "owner/repo"},
-                    "head_repository": {"full_name": head_repo},
+                # GitHub's Actions API supplies id/name/url here, not full_name.
+                pull_requests = [{"base": {"ref": base, "repo": {"id": 123}},
+                                  "head": {"ref": "feature", "repo": {"id": head_id}}}]
+            return {"id": 7, "repository": {"full_name": "owner/repo", "id": 123},
+                    "head_repository": {"full_name": head_repo, "id": head_id},
                     "path": ".github/workflows/make_longform.yml", "status": "completed",
                     "conclusion": "success", "event": "pull_request", "head_branch": "feature",
                     "pull_requests": pull_requests}
@@ -160,6 +163,12 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertTrue(problems(head_repo="someone/fork"))
         self.assertTrue(problems(base="develop"))
         self.assertTrue(problems(pull_requests=[]))
+        self.assertTrue(problems(pull_requests=[{"base": {"ref": "main", "repo": {"id": 123}},
+                                                  "head": {"ref": "feature", "repo": {"id": 999}}}]))
+        self.assertTrue(problems(pull_requests=[{"base": {"ref": "main", "repo": {"id": 123}},
+                                                  "head": {"ref": "different", "repo": {"id": 123}}}]))
+        self.assertTrue(problems(pull_requests=[{"base": {"ref": "main"},
+                                                  "head": {"ref": "feature", "repo": {}}}]))
 
     def test_documentary_build_is_credential_isolated_and_auto_release_is_separate(self):
         build = WORKFLOW[WORKFLOW.index("  build:\n"):]
@@ -171,11 +180,11 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("workflow_run:", release)
         self.assertIn("github.event.workflow_run.conclusion == 'success'", release)
         self.assertIn("github.event.workflow_run.head_branch == 'main'", release)
-        self.assertIn("scripts/verify_source_run.py", release)
-        self.assertIn("YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}", release)
-        self.assertIn('PRIVACY: "private"', release)
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', release)
-        self.assertIn('PUBLISH_AT_IST: ""', release)
+        self.assertIn("REVIEW_REQUIRED", release)
+        self.assertIn("no upload performed", release)
+        self.assertIn("Release approved documentary (Private)", release)
+        self.assertNotIn("YT_REFRESH_TOKEN", release)
+        self.assertNotIn("scripts/upload_documentary_artifact.py", release)
         self.assertNotIn("contents: write", WORKFLOW)
 
 

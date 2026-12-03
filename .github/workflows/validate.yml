@@ -19,23 +19,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      # The unit-test runner is isolated from ffmpeg-smoke. Install the media
-      # tools here as well so FFmpeg-dependent tests execute instead of skip.
-      - name: Install FFmpeg and FFprobe
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
-            sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg
-          fi
-          command -v ffmpeg
-          command -v ffprobe
-          ffmpeg -version | head -n 1
-          ffprobe -version | head -n 1
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      # The test job is isolated from ffmpeg-smoke. Install both tools here so
+      # media tests actually run, using pinned binaries if apt mirrors stall.
+      - name: Install FFmpeg and FFprobe
+        timeout-minutes: 5
+        shell: bash
+        run: bash scripts/ci/install_media_tools.sh
       - name: Install lightweight test dependencies
         run: python -m pip install -r requirements-ci.txt -r requirements-dev.txt
       - name: Compile all Python modules
@@ -132,10 +127,10 @@ jobs:
         run: python -m pip install -r requirements-ci.txt -r requirements-dev.txt
       - name: Run end-to-end Shorts render test (offline, real FFmpeg)
         run: python -m pytest tests/test_e2e_shorts_render.py -q
-      # Documentary, standard Short and news Short: package -> review -> private release
-      # (fake uploader), with real FFmpeg and the packaging step run the way a workflow runs it.
-      - name: Run the review-and-release path for all three modes (real FFmpeg, no upload)
-        run: python -m pytest tests/test_review_release_e2e.py tests/test_local_review.py -q -rs
+      # Documentary, standard Short, news Short and v2: package -> review -> private release
+      # (fake uploaders), with real FFmpeg. V2 narration and QA are test fixtures.
+      - name: Run the review-and-release paths (real FFmpeg, no upload)
+        run: python -m pytest tests/test_review_release_e2e.py tests/test_local_review.py tests/test_v2_real_review_e2e.py -q -rs
       - name: Run cinematic FFmpeg render smoke tests
         run: python -m unittest discover -s tests -p 'test_cinematic_ffmpeg_render.py' -v
       - name: Run release certification FFmpeg smoke test

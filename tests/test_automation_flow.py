@@ -508,7 +508,8 @@ class WorkflowHygieneTests(unittest.TestCase):
 
     def test_automatic_workflows_keep_private_upload_and_build_only_news_boundary(self):
         shorts = (ROOT / ".github" / "workflows" / "make_shorts.yml").read_text(encoding="utf-8")
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', shorts)
+        self.assertNotIn("YT_REFRESH_TOKEN", shorts)
+        self.assertIn("REVIEW_REQUIRED", shorts)
         self.assertNotIn("HEAD:main", shorts)
         self.assertIn("persist_state.py restore", shorts)
         self.assertIn("persist_state.py save", shorts)
@@ -521,9 +522,9 @@ class WorkflowHygieneTests(unittest.TestCase):
         release = news.split("\n  release:", 1)[1]
         self.assertNotIn("YT_REFRESH_TOKEN", build)
         self.assertNotIn("YT_CLIENT_SECRET", build)
-        self.assertIn("YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}", release)
-        self.assertIn('PRIVACY: "private"', release)
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', release)
+        self.assertNotIn("YT_REFRESH_TOKEN", release)
+        self.assertIn("REVIEW_REQUIRED", release)
+        self.assertIn("no upload performed", release)
         self.assertIn("persist_state.py restore", news)
         self.assertIn("persist_state.py save", news)
 
