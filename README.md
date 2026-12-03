@@ -513,3 +513,7 @@ Open **Script Studio** to import a completed plan, create script versions, edit 
 ### Asset Studio
 
 Open **Asset Studio** to request an image, find stock or archival footage, or audition a short narration. Select a saved Script Studio revision and storyboard entry to prefill the request and record its origin. The studio keeps the provider, asset hash and available attribution together with a playable preview. OpenVINO video is optional and uses a local exported model. Voice auditions use the selected neural engine and the configured pronunciation map.
+
+### Timeline previews
+
+Open **Timeline** in the dashboard. Arrange completed project images and video clips in the visual track, trim video with in points and lengths, and add optional narration and captions. Save a version before rendering. The resulting draft MP4 and numbered edit decisions can be downloaded. Older versions remain available. Preview exports are capped at 120 seconds and are separate from production release.
