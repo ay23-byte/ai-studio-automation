@@ -35,3 +35,12 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - An approved plan can call only the registered script service. A successful result and each transition remain visible after reload. Provider failures make a failed plan without persisting the raw provider exception.
 - The operator can cancel before execution. Execution currently runs synchronously and is bound by the existing script service retries. Durable workers, a cooperative interruption mechanism and hosted project memberships remain future work.
 - Daily news uses its existing source verification and editorial workflow.
+
+## M4 local Script Studio slice
+
+- Import a completed workspace draft once and retain the exact original script in version 1.
+- Edit or reorder a scene or chapter and open the saved version after reload. A stale editor cannot overwrite a newer version.
+- Re-run existing editorial checks against the open script. Incomplete drafts can be saved for correction without inheriting old validation metadata.
+- Download script JSON, narration text, Markdown and the evidence dossier.
+- Record source and claim decisions for the open version. A claim requires linked reviewed sources and an evidence note before it can be marked verified. Reviews do not carry across revisions.
+- Scope versions, edits and decisions to their project. The Script Studio does not run production builds or grant upload approval.
