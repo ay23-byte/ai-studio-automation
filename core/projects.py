@@ -28,29 +28,77 @@ def create_project(title: str, topic: str, format: str, language: str) -> int:
         ).lastrowid
 
 
-def update_project(project_id: int, title: str, topic: str, language: str) -> None:
+class ProjectConflict(ValueError):
+    """A project brief was changed after the client opened it."""
+
+
+class ProjectNotFound(ValueError):
+    """The requested project does not exist."""
+
+
+def update_project(project_id: int, title: str, topic: str, language: str,
+                   *, expected_revision: int | None = None) -> dict:
     title, topic, language = _brief(title, topic, language)
     with db.transaction() as conn:
+        revision_filter = " AND revision=?" if expected_revision is not None else ""
+        values = (title, topic, language, project_id)
+        if expected_revision is not None:
+            values += (expected_revision,)
         result = conn.execute(
-            "UPDATE studio_projects SET title=?, topic=?, language=?, updated_at=datetime('now') WHERE id=?",
-            (title, topic, language, project_id),
+            "UPDATE studio_projects SET title=?, topic=?, language=?, updated_at=datetime('now'), "
+            "revision=revision+1 WHERE id=?" + revision_filter, values,
         )
+        row = conn.execute("SELECT * FROM studio_projects WHERE id=?", (project_id,)).fetchone()
+        if row is None:
+            raise ProjectNotFound("Project does not exist.")
         if result.rowcount != 1:
-            raise ValueError("Project does not exist.")
+            raise ProjectConflict("The project was updated. Reload the brief and try again.")
+        return dict(row)
 
 
-def list_projects() -> list[dict]:
+def get_project(project_id: int) -> dict:
     with db.transaction() as conn:
-        return [dict(row) for row in conn.execute("SELECT * FROM studio_projects ORDER BY id DESC")]
+        row = conn.execute("SELECT * FROM studio_projects WHERE id=?", (project_id,)).fetchone()
+        if row is None:
+            raise ProjectNotFound("Project does not exist.")
+        return dict(row)
 
 
-def list_project_jobs(project_id: int) -> list[dict]:
+def list_projects(*, before: int | None = None, limit: int = -1) -> list[dict]:
     with db.transaction() as conn:
         return [dict(row) for row in conn.execute(
-            """SELECT id, title, status, language, quality_status, created_at, youtube_id
-               FROM videos WHERE project_id=? ORDER BY id DESC""",
-            (project_id,),
+            "SELECT * FROM studio_projects WHERE (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?",
+            (before, before, limit),
         )]
+
+
+_JOB_FIELDS = "id, title, status, language, quality_status, created_at, youtube_id"
+
+
+def list_project_jobs(project_id: int, *, before: int | None = None, limit: int = -1) -> list[dict]:
+    with db.transaction() as conn:
+        return [dict(row) for row in conn.execute(
+            f"""SELECT {_JOB_FIELDS} FROM videos
+                WHERE project_id=? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?""",
+            (project_id, before, before, limit),
+        )]
+
+
+def get_project_job(project_id: int, job_id: int) -> dict:
+    """Return the job and its persisted checkpoint rows within one project."""
+    with db.transaction() as conn:
+        conn.execute("BEGIN")
+        row = conn.execute(
+            f"SELECT {_JOB_FIELDS} FROM videos WHERE project_id=? AND id=?", (project_id, job_id),
+        ).fetchone()
+        if row is None:
+            raise ProjectNotFound("Job does not exist in this project.")
+        stages = conn.execute(
+            """SELECT stage, status, attempt, started_at, finished_at, duration_seconds
+               FROM job_stages WHERE job_id=? ORDER BY started_at, rowid""",
+            (job_id,),
+        )
+        return {**dict(row), "stages": [dict(stage) for stage in stages]}
 
 
 def attach_job(project_id: int, job_id: int) -> None:

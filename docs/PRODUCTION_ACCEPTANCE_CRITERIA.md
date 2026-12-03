@@ -18,3 +18,11 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 5. Exercise an interrupted build and verify recovery from valid checkpoints.
 6. If explicitly authorized, upload privately via the guarded workflow and confirm video ID, target channel and visibility through API read-back.
 7. Attach logs or reports with secrets redacted. Repeat for Shorts, documentaries and daily news. Report editorial skips separately from rendered videos.
+
+## M2 local workspace slice
+
+- Authenticated clients can create, read and page through real SQLite projects. Missing credentials and an unconfigured server fail closed.
+- Competing edits are rejected with a conflict response. Existing M1 briefs survive the revision migration and pre-migration backup.
+- A job is visible only through its associated project. API responses omit local filesystem paths and raw checkpoint details.
+- The Projects page displays actual attached-job counts and the selected job's stored stages. Refresh rereads saved data. A missing stage history has an explicit empty state.
+- Hosted identity, live job events and a standalone frontend still require their own acceptance tests.
