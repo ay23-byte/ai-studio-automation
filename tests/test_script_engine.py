@@ -434,6 +434,43 @@ class LongformNarrationExpansionTests(unittest.TestCase):
         self.assertEqual(result["research_quality"]["claim_coverage"], 1.0)
         self.assertTrue(result["research_quality"]["human_verification_required"])
 
+    def test_focused_repair_maps_six_missing_claims_without_rewriting_the_draft(self):
+        import json
+
+        sources = [{"source_id": f"S{i}", "title": f"Report {i}", "publisher": f"Publisher {i}",
+                    "url": f"https://publisher{i}.example/report"} for i in range(8)]
+        claims = [{"claim_id": f"C{i}", "text": f"Original documented fact {i}", "source_ids": ["S0"],
+                   "evidence": f"Report section {i}"} for i in range(9)]
+        sections = [{"narration": f"The documentary reports observation number {i} in this chapter.",
+                     "claim_refs": [f"C{i}"], "visuals": [{"source_refs": ["S0"]}]} for i in range(6)]
+        draft = {"sections": sections, "sources": sources, "claims": claims}
+        additions = [{"claim_id": f"C{i + 9}", "section_index": i,
+                      "narration_anchor": f"observation number {i} in this chapter",
+                      "text": f"New ledger entry for observation {i}", "claim_type": "fact",
+                      "source_ids": [f"S{i}"], "evidence": f"Recorded measurement {i}"} for i in range(6)]
+        with (
+            patch.object(script_engine, "_ask_gemini", return_value=json.dumps({"additions": additions})) as ask,
+            patch.object(script_engine.gemini_policy, "last_usage", return_value=None),
+        ):
+            result = script_engine._complete_longform_claims(draft)
+        ask.assert_called_once()
+        self.assertEqual(result["research_quality"]["claim_count"], 15)
+        self.assertEqual(result["sources"], sources)
+        self.assertEqual(result["claims"][:9], claims)
+        for i, section in enumerate(result["sections"]):
+            self.assertEqual(section["narration"], sections[i]["narration"])
+            self.assertEqual(section["visuals"], sections[i]["visuals"])
+            self.assertEqual(section["claim_refs"], [f"C{i}", f"C{i + 9}"])
+            self.assertEqual(draft["sections"][i]["claim_refs"], [f"C{i}"])
+
+        for changed in ({"source_ids": ["invented"]}, {"narration_anchor": "Unspoken factual text"},
+                        {"claim_id": "C1"}, {"text": claims[0]["text"]}):
+            bad = [{**additions[0], **changed}, *additions[1:]]
+            with self.subTest(changed=changed), patch.object(
+                script_engine, "_ask_gemini", return_value=json.dumps({"additions": bad})
+            ), self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
+                script_engine._complete_longform_claims(draft)
+
 
 
 if __name__ == "__main__":
