@@ -260,6 +260,44 @@ class PublishJobTests(_Sandbox):
         self.assertTrue(result["privacy_verified"])
         self.assertEqual(result["privacy"], "private")
 
+    def test_studio_private_upload_is_unscheduled_and_verified(self):
+        job_id = self.make_job()
+        self.review["video_sha256"] = "matching-sha"
+        with (patch("core.uploader.upload", return_value="yt_new") as upload,
+              patch("core.uploader.public_publish_allowed", return_value=True),
+              patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC_test"}),
+              patch("core.uploader.get_video_status", return_value={
+                  "found": True, "privacy_status": "private", "channel_id": "UC_test",
+                  "upload_status": "uploaded",
+              }),
+              patch("core.uploader.add_to_playlist") as playlist):
+            result = publish.publish_job(job_id, notify=False, strict_private=True, expected_review_sha="matching-sha")
+        self.assertTrue(upload.call_args.kwargs["disable_scheduling"])
+        self.assertTrue(result["privacy_verified"])
+        self.assertEqual(result["channel_id"], "UC_test")
+        playlist.assert_not_called()
+
+    def test_studio_stale_hash_fails_before_network(self):
+        job_id = self.make_job()
+        self.review["video_sha256"] = "new-sha"
+        with patch("core.uploader.verify_channel") as verify:
+            with self.assertRaisesRegex(ValueError, "changed"):
+                publish.publish_job(job_id, notify=False, strict_private=True, expected_review_sha="old-sha")
+        verify.assert_not_called()
+
+    def test_studio_unaccepted_video_is_not_recorded_as_uploaded(self):
+        job_id = self.make_job()
+        self.review["video_sha256"] = "matching-sha"
+        with (patch("core.uploader.upload", return_value="yt_new"),
+              patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC_test"}),
+              patch("core.uploader.get_video_status", return_value={
+                  "found": True, "privacy_status": "private", "channel_id": "UC_test",
+                  "upload_status": "rejected",
+              })):
+            with self.assertRaisesRegex(RuntimeError, "not verified"):
+                publish.publish_job(job_id, notify=False, strict_private=True, expected_review_sha="matching-sha")
+        self.assertIsNone(self.db.get_video(job_id)["youtube_id"])
+
     def test_upload_is_private_recorded_and_idempotent(self):
         mocks = self._uploader()
         job_id = self.make_job()

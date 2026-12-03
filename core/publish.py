@@ -189,7 +189,8 @@ def _existing_upload(row: dict, ledger: dedupe.Ledger, kind: str) -> dict | None
     return None
 
 
-def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run: bool = False, automated: bool = False) -> dict:
+def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run: bool = False,
+                automated: bool = False, strict_private: bool = False, expected_review_sha: str | None = None) -> dict:
     """Upload one finished job privately. Returns a result dict; raises on a block."""
     from core.db import get_video, update_video, normalize_format, record_stage
     from core.notify import send
@@ -217,6 +218,8 @@ def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run
     script = json.loads(row.get("script_json") or "{}")
     metadata = build_metadata(row, script, build_dir)
     reviewed_sha = (gate.get("human_review") or {}).get("video_sha256")
+    if strict_private and not dry_run and (not reviewed_sha or reviewed_sha != expected_review_sha):
+        raise ValueError("The reviewed file changed. Run the private release check again.")
     if reviewed_sha:
         # Same marker the release workflows write: ties the upload to the reviewed file.
         metadata["description"] = (metadata["description"][:4700].rstrip()
@@ -229,6 +232,11 @@ def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run
         return {"job_id": job_id, "status": "dry_run", "gate": gate, "metadata": metadata, "marker": marker}
 
     from core import uploader
+    verified_channel = None
+    if strict_private:
+        verified_channel = uploader.verify_channel(force=True)
+        if not verified_channel.get("verified") or not verified_channel.get("id"):
+            raise RuntimeError("Configure and verify the target YouTube channel before upload.")
     video_path = Path(row["video_path"])
     print(f"Uploading (private): {metadata['title']}")
     try:
@@ -237,7 +245,7 @@ def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run
         video_id = uploader.upload(
             video_path, metadata["title"], metadata["description"], metadata["tags"],
             category_id=metadata["category_id"], contains_synthetic=metadata["contains_synthetic"],
-            privacy_status="private", disable_scheduling=not uploader.public_publish_allowed(),
+            privacy_status="private", disable_scheduling=strict_private or not uploader.public_publish_allowed(),
             marker=marker)
     except Exception as exc:
         failure = {"job_id": job_id, "status": "upload_failed",
@@ -255,11 +263,12 @@ def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run
     privacy_verified = False
     processing = None
     channel = None
-    if automated:
+    if automated or strict_private:
+        failure_written = False
         try:
             if wait:
                 processing = uploader.wait_processed(video_id)
-            channel = uploader.verify_channel(force=True)
+            channel = verified_channel or uploader.verify_channel(force=True)
             stored = uploader.get_video_status(video_id)
             problems = []
             if processing is not None and processing != "ok":
@@ -272,11 +281,13 @@ def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run
                 if stored.get("privacy_status") != "private":
                     # A private-only workflow may correct visibility, but it must read
                     # the correction back before it can record success.
-                    if not uploader.public_publish_allowed():
+                    if strict_private or not uploader.public_publish_allowed():
                         uploader.set_video_privacy(video_id, "private")
                         stored = uploader.get_video_status(video_id)
                 if stored.get("privacy_status") != "private":
                     problems.append(f"YouTube privacy read-back was {stored.get('privacy_status')!r}, not 'private'.")
+                if strict_private and stored.get("upload_status") not in {"uploaded", "processed"}:
+                    problems.append("YouTube did not confirm that the video was accepted.")
                 if stored.get("publish_at"):
                     problems.append("YouTube returned a scheduled publish time; automated release never schedules.")
                 if channel.get("id") and stored.get("channel_id") != channel.get("id"):
@@ -291,12 +302,14 @@ def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run
                 }
                 (build_dir / "upload_result.json").write_text(
                     json.dumps(failure, ensure_ascii=False, indent=2), encoding="utf-8")
-                raise RuntimeError("Automated private upload was not verified: " + "; ".join(problems))
+                failure_written = True
+                prefix = "Automated private upload" if automated else "Private upload"
+                raise RuntimeError(prefix + " was not verified: " + "; ".join(problems))
             privacy = stored.get("privacy_status")
             publish_at = stored.get("publish_at")
             privacy_verified = True
         except Exception as exc:
-            if not (build_dir / "upload_result.json").is_file():
+            if not failure_written:
                 record_stage(job_id, "upload", "unverified", error=f"{type(exc).__name__}: {exc}"[:800])
                 failure = {"job_id": job_id, "youtube_id": video_id, "status": "verification_failed",
                            "privacy_verified": False, "processing": processing,
@@ -333,24 +346,24 @@ def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run
         warnings.append("privacy: the stored privacy status could not be read back from YouTube; "
                         "confirm in YouTube Studio that the video is private")
     thumbnail = row.get("thumb_path")
-    if thumbnail and Path(thumbnail).is_file():
+    if not strict_private and thumbnail and Path(thumbnail).is_file():
         try:
             uploader.set_video_thumbnail(video_id, Path(thumbnail))
         except Exception as exc:
             warnings.append(f"thumbnail: {str(exc)[:160]}")
     category = str(row.get("category") or "").lower()
     playlist = PLAYLISTS.get(category, "{channel}").format(channel=cfg.CHANNEL_NAME)
-    if not _flag("SKIP_PLAYLIST"):
+    if not strict_private and not _flag("SKIP_PLAYLIST"):
         try:
             uploader.add_to_playlist(video_id, playlist)
         except Exception as exc:
             warnings.append(f"playlist: {str(exc)[:160]}")
-    if _flag("POST_PINNED_COMMENT"):
+    if not strict_private and _flag("POST_PINNED_COMMENT"):
         try:
             uploader.post_comment(video_id, metadata["pinned_comment"])
         except Exception as exc:
             warnings.append(f"comment: {str(exc)[:160]}")
-    if wait and not automated:
+    if wait and not (automated or strict_private):
         processing = uploader.wait_processed(video_id)
         if processing != "ok":
             update_video(job_id, status=f"youtube_{processing}")
@@ -362,6 +375,8 @@ def publish_job(job_id: int, *, wait: bool = False, notify: bool = True, dry_run
               "privacy_verified": privacy_verified,
               "publish_at": publish_at, "status": "uploaded", "warnings": warnings,
               "processing": processing, "title": metadata["title"]}
+    if channel and channel.get("id"):
+        result["channel_id"] = channel["id"]
     (build_dir / "upload_result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     for warning in warnings:
