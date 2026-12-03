@@ -110,7 +110,7 @@ def resume(row: dict) -> str:
     script = json.loads(row.get("script_json") or "{}")
     language = row.get("language") or "english"
     db.update_video(job_id, attempts=int(row.get("attempts") or 0) + 1)
-    out = build_shorts(script, job_id, language=language)
+    out = build_shorts(script, job_id, language=language, voice_gender=script.get("voice_gender") or "male")
     finalise(db.get_video(job_id) or row)
     return str(out)
 

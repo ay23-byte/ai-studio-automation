@@ -130,7 +130,7 @@ class BackupAndRecoveryTests(_TempDatabase):
 
 class GitHygieneTests(unittest.TestCase):
     def test_live_database_side_files_and_backups_are_ignored(self):
-        for candidate in ("db/jobs.sqlite", "db/studio.sqlite-wal", "db/studio.sqlite-shm",
+        for candidate in ("db/studio.sqlite", "db/jobs.sqlite", "db/studio.sqlite-wal", "db/studio.sqlite-shm",
                           "db/backups/studio-20261112.sqlite", "state/publish_ledger.json.lock"):
             with self.subTest(path=candidate):
                 result = subprocess.run(["git", "check-ignore", "-q", candidate], cwd=ROOT)

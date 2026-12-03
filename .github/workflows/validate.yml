@@ -25,8 +25,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+            sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg
+          fi
           command -v ffmpeg
           command -v ffprobe
           ffmpeg -version | head -n 1
@@ -44,8 +46,8 @@ jobs:
       # never ran in CI; pytest runs both styles.
       - name: Run the complete test suite (pytest collects function-style tests too)
         run: python -m pytest tests -q
-      - name: Verify the tracked database was not modified by tests
-        run: git diff --exit-code -- db/studio.sqlite
+      - name: Verify the runtime database stays untracked
+        run: test -z "$(git ls-files -- db/studio.sqlite)"
 
   # The scheduled news-collection workflow installs only requests + Pillow.
   # Run 43305710825 failed there because a module imported an optional voice

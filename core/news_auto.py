@@ -55,7 +55,7 @@ SENSITIVE_TERMS = (
 )
 _SENSITIVE = re.compile(r"(?<![a-z])(" + "|".join(map(re.escape, SENSITIVE_TERMS)) + r")(?![a-z])", re.I)
 
-ATTRIBUTION_MARKERS = ("according to", "reports", "reported", "as per", "ke mutabik", "ke anusaar",
+ATTRIBUTION_MARKERS = ("according to", "the available reporting says", "reports", "reported", "as per", "ke mutabik", "ke anusaar",
                        "ke anusar", "ki report", "के अनुसार", "के मुताबिक", "की रिपोर्ट")
 SENSATIONAL = re.compile(r"\b(shocking|you won'?t believe|exposed|destroyed|slams|sansani|breaking)\b", re.I)
 
@@ -283,7 +283,7 @@ Return ONLY valid JSON:
 
 _LANGUAGE_RULES = {
     "english": "Natural spoken English for narration and captions.",
-    "hinglish": "Natural Indian newsroom Hinglish: write Hindi words in Devanagari and familiar English news, policy, business and technology terms, names and official terms in Latin script. Blend both naturally in the same sentence like a confident professional Indian news anchor. Avoid forced slang, meme language, stiff translations and excessive English.",
+    "hinglish": "Natural Indian newsroom Hinglish: write Hindi words in Devanagari and familiar English news, policy, business and technology terms, names and official terms in Latin script. Use at least two Hindi words in Devanagari and two English words in Latin script in each spoken scene. Blend both naturally in the same sentence like a confident professional Indian news anchor. Avoid forced slang, meme language, stiff translations and excessive English.",
     "hindi": "Natural Devanagari Hindi narration; captions in the same language.",
 }
 
@@ -423,12 +423,12 @@ def _build_news_description(title: str, sources: list[dict]) -> str:
         seen_source_urls.add(source_url)
         publisher = str(source.get("publisher") or "Publisher").strip()
         source_title = str(source.get("title") or "Source report").strip()
-        source_lines.append(f"- {publisher} — {source_title}\\n  {source_url}")
-    sources_section = ("\\n\\nSources & Further Reading\\n" + "\\n".join(source_lines)
+        source_lines.append(f"- {publisher} — {source_title}\n  {source_url}")
+    sources_section = ("\n\nSources & Further Reading\n" + "\n".join(source_lines)
                        if source_lines else
-                       "\\n\\nSources & Further Reading\\nSource links were not available in the collected report metadata.")
+                       "\n\nSources & Further Reading\nSource links were not available in the collected report metadata.")
     base_description = (
-        f"{title}\\n\\n"
+        f"{title}\n\n"
         "A sourced news summary. Visuals are illustrative and do not show the actual event.")
     return base_description + sources_section
 

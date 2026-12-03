@@ -7,7 +7,7 @@ Use the **video build** workflow when you want an MP4. The research queue is a s
 
 | Your goal | Workflow | What it actually produces |
 |---|---|---|
-| **Generate a video (use this)** | [Daily news Short — VIDEO BUILD FOR REVIEW](../actions/workflows/daily-news-auto-short.yml) | MP4 + review package in artifact `news-short-auto-<run id>`; no YouTube upload |
+| **Generate a video (use this)** | [Daily news Short](../actions/workflows/daily-news-auto-short.yml) | Eligible story: MP4 and review package. Skipped story: diagnostic artifact. Manual runs enable private release only when **upload** is selected on main. Scheduled builds on main allow private release after QA. |
 | Collect possible news topics only | [Research queue — NO VIDEO](../actions/workflows/daily-news-shorts.yml) | JSON candidate queue ZIP only; no script approval, narration, rendering, MP4 or upload |
 
 **Do not run the Research queue expecting a video.** A green research-queue run only means headline collection and its tests completed.

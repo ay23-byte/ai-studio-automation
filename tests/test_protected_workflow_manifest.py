@@ -28,7 +28,7 @@ EXPECTED_SCHEDULES = {
     "make_shorts.yml": ["30 3 * * *"],
 }
 EXPECTED_SECRETS = {
-    "CEREBRAS_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "COVERR_API_KEY",
+    "CHATTERBOX_REFERENCE_TOKEN", "CEREBRAS_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "COVERR_API_KEY",
     "DISCORD_WEBHOOK_URL", "DVIDS_API_KEY", "DVIDS_API_REFERER", "EUROPEANA_API_KEY",
     "GEMINI_API_KEY", "GITHUB_MODELS_TOKEN", "GITHUB_TOKEN", "GROQ_API_KEY", "KAGGLE_API_TOKEN", "KAGGLE_KEY",
     "KAGGLE_USERNAME", "MISTRAL_API_KEY", "NARA_API_KEY", "NASA_API_KEY", "NVIDIA_API_KEY",
@@ -38,6 +38,7 @@ EXPECTED_SECRETS = {
     "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN",
 }
 EXPECTED_VARIABLES = {
+    "CHATTERBOX_REFERENCE_REPO", "GENERAL_SHORTS_VOICE",
     "BUILD_RECOVERY_ATTEMPTS",
     "DVIDS_API_REFERER",
     "FOOTAGE_CONTACT",
@@ -167,10 +168,10 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
 
     def test_dispatch_inputs_are_still_present(self):
         expected = {
-            "make_shorts.yml": {"topic", "category", "channel_profile", "language", "upload", "force"},
+            "make_shorts.yml": {"topic", "category", "channel_profile", "language", "narration_voice", "upload", "force"},
             "make_longform.yml": {"topic", "category", "semantic_review", "minutes", "language",
                                   "channel_profile", "voice_gender", "presenter_mode", "visual_mode"},
-            "daily-news-auto-short.yml": {"language"},
+            "daily-news-auto-short.yml": {"language", "upload"},
             "release_documentary_private.yml": {"source_run_id", "video_sha256", "review_decisions",
                                                 "review_decisions_path", "confirm_private_upload"},
             "release_shorts_private.yml": {"mode", "source_run_id", "video_sha256", "review_decisions",

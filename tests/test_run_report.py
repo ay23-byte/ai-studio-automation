@@ -172,7 +172,7 @@ class OutcomeTests(_Sandbox):
         self.assertIn("stopped before a job was created", failed["failure_reason"])
 
     def test_rows_without_a_build_directory_are_never_mistaken_for_this_run(self):
-        # The tracked database ships with historical rows; a fresh runner has no build/ for them.
+        # An existing installation can have historical rows without the corresponding build directory.
         db.save_video("Old video", "shorts", "english", "science", SCRIPT)
         self.assertIsNone(run_report.find_job("shorts"))
         self.assertEqual(run_report.collect("shorts", job_status="success")["outcome"], run_report.SKIPPED)

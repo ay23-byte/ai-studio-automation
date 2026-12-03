@@ -69,14 +69,15 @@ class LongformHinglishQualityTests(unittest.TestCase):
         ]}
         provider = {"name": "groq", "model": "llama-test", "base_url": "https://example.test", "api_key": "test"}
         with (patch.object(llm, "configured_providers", return_value=[provider]),
-              patch.object(llm, "complete", return_value=json.dumps(repaired, ensure_ascii=False)) as complete):
+              patch.object(llm, "complete", return_value=json.dumps({"sections": [{"index": i, "narration": mixed} for i in range(2)]}, ensure_ascii=False)) as complete):
             result, repair_prompt = script_engine._try_longform_language_fallback(
-                "Original documentary prompt", "hinglish", "science", [], 
-                ValueError("English-only chapter")
+                "Original documentary prompt", "hinglish",
+                ValueError("English-only chapter"), repaired
             )
 
         self.assertIsNotNone(result)
         self.assertEqual(result["language_quality"]["status"], "PASS")
+        self.assertEqual([s["title"] for s in result["sections"]], ["Origins", "Mechanism"])
         self.assertEqual(result["generation"]["provider"], "groq")
         self.assertEqual(complete.call_args.args[0]["name"], "groq")
         self.assertIn("LANGUAGE REPAIR REQUIRED", repair_prompt)
