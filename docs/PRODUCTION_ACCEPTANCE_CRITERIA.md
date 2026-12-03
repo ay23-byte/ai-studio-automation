@@ -1,0 +1,20 @@
+# AI Studio production acceptance criteria
+
+Record evidence against a commit and the exact input and output artifacts. Use NOT IMPLEMENTED, IMPLEMENTED, UNIT TESTED, INTEGRATION TESTED, E2E VERIFIED, PRODUCTION VERIFIED or BLOCKED. Provider mocks establish offline integration behavior only.
+
+## M1 project slice
+
+- A project persists after reconnecting to SQLite. Its metadata can be edited and read back.
+- Legacy videos retain their IDs, metadata and publication state after schema migration. The online backup opens independently.
+- A matching render can be attached to one project and appears in its job list. Invalid IDs, cross-format attempts and attempts to silently move another project's job are rejected.
+- The current dashboard can create, update and open a project through the project service. Existing pipelines and release behavior continue to work.
+
+## Per-format production certification
+
+1. Run on the reviewed revision with the actual intended provider configuration. Record the input brief and provider/model identities.
+2. Preserve research provenance, claim references, asset rights and script/storyboard validation results.
+3. Produce a playable MP4 and capture FFprobe output, caption status and QA tied to its hash.
+4. Review voice pronunciation, pacing, visual relevance, captions and links against that specific artifact.
+5. Exercise an interrupted build and verify recovery from valid checkpoints.
+6. If explicitly authorized, upload privately via the guarded workflow and confirm video ID, target channel and visibility through API read-back.
+7. Attach logs or reports with secrets redacted. Repeat for Shorts, documentaries and daily news. Report editorial skips separately from rendered videos.

@@ -20,7 +20,7 @@ from pathlib import Path
 from core import config as _cfg
 from core.config import DB_PATH
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 FORMAT_ALIASES = {"long": "longform", "short": "shorts", "news": "news_short"}
 
 _VIDEO_COLUMNS = {
@@ -40,6 +40,7 @@ _VIDEO_COLUMNS = {
     "attempts": "INTEGER NOT NULL DEFAULT 0",
     "updated_at": "TEXT",
     "uploaded_at": "TEXT",
+    "project_id": "INTEGER REFERENCES studio_projects(id)",
 }
 
 _UPDATABLE_VIDEO_FIELDS = {
@@ -136,7 +137,7 @@ def _needs_migration(conn) -> bool:
     tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not tables:
         return False  # brand-new file: nothing to protect
-    required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta"}
+    required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta", "studio_projects"}
     if not required.issubset(tables):
         return True
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
@@ -153,6 +154,16 @@ def init_db():
             backup_database("pre-migration")
             conn = get_conn()
         conn.executescript("""
+        BEGIN IMMEDIATE;
+        CREATE TABLE IF NOT EXISTS studio_projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            format TEXT NOT NULL CHECK (format IN ('shorts', 'longform', 'news_short')),
+            language TEXT NOT NULL CHECK (language IN ('english', 'hindi', 'hinglish')),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
         CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             created_at TEXT DEFAULT (datetime('now')),
@@ -194,12 +205,14 @@ def init_db():
         for name, definition in _VIDEO_COLUMNS.items():
             if name not in columns:
                 conn.execute(f"ALTER TABLE videos ADD COLUMN {name} {definition}")
-        conn.executescript("""
-        CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status);
-        CREATE INDEX IF NOT EXISTS idx_videos_topic_key ON videos(topic_key);
-        CREATE INDEX IF NOT EXISTS idx_videos_youtube_id ON videos(youtube_id);
-        CREATE INDEX IF NOT EXISTS idx_ledger_youtube ON publish_ledger(youtube_id);
-        """)
+        for statement in (
+            "CREATE INDEX IF NOT EXISTS idx_videos_project ON videos(project_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status)",
+            "CREATE INDEX IF NOT EXISTS idx_videos_topic_key ON videos(topic_key)",
+            "CREATE INDEX IF NOT EXISTS idx_videos_youtube_id ON videos(youtube_id)",
+            "CREATE INDEX IF NOT EXISTS idx_ledger_youtube ON publish_ledger(youtube_id)",
+        ):
+            conn.execute(statement)
         conn.execute(
             "INSERT INTO schema_meta(key, value) VALUES('schema_version', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(SCHEMA_VERSION),))
