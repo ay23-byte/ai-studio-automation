@@ -67,3 +67,11 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - Persist queued, running, completed, failed and cancelled states and stage history. Reclaim a stopped worker's job after lease expiry, with a bounded attempt count.
 - Honour queued cancellation immediately and running cancellation at the next render checkpoint. Superseded claims cannot finalize a preview.
 - Run the standalone worker against a saved timeline and inspect the actual MP4. Production builds, provider requests and publishing retain their existing paths.
+
+## M8 local Channel Studio slice
+
+- Select a production job belonging to the active project. Use the same source, quality and exact-file review gates as the production release tools.
+- Show the metadata before asking for explicit private-upload confirmation. Repeat the gate and compare the reviewed SHA-256 at upload time. Keep private uploads unscheduled and require the expected channel, upload acceptance and privacy read-back before recording success.
+- A failed read-back leaves a local receipt and does not mark the job uploaded. Show an existing video's live channel and privacy separately from the last local receipt.
+- Compare two equally long date ranges on the authenticated and configured channel. Keep reported zeros distinct from missing rows and unavailable metrics.
+- Test with API response fixtures without creating live uploads. Credentialed upload and analytics evidence remain part of production certification.
