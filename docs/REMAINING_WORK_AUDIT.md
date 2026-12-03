@@ -11,7 +11,9 @@ and original plan; this update distinguishes later work from production verifica
 * Claim integrity now reports all detected issues, keeps all claims mapped even when
   labelled unspoken, constrains automatic repair to existing anchored evidence, and
   invalidates stale claim attestations after revisions. This is a heuristic traceability
-  check, not independent fact-checking or proof of the production C6 case.
+  check, not independent fact-checking or proof of the production C6 case. Long-form
+  generation can now retain opt-in, explicitly rejected draft/report diagnostics before
+  a job exists; provider/parse failures or an abrupt runner loss can still leave none.
 * Scheduled Shorts/news builds and the documentary follow-on are review-only; private
   release requires separate, complete human decisions for the exact package. The complete
   manifest, a per-build random package identity, video, captions, optional thumbnail and
@@ -29,7 +31,9 @@ and original plan; this update distinguishes later work from production verifica
   locks, receipts or release reports, and reject unrecognised nonempty output directories.
   A second local content-hash intent guards reviewed core uploads sharing the configured
   build directory. Regression tests cover a real concurrent build/release, process exit,
-  ambiguous retries, known-ID recovery and multiple local entry points.
+  ambiguous retries, known-ID recovery and multiple local entry points. Documentary
+  certification must also match the digest approved by the human reviewer. The built-in
+  v2 adapter routes known-ID reuse through the shared content guard.
 * V2 can produce a shared review package and resume a reviewed private release without
   re-rendering; it rejects demo research and declared mock/tone/espeak/silence narrators,
   retains licence URLs and fails closed on unknown remote synthetic provenance. Narrator
@@ -38,9 +42,10 @@ and original plan; this update distinguishes later work from production verifica
 
 ### Validation evidence for the later local changes
 
-* Full `unittest discover`: **1,590 passed**. Full pytest: **1,628 passed, 18 skipped,
-  799 subtests passed**, with one Starlette/httpx deprecation warning. The 18 skips are
-  the opt-in real Manim/Blender animation cases (`PV2_TEST_REAL_ANIMATIONS` was unset).
+* Full `unittest discover`: **1,604 passed**. Full pytest: **1,643 passed, 18 skipped,
+  802 subtests passed**, with one Starlette/httpx deprecation warning. Two later diagnostic
+  regressions and the touched modules also passed focused tests. The 18 skips are the
+  opt-in real Manim/Blender animation cases (`PV2_TEST_REAL_ANIMATIONS` was unset).
 * Minimal news environment (requests and Pillow only): **164 tests passed**, with
   non-fatal unclosed-file `ResourceWarning`s in the news writer and one test.
 * Explicit FFmpeg smoke: Shorts render **3 passed**; shared/local/v2 review handoff
@@ -51,14 +56,24 @@ and original plan; this update distinguishes later work from production verifica
   H.264/AAC render and decode. Its one-second tone is **not speech**; the QA verdict,
   review decisions and YouTube adapter are fixtures. It does not demonstrate a real
   narrator, an independently reviewed production video or a YouTube upload.
-* PR #358's validation run 47167713815 passed all three jobs at the older head `e56c56e`.
-  It does not validate subsequent branch changes. Documentary run 47167713774 failed
-  before rendering; its full generated script and report could not be recovered here.
+* PR #358 validation run **47194288256** passed all three jobs at head `54b36dc`; it does
+  not validate later changes. In separate animation run **47194288244**, real Manim and
+  Blender renderer jobs passed but the full-demo pipeline fallback failed. Its raw log was
+  inaccessible; a missing `filelock` dependency was reproduced locally, and the workflow
+  now installs and preflights it, but that change has not yet passed a new Actions run.
+* Documentary run **47194288280** at `54b36dc` failed before rendering: its annotation
+  reports four claim-integrity errors and two warnings, including orphan `C12` and a
+  narration year `1945` not recorded in its referenced claims. No MP4 artifact was
+  produced. Its full script/report were not retained by that older workflow; do not infer
+  which sources support the omitted details. The new diagnostic retention is locally tested
+  but has not yet been exercised by a real documentary failure.
 
 ### Open safety and production limits
 
-The local locks and intent records do not coordinate independent machines, build roots or
-fresh GitHub Actions runners, and are not power-loss durability guarantees. Uploads-playlist
+The local locks and intent records do not coordinate independent machines, build roots,
+fresh GitHub Actions runners, or mixed-version workers that use different/no locks. Stop
+and upgrade older workers before operating on the same package; preserve legacy lock files.
+These locks are not power-loss durability guarantees. Uploads-playlist
 and search results can lag: a missing marker does not establish that an ambiguous upload
 failed. The manual workflow's prior-attempt checkbox is a human attestation, not durable
 cross-runner deduplication. Preserve prior evidence, inspect YouTube Studio and reconcile

@@ -7,6 +7,7 @@ versioning.  No test contacts a model provider or the network.
 """
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -188,6 +189,10 @@ class ClaimIntegrityValidationTests(unittest.TestCase):
 
     def test_one_claim_can_support_several_sections_and_a_section_several_claims(self):
         report = claim_integrity.analyze_claim_integrity(documentary_script())
+        self.assertTrue(report["passed"])
+        summary = claim_integrity.format_report(report)
+        self.assertIn("every claim is mapped", summary)
+        self.assertNotIn("or explicitly unspoken", summary)
         claims = {row["claim_id"]: row for row in report["claims"]}
         self.assertEqual(claims["C1"]["mapped_section_indexes"], [1, 2])
         self.assertEqual(claims["C16"]["mapped_section_indexes"], [7])
@@ -222,6 +227,8 @@ class ClaimIntegrityValidationTests(unittest.TestCase):
         script["claims"][5]["unspoken_reason"] = "Background research the narration never states."
         report = claim_integrity.analyze_claim_integrity(script)
         self.assertIn("unspoken_claim_referenced", _codes(report))
+        issue = next(item for item in report["issues"] if item["code"] == "unspoken_claim_referenced")
+        self.assertIn("alone leaves the claim unmapped", issue["remediation"])
 
     def test_unsupported_number_names_the_exact_sentence(self):
         script = documentary_script()
@@ -589,6 +596,52 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertIn("Claims are not mapped to narration via claim_refs: C6.", message)
         self.assertIn("Sections requiring correction: 3", message)
         self.assertEqual(caught.exception.report["summary"]["orphaned_claim_count"], 1)
+
+    def test_failed_editorial_attempts_retain_rejected_candidates_and_complete_reports(self):
+        draft = self._paraphrased_draft()
+        repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
+                                "narration_anchor": "A sentence the chapter never speaks"}]}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {"AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR": directory}):
+            with self.assertRaises(claim_integrity.ClaimIntegrityError):
+                self._generate(draft, repair)
+            paths = sorted(Path(directory).glob("run-*/attempt-*-editorial.json"))
+            self.assertEqual(len(paths), 3)
+            for number, path in enumerate(paths, 1):
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(payload["attempt"], number)
+                self.assertEqual(payload["status"], "REJECTED_NOT_FOR_RELEASE")
+                self.assertEqual(payload["failed_stage"], "editorial")
+                self.assertEqual(payload["error_type"], "ClaimIntegrityError")
+                self.assertFalse(payload["claim_integrity"]["passed"])
+                self.assertIn("claim_orphaned", {item["code"] for item in payload["claim_integrity"]["issues"]})
+                self.assertEqual(payload["candidate"]["claims"][5]["claim_id"], "C6")
+                self.assertNotIn("C6", payload["candidate"]["sections"][2]["claim_refs"])
+
+    def test_parsed_but_incomplete_candidates_are_retained_as_unapproved(self):
+        draft = documentary_script()
+        draft["sections"] = draft["sections"][:1]
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {"AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR": directory}):
+            with self.assertRaisesRegex(ValueError, "six or more"):
+                self._generate(draft, {"mappings": []})
+            paths = sorted(Path(directory).glob("run-*/attempt-*-structure.json"))
+            self.assertEqual(len(paths), 3)
+            self.assertTrue(all(json.loads(path.read_text())["status"] == "REJECTED_NOT_FOR_RELEASE"
+                                for path in paths))
+
+    def test_unexpected_claim_repair_failure_preserves_candidate_and_original_error(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {"AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR": directory}), \
+             patch.object(script_engine, "_repair_claim_integrity", side_effect=RuntimeError("repair failed")):
+            with self.assertRaisesRegex(RuntimeError, "repair failed"):
+                self._generate(documentary_script(), {"mappings": []})
+            paths = list(Path(directory).glob("run-*/attempt-01-preflight.json"))
+            self.assertEqual(len(paths), 1)
+            payload = json.loads(paths[0].read_text(encoding="utf-8"))
+            self.assertEqual(payload["error_type"], "RuntimeError")
+            self.assertEqual(payload["candidate"]["claims"][5]["claim_id"], "C6")
+            self.assertIn("issues", payload["claim_integrity"])
 
     def test_valid_references_need_no_repair_call(self):
         draft = documentary_script()

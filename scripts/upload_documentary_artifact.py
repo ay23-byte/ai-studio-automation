@@ -252,6 +252,11 @@ def _upload_artifact_locked(root: Path, source_run_id: str, metadata_path: Path,
         raise ValueError("Documentary release QA is BLOCKED; upload was not attempted: " + "; ".join(str(item) for item in blockers))
     from core.review_contract import sha256_file
     digest = sha256_file(video_path)
+    # Certification describes the bytes it just checked, not what the reviewer
+    # approved. The render can change between the two checks even while all
+    # cooperating package operations hold the package lock.
+    if digest != review.get("video_sha256"):
+        raise ValueError("Final MP4 changed after human review; upload was not attempted.")
     if release_qa.get("video_sha256") != digest or release_qa.get("video_path") != str(video_path.resolve()):
         raise ValueError("Final MP4 changed after release QA certification; upload was not attempted.")
 

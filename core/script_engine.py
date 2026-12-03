@@ -1522,6 +1522,8 @@ def generate_longform_script(topic: str, category: str = "finance",
     # under-runs do not waste the entire production attempt.
     last_generation_error = None
     last_runtime_error = None
+    from core.generation_diagnostics import RejectedLongformRecorder
+    diagnostics = RejectedLongformRecorder(os.environ.get("AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR"))
     for attempt in range(3):
         try:
             generated = _ask_gemini(prompt)
@@ -1537,6 +1539,7 @@ def generate_longform_script(topic: str, category: str = "finance",
                 raise
             raise
 
+        script = None
         try:
             script = _parse(generated)
             sections = script.get("sections")
@@ -1544,7 +1547,9 @@ def generate_longform_script(topic: str, category: str = "finance",
                     any(not isinstance(section, dict) or not isinstance(section.get("narration"), str)
                         or not section["narration"].strip() for section in sections)):
                 raise ValueError("Expected six or more complete narrated chapters.")
-        except ValueError:
+        except ValueError as exc:
+            if isinstance(script, dict):
+                diagnostics.record(script, attempt + 1, "structure", exc)
             if attempt == 2:
                 raise
             prompt += ("\nReturn one complete JSON object. Include separate narrated chapters for cold_open, "
@@ -1563,6 +1568,7 @@ def generate_longform_script(topic: str, category: str = "finance",
         try:
             validate_longform_language(script, requested_language)
         except ValueError as exc:
+            diagnostics.record(script, attempt + 1, "language", exc)
             # A valid Gemini response can still be unusable (for example, English-only
             # narration when Hinglish was requested). API failover does not catch this
             # because Gemini itself succeeded, so explicitly invoke configured providers.
@@ -1583,21 +1589,25 @@ def generate_longform_script(topic: str, category: str = "finance",
                     f"Long-form narration failed language validation after Gemini retries "
                     f"and configured-provider repair attempts: {exc}"
                 ) from exc
-        from core.research_verification import append_source_citations_to_description
-        script = append_source_citations_to_description(script)
-        # Normalize incomplete model-generated visual records before the strict
-        # storyboard gate; anchor repair alone cannot fill missing prompts/keywords.
-        script = _normalize_longform_visual_fields(script, topic)
-        script = _repair_longform_visual_anchors(script)
-        script = _normalize_longform_visual_fields(script, topic)
-        script = validate_longform_storyboard(script)
-        # Claim integrity before the dossier and editorial gates: stable IDs, evidence-based
-        # mapping and at most one verified machine repair, so an orphaned claim no longer
-        # costs a full-script rewrite.
-        script = _repair_claim_integrity(script)
+        try:
+            from core.research_verification import append_source_citations_to_description
+            script = append_source_citations_to_description(script)
+            # Normalize incomplete model-generated visual records before the strict
+            # storyboard gate; anchor repair alone cannot fill missing prompts/keywords.
+            script = _normalize_longform_visual_fields(script, topic)
+            script = _repair_longform_visual_anchors(script)
+            script = _normalize_longform_visual_fields(script, topic)
+            script = validate_longform_storyboard(script)
+            # Claim integrity before the dossier and editorial gates: stable IDs,
+            # evidence-based mapping and at most one verified machine repair.
+            script = _repair_claim_integrity(script)
+        except Exception as exc:
+            diagnostics.record(script, attempt + 1, "preflight", exc)
+            raise
         try:
             script = validate_longform_research_quality(script)
         except ValueError as exc:
+            diagnostics.record(script, attempt + 1, "research", exc)
             if attempt == 2:
                 raise
             prompt += (
@@ -1613,10 +1623,14 @@ def generate_longform_script(topic: str, category: str = "finance",
             )
             print(f"Research dossier failed quality gate; requesting evidence-led rewrite {attempt + 1}/2.")
             continue
+        except Exception as exc:
+            diagnostics.record(script, attempt + 1, "research", exc)
+            raise
         try:
             from core.documentary_editorial_engine import validate_documentary_script
             validate_documentary_script(script, duration_min=duration_min, duration_max=duration_max)
         except ValueError as exc:
+            diagnostics.record(script, attempt + 1, "editorial", exc)
             if attempt == 2:
                 raise
             prompt += (
@@ -1637,6 +1651,9 @@ def generate_longform_script(topic: str, category: str = "finance",
             )
             print(f"Documentary editorial contract failed; requesting rewrite {attempt + 1}/2: {exc}")
             continue
+        except Exception as exc:
+            diagnostics.record(script, attempt + 1, "editorial", exc)
+            raise
         try:
             script = validate_longform_runtime(script, duration_max, minimum_fraction=0.95, words_per_minute=target_wpm)
             print(
@@ -1647,22 +1664,27 @@ def generate_longform_script(topic: str, category: str = "finance",
             script = _stamp_generation(script)
             return _complete_storyboard_safely(script, topic, category)
         except ValueError as exc:
+            diagnostics.record(script, attempt + 1, "runtime", exc)
             last_runtime_error = exc
             if attempt == 2:
                 print(
                     "Full-script rewrites did not meet the runtime floor; "
                     "switching to focused narration-only chapter expansion."
                 )
-                script = _expand_longform_narration(
-                    script, topic, category, language, target_words, minimum_words,
-                    # A model can under-deliver a valid expansion response. Allow
-                    # four small, bounded chapter passes before failing closed.
-                    max_passes=4,
-                )
-                script = _repair_claim_integrity(script)
-                script = validate_longform_runtime(script, duration_max)
-                from core.documentary_editorial_engine import validate_documentary_script
-                validate_documentary_script(script, duration_min=duration_min, duration_max=duration_max)
+                try:
+                    script = _expand_longform_narration(
+                        script, topic, category, language, target_words, minimum_words,
+                        # A model can under-deliver a valid expansion response. Allow
+                        # four small, bounded chapter passes before failing closed.
+                        max_passes=4,
+                    )
+                    script = _repair_claim_integrity(script)
+                    script = validate_longform_runtime(script, duration_max)
+                    from core.documentary_editorial_engine import validate_documentary_script
+                    validate_documentary_script(script, duration_min=duration_min, duration_max=duration_max)
+                except Exception as expanded_error:
+                    diagnostics.record(script, attempt + 1, "expanded", expanded_error)
+                    raise
                 print(
                     f"Expanded narration runtime gate passed: {script['narration_word_count']} words, "
                     f"approximately {script['estimated_narration_minutes']:.1f} minutes."
@@ -1691,6 +1713,9 @@ def generate_longform_script(topic: str, category: str = "finance",
                 f"Generated narration was short ({actual_words}/{minimum_words} words); "
                 f"requesting evidence-led rewrite {attempt + 1}/2 with a {repair_target}-word target."
             )
+        except Exception as exc:
+            diagnostics.record(script, attempt + 1, "runtime", exc)
+            raise
 
     if last_generation_error:
         raise last_generation_error

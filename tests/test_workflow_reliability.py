@@ -55,6 +55,17 @@ def _steps(text):
 
 
 class ActionVersionTests(unittest.TestCase):
+    def test_v2_real_fallback_installs_and_preflights_ledger_lock_dependency(self):
+        job = _job_block(_text("v2-animation-integration.yml"), "pipeline-fallback-smoke")
+        self.assertIn("'filelock>=3.13,<4'", job)
+        self.assertLess(job.index("import filelock"), job.index("test_v2_real_animation.py"))
+        reporter = next(block for block in _steps(job) if "Report fallback test failure" in block)
+        self.assertIn("if: failure()", reporter)
+        self.assertIn("redact(", reporter)
+        self.assertIn("replace('%', '%25')", reporter)
+        self.assertIn("PV2_UPLOAD: '0'", job)
+        self.assertIn("NVIDIA_COSMOS_API_KEY: ''", job)
+
     def test_hosted_workflows_use_node24_action_majors(self):
         pattern = re.compile(r"uses:\s*(actions/[a-z-]+)@v(\d+)")
         for path in WORKFLOWS:
@@ -191,6 +202,17 @@ class SharedReleaseWorkflowTests(unittest.TestCase):
                 script = block[block.index("run:"):]
                 with self.subTest(workflow=name, step=block.splitlines()[0].strip()):
                     self.assertNotRegex(script, r"\$\{\{\s*(inputs|github\.event)\.")
+
+    def test_documentary_build_retains_rejected_generation_diagnostics_before_job_creation(self):
+        steps = _steps(_text("make_longform.yml"))
+        build = next(block for block in steps if "name: Build long-form video" in block)
+        self.assertIn('AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR: "build/longform-generation-diagnostics"', build)
+        annotation = next(block for block in steps if "scripts/annotate_generation_diagnostics.py" in block)
+        self.assertIn("if: failure()", annotation)
+        artifacts = [block for block in steps if "actions/upload-artifact@" in block
+                     and "build/longform-generation-diagnostics/" in block]
+        self.assertEqual(len(artifacts), 2)
+        self.assertTrue(all("if: always()" in block for block in artifacts))
 
     def test_documentary_build_and_review_reminder_are_isolated(self):
         build = _text("make_longform.yml")

@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 from tests.review_package_fixture import approve, fake_media, make_package
 from src.production_v2.config import V2Config
@@ -20,6 +21,7 @@ class FakeUploader:
         self.fail = fail
         self.channel_id = channel_id
         self.calls = 0
+        self.reconciliations = []
         digest = hashlib.sha256(b"\0" * 4096).hexdigest()
         self.remote_metadata = {"title": "Test title",
                                 "description": f"Test description\n\nAI-STUDIO-REVIEWED-SHA256:{digest}\n\nPV2-CONTENT:{digest}:v1",
@@ -43,6 +45,12 @@ class FakeUploader:
                                 "tags": tags, "categoryId": category_id}
         self.synthetic = contains_synthetic
         return "VIDEO123"
+
+    def reconcile_existing(self, video, title, description, tags, *, marker, category_id,
+                           contains_synthetic, expected_sha256, expected_existing_id):
+        assert hashlib.sha256(video.read_bytes()).hexdigest() == expected_sha256
+        self.reconciliations.append(expected_existing_id)
+        return expected_existing_id
 
     def find_private_video_by_marker(self, marker: str) -> str | None:
         return None
@@ -177,6 +185,97 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(second.state, "UPLOADED_PRIVATE")
         self.assertTrue(second.reused_existing_upload)
         self.assertEqual(uploader.calls, 1)
+        self.assertEqual(uploader.reconciliations, ["VIDEO123"])
+
+    def test_known_id_reuse_must_honour_an_unresolved_content_intent(self):
+        from core.upload_guard import UploadIntent
+        from src.production_v2.publishing import ExistingUploaderAdapter
+        content_dir = self.root / "build" / ".content-upload" / self.digest
+        content_dir.mkdir(parents=True)
+        identity = "AI-STUDIO-REVIEWED-SHA256:" + self.digest
+        UploadIntent(content_dir, identity, self.digest).begin(lambda _: None)
+        marker = f"PV2-CONTENT:{self.digest}:v1"
+        (self.root / "ledger.json").write_text(json.dumps([
+            {"marker": marker, "state": "UPLOAD_UNVERIFIED", "video_id": "known-id"}]))
+        with patch("core.uploader._cfg.BUILD_DIR", self.root / "build"), \
+             patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC-channel"}), \
+             patch("core.uploader.find_private_video_by_marker", return_value=None), \
+             patch("core.uploader._upload_private") as insert, \
+             patch("core.uploader.get_video_release_snapshot") as readback:
+            result = self.publisher().publish(video=self.video, metadata={}, quality=quality(),
+                                              uploader=ExistingUploaderAdapter())
+        self.assertEqual(result.state, "UPLOAD_FAILED")
+        self.assertEqual(result.video_id, "known-id")
+        self.assertIn("unresolved", result.error)
+        insert.assert_not_called()
+        readback.assert_not_called()
+        self.assertEqual(json.loads((content_dir / "upload_intent.json").read_text())["status"], "pending")
+
+    def test_known_id_reuse_respects_a_busy_content_lock(self):
+        from filelock import FileLock
+        from src.production_v2.publishing import ExistingUploaderAdapter
+        content_dir = self.root / "build" / ".content-upload" / self.digest
+        content_dir.mkdir(parents=True)
+        marker = f"PV2-CONTENT:{self.digest}:v1"
+        (self.root / "ledger.json").write_text(json.dumps([
+            {"marker": marker, "state": "UPLOAD_UNVERIFIED", "video_id": "known-id"}]))
+        with patch("core.uploader._cfg.BUILD_DIR", self.root / "build"), \
+             patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC-channel"}), \
+             patch("core.uploader._upload_private") as insert, \
+             FileLock(str(content_dir / "upload.lock"), timeout=0):
+            result = self.publisher().publish(video=self.video, metadata={}, quality=quality(),
+                                              uploader=ExistingUploaderAdapter())
+        self.assertEqual(result.state, "UPLOAD_FAILED")
+        self.assertEqual(result.video_id, "known-id")
+        self.assertIn("already in progress", result.error)
+        insert.assert_not_called()
+
+    def test_known_id_reuse_refuses_a_conflicting_content_marker(self):
+        from src.production_v2.publishing import ExistingUploaderAdapter
+        marker = f"PV2-CONTENT:{self.digest}:v1"
+        (self.root / "ledger.json").write_text(json.dumps([
+            {"marker": marker, "state": "UPLOAD_UNVERIFIED", "video_id": "known-id"}]))
+        with patch("core.uploader._cfg.BUILD_DIR", self.root / "build"), \
+             patch("core.uploader.verify_channel", return_value={"verified": True, "id": "UC-channel"}), \
+             patch("core.uploader.find_private_video_by_marker", return_value="different-id"), \
+             patch("core.uploader._upload_private") as insert:
+            result = self.publisher().publish(video=self.video, metadata={}, quality=quality(),
+                                              uploader=ExistingUploaderAdapter())
+        self.assertEqual(result.state, "UPLOAD_FAILED")
+        self.assertEqual(result.video_id, "known-id")
+        self.assertIn("different video", result.error)
+        insert.assert_not_called()
+
+    def test_known_id_reuse_runs_the_shared_content_guard_and_never_inserts(self):
+        from src.production_v2.publishing import ExistingUploaderAdapter
+        marker = f"PV2-CONTENT:{self.digest}:v1"
+        (self.root / "ledger.json").write_text(json.dumps([
+            {"marker": marker, "state": "UPLOAD_UNVERIFIED", "video_id": "VIDEO123"}]))
+        snapshot = FakeUploader().get_video_release_snapshot("VIDEO123")
+        channel = {"verified": True, "id": "UC-channel", "handle": "@engineeringphysics-n5g"}
+        youtube = MagicMock()
+        with patch("core.uploader._cfg.BUILD_DIR", self.root / "build"), \
+             patch("core.uploader.verify_channel", return_value=channel), \
+             patch("core.uploader.find_private_video_by_marker", return_value="VIDEO123"), \
+             patch("core.uploader._creds"), patch("core.uploader.build", return_value=youtube), \
+             patch("core.uploader.get_video_release_snapshot", return_value=snapshot):
+            result = self.publisher().publish(video=self.video, metadata={}, quality=quality(),
+                                              uploader=ExistingUploaderAdapter())
+        self.assertEqual(result.state, "UPLOADED_PRIVATE", result.error)
+        self.assertTrue(result.reused_existing_upload)
+        youtube.videos.return_value.insert.assert_not_called()
+        record = json.loads((self.root / "build" / ".content-upload" / self.digest / "upload_intent.json").read_text())
+        self.assertEqual((record["status"], record["youtube_id"]), ("verified", "VIDEO123"))
+
+    def test_older_adapter_without_safe_reconciliation_cannot_reuse_id(self):
+        uploader = FakeUploader()
+        uploader.find_private_video_by_marker = lambda _: "REMOTE123"
+        uploader.reconcile_existing = None
+        result = self.publisher().publish(video=self.video, metadata={}, quality=quality(), uploader=uploader)
+        self.assertEqual(result.state, "UPLOAD_FAILED")
+        self.assertEqual(result.video_id, "REMOTE123")
+        self.assertIn("cannot reconcile", result.error)
+        self.assertEqual(uploader.calls, 0)
 
     def test_unverified_channel_never_uploads(self):
         uploader = FakeUploader()

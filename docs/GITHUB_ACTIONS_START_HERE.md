@@ -21,6 +21,15 @@ The video-build workflow runs the complete news Short build and creates a review
 | [Create a Short](../.github/workflows/make_shorts.yml) | `shorts-review-<run id>` |
 | [Create a Documentary](../.github/workflows/make_longform.yml) | `longform-review-<run id>` |
 
+If documentary generation rejects a parsed draft before a job exists, the build now
+attempts to retain each rejected candidate and its claim-integrity report in
+`longform-qa-diagnostics-<run id>` (14-day retention). Annotations show issue codes,
+not the draft text. These files are **unapproved diagnostics**, not a video, fact check,
+or review package. Provider failures before a draft is parsed, abrupt runner loss, or
+diagnostic-write failures may leave none. They include generated narration and source
+leads; redaction is best-effort, so avoid sensitive input in a public repository and
+consider artifact access before sharing.
+
 ## Review
 
 Download the artifact, open the review dashboard/package, watch the exact MP4 and inspect the source, visual, audio, subtitle and rights checks. Do not approve a video you have not watched.

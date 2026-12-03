@@ -147,9 +147,13 @@ label does not prove the audio contains natural speech. Source licences
 and generated-graphic provenance still require human inspection. The current v2 pipeline
 records synthetic-media disclosure as unspecified; the reviewer must inspect that setting
 in YouTube Studio before public release. An unspecified value is not read-back verified as
-true or false. Local locks and the v2 ledger protect only processes sharing that storage;
+true or false. Known-ID reuse through the built-in adapter also goes through the shared
+reviewed-content lock and intent, and fails closed if reconciliation cannot confirm it.
+Custom uploader adapters must implement the same no-insert reconciliation contract.
+Local locks and the v2 ledger protect only compatible processes sharing that storage;
 inspect YouTube and preserve the ledger before retrying an uncertain upload on another
-machine. The real-FFmpeg v2 integration test uses a fixture tone, supplied QA decisions and
+machine. Stop older workers before operating on the same package. The real-FFmpeg v2
+integration test uses a fixture tone, supplied QA decisions and
 a fake YouTube adapter; it is not proof of a production voice or live upload.
 
 Environment (all optional, safe defaults):

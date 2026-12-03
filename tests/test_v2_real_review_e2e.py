@@ -59,6 +59,12 @@ class MemoryYouTube:
                          "contains_synthetic": kwargs["contains_synthetic"]}
         return "TEST-VIDEO"
 
+    def reconcile_existing(self, video, title, description, tags, *, marker, category_id,
+                           contains_synthetic, expected_sha256, expected_existing_id):
+        assert sha256_file(video) == expected_sha256
+        assert expected_existing_id == "TEST-VIDEO"
+        return expected_existing_id
+
     def get_video_release_snapshot(self, video_id):
         assert video_id == "TEST-VIDEO"
         return {**self.snapshot, "privacy_status": self.privacy}

@@ -280,6 +280,46 @@ class DocumentaryUploadEvidenceTests(unittest.TestCase):
                         upload_automated_artifact(root, source_run, machine_only=True)
                 upload_mock.assert_not_called()
 
+    def test_certification_of_changed_video_cannot_replace_the_reviewed_digest(self):
+        for timing in ("before_certification", "during_certification"):
+            with self.subTest(timing=timing), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                build_dir = root / "build" / "job_42"
+                build_dir.mkdir(parents=True)
+                video = root / "output" / "longform_42.mp4"
+                video.parent.mkdir()
+                self._approved_package(build_dir, video)
+                reviewed_digest = hashlib.sha256(video.read_bytes()).hexdigest()
+                metadata_path = build_dir / "release_metadata.json"
+
+                def evidence(*args, **kwargs):
+                    if timing == "before_certification":
+                        video.write_bytes(video.read_bytes() + b"not reviewed")
+                    return {}
+
+                def certify(path, build):
+                    if timing == "during_certification":
+                        video.write_bytes(video.read_bytes() + b"not reviewed")
+                    # Even a valid certificate for the new bytes is not approval
+                    # of those bytes by the person who reviewed the old version.
+                    return {"status": "CERTIFIED", "video_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                            "video_path": str(path.resolve())}
+
+                with fake_media("longform"), \
+                     patch("scripts.upload_documentary_artifact._find_release_metadata", return_value=(metadata_path, {})), \
+                     patch("scripts.upload_documentary_artifact._find_video", return_value=(video, {})), \
+                     patch("scripts.upload_documentary_artifact._validate_release_evidence", side_effect=evidence), \
+                     patch("core.documentary_release_qa.certify_release_candidate", side_effect=certify) as certifier, \
+                     patch("core.uploader.verify_channel") as channel, \
+                     patch("scripts.upload_documentary_artifact.upload") as upload_mock:
+                    with self.assertRaisesRegex(ValueError, "changed after human review"):
+                        upload_automated_artifact(root, "42", machine_only=True)
+                certifier.assert_called_once()
+                channel.assert_not_called()
+                upload_mock.assert_not_called()
+                self.assertNotEqual(hashlib.sha256(video.read_bytes()).hexdigest(), reviewed_digest)
+                self.assertFalse((root / "upload_intent.json").exists())
+
     def test_documentary_final_readback_rejects_changed_metadata(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

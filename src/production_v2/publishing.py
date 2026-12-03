@@ -21,6 +21,11 @@ class UploaderAdapter(Protocol):
     def upload(self, video: Path, title: str, description: str, tags: list,
                *, privacy_status: str, disable_scheduling: bool, marker: str,
                category_id: str, contains_synthetic: bool | None, expected_sha256: str) -> str: ...
+    def reconcile_existing(self, video: Path, title: str, description: str, tags: list,
+                           *, marker: str, category_id: str, contains_synthetic: bool | None,
+                           expected_sha256: str, expected_existing_id: str) -> str:
+        """Confirm an existing ID through the shared content guard; never insert."""
+        ...
     def get_video_release_snapshot(self, video_id: str) -> dict: ...
     def find_private_video_by_marker(self, marker: str) -> str | None: ...
 
@@ -40,6 +45,18 @@ class ExistingUploaderAdapter:
                                disable_scheduling=disable_scheduling, marker=marker,
                                category_id=category_id, contains_synthetic=contains_synthetic,
                                expected_sha256=expected_sha256)
+
+    def reconcile_existing(self, video: Path, title: str, description: str, tags: list,
+                           *, marker: str, category_id: str, contains_synthetic: bool | None,
+                           expected_sha256: str, expected_existing_id: str) -> str:
+        # Supplying the known ID makes the low-level path refuse an insert if
+        # the original marker is missing. It also enforces the content-hash
+        # lock and intent used by every other reviewed upload on this storage.
+        from core import uploader
+        return uploader.upload(video, title, description, tags, privacy_status="private",
+                               disable_scheduling=True, marker=marker, category_id=category_id,
+                               contains_synthetic=contains_synthetic, expected_sha256=expected_sha256,
+                               expected_existing_id=expected_existing_id)
 
     def get_video_release_snapshot(self, video_id: str) -> dict:
         from core import uploader
@@ -171,6 +188,21 @@ class PrivatePublisher:
                     # cause a second upload on retry.
                     ledger.append({"marker": marker, "state": "UPLOAD_UNVERIFIED", "video_id": video_id})
                     write_json(self.ledger_path, ledger)
+            if reused:
+                # Do not let ledger/marker reuse bypass the common reviewed-byte
+                # lock and an unresolved intent from a different release path.
+                # Custom adapters must implement the same no-insert contract;
+                # an older adapter without it fails closed.
+                reconcile = getattr(adapter, "reconcile_existing", None)
+                if not callable(reconcile):
+                    raise RuntimeError("Uploader cannot reconcile a known ID through the reviewed-content guard.")
+                reconciled = reconcile(
+                    Path(video), reviewed["title"], description, reviewed["tags"],
+                    marker=marker, category_id=reviewed["category_id"],
+                    contains_synthetic=reviewed["contains_synthetic"], expected_sha256=content_hash,
+                    expected_existing_id=video_id)
+                if str(reconciled or "") != str(video_id):
+                    raise RuntimeError("The existing upload could not be reconciled to its known ID.")
             stored = adapter.get_video_release_snapshot(video_id)
             problems = []
             if not stored.get("found"):

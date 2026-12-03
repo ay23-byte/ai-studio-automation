@@ -501,8 +501,9 @@ def analyze_claim_integrity(script: dict[str, Any], *, strict_numbers: bool = Tr
             if claim_rows[ref]["status"] == "unspoken":
                 add("error", "unspoken_claim_referenced",
                     f"Section {position} references claim {ref}, which is declared unspoken.",
-                    remediation="Either narrate the claim and set status='narrated', or remove the "
-                                "reference.", section=row, claim_id=ref)
+                    remediation="Narrate the claim and set status='narrated', or revise the claim "
+                                "ledger through an explicitly reviewed revision. Removing the reference "
+                                "alone leaves the claim unmapped.", section=row, claim_id=ref)
             row["claim_refs"].append(ref)
             referenced.setdefault(ref, []).append(row)
 
@@ -686,8 +687,8 @@ def legacy_messages(report: dict[str, Any]) -> list[str]:
 def format_report(report: dict[str, Any], *, max_issues: int = 40) -> str:
     """Human-readable validation output naming the segments that need correction."""
     if report.get("passed"):
-        return "Claim integrity passed: every claim is mapped or explicitly unspoken, every " \
-               "reference resolves and every spoken number is recorded in a referenced claim."
+        return "Claim integrity passed: every claim is mapped and detected reference checks passed. " \
+               "Numeric detection is heuristic; human verification is still required."
     lines = [f"Claim integrity failed with {report['error_count']} error(s) and "
              f"{report['warning_count']} warning(s)."]
     lines.extend(legacy_messages(report))

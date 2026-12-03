@@ -106,9 +106,12 @@ On shared local storage, a lock beside the package serializes its builders, deci
 writer and release paths. The package's `upload_intent.json` survives ordinary process
 termination; a second content-hash lock and intent under the configured build directory
 also guard reviewed uploads through `core.uploader`. These guards depend on all processes
-using the same paths and functioning filesystem locks. They are not power-loss durability
-guarantees. When a known marker and video ID are confirmed, the existing video may be
-reused; an unresolved intent on that storage blocks another insertion.
+using the same paths, compatible current code and functioning filesystem locks. They are
+not power-loss durability guarantees. Stop and upgrade older workers before building or
+releasing against the same package: older versions may not use this external lock, or may
+use a different internal lock, and mixed-version processes are not serialized. When a
+known marker and video ID are confirmed, the existing video may be reused; an unresolved
+intent on that storage blocks another insertion through cooperating current paths.
 
 A normal rebuild refuses to overwrite a package containing an upload intent, a legacy
 release lock, a release report or an upload result. Preserve those files and choose a new
