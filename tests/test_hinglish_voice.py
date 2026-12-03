@@ -43,6 +43,17 @@ class HinglishChatterboxLanguageTests(unittest.TestCase):
         self.assertEqual(voice._chatterbox_language_id("This is English", "hindi"), "hi")
         self.assertEqual(voice._chatterbox_language_id("यह हिंदी है", "english"), "en")
 
+    def test_spoken_hindi_loanwords_and_initialisms_keep_whole_word_boundaries(self):
+        text = "आज ISRO की satellite में AI है और NASA का data है।"
+        self.assertEqual(voice._chatterbox_spoken_text(text, "hi"),
+                         "आज इसरो की सैटेलाइट में ए आई है और नासा का डेटा है।")
+        self.assertEqual(voice._chatterbox_spoken_text(text, "en"), text)
+        self.assertEqual(voice._chatterbox_spoken_text("dataframe Said", "hi"), "dataframe Said")
+
+    def test_custom_phrase_can_override_a_builtin_pronunciation(self):
+        text = voice._apply_pronunciation_map("NASA का data", {"NASA": "एन ए एस ए"})
+        self.assertEqual(voice._chatterbox_spoken_text(text, "hi"), "एन ए एस ए का डेटा")
+
     def test_phrase_cache_fingerprint_tracks_actual_language(self):
         hindi = voice._chatterbox_phrase_signature("आज हम technology समझेंगे", "hinglish")
         english = voice._chatterbox_phrase_signature("Today we study technology", "hinglish")

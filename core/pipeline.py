@@ -2,7 +2,7 @@
 import random, re, subprocess, os, time
 from pathlib import Path
 from core import config as cfg
-from core.voice import chatterbox_reference_fingerprint, synthesise
+from core.voice import CHATTERBOX_PRONUNCIATION_VERSION, chatterbox_reference_fingerprint, synthesise
 from core.images import generate_image, fetch_clip, generate_ai_video
 from core.db import save_video, update_video
 from core.cinematic_shot_planner import plan_cinematic_shots, write_cinematic_shot_plan
@@ -105,6 +105,7 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
     engine = os.getenv("TTS_ENGINE", "chatterbox").strip().lower()
     reference = chatterbox_reference_fingerprint() if engine == "chatterbox" else None
     signature = stable_hash(text, language, gender, engine, reference,
+                            CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
                             os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"),
                             os.getenv("TTS_VOICE", ""), os.getenv("TTS_PRONUNCIATION_MAP", ""),
                             os.getenv("CHATTERBOX_CACHE_MODEL_TAG", "multilingual-v3"),

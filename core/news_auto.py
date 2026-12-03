@@ -94,6 +94,15 @@ def _source_url(item: dict) -> str:
     return "" if host.endswith("news.google.com") else url
 
 
+def _article_link(source: dict) -> str:
+    """Prefer the publisher's article permalink when the feed provides one."""
+    direct = source.get("url") or source.get("publisher_url") or ""
+    link = source.get("link") or ""
+    if urlparse(direct).path.strip("/"):
+        return direct
+    return link or direct
+
+
 def _clean_headline(title: str, publisher: str = "") -> str:
     """Aggregators append " - Publisher" to titles; remove only that exact suffix."""
     title = str(title or "").strip()
@@ -229,7 +238,7 @@ def select_story(candidates: list[dict], ledger: dedupe.Ledger | None = None,
             "youtube_trend_matches": result["youtube_trend_matches"],
             "sources": [{
                 "publisher": source["publisher"], "title": source["title"],
-                "url": source["link"] or source["url"],
+                "url": _article_link(source),
                 "published": source["published"], "tier": source["tier"],
                 "summary": source["text_snippet"],
             } for source in result["all_sources"]],
@@ -480,7 +489,7 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
     script["language"] = language
     script["sources"] = [{"title": s.get("title") or "Source report",
                           "publisher": s.get("publisher") or "Publisher",
-                          "url": s.get("link") or s.get("url") or s.get("publisher_url"),
+                          "url": _article_link(s),
                           "published": s.get("published"), "tier": s.get("tier")}
                          for s in story["sources"]]
     script["description"] = _build_news_description(

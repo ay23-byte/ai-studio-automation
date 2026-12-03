@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from core import config as cfg
 from core import dedupe
@@ -59,6 +61,55 @@ def upload_marker(row: dict) -> str:
     return dedupe.upload_marker(fmt, key)
 
 
+def _description_with_sources(parts, sources, limit=4650):
+    """Reserve room for whole citation links and the upload verification markers."""
+    url_pattern = r"https?://[^\s<>]+"
+    citations = {}
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        url = str(source.get("url") or source.get("link") or "").strip()
+        try:
+            if not re.fullmatch(url_pattern, url) or not urlsplit(url).hostname:
+                continue
+        except ValueError:
+            continue
+        label = " ".join(str(source.get("title") or source.get("publisher") or "Source").split())
+        citations.setdefault(url, f"- {label[:90]}\n{url}")
+
+    description = "\n\n".join(part for part in parts if part)
+    if len(description) <= limit and citations.keys() <= set(re.findall(url_pattern, description)):
+        return description
+
+    # Remove existing copies of structured citations from the prose. Add them
+    # back together so a long intro or credits list cannot cut through a URL.
+    lines = []
+    for line in description.splitlines():
+        if line.strip() in {"Sources:", "Sources & Further Reading"} and citations:
+            continue
+        if any(url in citations for url in re.findall(url_pattern, line)):
+            if lines and lines[-1].startswith("- ") and line.strip() in citations:
+                lines.pop()
+            continue
+        lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    footer = "Sources & Further Reading"
+    if citations:
+        for citation in citations.values():
+            if len(footer) + len(citation) + 1 > limit:
+                continue
+            footer += "\n" + citation
+    else:
+        footer = ""
+    remaining = limit - len(footer) - (2 if footer else 0)
+    prose = "\n".join(lines)
+    if len(prose) > remaining:
+        # Drop the token crossing the boundary, including any partial URL.
+        prose = re.sub(r"\S+$", "", prose[:remaining]) if not prose[remaining].isspace() else prose[:remaining]
+    return "\n\n".join(part for part in (prose.strip(), footer) if part)
+
+
 def build_metadata(row: dict, script: dict, build_dir: Path) -> dict:
     """Title, description and tags for the upload (deterministic; no model call)."""
     from core.db import normalize_format
@@ -92,10 +143,6 @@ def build_metadata(row: dict, script: dict, build_dir: Path) -> dict:
     category = str(row.get("category") or script.get("category") or "").lower()
     if category in {"finance", "markets", "money"}:
         parts.append(FINANCE_DISCLAIMERS.get(seo.get("language"), FINANCE_DISCLAIMERS["english"]))
-    sources = [s for s in (script.get("sources") or []) if isinstance(s, dict) and s.get("url")]
-    if sources and "http" not in parts[0]:
-        parts.append("Sources:\n" + "\n".join(
-            f"- {str(s.get('title') or s.get('publisher') or 'Source')[:90]}: {s['url']}" for s in sources[:12]))
     credits = build_dir / "credits.txt"
     if fmt != "longform" and credits.is_file():  # documentaries embed credits in release metadata
         try:
@@ -122,7 +169,7 @@ def build_metadata(row: dict, script: dict, build_dir: Path) -> dict:
         hashtags = ("#Shorts " + hashtags).strip()
     if hashtags:
         parts.append(hashtags)
-    return {"title": title, "description": "\n\n".join(p for p in parts if p)[:4800],
+    return {"title": title, "description": _description_with_sources(parts, script.get("sources") or []),
             "tags": seo["tags"], "pinned_comment": seo["pinned_comment"],
             "category_id": "25" if fmt == "news_short" else "27",
             "contains_synthetic": synthetic, "language": seo.get("language")}
