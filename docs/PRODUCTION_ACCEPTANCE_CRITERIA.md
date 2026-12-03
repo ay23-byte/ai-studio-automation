@@ -75,3 +75,10 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - A failed read-back leaves a local receipt and does not mark the job uploaded. Show an existing video's live channel and privacy separately from the last local receipt.
 - Compare two equally long date ranges on the authenticated and configured channel. Keep reported zeros distinct from missing rows and unavailable metrics.
 - Test with API response fixtures without creating live uploads. Credentialed upload and analytics evidence remain part of production certification.
+
+## M9 local backup slice
+
+- Create a snapshot with the studio database open. Package completed project assets and existing saved Timeline previews along with SHA-256 checksums.
+- Verify the SQLite snapshot, foreign key relationships, media catalog and file contents. Reject changed assets, unsupported entries, damaged archives and output paths that already exist.
+- Restore to an isolated directory and reopen the project, Timeline edit decisions and asset without touching the live records. Probe a restored MP4 in the media test.
+- Keep secrets files, release artifacts, unrelated media and caches outside the archive. Deployment hardening and recovering full production builds require separate evidence.

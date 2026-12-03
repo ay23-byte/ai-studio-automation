@@ -525,3 +525,15 @@ Save a timeline and select **Queue preview**. In a separate terminal from the re
 ### Channel Studio
 
 Open **Channel Studio** to check a project job against its existing review package, preview the YouTube metadata, and confirm a private upload. The studio verifies the configured target channel and reads back the resulting video before it reports success. It also compares two equal analytics periods for that channel. Reports require configured YouTube read and analytics scopes.
+
+### Local backup and recovery drill
+
+Use a private destination directory and keep the resulting archive with your other project backups.
+
+```bash
+python -m scripts.studio_backup create /path/to/new-workspace.zip
+python -m scripts.studio_backup verify /path/to/new-workspace.zip
+python -m scripts.studio_backup restore /path/to/new-workspace.zip /path/to/new-drill-directory
+```
+
+The archive includes the SQLite database, completed Asset Studio files and available Timeline draft exports. Restore requires a new directory and verifies checksums and SQLite relationships before writing recovered files. The archive can contain private project data. Provider credentials, raw build and publishing artifacts, generated output folders and render caches are outside this backup's scope. Keep those separately if you need to recover a full production build.

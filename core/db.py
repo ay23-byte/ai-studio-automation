@@ -13,7 +13,7 @@ Safety properties (see docs/ARCHITECTURE.md, "Database safety"):
 import json
 import os
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -95,6 +95,21 @@ def transaction():
         conn.close()
 
 
+def snapshot_database(target: Path) -> None:
+    """Copy the live database with SQLite's online backup API."""
+    source = _db_path()
+    if not source.is_file() or not source.stat().st_size:
+        raise FileNotFoundError("No studio database is available to back up.")
+    target.touch(mode=0o600, exist_ok=False)
+    try:
+        with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)) as src:
+            with closing(sqlite3.connect(str(target))) as dst:
+                src.backup(dst)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+
+
 def backup_database(reason="manual") -> Path | None:
     """Write a consistent timestamped copy of the database; never overwrites."""
     source = _db_path()
@@ -105,15 +120,7 @@ def backup_database(reason="manual") -> Path | None:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     safe_reason = "".join(ch if ch.isalnum() else "-" for ch in str(reason))[:40]
     target = backup_dir / f"{source.stem}-{stamp}-{safe_reason}{source.suffix}"
-    src = sqlite3.connect(str(source), timeout=30)
-    try:
-        dst = sqlite3.connect(str(target))
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-    finally:
-        src.close()
+    snapshot_database(target)
     # Keep the newest backups only; pruning touches backups, never the live file.
     keep = max(3, int(os.getenv("AI_STUDIO_DB_BACKUPS_KEEP", "20") or 20))
     backups = sorted(backup_dir.glob(f"{source.stem}-*{source.suffix}"))
