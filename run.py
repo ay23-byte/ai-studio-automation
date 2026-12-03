@@ -3,7 +3,7 @@
 AI Studio - Command Line Runner
 Usage:
   python run.py shorts  "Inflation kya hai"  --category finance
-  python run.py long    "Mutual Fund explained" --category finance --minutes 7
+  python run.py long    "Mutual Fund explained" --category finance --minutes 12
   python run.py review  --id 1        (build the human-review package and dashboard)
   python run.py upload  --id 1 --decisions review_decisions.json
                                       (PRIVATE upload of the reviewed file only)
@@ -126,6 +126,7 @@ def cmd_shorts(args):
             args.topic, args.category, language=args.language))
         _check_duplicate("shorts", script.get("title", ""), topic, force)
     print(f"Script: {script.get('title')}")
+    script = {**script, "voice_gender": args.voice_gender}
     vid_id = save_video(script.get("title",""), "shorts", args.language, args.category, script,
                         pipeline="shorts", topic_key=dedupe.topic_key(topic or script.get("title", "")))
     print(f"Building video (job #{vid_id})...")
@@ -154,6 +155,8 @@ def cmd_long(args):
         script = _script_or_alert("Long-form", lambda: generate_longform_script(
             args.topic, args.category, args.minutes - 2, args.minutes, args.language))
     print(f"Script: {script.get('title')} ({len(script.get('sections',[]))} sections)")
+    script = {**script, "voice_gender": args.voice_gender,
+              "subtitle_language": getattr(args, "subtitle_language", None)}
     vid_id = save_video(script.get("title",""), "longform", args.language, args.category, script,
                         pipeline="longform", topic_key=dedupe.topic_key(topic or script.get("title", "")))
     print(f"Building long-form video (job #{vid_id})...")
@@ -176,18 +179,22 @@ def cmd_resume(args):
     from core.db import normalize_format
     row = get_video(args.id)
     if not row:
-        print(f"Job #{args.id} not found"); return
+        raise SystemExit(f"Job #{args.id} not found")
     script = json.loads(row.get("script_json") or "{}")
     fmt = normalize_format(row.get("format"))
     language = row.get("language") or "english"
+    gender = args.voice_gender or script.get("voice_gender") or "male"
     update_video(args.id, attempts=int(row.get("attempts") or 0) + 1)
     print(f"Resuming job #{args.id} ({fmt}): {row.get('title')}")
-    if fmt == "shorts":
-        out = build_shorts(script, args.id, language=language, voice_gender=args.voice_gender)
+    if fmt in {"shorts", "news_short"}:
+        out = build_shorts(script, args.id, language=language, voice_gender=gender)
     elif fmt == "longform":
-        out = build_longform(script, args.id, language=language, voice_gender=args.voice_gender)
+        out = build_longform(script, args.id, language=language, voice_gender=gender,
+                             subtitle_language=script.get("subtitle_language"))
     else:
         raise SystemExit(f"Job #{args.id} has format '{fmt}', which this command cannot resume.")
+    from core.recovery import finalise
+    finalise(get_video(args.id))
     print(f"Done: {out}")
     send(f"✅ Resumed job #{args.id} finished: {row.get('title')}\n{out}")
 
@@ -333,7 +340,7 @@ def main():
 
     pr = sub.add_parser("resume", help="Continue a failed or interrupted job from its checkpoints")
     pr.add_argument("--id", type=int, required=True)
-    pr.add_argument("--voice-gender", choices=["male", "female"], default="male")
+    pr.add_argument("--voice-gender", choices=["male", "female"], help="Override the saved narration voice gender")
 
     pt = sub.add_parser("status", help="Show stage-by-stage progress of a job")
     pt.add_argument("--id", type=int, required=True)

@@ -6,7 +6,7 @@ Automated Hindi/Hinglish YouTube video creator for **Shorts (9:16)** and **long-
 
 ## GitHub Actions: generate a video (not just collect news)
 
-For a daily news Short, run **[Daily news Short — VIDEO BUILD FOR REVIEW](.github/workflows/daily-news-auto-short.yml)**. It runs the production build and uploads a review artifact containing the generated output. It does **not** upload to YouTube.
+For a daily news Short, run [Daily news Short](.github/workflows/daily-news-auto-short.yml). Manual runs default to review only. Select **upload** to allow private release on main after QA. Scheduled runs also allow private release. The run summary records whether the build produced an MP4 or skipped the story.
 
 Do **not** use [Research queue — NO VIDEO](.github/workflows/daily-news-shorts.yml) when you need an MP4. That workflow only collects candidate headlines into a JSON/ZIP artifact; it never generates narration or renders video.
 
@@ -77,6 +77,8 @@ brew install ffmpeg
 
 ## Quick start
 
+Fresh checkouts start with an empty job database. If upgrading from a checkout with tracked job history, close the dashboard and any builds, back up the `db` directory outside the checkout before updating, and restore it afterwards to retain that history.
+
 ### 1. Clone and install
 
 ```bash
@@ -136,7 +138,7 @@ python run.py shorts "Inflation kya hai" --category finance --voice-gender femal
 
 Create a long-form video:
 ```bash
-python run.py long "Mutual Fund explained" --category finance --minutes 7 --voice-gender male
+python run.py long "Mutual Fund explained" --category finance --minutes 12 --voice-gender male
 ```
 
 List generated video jobs:
@@ -144,7 +146,7 @@ List generated video jobs:
 python run.py list
 ```
 
-Upload a completed job. Every upload is private, and it is refused until a person has
+Upload a completed local job. This command requires that a person has
 reviewed that exact file:
 ```bash
 python run.py review --id 1          # writes build/job_1/shared_review_package/review_dashboard.html
@@ -289,7 +291,7 @@ To enable cloud builds, open **GitHub → repository → Settings → Secrets an
 - `TELEGRAM_BOT_TOKEN` (optional)
 - `TELEGRAM_CHAT_ID` (optional)
 
-The Shorts workflow runs daily at 09:00 IST. Build workflows never upload: each run produces a review package as an Actions artifact. After you have reviewed it in the dashboard, the separate release workflow uploads that exact file as **private** and unscheduled. Publishing is done by you in YouTube Studio. See [docs/GITHUB_ACTIONS_START_HERE.md](docs/GITHUB_ACTIONS_START_HERE.md) and [docs/SHARED_REVIEW_PACKAGE.md](docs/SHARED_REVIEW_PACKAGE.md).
+The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the private narrator by default. Set the repository variable `GENERAL_SHORTS_VOICE=studio` to use the built-in voice on schedule. Scheduled releases and opted-in manual Shorts releases require automated QA and target private visibility.
 
 ## Project structure
 

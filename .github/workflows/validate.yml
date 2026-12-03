@@ -44,8 +44,8 @@ jobs:
       # never ran in CI; pytest runs both styles.
       - name: Run the complete test suite (pytest collects function-style tests too)
         run: python -m pytest tests -q
-      - name: Verify the tracked database was not modified by tests
-        run: git diff --exit-code -- db/studio.sqlite
+      - name: Verify the runtime database stays untracked
+        run: test -z "$(git ls-files -- db/studio.sqlite)"
 
   # The scheduled news-collection workflow installs only requests + Pillow.
   # Run 43305710825 failed there because a module imported an optional voice

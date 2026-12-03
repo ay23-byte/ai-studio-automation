@@ -51,7 +51,7 @@ class NewsNarrationEditorialTests(unittest.TestCase):
              "url": "https://example.com/first"},
         ]
         description = news_auto._build_news_description("News headline", sources)
-        self.assertIn("Sources & Further Reading", description)
+        self.assertIn("Sources & Further Reading", description.splitlines())
         self.assertIn("Example News — First report", description)
         self.assertIn("https://example.com/first", description)
         self.assertIn("World Journal — Independent report", description)

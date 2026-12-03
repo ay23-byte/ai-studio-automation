@@ -21,6 +21,11 @@ on:
         type: choice
         options: [english, hinglish, hindi]
         default: hinglish
+      narration_voice:
+        description: "Narrator for this Short"
+        type: choice
+        options: [studio, private_reference]
+        default: studio
       upload:
         description: "Upload the generated Short to YouTube as PRIVATE after strict machine QA passes (leave false for voice tests)"
         type: boolean
@@ -54,15 +59,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      USE_PRIVATE_VOICE: ${{ (github.event_name == 'workflow_dispatch' && inputs.narration_voice == 'private_reference') || (github.event_name == 'schedule' && vars.GENERAL_SHORTS_VOICE != 'studio') }}
     steps:
       - uses: actions/checkout@v7
 
       # The voice recording lives in a separate PRIVATE repository. Never copy it
       # into this public automation repository or publish it as a workflow artifact.
       - name: Fetch private General Shorts voice reference
+        if: env.USE_PRIVATE_VOICE == 'true'
         uses: actions/checkout@v7
         with:
-          repository: ay23-byte/private-voice-reference
+          repository: ${{ vars.CHATTERBOX_REFERENCE_REPO || 'ay23-byte/private-voice-reference' }}
           token: ${{ secrets.CHATTERBOX_REFERENCE_TOKEN }}
           path: private-voice-reference
           persist-credentials: false
@@ -163,8 +171,8 @@ jobs:
           TTS_REQUIRE_ENGINE: "chatterbox"
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
-          CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ github.workspace }}/private-voice-reference/reference.wav
-          CHATTERBOX_REFERENCE_REQUIRED: "true"
+          CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ env.USE_PRIVATE_VOICE == 'true' && format('{0}/private-voice-reference/reference.wav', github.workspace) || '' }}
+          CHATTERBOX_REFERENCE_REQUIRED: ${{ env.USE_PRIVATE_VOICE }}
           CHATTERBOX_CFG_WEIGHT: "0.3"
           # Reference-conditioned delivery is calibrated at neutral playback speed first;
           # adjust only after listening to the A/B diagnostic, not by pitch-shifting audio.

@@ -23,7 +23,7 @@ class DailyNewsVoiceConfigurationTests(unittest.TestCase):
 
     def test_each_production_pipeline_has_its_own_delivery_profile(self):
         expected = {
-            ".github/workflows/make_shorts.yml": ('TTS_DELIVERY_PROFILE: "general_shorts"', 'CHATTERBOX_PLAYBACK_SPEED: "1.06"'),
+            ".github/workflows/make_shorts.yml": ('TTS_DELIVERY_PROFILE: "general_shorts"', 'CHATTERBOX_PLAYBACK_SPEED: "1.00"'),
             ".github/workflows/daily-news-auto-short.yml": ('TTS_DELIVERY_PROFILE: "daily_news"', 'CHATTERBOX_PLAYBACK_SPEED: "1.00"'),
             ".github/workflows/make_longform.yml": ('TTS_DELIVERY_PROFILE: "longform_documentary"', 'CHATTERBOX_PLAYBACK_SPEED: "0.90"'),
         }

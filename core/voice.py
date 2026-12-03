@@ -1,4 +1,5 @@
 import asyncio
+from functools import lru_cache
 import hashlib
 import inspect
 import json
@@ -382,7 +383,6 @@ def _chatterbox_language_id(text, language):
 _LAST_CHATTERBOX_LANGUAGES = []
 
 
-_CHATTERBOX_REFERENCE_FINGERPRINT = None
 
 
 def _chatterbox_reference_audio():
@@ -404,19 +404,19 @@ def _chatterbox_reference_audio():
     return reference
 
 
-def _chatterbox_reference_fingerprint():
-    """Hash the reference once so cached phrases cannot cross speaker identities."""
-    global _CHATTERBOX_REFERENCE_FINGERPRINT
+@lru_cache(maxsize=8)
+def _reference_digest(path, identity):
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def chatterbox_reference_fingerprint():
     reference = _chatterbox_reference_audio()
     if reference is None:
         return "default-speaker"
-    if _CHATTERBOX_REFERENCE_FINGERPRINT is None:
-        digest = hashlib.sha256()
-        with reference.open("rb") as handle:
-            for block in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(block)
-        _CHATTERBOX_REFERENCE_FINGERPRINT = digest.hexdigest()
-    return _CHATTERBOX_REFERENCE_FINGERPRINT
+    path = reference.resolve()
+    stat = path.stat()
+    return _reference_digest(path, (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
 
 
 def _synth_chatterbox(text, language, path):
@@ -441,7 +441,7 @@ def _chatterbox_phrase_signature(sentence, language):
     payload = {
         "schema": 3,
         "model": os.getenv("CHATTERBOX_CACHE_MODEL_TAG", "multilingual-v3"),
-        "reference_voice": _chatterbox_reference_fingerprint(),
+        "reference_voice": chatterbox_reference_fingerprint(),
         "cfg_weight": os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"),
         "language": _chatterbox_language_id(sentence, language),
         "text": str(sentence),

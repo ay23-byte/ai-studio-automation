@@ -9,7 +9,7 @@ decisions that close a specific failure are marked **Root cause**.
 | Pipeline | Entry point | Schedule | Output | Upload |
 | --- | --- | --- | --- | --- |
 | Shorts | `run.py shorts`, `run_daily.py --format shorts` | `make_shorts.yml`, 09:00 IST | `output/shorts_<id>.mp4` (1080x1920, 30 fps) | Private, automatic |
-| Long-form documentary | `run.py long`, `run_daily.py --format long` | `make_longform.yml`, manual | `output/longform_<id>.mp4` (1920x1080, 30 fps) | Private, after release certification |
+| Long-form documentary | `run.py long`, `run_daily.py --format long` | `make_longform.yml`, Sunday 18:30 IST or manual | `output/longform_<id>.mp4` (1920x1080, 30 fps) | Private, after release certification |
 | Daily news Short | `scripts/run_daily_news_short.py` | `daily-news-auto-short.yml`, 08:15 and 19:15 IST | `output/shorts_<id>.mp4` | Private, automatic |
 
 All three share the same stages:

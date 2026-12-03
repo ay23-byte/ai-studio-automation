@@ -1360,14 +1360,11 @@ def _longform_language_repair_prompt(prompt: str, language: str, error: Exceptio
         )
     return (
         prompt + "\n\nLANGUAGE REPAIR REQUIRED: The previous documentary failed narration-language "
-        "validation: " + str(error) + ". " + instruction +
-        " Return the complete valid JSON documentary, not an outline. Before returning, count Hindi and English "
-        "word-groups in EACH chapter and revise any chapter that is not balanced; do not merely claim compliance."
+        "validation: " + str(error) + ". " + instruction
     )
 
 
-def _try_longform_language_fallback(prompt: str, language: str, category: str,
-                                    research_sources: list, error: Exception):
+def _try_longform_language_fallback(prompt: str, language: str, error: Exception, draft: dict):
     """Use configured text providers (Groq first by default) to repair bad-language scripts.
 
     Gemini can return HTTP 200 and valid JSON while ignoring the requested language.
@@ -1377,7 +1374,15 @@ def _try_longform_language_fallback(prompt: str, language: str, category: str,
     """
     from core import llm
 
-    repair_prompt = _longform_language_repair_prompt(prompt, language, error)
+    instructions = _longform_language_repair_prompt("", language, error)
+    repair_prompt = prompt + instructions + " Return the complete valid JSON documentary."
+    sections = draft.get("sections", [])
+    chapters = [{"index": i, "narration": section["narration"]} for i, section in enumerate(sections)]
+    # Request only the fields a language editor can change. Rebuilding the whole
+    # film here used to discard chapters, source IDs and the supporting claims.
+    language_request = instructions + (' Return JSON {"sections":[{"index":0,"narration":"..."}]}. '
+                         'Return every chapter in its original order. Chapters to edit:\n'
+                         + json.dumps(chapters, ensure_ascii=False))
     failures = []
     for config in llm.configured_providers():
         provider = config.get("name", "fallback")
@@ -1387,12 +1392,19 @@ def _try_longform_language_fallback(prompt: str, language: str, category: str,
                 f"({config.get('model', 'configured model')}) to repair the documentary."
             )
             candidate = _parse(llm.complete(
-                config, repair_prompt, json_mode=True, temperature=0.35,
+                config, language_request, json_mode=True, temperature=0.35,
                 max_tokens=int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768")),
             ))
-            candidate["format"] = "longform"
-            candidate["category"] = category
-            candidate["research_sources"] = research_sources
+            rewrites = candidate.get("sections")
+            if not isinstance(rewrites, list) or len(rewrites) != len(sections):
+                raise ValueError("Language repair must return every chapter.")
+            edited = []
+            for index, (section, rewrite) in enumerate(zip(sections, rewrites)):
+                if (not isinstance(rewrite, dict) or rewrite.get("index") != index
+                        or not isinstance(rewrite.get("narration"), str) or not rewrite["narration"].strip()):
+                    raise ValueError(f"Invalid language repair for chapter {index}.")
+                edited.append({**section, "narration": rewrite["narration"]})
+            candidate = {**draft, "sections": edited}
             validate_longform_language(candidate, language)
             gemini_policy.record_usage(
                 "script", provider=provider, model=config.get("model"), outcome="ok",
@@ -1463,7 +1475,19 @@ def generate_longform_script(topic: str, category: str = "finance",
                 raise
             raise
 
-        script = _parse(generated)
+        try:
+            script = _parse(generated)
+            sections = script.get("sections")
+            if (not isinstance(sections, list) or len(sections) < 6 or
+                    any(not isinstance(section, dict) or not isinstance(section.get("narration"), str)
+                        or not section["narration"].strip() for section in sections)):
+                raise ValueError("Expected six or more complete narrated chapters.")
+        except ValueError:
+            if attempt == 2:
+                raise
+            prompt += ("\nReturn one complete JSON object. Include separate narrated chapters for cold_open, "
+                       "context, case_study, mechanism, consequences and outro. Keep the research and claims.")
+            continue
         script["format"] = "longform"
         if auto_category:
             import re
@@ -1481,7 +1505,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             # narration when Hinglish was requested). API failover does not catch this
             # because Gemini itself succeeded, so explicitly invoke configured providers.
             repaired, repair_prompt = _try_longform_language_fallback(
-                prompt, requested_language, category, research_sources, exc
+                prompt, requested_language, exc, script
             )
             prompt = repair_prompt
             if repaired is not None:
@@ -1511,7 +1535,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             if attempt == 2:
                 raise
             prompt += (
-                "\\n\\nRESEARCH QUALITY REPAIR REQUIRED: The previous complete script failed "
+                "\n\nRESEARCH QUALITY REPAIR REQUIRED: The previous complete script failed "
                 "the automated research-dossier completeness check: " + str(exc) + ". "
                 "Rewrite the complete documentary JSON with at least 8 complete source records "
                 "from at least 5 distinct publisher domains and at least 15 specific, checkable "

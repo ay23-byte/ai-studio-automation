@@ -11,7 +11,6 @@ from core import voice
 
 class ChatterboxReferenceVoiceTests(unittest.TestCase):
     def tearDown(self):
-        voice._CHATTERBOX_REFERENCE_FINGERPRINT = None
         voice._CHATTERBOX_MODEL = None
 
     def test_reference_audio_is_passed_to_chatterbox(self):
@@ -45,13 +44,31 @@ class ChatterboxReferenceVoiceTests(unittest.TestCase):
             with patch.dict(os.environ, env, clear=False), patch.dict(
                 sys.modules, {"torchaudio": fake_torchaudio}
             ), patch.object(voice, "_get_chatterbox", return_value=Model()):
-                voice._CHATTERBOX_REFERENCE_FINGERPRINT = None
                 language = voice._synth_chatterbox("Hello duniya", "hinglish", Path(directory) / "out.wav")
 
             self.assertEqual(language, "en")
             self.assertEqual(generated["audio_prompt_path"], str(reference))
             self.assertEqual(generated["cfg_weight"], 0.3)
             self.assertEqual(generated["language_id"], "en")
+
+    def test_completed_narration_is_rebuilt_when_the_reference_changes(self):
+        from core import pipeline
+        from core.jobs import Checkpoint
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / "reference.wav"
+            audio = root / "voice.wav"
+            audio.write_bytes(b"audio")
+            checkpoint = Checkpoint(1, root, mirror_to_db=False)
+            with patch.dict(os.environ, {"CHATTERBOX_REFERENCE_AUDIO_PATH": str(reference),
+                                         "TTS_ENGINE": "chatterbox"}), patch.object(
+                    pipeline, "synthesise", return_value=(audio, [(0, 1, "Hello")])) as synthesise:
+                for data in (b"A" * 2048, None, b"B" * 4096):
+                    if data:
+                        reference.write_bytes(data)
+                    pipeline._voice_stage(checkpoint, "Hello", root, "english", "male")
+            self.assertEqual(synthesise.call_count, 2)
 
     def test_required_missing_reference_fails_closed(self):
         with patch.dict(os.environ, {
@@ -69,10 +86,8 @@ class ChatterboxReferenceVoiceTests(unittest.TestCase):
                 "CHATTERBOX_REFERENCE_AUDIO_PATH": str(reference),
                 "CHATTERBOX_REFERENCE_REQUIRED": "true",
             }, clear=False):
-                voice._CHATTERBOX_REFERENCE_FINGERPRINT = None
                 first = voice._chatterbox_phrase_signature("Hello duniya", "hinglish")
                 reference.write_bytes(b"B" * 2048)
-                voice._CHATTERBOX_REFERENCE_FINGERPRINT = None
                 second = voice._chatterbox_phrase_signature("Hello duniya", "hinglish")
             self.assertNotEqual(first, second)
 

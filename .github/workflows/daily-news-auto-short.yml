@@ -11,6 +11,10 @@ on:
         type: choice
         options: [english, hinglish, hindi]
         default: hinglish
+      upload:
+        description: "Release this video privately after QA"
+        type: boolean
+        default: false
   schedule:
     - cron: '45 2 * * *'    # 08:15 IST
     - cron: '45 13 * * *'   # 19:15 IST
@@ -35,6 +39,8 @@ jobs:
   news-short:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      outcome: ${{ steps.result.outputs.outcome }}
     steps:
       - uses: actions/checkout@v7
 
@@ -152,6 +158,19 @@ jobs:
           UPLOAD_REQUESTED: "false"
         run: python scripts/write_job_summary.py --pipeline news_short --artifact "news-short-auto-${GITHUB_RUN_ID}"
 
+      - name: Read the production outcome
+        id: result
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          outcome = json.loads(Path("output/run_report.json").read_text())["outcome"]
+          if outcome not in {"built", "skipped"}:
+              raise SystemExit(f"Unexpected news build outcome: {outcome}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"outcome={outcome}", file=output)
+          PYTHON
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -179,7 +198,7 @@ jobs:
   release:
     name: Strict QA and automatic PRIVATE YouTube release
     needs: news-short
-    if: ${{ needs.news-short.result == 'success' && github.ref == 'refs/heads/main' }}
+    if: ${{ needs.news-short.result == 'success' && needs.news-short.outputs.outcome == 'built' && (github.event_name == 'schedule' || inputs.upload) && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -220,9 +239,8 @@ jobs:
         run: |
           set -euo pipefail
           test -s db/studio.sqlite
-          if ! compgen -G "build/job_*/verification.json" >/dev/null; then
-            echo "No eligible news story was built in this run; no upload is needed."
-          fi
+          compgen -G "build/job_*/verification.json" >/dev/null
+          compgen -G "output/shorts_*.mp4" >/dev/null
 
       - name: Run fail-closed QA and upload PRIVATE to Engineering Physics
         env:
