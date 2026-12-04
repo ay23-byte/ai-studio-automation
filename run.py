@@ -175,26 +175,38 @@ def cmd_long(args):
 
 
 def cmd_resume(args):
-    """Continue a failed or interrupted job; completed stages are reused."""
+    """Continue an unfinished job without overwriting an existing render or upload."""
+    from filelock import Timeout
+    from core import config as cfg
     from core.db import normalize_format
-    row = get_video(args.id)
-    if not row:
-        raise SystemExit(f"Job #{args.id} not found")
-    script = json.loads(row.get("script_json") or "{}")
-    fmt = normalize_format(row.get("format"))
-    language = row.get("language") or "english"
-    gender = args.voice_gender or script.get("voice_gender") or "male"
-    update_video(args.id, attempts=int(row.get("attempts") or 0) + 1)
-    print(f"Resuming job #{args.id} ({fmt}): {row.get('title')}")
-    if fmt in {"shorts", "news_short"}:
-        out = build_shorts(script, args.id, language=language, voice_gender=gender)
-    elif fmt == "longform":
-        out = build_longform(script, args.id, language=language, voice_gender=gender,
-                             subtitle_language=script.get("subtitle_language"))
-    else:
-        raise SystemExit(f"Job #{args.id} has format '{fmt}', which this command cannot resume.")
-    from core.recovery import finalise
-    finalise(get_video(args.id))
+    from core.recovery import finalise, rebuild_guard
+    from core.upload_guard import ReviewPackageBusy, job_lock, review_package_lock
+
+    package = cfg.BUILD_DIR / f"job_{args.id}" / "shared_review_package"
+    try:
+        with job_lock(cfg.BUILD_DIR, args.id), review_package_lock(package):
+            row = get_video(args.id)
+            if not row:
+                raise SystemExit(f"Job #{args.id} not found")
+            allowed, reason = rebuild_guard(row)
+            if not allowed:
+                raise SystemExit(f"Job #{args.id} cannot be resumed: {reason}.")
+            script = json.loads(row.get("script_json") or "{}")
+            fmt = normalize_format(row.get("format"))
+            if fmt not in {"shorts", "news_short", "longform"}:
+                raise SystemExit(f"Job #{args.id} has format '{fmt}', which this command cannot resume.")
+            language = row.get("language") or "english"
+            gender = args.voice_gender or script.get("voice_gender") or "male"
+            update_video(args.id, attempts=int(row.get("attempts") or 0) + 1)
+            print(f"Resuming job #{args.id} ({fmt}): {row.get('title')}")
+            if fmt in {"shorts", "news_short"}:
+                out = build_shorts(script, args.id, language=language, voice_gender=gender)
+            else:
+                out = build_longform(script, args.id, language=language, voice_gender=gender,
+                                     subtitle_language=script.get("subtitle_language"))
+            finalise(get_video(args.id))
+    except (Timeout, ReviewPackageBusy) as exc:
+        raise SystemExit(f"Job #{args.id} is busy with another local release or resume.") from exc
     print(f"Done: {out}")
     send(f"✅ Resumed job #{args.id} finished: {row.get('title')}\n{out}")
 

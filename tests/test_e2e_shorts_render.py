@@ -6,8 +6,10 @@ batched join, technical QA, sidecar/manifest writing, checkpoint resume and the
 release gate exactly as a production run does.
 """
 import json
+import math
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -37,7 +39,14 @@ def _fake_synthesise(text, build_dir, language="english", gender="male"):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
                     "sine=frequency=220:sample_rate=44100:duration=6", "-af", "volume=0.5,tremolo=f=5:d=0.6",
                     "-ac", "1", str(path)], check=True)
-    sentences = [part.strip() + "." for part in text.split(".") if part.strip()]
+    from core.voice import _file_sha256, _speech_chunks
+    sentences = _speech_chunks(text, language=language)
+    (Path(build_dir) / "narration_synthesis_report.json").write_text(json.dumps({
+        "requested_engine": "tone", "actual_engine": "tone", "voice": "test tone (not speech)",
+        "language": language, "audio_sha256": _file_sha256(path),
+        "signal_screen": {"version": 1}, "assembled_duration_seconds": 6.0,
+        "human_voice_review": "pending",
+    }))
     step = 6.0 / max(len(sentences), 1)
     return path, [(i * step, (i + 1) * step, sentence) for i, sentence in enumerate(sentences)]
 
@@ -103,6 +112,19 @@ class ShortsEndToEndTests(unittest.TestCase):
             self.assertAlmostEqual(streams["duration_seconds"], 6.0, delta=1.5)
             self.assertEqual(streams["fps"], 30.0)
 
+            def rms(start):
+                raw = subprocess.check_output([
+                    ffmpeg_utils.ffmpeg_bin(), "-v", "error", "-ss", f"{start:.2f}", "-t", "0.2",
+                    "-i", str(video), "-vn", "-ar", "16000", "-ac", "1", "-f", "s16le", "-",
+                ], timeout=90)
+                samples = [item[0] for item in struct.iter_unpack("<h", raw)]
+                self.assertTrue(samples)
+                return math.sqrt(sum(sample * sample for sample in samples) / len(samples))
+
+            # The diagnostic tone is not speech. Its equal-phase windows detect
+            # whether the final mix was incorrectly faded during the last beat.
+            self.assertGreater(rms(5.6), rms(5.0) * 0.80)
+
             job_dir = self.build / f"job_{job_id}"
             quality = json.loads((job_dir / "quality_report.json").read_text(encoding="utf-8"))
             self.assertIn(quality["status"], {"PASS", "REVIEW"}, quality.get("issues"))
@@ -119,9 +141,25 @@ class ShortsEndToEndTests(unittest.TestCase):
             spans = timing if isinstance(timing, list) else timing.get("scenes", [])
             self.assertEqual(len(spans), 3)
 
+            # The exact nested render inputs can be packaged, but a declared
+            # test tone must never become releasable narration.
+            from scripts.package_standard_short_review import create_review_package
+            from tests.review_package_fixture import fake_media
+            with fake_media("shortform"):
+                package = create_review_package(SCRIPT, job_dir, video=video, pipeline_job_id=job_id)
+            packaged = json.loads((package / "production_manifest.json").read_text(encoding="utf-8"))
+            summary = json.loads((package / "package_summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(packaged["scenes"]), 3)
+            self.assertEqual(summary["qa_statuses"]["audio"], "FAIL")
+            source_manifest = json.loads((job_dir / "asset_manifest.json").read_text(encoding="utf-8"))
+            from core.review_contract import sha256_file
+            for source, scene in zip(source_manifest["assets"], packaged["scenes"]):
+                self.assertEqual(source["sha256"], sha256_file(package / scene["assets"][0]["path"]))
+
             row = self.db.get_video(job_id)
             self.assertEqual(row["status"], "done")
-            # Every automated gate passes; the only thing a fresh build lacks is the human review.
+            # With no decisions the local gate reports human_review; the package
+            # itself also fails audio QA because this fixture is not speech.
             gate = release_gate.evaluate(row, job_dir)
             self.assertEqual([item.split(":")[0] for item in gate["blocking"]], ["human_review"], gate["blocking"])
             self.assertEqual({c["status"] for c in gate["checks"] if c["check"] != "human_review"}, {"PASS"})
@@ -146,10 +184,31 @@ class ShortsEndToEndTests(unittest.TestCase):
             self.assertEqual(self.db.get_video(job_id)["status"], "failed")
             self.assertFalse((self.output / f"shorts_{job_id}.mp4").exists())
             calls = self.synth.call_count
-            video = Path(pipeline.build_shorts(SCRIPT, job_id, language="english"))
+            from core import dedupe, editor_shorts, recovery
+            from core.upload_guard import ReviewPackageBusy, review_package_lock
+            package = self.build / f"job_{job_id}" / "shared_review_package"
+            topics = self.build / "recovery_topics.json"
+            topics.write_text(json.dumps([{"title": "Resume " + SCRIPT["title"]}]))
+            real_render = editor_shorts.render
+
+            def guarded_render(*args, **kwargs):
+                # A genuinely successful render must not re-enter the package lock.
+                with self.assertRaises(ReviewPackageBusy), review_package_lock(package):
+                    pass
+                return real_render(*args, **kwargs)
+
+            with patch.object(editor_shorts, "render", side_effect=guarded_render), \
+                    patch("core.topics.TOPICS_PATH", topics):
+                video = Path(recovery.resume(self.db.get_video(job_id)))
             self.assertTrue(video.is_file())
             self.assertEqual(self.synth.call_count, calls, "narration was synthesised again on resume")
             self.assertEqual(self.db.get_video(job_id)["status"], "done")
+            self.assertEqual(self.db.get_video(job_id)["attempts"], 1)
+            self.assertTrue(json.loads(topics.read_text())[0]["done"])
+            self.assertTrue(any(entry.get("job_id") == job_id and entry.get("status") == "built"
+                                for entry in dedupe.Ledger().entries))
+            with review_package_lock(package):  # released after successful finalisation
+                pass
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "FFmpeg is not installed")

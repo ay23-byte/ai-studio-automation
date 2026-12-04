@@ -44,7 +44,8 @@ class SceneAssetProvenanceQATests(unittest.TestCase):
                 "shot": 1,
                 "asset_type": "image",
                 "asset_path": str(asset),
-                "source_sha256": digest
+                "source_sha256": digest,
+                "sidecar_sha256": hashlib.sha256(sidecar.read_bytes()).hexdigest()
             }]},
             "licence_register": str(register)
         }), encoding="utf-8")
@@ -68,6 +69,22 @@ class SceneAssetProvenanceQATests(unittest.TestCase):
             result = audit_scene_asset_provenance(manifest)
             self.assertEqual(result["status"], "FAIL")
             self.assertTrue(any("SHA-256 differs" in error for error in result["errors"]))
+
+    def test_changed_or_legacy_unhashed_sidecar_blocks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            manifest, asset, _ = self._fixture(root)
+            sidecar = asset.with_suffix(".jpg.source.json")
+            sidecar.write_text(sidecar.read_text().replace("Example Archive", "Changed Archive"))
+            result = audit_scene_asset_provenance(manifest)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertTrue(any("sidecar SHA-256 differs" in error for error in result["errors"]))
+            data = json.loads(manifest.read_text())
+            del data["visual_renderer"]["segments"][0]["sidecar_sha256"]
+            manifest.write_text(json.dumps(data))
+            result = audit_scene_asset_provenance(manifest)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertTrue(any("no provenance sidecar SHA-256" in error for error in result["errors"]))
 
     def test_missing_provenance_sidecar_blocks(self):
         with tempfile.TemporaryDirectory() as temp:

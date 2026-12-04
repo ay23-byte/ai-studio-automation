@@ -91,8 +91,46 @@ def created_jobs(before: set[int]) -> list[dict]:
     return [dict(row) for row in db.list_videos(limit=1000) if int(row["id"]) not in before]
 
 
+def rebuild_guard(row: dict) -> tuple[bool, str]:
+    """Do not overwrite completed/linked media or unresolved upload evidence."""
+    from pathlib import Path
+    from core import config as cfg
+    from core.db import normalize_format
+    from core.upload_guard import RELEASE_EVIDENCE_NAMES
+
+    if not isinstance(row, dict):
+        return False, "job not found"
+    if str(row.get("youtube_id") or "").strip():
+        return False, "job is already linked to YouTube"
+    if str(row.get("status") or "").strip().lower() not in {"script_ready", "building", "failed"}:
+        return False, "job is not an unfinished build"
+    try:
+        job_id = int(row.get("id"))
+        if job_id < 1:
+            raise ValueError("invalid job ID")
+    except (TypeError, ValueError):
+        return False, "job has no valid ID"
+    build = Path(cfg.BUILD_DIR) / f"job_{job_id}"
+    for directory in (build, build / "shared_review_package"):
+        for name in RELEASE_EVIDENCE_NAMES:
+            evidence = directory / name
+            if evidence.exists() or evidence.is_symlink():
+                return False, f"job has release recovery evidence ({name}) that requires reconciliation"
+    fmt = normalize_format(row.get("format"))
+    prefix = "longform" if fmt == "longform" else "shorts"
+    candidates = [Path(cfg.OUTPUT_DIR) / f"{prefix}_{job_id}.mp4"]
+    if row.get("video_path"):
+        candidates.append(Path(row["video_path"]))
+    if any(path.exists() or path.is_symlink() for path in candidates):
+        return False, "a render already exists; preserve it and start a new job"
+    return True, "unfinished build"
+
+
 def can_resume(row: dict) -> tuple[bool, str]:
     from core.db import normalize_format
+    allowed, reason = rebuild_guard(row)
+    if not allowed:
+        return False, reason
     fmt = normalize_format(row.get("format"))
     if fmt not in RESUMABLE_FORMATS:
         return False, f"format '{fmt}' is not resumed automatically"
@@ -102,17 +140,27 @@ def can_resume(row: dict) -> tuple[bool, str]:
 
 
 def resume(row: dict) -> str:
-    """Rebuild ``row`` from its checkpoint and complete the normal bookkeeping."""
+    """Rebuild a still-eligible job while excluding local release operations."""
     import json
-    from core import db
+    from core import config as cfg, db
     from core.pipeline import build_shorts
+    from core.upload_guard import job_lock, review_package_lock
+
     job_id = int(row["id"])
-    script = json.loads(row.get("script_json") or "{}")
-    language = row.get("language") or "english"
-    db.update_video(job_id, attempts=int(row.get("attempts") or 0) + 1)
-    out = build_shorts(script, job_id, language=language, voice_gender=script.get("voice_gender") or "male")
-    finalise(db.get_video(job_id) or row)
-    return str(out)
+    package = cfg.BUILD_DIR / f"job_{job_id}" / "shared_review_package"
+    # Match the order used by publish_job: standalone shared-package release
+    # acquires only the second lock, so holding both prevents it racing a resume.
+    with job_lock(cfg.BUILD_DIR, job_id), review_package_lock(package):
+        current = db.get_video(job_id)
+        allowed, reason = can_resume(current)
+        if not allowed:
+            raise RuntimeError(f"Job #{job_id} cannot be resumed: {reason}.")
+        script = json.loads(current.get("script_json") or "{}")
+        language = current.get("language") or "english"
+        db.update_video(job_id, attempts=int(current.get("attempts") or 0) + 1)
+        out = build_shorts(script, job_id, language=language, voice_gender=script.get("voice_gender") or "male")
+        finalise(db.get_video(job_id) or current)
+        return str(out)
 
 
 def finalise(row: dict) -> None:

@@ -17,6 +17,10 @@ from pathlib import Path
 
 from core.review_contract import write_json
 
+# Preserve these local records even when an upload never returned an ID.
+RELEASE_EVIDENCE_NAMES = ("upload_intent.json", ".private-release.lock", "release_report.json",
+                          "release_report.md", "youtube-upload-result.json")
+
 
 class UploadReconciliationRequired(RuntimeError):
     """A previous upload may exist; inspect YouTube before trying again."""

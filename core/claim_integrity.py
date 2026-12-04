@@ -825,15 +825,17 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
     if not isinstance(script, dict):
         return script, []
     result, _ = normalize_script(script)
-    sections = [s for s in _as_list(result.get("sections")) if isinstance(s, dict)]
+    # Retain original positions: filtering malformed entries would make the
+    # repair audit name a different chapter than the one actually changed.
+    sections = _as_list(result.get("sections"))
     claims = [c for c in _as_list(result.get("claims")) if isinstance(c, dict)]
     if not sections or not claims:
         return result, []
     claim_ids = [_clean_id(claim.get("claim_id")) for claim in claims]
     if not all(claim_ids) or len(claim_ids) != len(set(claim_ids)):
         return result, []
-    referenced = {ref for section in sections for ref in _as_list(section.get("claim_refs"))
-                  if _clean_id(ref)}
+    referenced = {ref for section in sections if isinstance(section, dict)
+                  for ref in _as_list(section.get("claim_refs")) if _clean_id(ref)}
     changes: list[dict[str, Any]] = []
     for claim in claims:
         claim_id = _clean_id(claim.get("claim_id"))
@@ -846,16 +848,18 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
         method = "narration_anchor"
         if len(anchor) >= MIN_ANCHOR_LENGTH:
             for index, section in enumerate(sections):
-                if _contains(str(section.get("narration") or ""), anchor):
+                if isinstance(section, dict) and _contains(str(section.get("narration") or ""), anchor):
                     candidates.append((index, anchor, method))
         if not candidates and len(tokens) >= 4:
             for index, section in enumerate(sections):
-                if _contains(str(section.get("narration") or ""), text):
+                if isinstance(section, dict) and _contains(str(section.get("narration") or ""), text):
                     candidates.append((index, text, "verbatim_claim_text"))
         if len(candidates) != 1:
             continue
         index, evidence_text, method = candidates[0]
         section = sections[index]
+        if not isinstance(section.get("claim_refs"), list):
+            continue
         if not _anchor_supports_claim(claim, evidence_text, str(section.get("narration") or "")):
             continue
         refs = list(_as_list(section.get("claim_refs")))

@@ -110,6 +110,38 @@ class TrialReferenceTests(unittest.TestCase):
                                         ci.analyze_claim_integrity(script))
         self.assertEqual(script, original)
 
+    def test_a_malformed_earlier_section_does_not_shift_the_repair_audit_location(self):
+        script = _orphan(documentary_script())
+        script["sections"].insert(1, None)
+        original = copy.deepcopy(script)
+        repaired, changes = ci.repair_claim_references(script)
+        self.assertEqual(script, original)
+        self.assertEqual(changes[0]["claim_id"], "C6")
+        self.assertEqual(changes[0]["section_index"], 4)
+        self.assertEqual(changes[0]["section_id"], repaired["sections"][3]["section_id"])
+        self.assertIn("C6", repaired["sections"][3]["claim_refs"])
+        self.assertIn("section_not_object", codes(ci.analyze_claim_integrity(repaired)))
+
+    def test_missing_claim_ref_list_is_not_silently_created_by_mapping_repair(self):
+        script = _orphan(documentary_script())
+        del script["sections"][2]["claim_refs"]
+        repaired, changes = ci.repair_claim_references(script)
+        self.assertEqual(changes, [])
+        self.assertNotIn("claim_refs", repaired["sections"][2])
+        report = ci.analyze_claim_integrity(repaired)
+        self.assertIn("section_missing_claim_refs", codes(report))
+        self.assertIn("claim_orphaned", codes(report))
+
+    def test_an_anchor_in_a_malformed_and_a_valid_section_remains_ambiguous(self):
+        script = _orphan(documentary_script())
+        duplicate = copy.deepcopy(script["sections"][2])
+        del duplicate["claim_refs"]
+        script["sections"].append(duplicate)
+        repaired, changes = ci.repair_claim_references(script)
+        self.assertEqual(changes, [])
+        self.assertNotIn("C6", repaired["sections"][2]["claim_refs"])
+        self.assertIn("claim_orphaned", codes(ci.analyze_claim_integrity(repaired)))
+
 
 class EditorialNonRegressionTests(unittest.TestCase):
     def test_unspoken_annotation_does_not_override_original_orphan_error(self):

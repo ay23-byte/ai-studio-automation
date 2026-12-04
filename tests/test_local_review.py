@@ -59,13 +59,16 @@ class _Sandbox(unittest.TestCase):
         for index in range(len(scenes)):
             name = f"img{index}.jpg"
             (job_dir / name).write_bytes(b"jpeg-%d" % index)
-            (job_dir / f"{name}.source.json").write_text(json.dumps(NASA))
-            assets.append({"scene": index + 1, "file": name})
+            source = job_dir / f"{name}.source.json"
+            source.write_text(json.dumps(NASA))
+            assets.append({"scene": index + 1, "file": name, "sha256": contract.sha256_file(job_dir / name),
+                           "source_sha256": contract.sha256_file(source)})
         (job_dir / "asset_manifest.json").write_text(json.dumps({"assets": assets, "without_provenance": []}))
         (job_dir / "script.json").write_text(json.dumps(script))
         (job_dir / "subs.ass").write_text("[Script Info]\n[Events]\n")
         (job_dir / "quality_report.json").write_text(json.dumps(
             {"video_path": str(video), "status": "PASS", "score": 95, "issues": []}))
+        (job_dir / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         (job_dir / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural", "language": "english"}))
         if fmt == "news_short":

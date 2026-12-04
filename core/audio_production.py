@@ -6,6 +6,7 @@ underscore rather than a substitute for licensed commercial recordings.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from pathlib import Path
 
@@ -15,6 +16,17 @@ from core.ffmpeg_utils import ffmpeg_bin, render_timeout
 def narration_cleanup_filter() -> str:
     """Conservative voice cleanup; preserve consonants, breaths and word tails."""
     return "aresample=48000,highpass=f=75,lowpass=f=14500,afftdn=nf=-28:tn=1"
+
+
+def fade_after_narration(narration_seconds: float, output_seconds: float) -> str:
+    """Fade the final mix only after the complete narration, not during its last words."""
+    try:
+        narration, output = float(narration_seconds), float(output_seconds)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Narration and output durations must be finite, with a positive final tail.") from exc
+    if not math.isfinite(narration) or not math.isfinite(output) or narration < 0 or output <= narration:
+        raise ValueError("Narration and output durations must be finite, with a positive final tail.")
+    return f"afade=t=out:st={narration:.6f}:d={output - narration:.6f}"
 
 
 def music_profile(topic: str = "", pipeline: str = "shorts") -> dict:

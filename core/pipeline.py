@@ -1,8 +1,9 @@
 """Main pipeline: takes a script dict, builds a video, returns output path."""
-import random, re, subprocess, os, time
+import math, random, re, subprocess, os, tempfile, time
 from pathlib import Path
 from core import config as cfg
-from core.voice import CHATTERBOX_PRONUNCIATION_VERSION, chatterbox_reference_fingerprint, synthesise
+from core.voice import (CHATTERBOX_PRONUNCIATION_VERSION, NarrationIncompleteError,
+                        _file_sha256, _speech_chunks, chatterbox_reference_fingerprint, pick_voice, synthesise)
 from core.images import generate_image, fetch_clip, generate_ai_video
 from core.db import save_video, update_video
 from core.cinematic_shot_planner import plan_cinematic_shots, write_cinematic_shot_plan
@@ -60,9 +61,88 @@ def validate_documentary_visual_coverage(shot_timeline, narration_seconds,
 def _media_seconds(path) -> float:
     """Duration of a rendered asset; a zero-length asset is a failed stage."""
     seconds = ffmpeg_utils.probe_duration(path)
-    if seconds <= 0:
+    if not math.isfinite(seconds) or seconds <= 0:
         raise RuntimeError(f"Could not read a valid duration from {Path(path).name}.")
     return seconds
+
+
+def _checkpoint_visual_files(path, build_dir=None):
+    """Track media and its provenance; never follow a sidecar out of the build."""
+    path = Path(path)
+    resolved = path.resolve()
+    root = Path(build_dir).resolve() if build_dir is not None else None
+    if root is not None:
+        resolved.relative_to(root)
+    files = [str(resolved)]
+    sidecar = Path(str(path) + ".source.json")
+    if sidecar.is_symlink():
+        raise ValueError("A visual provenance sidecar must not be a symbolic link.")
+    if sidecar.is_file():
+        sidecar_resolved = sidecar.resolve()
+        if root is not None:
+            sidecar_resolved.relative_to(root)
+        files.append(str(sidecar_resolved))
+    return files
+
+
+def _new_visual_attempt_dir(build_dir, prefix):
+    """Preserve prior output/sidecars instead of reusing stale provenance on retry."""
+    root = Path(build_dir) / "visual_attempts"
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=root))
+
+
+def _verify_documentary_visuals(timeline, report):
+    """Ensure each final render input still matches the recorded dossier."""
+    from core.visual_integrity import verify_visual
+    shots = report.get("shots") if isinstance(report, dict) else None
+    if not isinstance(shots, list) or len(shots) != len(timeline) or not shots:
+        raise ValueError("The documentary visual dossier does not match the render timeline.")
+    for index, (entry, shot) in enumerate(zip(timeline, shots), 1):
+        media = (entry.get("_media") or {}).get("path") if isinstance(entry, dict) else None
+        if not isinstance(shot, dict) or not media:
+            raise ValueError(f"Documentary shot {index} has no verified render input.")
+        if Path(str(media)).resolve() != Path(str(shot.get("media_path") or "")).resolve():
+            raise ValueError(f"Documentary shot {index} changed its recorded media path.")
+        verify_visual(media, shot, label=f"Documentary shot {index}")
+
+
+def _render_verified_documentary(timeline, visual_report, build_dir, voice, captions, total,
+                                 output, music, render):
+    """Publish a render only after its dossier and source bytes stay consistent."""
+    import json
+    from core.review_contract import sha256_file, write_json
+    from core.visual_integrity import documentary_render_identity
+
+    build, output, captions = Path(build_dir), Path(output), Path(captions)
+    dossier = build / "visual_review_report.json"
+    licences, credits = build / "licenses.csv", build / "credits.txt"
+    identity_path = build / "documentary_render_identity.json"
+    # A crash cannot leave a success identity for a different render attempt.
+    write_json(identity_path, {"schema_version": 1, "status": "rendering"})
+    if json.loads(dossier.read_text(encoding="utf-8")) != visual_report:
+        raise ValueError("Documentary visual dossier changed before rendering.")
+    inputs = (dossier, captions, licences, credits)
+    before = [sha256_file(path) for path in inputs]
+    _verify_documentary_visuals(timeline, visual_report)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix=f".{output.stem}.candidate-", suffix=output.suffix or ".mp4",
+                                     dir=output.parent, delete=False) as handle:
+        candidate = Path(handle.name)
+    try:
+        render(timeline, voice, captions, total, candidate, music,
+               credits_path=credits, work_dir=build / "render_work")
+        if not candidate.is_file() or candidate.stat().st_size == 0:
+            raise RuntimeError("Documentary renderer did not produce a complete output.")
+        _verify_documentary_visuals(timeline, visual_report)
+        if [sha256_file(path) for path in inputs] != before:
+            raise ValueError("Documentary visual/rights dossier or captions changed during rendering.")
+        identity = documentary_render_identity(candidate, captions, dossier, licences, credits)
+        os.replace(candidate, output)
+        write_json(identity_path, identity)
+    finally:
+        candidate.unlink(missing_ok=True)
+    return identity_path
 
 
 def _caption_fonts(header: str, *samples) -> str:
@@ -77,63 +157,128 @@ def _caption_fonts(header: str, *samples) -> str:
 
 
 def robotic_narration_problem(build_dir):
-    """Why this narration can never be published, or ``None``.
+    """Refuse a declared robotic narrator before an expensive documentary render.
 
-    When the voice provider does not answer, the narration falls back to the offline robotic
-    voice so that short formats still get a file. Audio QA always refuses a documentary with
-    that voice, so building the rest of it (two hours in production build 43702915253) only
-    delays the same refusal. ``LONGFORM_ALLOW_ROBOTIC_NARRATION=1`` keeps the old behaviour.
+    This also catches an explicitly requested offline voice, not only a fallback.
+    ``LONGFORM_ALLOW_ROBOTIC_NARRATION=1`` permits a diagnostic render, but does
+    not change the review-package release gate.
     """
     if os.getenv("LONGFORM_ALLOW_ROBOTIC_NARRATION", "").strip().lower() in ("1", "true", "yes"):
         return None
-    from core.review_packaging import ROBOTIC_ENGINES, narration_metadata
+    from core.review_packaging import PRODUCTION_NARRATOR_ENGINES, ROBOTIC_ENGINES, narration_metadata
     narration = narration_metadata(build_dir)
-    engine = str(narration.get("provider") or "").lower()
-    if not (narration.get("fallback_used") and engine in ROBOTIC_ENGINES):
+    engine = str(narration.get("provider") or "").strip().lower()
+    if engine in PRODUCTION_NARRATOR_ENGINES:
         return None
-    return (f"Narration failed, no natural voice was available: {narration.get('fallback_reason') or 'no reason recorded'} "
-            f"Only the robotic offline voice ({engine}) was left. Audio QA never accepts it, so the build "
-            "stops here instead of rendering a film that would be refused. Start a new run; if the same "
-            "phrase stops every voice again, the wording of that phrase is the cause.")
+    if engine not in ROBOTIC_ENGINES:
+        return (f"Narration failed: the declared voice engine ({engine or 'missing'}) is not a recognised "
+                "production adapter; rebuild with a supported narrator.")
+    if narration.get("fallback_used"):
+        return (f"Narration failed, no natural voice was available: {narration.get('fallback_reason') or 'no reason recorded'} "
+                f"Only the robotic offline voice ({engine}) was left. Audio QA never accepts it, so the build "
+                "stops here instead of rendering a film that would be refused. Start a new run; if the same "
+                "phrase stops every voice again, the wording of that phrase is the cause.")
+    return (f"Narration failed: the declared voice ({engine}) is a robotic or test narrator, "
+            "not a production documentary voice. Choose a suitable narrator and start a new run.")
+
+
+def _assert_validated_voice_report(voice_path, report_path):
+    """Require the synthesis screen to describe these exact narration bytes."""
+    import json
+    try:
+        report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+        screen = report.get("signal_screen") if isinstance(report, dict) else None
+        expected = report.get("audio_sha256") if isinstance(report, dict) else None
+        if (not isinstance(screen, dict) or screen.get("version") != 1
+                or not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+                or _file_sha256(voice_path) != expected):
+            raise ValueError("Narration screening evidence does not match the audio.")
+    except (OSError, ValueError, TypeError) as exc:
+        raise NarrationIncompleteError(
+            "Narration screening evidence is missing, invalid or does not match the audio.") from exc
+    return report
+
+
+def _validated_voice_timings(timings, text, language, report):
+    """Check ordered timing/text coverage for the exact narration being built."""
+    expected = _speech_chunks(text, language=language)
+    if not expected or not isinstance(timings, (list, tuple)) or len(timings) != len(expected):
+        raise NarrationIncompleteError("Narration timings do not cover every requested phrase.")
+    try:
+        duration = float(report.get("assembled_duration_seconds"))
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("invalid assembled duration")
+        validated, previous_end = [], 0.0
+        for index, (row, phrase) in enumerate(zip(timings, expected)):
+            if not isinstance(row, (list, tuple)) or len(row) != 3:
+                raise ValueError("invalid timing row")
+            start, end = float(row[0]), float(row[1])
+            if (not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start
+                    or start < previous_end - 0.001 or str(row[2]) != phrase
+                    or (index == 0 and start > 0.05)):
+                raise ValueError("invalid phrase timing or text")
+            validated.append((start, end, phrase))
+            previous_end = end
+        tolerance = max(0.35, duration * 0.01, len(expected) * 0.04)
+        if abs(duration - previous_end) > tolerance:
+            raise ValueError("timings do not span the assembled narration")
+        return validated
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise NarrationIncompleteError("Narration timings are invalid or do not match the requested text and audio.") from exc
 
 
 def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
-    """Narration with checkpoint reuse: identical text/voice is never re-synthesised."""
+    """Reuse narration only when its inputs, output bytes and screening evidence match."""
     import json
     timings_path = Path(bd) / "voice_timings.json"
     voice_path = Path(bd) / "voice.wav"
+    report_path = Path(bd) / "narration_synthesis_report.json"
     engine = os.getenv("TTS_ENGINE", "chatterbox").strip().lower()
     reference = chatterbox_reference_fingerprint() if engine == "chatterbox" else None
-    signature = stable_hash(text, language, gender, engine, reference,
+    policy_names = ("TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
+                    "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
+                    "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS")
+    signature = stable_hash("voice-signal-screen-v1", text, language, gender, engine, reference,
                             CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
                             os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"),
-                            os.getenv("TTS_VOICE", ""), os.getenv("TTS_PRONUNCIATION_MAP", ""),
+                            os.getenv("TTS_VOICE", ""), pick_voice(language, gender),
+                            os.getenv("TTS_PRONUNCIATION_MAP", ""),
                             os.getenv("CHATTERBOX_CACHE_MODEL_TAG", "multilingual-v3"),
                             os.getenv("CHATTERBOX_PLAYBACK_SPEED", "1.04"),
                             os.getenv("TTS_PAUSE_SCALE", "1.0"),
                             os.getenv("TTS_DELIVERY_PROFILE", "balanced"),
                             os.getenv("VOICE_COMPRESSOR_RATIO", "2.2"),
-                            os.getenv("VOICE_COMPRESSOR_MAKEUP_DB", "1.0"))
+                            os.getenv("VOICE_COMPRESSOR_MAKEUP_DB", "1.0"),
+                            refuse_robotic, {name: os.getenv(name, "") for name in policy_names})
 
     def run():
         path, timings = synthesise(text, bd, language=language, gender=gender)
+        if Path(path).resolve() != voice_path.resolve():
+            raise NarrationIncompleteError("Narration provider returned an unexpected audio path.")
+        report = _assert_validated_voice_report(voice_path, report_path)
+        timings = _validated_voice_timings(timings, text, language, report)
         if refuse_robotic:
             # Raised inside the checkpointed step, so a later run speaks the narration again.
             problem = robotic_narration_problem(bd)
             if problem:
                 raise RuntimeError(problem)
-        timings_path.write_text(json.dumps([[float(a), float(b), str(c)] for a, b, c in timings],
-                                           ensure_ascii=False), encoding="utf-8")
+        timings_path.write_text(json.dumps(timings, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         return str(path)
 
     path = checkpoint.run("voice", run, input_hash=signature,
-                          files=[voice_path.name, timings_path.name])
+                          files=[voice_path.name, timings_path.name, report_path.name])
+    if Path(path or voice_path).resolve() != voice_path.resolve():
+        raise NarrationIncompleteError("The resumed narration points to an unexpected audio path.")
+    report = _assert_validated_voice_report(voice_path, report_path)
+    if refuse_robotic:
+        problem = robotic_narration_problem(bd)
+        if problem:
+            raise RuntimeError(problem)
     try:
-        timings = [(float(a), float(b), str(c)) for a, b, c in
-                   json.loads(timings_path.read_text(encoding="utf-8"))]
+        timings = json.loads(timings_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise RuntimeError("Narration timings are missing or unreadable.") from exc
-    return Path(path or voice_path), timings
+        raise NarrationIncompleteError("Narration timings are missing or unreadable.") from exc
+    return voice_path, _validated_voice_timings(timings, text, language, report)
 
 
 def measured_runtime_report(script, narration, narration_seconds):
@@ -238,6 +383,48 @@ def split_long_beat(shot, acquire, limit_seconds, max_parts=4):
         item["beat_parts"] = len(shots)
     shots[-1]["_dur"] = duration - part_seconds * (len(shots) - 1)
     return shots
+
+
+def _resume_documentary_beat(checkpoint, stage, signature, shot, result):
+    """Restore every saved part of a beat only when all media and sidecars match."""
+    record = checkpoint.get(stage)
+    if (not isinstance(result, dict) or result.get("fallback_card")
+            or not isinstance(record, dict) or record.get("result") != result):
+        return None
+    parts = result.get("parts")
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 4:
+        return None  # Legacy single-path records cannot prove a split beat was preserved.
+    try:
+        total = float(shot["_dur"])
+        base_start = float(shot["_start"])
+        if not math.isfinite(total) or not math.isfinite(base_start) or total <= 0:
+            return None
+        files, restored, cursor = [], [], 0.0
+        for index, part in enumerate(parts):
+            media = part["media"]
+            path = Path(media["path"])
+            path.resolve().relative_to(checkpoint.build_dir.resolve())
+            offset, duration = float(part["offset"]), float(part["duration"])
+            if (not isinstance(media, dict) or not media.get("type") or not math.isfinite(offset)
+                    or not math.isfinite(duration) or duration <= 0 or abs(offset - cursor) > 0.01):
+                return None
+            if index == 0 and path.stat().st_size <= 1000:
+                return None
+            files.extend(_checkpoint_visual_files(path, checkpoint.build_dir))
+            item = dict(shot)
+            item.update({"_media": dict(media), "_start": base_start + offset, "_dur": duration})
+            if part.get("beat_part") is not None:
+                item["beat_part"] = part["beat_part"]
+                item["beat_parts"] = part["beat_parts"]
+                if index:
+                    item["title"] = ""
+            restored.append(item)
+            cursor += duration
+        if abs(cursor - total) > 0.01 or not checkpoint.is_done(stage, signature, files=files):
+            return None
+        return restored
+    except (KeyError, TypeError, ValueError, OSError):
+        return None
 
 
 def repair_unusable_pictures(shot_timeline, replace, check=None, max_attempts=3):
@@ -808,13 +995,19 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         state = {"ai_video_failed": False, "image_failures": 0,
                  "image_failure_limit": max(1, int(os.getenv("IMAGE_PROVIDER_FAILURE_LIMIT", "2")))}
         for i, sc in enumerate(scenes):
-            signature = stable_hash(sc.get("say"), sc.get("image"), sc.get("keywords"), cat, sc.get("visual_type"), os.getenv("PV2_ANIMATION_MODE", "off"), "animation-v1")
+            visual_policy = {name: os.getenv(name, "") for name in
+                             ("PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
+                              "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR")}
+            signature = stable_hash("short-visual-v2", sc, i, len(scenes), cat, visual_policy)
             record = checkpoint.get(f"visual_{i}") or {}
             stored = record.get("result") or {}
             was_card = stored.get("provider") == "fallback_card"
             retry_cards = os.getenv("RETRY_FALLBACK_CARDS_ON_RESUME", "1").strip().lower() in {"1", "true", "yes"}
 
             def acquire(i=i, sc=sc):
+                # Each attempt has a fresh directory: a stale sidecar must not
+                # become the provenance of a newly acquired file with the same name.
+                attempt_dir = _new_visual_attempt_dir(bd, f"scene-{i + 1:03d}-")
                 # Daily News and generic/physics Shorts share this renderer.
                 # Only explicitly diagram/animation scenes with a supported,
                 # positively stated concept are routed to Manim or Blender.
@@ -823,13 +1016,13 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                     narration=sc.get("say", ""),
                     visual_type=sc.get("visual_type") or sc.get("asset_type") or sc.get("kind", ""),
                     visual_prompt=sc.get("image") or sc.get("visual_prompt", ""),
-                    output_dir=bd, scene_id=f"short_{i + 1:03d}",
+                    output_dir=attempt_dir, scene_id=f"short_{i + 1:03d}",
                     content_type="physics_short",
                 )
                 if animation:
                     return {"type": animation["type"], "path": str(animation["path"]),
                             "provider": animation["provider"]}
-                item = _short_scene_visual(i, sc, scenes, script, bd, used_ids, state)
+                item = _short_scene_visual(i, sc, scenes, script, attempt_dir, used_ids, state)
                 return {"type": item["type"], "path": str(item["path"]), "provider": item["provider"]}
 
             if was_card and retry_cards and record.get("status") == "done":
@@ -837,7 +1030,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                 checkpoint.mark(f"visual_{i}", "stale", input_hash="retry-card")
             item = checkpoint.run(
                 f"visual_{i}", acquire, input_hash=signature,
-                files=[Path(stored["path"]).name] if stored.get("path") else (),
+                files_from_result=lambda result: _checkpoint_visual_files(result["path"], bd),
             )
             media.append({"type": item["type"], "path": Path(item["path"]), "provider": item.get("provider")})
 
@@ -860,12 +1053,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             media_item["cinematic_prompt"] = planned_shot["cinematic_prompt"]
         write_cinematic_shot_plan(short_shots, bd / "cinematic_shot_plan.json", defaults={"aspect_ratio": "9:16"})
 
-        # Asset provenance for every visual (provider, licence, attribution).
-        try:
-            from core.asset_manifest import write_shorts_asset_manifest
-            write_shorts_asset_manifest(bd, scenes, media)
-        except Exception as exc:
-            print(f"WARNING: asset manifest could not be written: {exc}")
+        # The review package needs the exact render inputs and their provenance;
+        # never continue with an old or missing manifest after a failed write.
+        from core.asset_manifest import verified_shorts_media, write_shorts_asset_manifest
+        write_shorts_asset_manifest(bd, scenes, media)
 
         # Captions
         caption_items = []
@@ -905,6 +1096,8 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                 print(f"WARNING: footage provider report could not be written: {exc}")
         checkpoint.mark("render", "running")
         shorts_render(media, lens, cuts, voice_path, ass, total, out, music, work_dir=bd / "render_work")
+        # Refuse if an input or its source record changed while rendering.
+        verified_shorts_media(bd, len(scenes))
         checkpoint.mark("render", "done", files=[str(out)])
         _quality_check(job_id, out, ass, bd)
         # Machine-measured audio evidence is required by the autonomous private-release gate.
@@ -1387,7 +1580,6 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             shot["_chapter_index"] = i
             shot["_dur"] = shot_dur
             shot_cursor += shot_dur
-            img_p = bd / f"limg{i}_{j}.jpg"
             prompt = ("Create a documentary shot illustrating ONLY this spoken narration moment. "
                       "Depict the same subject, action, process and setting; never substitute generic filler. "
                       "Photorealistic premium 16:9 B-roll, clear focal subject, realistic lighting, "
@@ -1535,7 +1727,6 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 shot_timeline.append(shot)
                 print(f"  long-form visual {i+1}.{j+1}: animated {beat.get('visual_type')} graphic")
                 continue
-            clip_p = bd / f"lraw{i}_{j}.mp4"
             kws = beat["keywords"] or sec.get("keywords", ["documentary"])
             # Search with concise semantic anchors, not cinematic camera/lens prose.
             scene_search_brief = _scene_search_brief(beat, kws)
@@ -1545,20 +1736,24 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                                        "card_allowed": str(beat.get("visual_type") or "").lower() != "archival"}
             # Resume: a visual acquired for this exact prompt by an interrupted
             # attempt is reused instead of being searched/generated again.
-            prompt_signature = stable_hash(prompt, beat.get("visual_type"), kws)
+            shot_limit = max_shot_seconds()
+            visual_policy = {name: os.getenv(name, "") for name in
+                             ("LONGFORM_VISUAL_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
+                              "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR")}
+            prompt_signature = stable_hash("documentary-visual-v2", prompt, beat, kws, shot_dur, shot_limit,
+                                           script.get("category"), visual_policy)
             visual_stage = f"visual_{i}_{j}"
             previous = (checkpoint.get(visual_stage) or {})
             previous_result = previous.get("result") or {}
-            if (previous.get("status") == "done" and previous.get("input_hash") == prompt_signature
-                    and previous_result.get("path") and not previous_result.get("fallback_card")
-                    and Path(previous_result["path"]).is_file()
-                    and Path(previous_result["path"]).stat().st_size > 1000
-                    and os.getenv("AI_STUDIO_RESUME", "1").strip().lower() not in {"0", "false", "no"}):
-                shot["_media"] = {"type": previous_result.get("type", "image"),
-                                  "path": previous_result["path"]}
-                fallback_state["reused"] += 1
-                shot_timeline.append(shot)
-                continue
+            if os.getenv("AI_STUDIO_RESUME", "1").strip().lower() not in {"0", "false", "no", "off"}:
+                restored = _resume_documentary_beat(checkpoint, visual_stage, prompt_signature, shot, previous_result)
+                if restored is not None:
+                    fallback_state["reused"] += 1
+                    shot_timeline.extend(restored)
+                    continue
+            attempt_dir = _new_visual_attempt_dir(bd, f"chapter-{i + 1:03d}-beat-{j + 1:03d}-")
+            img_p = attempt_dir / f"limg{i}_{j}.jpg"
+            clip_p = attempt_dir / f"lraw{i}_{j}.mp4"
             visual_mode = os.getenv("LONGFORM_VISUAL_MODE", "video_first").strip().lower()
             if visual_mode not in {"video_first", "image_first"}:
                 raise ValueError("LONGFORM_VISUAL_MODE must be video_first or image_first.")
@@ -1582,7 +1777,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 else:
                     if str(beat.get("visual_type") or "").lower() == "archival":
                         from core.graphic_scenes import render_context_graphic
-                        context_path = render_context_graphic(shot, shot_dur, bd, f"archival_context_{i}_{j}")
+                        context_path = render_context_graphic(shot, shot_dur, attempt_dir, f"archival_context_{i}_{j}")
                         if context_path:
                             shot["_media"] = {"type": "image", "path": str(context_path)}
                             shot["visual_type"] = "context_graphic"
@@ -1599,7 +1794,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                                 f"Archival source unavailable and context graphic failed for chapter {i+1}, beat {j+1}."
                             )
                     else:
-                        card_p = bd / f"lcard{i}_{j}.jpg"
+                        card_p = attempt_dir / f"lcard{i}_{j}.jpg"
                         if _fallback_card(card_p, beat.get("anchor") or narration, size=(W_L, H_L),
                                           kicker=str(sec.get("title") or f"Chapter {i+1}")[:40],
                                           index=i, total=len(sections),
@@ -1622,7 +1817,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 elif fetch_clip(kws, clip_p, used_ids, scene_prompt=scene_search_brief):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                 else:
-                    card_p = bd / f"lcard{i}_{j}.jpg"
+                    card_p = attempt_dir / f"lcard{i}_{j}.jpg"
                     if str(beat.get("visual_type") or "").lower() != "archival" and _fallback_card(
                             card_p, beat.get("anchor") or narration, size=(W_L, H_L),
                             kicker=str(sec.get("title") or f"Chapter {i+1}")[:40], index=i,
@@ -1637,20 +1832,16 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                             f"No scene-matched visual was available for long-form chapter {i+1}, beat {j+1}. "
                             "Image generation and relevant stock search both failed; refusing unrelated footage."
                         )
-            checkpoint.mark(visual_stage, "done", input_hash=prompt_signature, result={
-                "type": shot["_media"]["type"], "path": str(shot["_media"]["path"]),
-                "fallback_card": str(shot["_media"]["path"]) in fallback_state["cards"],
-            })
             # A beat longer than the shot limit gets further, different pictures for the same
             # narration. Explainer cards and context graphics are not multiplied.
             is_substitute = (str(shot["_media"]["path"]) in fallback_state["cards"]
                              or shot.get("visual_type") == "context_graphic")
 
             def more_pictures(number, _i=i, _j=j, _kws=kws, _brief=scene_search_brief, _prompt=prompt):
-                extra_clip = bd / f"lraw{_i}_{_j}_{number}.mp4"
+                extra_clip = attempt_dir / f"lraw{_i}_{_j}_{number}.mp4"
                 if fetch_clip(_kws, extra_clip, used_ids, scene_prompt=_brief):
                     return {"type": "video", "path": str(extra_clip)}
-                extra_image = bd / f"limg{_i}_{_j}_{number}.jpg"
+                extra_image = attempt_dir / f"limg{_i}_{_j}_{number}.jpg"
                 angle = ("a different angle and framing of the same subject",
                          "a close-up detail of the same subject",
                          "a wide establishing view of the same setting")[(number - 2) % 3]
@@ -1659,9 +1850,20 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                     return {"type": "image", "path": str(extra_image)}
                 return None
 
-            beat_shots = [shot] if is_substitute else split_long_beat(shot, more_pictures, max_shot_seconds())
+            base_start = float(shot["_start"])
+            beat_shots = [shot] if is_substitute else split_long_beat(shot, more_pictures, shot_limit)
             if len(beat_shots) > 1:
                 print(f"  long-form visual {i+1}.{j+1}: {shot_dur:.0f} s beat covered by {len(beat_shots)} pictures")
+            parts, output_files = [], []
+            for item in beat_shots:
+                media = dict(item["_media"])
+                media["path"] = str(media["path"])
+                parts.append({"media": media, "offset": float(item["_start"]) - base_start,
+                              "duration": float(item["_dur"]), "beat_part": item.get("beat_part"),
+                              "beat_parts": item.get("beat_parts")})
+                output_files.extend(_checkpoint_visual_files(media["path"], bd))
+            checkpoint.mark(visual_stage, "done", input_hash=prompt_signature,
+                            result={"parts": parts, "fallback_card": is_substitute}, files=output_files)
             shot_timeline.extend(beat_shots)
 
     source_evidence_report = {
@@ -1876,11 +2078,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     out = cfg.OUTPUT_DIR / f"longform_{job_id}.mp4"
     credits_file = bd / "credits.txt"
     checkpoint.mark("render", "running")
-    # A persistent work directory lets an interrupted render reuse finished segments.
-    lf_render(shot_timeline, voice_path, ass, total, out, music,
-              credits_path=credits_file if credits_file.is_file() else None,
-              work_dir=bd / "render_work")
-    checkpoint.mark("render", "done", files=[str(out)])
+    # Persistent segments are content-checked; the final output is replaced
+    # only after its visual inputs, dossier and rights records remain unchanged.
+    render_identity_path = _render_verified_documentary(
+        shot_timeline, visual_report, bd, voice_path, ass, total, out, music, lf_render)
+    render_inputs = (bd / "visual_review_report.json", ass, bd / "licenses.csv", credits_file)
+    checkpoint.mark("render", "done", files=[str(path.resolve()) for path in
+                                              (out, *render_inputs, render_identity_path)])
     _quality_check(job_id, out, ass, bd, documentary=True,
                    body_seconds=total if credits_file.is_file() else None)
     # Stage 5 binds the actual encoded file to its narration master, EDL and English captions.

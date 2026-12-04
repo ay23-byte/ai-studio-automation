@@ -98,7 +98,7 @@ def render(media, lens, cuts, voice, ass, total, out, music=None, music_vol=0.45
 
 def _render(media, lens, cuts, voice, ass, total, out, bd, music, music_vol, sfx_vol):
     from core.audio_production import (
-        create_original_music_bed, narration_cleanup_filter, music_profile,
+        create_original_music_bed, fade_after_narration, narration_cleanup_filter, music_profile,
         write_audio_production_report,
     )
     T = total + 0.6
@@ -146,7 +146,7 @@ def _render(media, lens, cuts, voice, ass, total, out, bd, music, music_vol, sfx
         for i,tt in enumerate(cuts):
             ms = int(tt*1000)
             afilt.append(f"[w{i}]adelay={ms}|{ms},volume={sfx_vol}[d{i}]"); mix_in.append(f"[d{i}]")
-    fade = f"afade=t=out:st={max(T-1.2,0):.3f}:d=1.2"
+    fade = fade_after_narration(total, T)
     afilt.append("".join(mix_in)+f"amix=inputs={len(mix_in)}:duration=first:dropout_transition=0:"
                  f"normalize=0,{fade},{shorts_audio_master_filter()}[aout]")
     filt += ";".join(afilt)
