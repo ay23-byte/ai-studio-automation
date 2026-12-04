@@ -293,7 +293,7 @@ To enable cloud builds, open **GitHub → repository → Settings → Secrets an
 - `TELEGRAM_BOT_TOKEN` (optional)
 - `TELEGRAM_CHAT_ID` (optional)
 
-The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the private narrator by default. Set the repository variable `GENERAL_SHORTS_VOICE=studio` to use the built-in voice on schedule. Scheduled and manual builds are review-only; a separate manual workflow requires human decisions before a private upload.
+The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the built-in Chatterbox narrator unless the repository variable `GENERAL_SHORTS_VOICE=private_reference` explicitly selects the private voice. A run that requests the private voice stops with a configuration or repository-access message if it cannot load the reference. It never switches speakers mid-run. Scheduled and manual builds are review-only; a separate manual workflow requires human decisions before a private upload.
 
 ## Project structure
 
@@ -525,6 +525,10 @@ Save a timeline and select **Queue preview**. In a separate terminal from the re
 ### Channel Studio
 
 Open **Channel Studio** to check a project job against its existing review package, preview the YouTube metadata, and confirm a private upload. The studio verifies the configured target channel and reads back the resulting video before it reports success. It also compares two equal analytics periods for that channel. Reports require configured YouTube read and analytics scopes.
+
+### Thumbnail Studio
+
+Choose a completed image from the project’s Asset Studio, including a generated image when available. Enter the title and choose a style, title position and font weight. **Render and save** creates a new thumbnail in the project asset catalog. Open an earlier design to revise it, check its layout at preview size and download the 1280 × 720 JPEG. Saved versions retain the background’s attribution and checksum. Review those rights before publishing a thumbnail.
 
 ### Local backup and recovery drill
 
