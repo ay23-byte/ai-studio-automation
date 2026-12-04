@@ -293,7 +293,7 @@ To enable cloud builds, open **GitHub → repository → Settings → Secrets an
 - `TELEGRAM_BOT_TOKEN` (optional)
 - `TELEGRAM_CHAT_ID` (optional)
 
-The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the private narrator by default. Set the repository variable `GENERAL_SHORTS_VOICE=studio` to use the built-in voice on schedule. Scheduled and manual builds are review-only; a separate manual workflow requires human decisions before a private upload.
+The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the built-in Chatterbox narrator unless the repository variable `GENERAL_SHORTS_VOICE=private_reference` explicitly selects the private voice. A run that requests the private voice stops with a configuration or repository-access message if it cannot load the reference. It never switches speakers mid-run. Scheduled and manual builds are review-only; a separate manual workflow requires human decisions before a private upload.
 
 ## Project structure
 
