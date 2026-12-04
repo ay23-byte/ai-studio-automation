@@ -53,6 +53,25 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
         self.assertIn("73", match["missing_numbers"])
         self.assertLess(match["score"], 0.60)
 
+    def test_numeric_evidence_must_be_in_the_matching_passage(self):
+        page = (self.page_text + " This paragraph concerns unrelated material and an independent calendar. " * 4
+                + "An unrelated distant catalogue lists item 73 for administrative purposes.")
+        match = _best_passage("The expansion rate is 73 kilometers per second per megaparsec.", page)
+        self.assertIn("73", match["missing_numbers"])
+        self.assertLess(match["score"], 0.60)
+
+    def test_cited_sources_take_priority_over_discovery_leads(self):
+        script = {
+            "sources": [{"source_id": "S1", "url": "https://example.org/cited"}],
+            "research_sources": [{"url": "https://example.org/discovery-only"}],
+            "claims": [{"claim_id": "C1", "source_ids": ["S1"],
+                        "text": "Hubble Space Telescope observations measured the expansion rate of the universe."}],
+        }
+        with patch.object(self, "fake_fetch", wraps=self.fake_fetch) as fetch:
+            report = audit_documentary_sources(script, self.root, fetcher=fetch)
+        fetch.assert_called_once_with("https://example.org/cited")
+        self.assertEqual(report["status"], "PASS")
+
     def test_unlinked_or_unsupported_claim_blocks(self):
         script = {
             "sources": [{"source_id": "S1", "url": "https://example.org"}],

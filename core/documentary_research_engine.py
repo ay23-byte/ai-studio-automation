@@ -164,19 +164,20 @@ def _best_passage(claim: str, source_text: str) -> dict[str, Any]:
         return {"score": 0.0, "matched_terms": [], "passage": ""}
     sentences = [part.strip() for part in re.split(r"(?<=[.!?।])\s+|\n+", source_text) if len(part.strip()) >= 35]
     best = {"score": 0.0, "matched_terms": [], "passage": ""}
+    number_pattern = r"(?<!\w)\d+(?:[.,]\d+)?%?(?!\w)"
+    numbers = set(re.findall(number_pattern, claim))
+    best["missing_numbers"] = sorted(numbers)
     for index in range(len(sentences)):
         window = " ".join(sentences[index:index + 3])[:1800]
         found = sorted(term for term in terms if re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", window.lower()))
         score = len(found) / max(len(terms), 1)
+        missing = sorted(numbers - set(re.findall(number_pattern, window)))
+        if missing:
+            score = min(score, 0.49)
         if score > best["score"]:
-            best = {"score": round(score, 4), "matched_terms": found, "passage": window}
-    # Numbers and years are high-risk factual details: require each in the source.
-    numbers = re.findall(r"(?<!\w)\d+(?:[.,]\d+)?%?(?!\w)", claim)
-    missing_numbers = [number for number in numbers if number not in source_text]
-    best["claim_numbers"] = numbers
-    best["missing_numbers"] = missing_numbers
-    if missing_numbers:
-        best["score"] = min(best["score"], 0.49)
+            best = {"score": round(score, 4), "matched_terms": found, "passage": window,
+                    "missing_numbers": missing}
+    best["claim_numbers"] = sorted(numbers)
     return best
 
 
@@ -186,7 +187,7 @@ def audit_documentary_sources(script: dict[str, Any], build_dir: str | Path, *,
     """Fetch each cited source once and test every material claim against retrieved text."""
     root = Path(build_dir)
     root.mkdir(parents=True, exist_ok=True)
-    source_rows = script.get("research_sources") or script.get("sources") or []
+    source_rows = script.get("sources") or script.get("research_sources") or []
     claims = script.get("claims") or []
     by_id: dict[str, dict[str, Any]] = {}
     for index, source in enumerate(source_rows):

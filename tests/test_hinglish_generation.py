@@ -137,8 +137,29 @@ class LongformHinglishQualityTests(unittest.TestCase):
         sent = complete.call_args_list[0].args[1].split("Chapters to edit:\n", 1)[1]
         self.assertEqual(json.loads(sent), [{"index": 1, "narration": bad}])
         self.assertEqual(result["sections"][0], draft["sections"][0])
+
         self.assertEqual(result["sections"][1], {"narration": good, "claim_refs": ["C2"]})
         self.assertEqual(result["sections"][2], draft["sections"][2])
+
+    def test_two_bad_chapters_are_sent_separately(self):
+        from core import llm
+
+        good = "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है। " * 20
+        bad = "This chapter explains the motion of particles in warm metal and how they move faster. " * 20
+        draft = {"sections": [{"narration": text, "claim_refs": [f"C{i}"]}
+                              for i, text in enumerate([good, bad, good, bad, good])]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft)
+        self.assertEqual(caught.exception.chapter_indexes, (1, 3))
+        replies = [json.dumps({"sections": [{"index": i, "narration": good}]}) for i in (1, 3)]
+        with (patch.object(llm, "configured_providers", return_value=[{"name": "test"}]),
+              patch.object(llm, "complete", side_effect=replies) as provider,
+              patch.object(script_engine.gemini_policy, "record_usage")):
+            result, _ = script_engine._try_longform_language_fallback("Prompt", "hinglish", caught.exception, draft)
+        self.assertEqual(result["language_quality"]["status"], "PASS")
+        for call, index in zip(provider.call_args_list, (1, 3), strict=True):
+            chapters = json.loads(call.args[1].split("Chapters to edit:\n", 1)[1])
+            self.assertEqual(chapters, [{"index": index, "narration": bad}])
 
     def test_english_and_hindi_language_modes_are_also_enforced(self):
         english = {"sections": [{"narration": "The ship crossed the North Atlantic."}]}
