@@ -1,12 +1,12 @@
 {
-  "topic": "JAPAN: THE MIRACLE OF REBIRTH — How Japan Rose from the Ashes of World War II",
-  "category": "history",
+  "topic": "Why GPS Needs Einstein to Tell the Time",
+  "category": "physics",
   "semantic_review": true,
   "minutes": "18",
-  "language": "english",
-  "channel_profile": "standard",
+  "language": "hinglish",
+  "channel_profile": "beyond_science",
   "voice_gender": "male",
   "presenter_mode": "talking_avatar_auto",
   "visual_mode": "video_first",
-  "run_request_id": "japan-miracle-claim-integrity-trial-2026-12-03"
+  "run_request_id": "gps-evidence-bound-hinglish-18m-2026-12-04"
 }
