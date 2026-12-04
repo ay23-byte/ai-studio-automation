@@ -35,27 +35,6 @@ CHECKLIST = (
 )
 
 
-def _manifest_files(build: Path) -> dict[int, str]:
-    """Scene number -> file name, as recorded by the pipeline's asset manifest."""
-    rows = packaging.load_json(build / "asset_manifest.json").get("assets")
-    table = {}
-    for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and str(row.get("scene") or "").isdigit() and row.get("file"):
-            table[int(row["scene"])] = Path(str(row["file"])).name  # a bare name: never a path out of the build
-    return table
-
-
-def _scene_media(build: Path, index: int, recorded: dict[int, str] | None = None) -> Path | None:
-    """The visual the renderer actually used for this scene (0-based index)."""
-    names = [(recorded or {}).get(index + 1)] if (recorded or {}).get(index + 1) else []
-    names += [f"raw{index}.mp4", f"img{index}.jpg", f"img{index}.png", f"card{index}.jpg"]
-    for name in names:
-        candidate = build / name
-        if candidate.is_file() and candidate.stat().st_size > 0:
-            return candidate
-    return None
-
-
 def _timing(build: Path) -> list[dict]:
     try:
         rows = json.loads((build / "scene_timing.json").read_text(encoding="utf-8"))
@@ -103,14 +82,24 @@ def create_review_package(script: dict, build_dir, render_dir=None, *, video=Non
     render = Path(render_dir).resolve() if render_dir is not None else None
     root = Path(output_dir).resolve() if output_dir else (render or build) / "shared_review_package"
     packaging.require_dedicated_output(root, build, render, video)
-    with packaging.package_build_lock(root):
-        return _create_review_package_locked(script, build_dir, render_dir, video=video, mode=mode,
-                                             output_dir=output_dir, pipeline_job_id=pipeline_job_id,
-                                             language=language)
+    with packaging.package_build_lock(root), packaging.staged_package(root) as stage:
+        _create_review_package_locked(script, build_dir, render_dir, video=video, mode=mode,
+                                      output_dir=stage, pipeline_job_id=pipeline_job_id,
+                                      language=language, final_root=root)
+    summary = contract.read_json(root / "package_summary.json")
+    print(f"Review package: {root}")
+    if mode == "daily_news":
+        print(f"Status: {summary['status']}. Human review is required before public release; private-upload status is reported separately.")
+    else:
+        print(f"Status: {summary['status']}. Nothing was uploaded.")
+    for line in summary["errors"]:
+        print(f"  BLOCKING: {line}")
+    return root
 
 
 def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, video=None, mode: str = "shortform",
-                                  output_dir=None, pipeline_job_id=None, language: str | None = None) -> Path:
+                                  output_dir=None, pipeline_job_id=None, language: str | None = None,
+                                  final_root=None) -> Path:
     """Build ``shared_review_package`` and return its path.
 
     ``render_dir`` (legacy call style) is a folder holding ``video.mp4`` and
@@ -138,7 +127,13 @@ def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, v
     scenes_in = script.get("scenes") if isinstance(script, dict) else None
     if not isinstance(scenes_in, list) or not scenes_in:
         raise ValueError("The script contains no scenes.")
-    packaging.require_dedicated_output(root, build, video_path, captions)
+    # Check all originals before touching an existing package. Do not substitute
+    # a stale basename or erase any source asset on a failed/repointed rebuild.
+    from core.asset_manifest import verified_shorts_media
+    media_files = verified_shorts_media(build, len(scenes_in))
+    sidecars = [path.with_suffix(path.suffix + ".source.json") for path in media_files]
+    packaging.require_dedicated_output(final_root or root, build, video_path, captions, *media_files, *sidecars)
+    packaging.require_dedicated_output(root, build, video_path, captions, *media_files, *sidecars)
     packaging.reset_package_root(root)
 
     packaging.copy_into(video_path, root, "video.mp4")
@@ -150,28 +145,21 @@ def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, v
             packaging.copy_into(build / name, root, f"evidence/{name}")
 
     timing = _timing(build)
-    recorded = _manifest_files(build)
-    scenes, missing = [], []
-    for index, scene in enumerate(scenes_in):
+    scenes = []
+    for index, (scene, media) in enumerate(zip(scenes_in, media_files)):
         scene = scene if isinstance(scene, dict) else {}
-        media = _scene_media(build, index, recorded)
-        assets = []
-        if media is None:
-            missing.append(index + 1)
-        else:
-            relative = packaging.copy_into(media, root, f"assets/scene_{index + 1:02d}{media.suffix.lower()}")
-            provenance, rights = packaging.describe_asset(
-                packaging.load_sidecar(media), prompt=str(scene.get("image") or scene.get("visual") or ""))
-            assets.append({"path": relative, "asset_type": packaging.asset_type_of(media),
-                           "provenance": provenance, "rights": rights})
+        relative = packaging.copy_into(media, root, f"assets/scene_{index + 1:02d}{media.suffix.lower()}")
+        if contract.sha256_file(root / relative) != contract.sha256_file(media):
+            raise ValueError(f"The visual for scene {index + 1} changed while the package was being created.")
+        provenance, rights = packaging.describe_asset(
+            packaging.load_sidecar(media), prompt=str(scene.get("image") or scene.get("visual") or ""))
         row = timing[index] if index < len(timing) and isinstance(timing[index], dict) else {}
         scenes.append({"scene_id": f"scene-{index + 1:02d}",
                        "narration": str(scene.get("say") or scene.get("narration") or ""),
                        "start_seconds": row.get("start"), "duration_seconds": row.get("duration"),
-                       "assets": assets})
-    if missing:
-        raise FileNotFoundError("The rendered visual is missing for scene(s): "
-                                + ", ".join(str(item) for item in missing))
+                       "assets": [{"path": relative, "asset_type": packaging.asset_type_of(media),
+                                   "provenance": provenance, "rights": rights}]})
+    verified_shorts_media(build, len(scenes_in))
 
     quality = packaging.load_json(build / "quality_report.json")
     quality_status = str(quality.get("status") or "").upper()
@@ -230,15 +218,8 @@ def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, v
         pipeline_job_id=pipeline_job_id, research=_research(script, build, mode),
         narration=narration, script=packaging.script_metadata(script),
         extra={"publish": publish, "evidence_dir": "evidence"})
-    summary = contract.write_package(root, manifest, checklist_title="Short: human review required",
-                                     checklist_items=CHECKLIST)
-    print(f"Review package: {root}")
-    if mode == "daily_news":
-        print(f"Status: {summary['status']}. Human review is required before public release; private-upload status is reported separately.")
-    else:
-        print(f"Status: {summary['status']}. Nothing was uploaded.")
-    for line in summary["errors"]:
-        print(f"  BLOCKING: {line}")
+    contract.write_package(root, manifest, checklist_title="Short: human review required",
+                           checklist_items=CHECKLIST)
     return root
 
 

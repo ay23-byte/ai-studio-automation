@@ -3,9 +3,11 @@ from functools import lru_cache
 import hashlib
 import inspect
 import json
+import math
 import os
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -286,14 +288,29 @@ def check_narration_complete(sentences, durations):
 
     Returns {"characters", "words", "speech_seconds", "characters_per_second", "words_per_minute"}.
     """
+    sentences = list(sentences)
+    durations = list(durations)
+    if not sentences or len(sentences) != len(durations):
+        raise NarrationIncompleteError(
+            "Narration did not return exactly one audio phrase for every text phrase.")
+    try:
+        durations = [float(duration) for duration in durations]
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise NarrationIncompleteError("A narration phrase has an invalid duration.") from exc
+    if any(not math.isfinite(duration) or duration <= 0 for duration in durations):
+        raise NarrationIncompleteError("A narration phrase has a missing or invalid duration.")
     try:
         limit = float(os.getenv("NARRATION_MAX_CHARS_PER_SECOND", "26") or 26)
     except ValueError:
+        limit = 26.0
+    if not math.isfinite(limit):
         limit = 26.0
     limit = max(10.0, limit)
     characters = sum(_spoken_characters(sentence) for sentence in sentences)
     words = sum(len(str(sentence).split()) for sentence in sentences)
     seconds = float(sum(durations))
+    if not math.isfinite(seconds):
+        raise NarrationIncompleteError("Narration has a non-finite total duration.")
     rate = characters / seconds if seconds > 0 else float("inf")
     if characters and rate > limit:
         raise NarrationIncompleteError(
@@ -315,6 +332,70 @@ def _dur(path):
     return float(subprocess.check_output(
         [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
          "-of", "csv=p=0", str(path)], timeout=PROBE_TIMEOUT).strip())
+
+
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _screen_narration_audio(path, *, label, characters=0):
+    """Decode a whole WAV and reject missing, corrupt or effectively silent audio.
+
+    FFmpeg downmixes to the same mono output used by the editor and counts decoded
+    samples. A very permissive signal-duration bound catches obvious silence-padded
+    or tiny responses; it cannot recognise words, distinguish speech from a tone,
+    or certify the requested voice. Human listening and audio QA are still required.
+    """
+    path = Path(path)
+    try:
+        if not path.is_file() or path.stat().st_size == 0:
+            raise NarrationIncompleteError(f"{label} audio is missing or empty.")
+        result = subprocess.run(
+            [ffmpeg_bin(), "-hide_banner", "-nostats", "-loglevel", "info", "-xerror",
+             "-i", str(path), "-map", "0:a:0", "-vn", "-af",
+             "aresample=16000,aformat=sample_fmts=s16:channel_layouts=mono,"
+             "silencedetect=noise=-55dB:d=0.05,volumedetect", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=render_timeout(),
+        )
+    except FileNotFoundError as exc:
+        from core.ffmpeg_utils import FFmpegUnavailable
+        raise FFmpegUnavailable("FFmpeg is required to screen narration before rendering.") from exc
+    except subprocess.TimeoutExpired as exc:
+        from core.ffmpeg_utils import FFmpegTimeout
+        raise FFmpegTimeout(f"{label} audio screening timed out.") from exc
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise NarrationIncompleteError(f"{label} audio could not be decoded for screening.") from exc
+    if result.returncode != 0:
+        raise NarrationIncompleteError(f"{label} audio is corrupt or could not be decoded completely.")
+    log = result.stderr or ""
+    sample_counts = re.findall(r"n_samples:\s*(\d+)", log)
+    peaks = re.findall(r"max_volume:\s*(-?inf|-?[\d.]+)\s*dB", log, flags=re.IGNORECASE)
+    starts = re.findall(r"silence_start:\s*(-?[\d.]+)", log)
+    silence_durations = re.findall(r"silence_duration:\s*([\d.]+)", log)
+    try:
+        samples = int(sample_counts[-1])
+        peak = float(peaks[-1])
+        seconds = samples / 16000.0
+        silent_seconds = sum(float(value) for value in silence_durations)
+    except (IndexError, ValueError, OverflowError) as exc:
+        raise NarrationIncompleteError(f"{label} audio screening did not return complete measurements.") from exc
+    if (samples <= 0 or not math.isfinite(peak) or not math.isfinite(silent_seconds)
+            or len(starts) != len(silence_durations) or silent_seconds > seconds + 0.15):
+        raise NarrationIncompleteError(f"{label} audio screening did not return valid measurements.")
+    active_seconds = max(0.0, seconds - silent_seconds)
+    # An implausibly high 100 characters per second of non-silent signal is
+    # still allowed. This is only an early rejection, not transcription or VAD.
+    minimum_active = max(0.05, max(0, int(characters)) / 100.0)
+    if peak <= -55.0 or active_seconds + 0.001 < minimum_active:
+        raise NarrationIncompleteError(
+            f"{label} audio is silent or contains too little audible signal for its text.")
+    return {"decoded_seconds": seconds, "non_silent_seconds": active_seconds,
+            "peak_dbfs": peak, "silence_threshold_dbfs": -55.0}
+
 
 def _join(wavs, pauses, out, speed=1.0):
     inputs, filters = [], []
@@ -484,17 +565,23 @@ def _chatterbox_phrase_signature(sentence, language):
 
 
 def _chatterbox_cached_phrase(audio_path, metadata_path, signature):
-    """Return cached duration only when both the phrase fingerprint and WAV agree."""
+    """Return the duration only for content-hashed, matching cached phrase audio.
+
+    Old size-only records cannot prove their bytes and are regenerated rather
+    than silently promoted to verified cache entries.
+    """
     try:
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        if metadata.get("signature") != signature:
+        if not isinstance(metadata, dict) or metadata.get("schema") != 2 or metadata.get("signature") != signature:
             return None
         if not audio_path.is_file() or audio_path.stat().st_size < 1024:
             return None
         if int(metadata.get("size_bytes") or -1) != audio_path.stat().st_size:
             return None
+        if metadata.get("sha256") != _file_sha256(audio_path):
+            return None
         duration = float(metadata.get("duration_seconds") or 0)
-        return duration if 0.2 <= duration <= 120.0 else None
+        return duration if math.isfinite(duration) and 0.2 <= duration <= 120.0 else None
     except (OSError, ValueError, TypeError):
         return None
 
@@ -528,14 +615,23 @@ def _synth_all_chatterbox(sentences, language, build_dir):
         metadata_path = cache_dir / f"{signature}.json"
         cached_duration = _chatterbox_cached_phrase(wav, metadata_path, signature)
         if cached_duration is not None:
-            reused += 1
-            print(
-                f"Chatterbox narration {i}/{total}: reused cached phrase "
-                f"({cached_duration:.1f}s; {reused}/{i} cached).",
-                flush=True,
-            )
-            wavs.append(wav)
-            continue
+            try:
+                screen = _screen_narration_audio(wav, label=f"Cached narration phrase {i} of {total}",
+                                                 characters=_spoken_characters(sentence))
+                if abs(screen["decoded_seconds"] - cached_duration) > max(0.15, cached_duration * 0.01):
+                    raise NarrationIncompleteError("Cached narration duration changed.")
+            except NarrationIncompleteError:
+                print(f"Chatterbox narration {i}/{total}: cached phrase failed screening; regenerating.",
+                      flush=True)
+            else:
+                reused += 1
+                print(
+                    f"Chatterbox narration {i}/{total}: reused cached phrase "
+                    f"({cached_duration:.1f}s; {reused}/{i} cached).",
+                    flush=True,
+                )
+                wavs.append(wav)
+                continue
 
         temporary = cache_dir / f".{signature}.{os.getpid()}.partial.wav"
         metadata_temporary = cache_dir / f".{signature}.{os.getpid()}.partial.json"
@@ -573,18 +669,24 @@ def _synth_all_chatterbox(sentences, language, build_dir):
         try:
             duration = _dur(temporary)
             size_bytes = temporary.stat().st_size
-            if duration < 0.2 or duration > 120.0 or size_bytes < 1024:
+            if not math.isfinite(duration) or duration < 0.2 or duration > 120.0 or size_bytes < 1024:
                 raise RuntimeError(
                     f"Chatterbox phrase {i}/{total} produced invalid audio "
                     f"({duration:.2f}s, {size_bytes} bytes)."
                 )
+            screen = _screen_narration_audio(temporary, label=f"Chatterbox narration phrase {i} of {total}",
+                                             characters=_spoken_characters(sentence))
+            if abs(screen["decoded_seconds"] - duration) > max(0.15, duration * 0.01):
+                raise NarrationIncompleteError(f"Chatterbox narration phrase {i} has inconsistent duration.")
+            digest = _file_sha256(temporary)
             os.replace(temporary, wav)
             metadata_temporary.write_text(
                 json.dumps({
-                    "schema": 1,
+                    "schema": 2,
                     "signature": signature,
                     "duration_seconds": round(duration, 3),
                     "size_bytes": wav.stat().st_size,
+                    "sha256": digest,
                 }, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
@@ -912,13 +1014,35 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
             "Production narration refused: neural TTS was unavailable and the offline robotic voice is disabled. "
             "Restore a neural provider (Chatterbox, NVIDIA Magpie, or Edge TTS) before rendering.")
 
+    if not isinstance(wavs, (list, tuple)) or len(wavs) != len(sentences):
+        raise NarrationIncompleteError(
+            "Narration did not return exactly one audio phrase for every text phrase.")
+    # Validate decoded signal in every phrase before it can be mixed with music.
+    # Header duration alone can be valid for silence or a truncated provider reply.
+    phrase_screens = [
+        _screen_narration_audio(wav, label=f"Narration phrase {index + 1} of {len(sentences)}",
+                                characters=_spoken_characters(sentences[index]))
+        for index, wav in enumerate(wavs)
+    ]
     # Chatterbox has no native rate argument in this integration. Apply a
     # subtle 4% tempo lift only to that engine; Edge already receives TTS_RATE.
     playback_speed = _playback_speed(engine)
-    durations = [_dur(wav) / playback_speed for wav in wavs]
+    durations = [screen["decoded_seconds"] / playback_speed for screen in phrase_screens]
     completeness = check_narration_complete(sentences, durations)
     out = build_dir / "voice.wav"
-    _join(wavs, pauses, out, speed=playback_speed)
+    with tempfile.NamedTemporaryFile(dir=build_dir, prefix=".voice-", suffix=".wav", delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        _join(wavs, pauses, temporary, speed=playback_speed)
+        assembled = _screen_narration_audio(temporary, label="Assembled narration")
+        expected_seconds = sum(durations) + sum(pauses)
+        tolerance = max(0.35, expected_seconds * 0.01, len(wavs) * 0.04)
+        if abs(assembled["decoded_seconds"] - expected_seconds) > tolerance:
+            raise NarrationIncompleteError(
+                "Assembled narration duration does not match its validated phrases; refusing to render.")
+        os.replace(temporary, out)
+    finally:
+        temporary.unlink(missing_ok=True)
     timings, current = [], 0.0
     for duration, pause, sentence in zip(durations, pauses, original_chunks):
         timings.append((current, current + duration, sentence))
@@ -962,16 +1086,34 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
         "speech_words_per_minute": completeness["words_per_minute"],
         "speech_seconds": round(sum(durations), 3),
         "inserted_pause_seconds": round(sum(pauses), 3),
-        "assembled_duration_seconds": round(_dur(out), 3),
+        "assembled_duration_seconds": round(assembled["decoded_seconds"], 3),
+        "audio_sha256": _file_sha256(out),
+        "text_sha256": hashlib.sha256(str(text or "").encode("utf-8")).hexdigest(),
+        "signal_screen": {
+            "version": 1,
+            "phrase_count": len(phrase_screens),
+            "silence_threshold_dbfs": -55.0,
+            "minimum_phrase_non_silent_seconds": round(
+                min(screen["non_silent_seconds"] for screen in phrase_screens), 3),
+            "assembled_non_silent_seconds": round(assembled["non_silent_seconds"], 3),
+            "notice": "Signal screening does not recognise words or prove that audio is speech.",
+        },
         "playback_speed": playback_speed,
         "target_delivery": os.getenv("TTS_DELIVERY_PROFILE", "balanced"),
         "speech_rate_metric_note": "Whitespace-token WPM is approximate for Hindi/Hinglish; use it as a trend, not a naturalness score.",
         "human_voice_review": "pending",
         "notice": "Technical metadata does not certify naturalness, emotion, pronunciation or professional performance; listen to the complete narration.",
     }
-    (build_dir / "narration_synthesis_report.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    report_temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=build_dir,
+                                         prefix=".narration-report-", suffix=".json", delete=False) as handle:
+            report_temporary = Path(handle.name)
+            json.dump(report, handle, ensure_ascii=False, indent=2, allow_nan=False)
+        os.replace(report_temporary, build_dir / "narration_synthesis_report.json")
+    finally:
+        if report_temporary is not None:
+            report_temporary.unlink(missing_ok=True)
     return out, timings
 
 

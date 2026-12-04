@@ -80,7 +80,8 @@ def build_licence_register(shot_timeline: list[dict], build_dir: str | Path) -> 
         path = Path(raw_path) if raw_path else None
         sidecar = path.with_suffix(path.suffix + ".source.json") if path else None
         try:
-            metadata = json.loads(sidecar.read_text(encoding="utf-8")) if sidecar and sidecar.is_file() else {}
+            metadata = (json.loads(sidecar.read_text(encoding="utf-8"))
+                        if sidecar and not sidecar.is_symlink() and sidecar.is_file() else {})
         except (OSError, ValueError):
             metadata = {}
         provider = str(metadata.get("provider") or "Unknown source")

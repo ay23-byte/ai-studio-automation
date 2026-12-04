@@ -38,8 +38,15 @@ class RoboticNarrationGateTests(unittest.TestCase):
 
     def stage(self, **kwargs):
         def fake_synthesise(text, bd, language, gender):
-            (Path(bd) / "voice.wav").write_bytes(b"RIFF")
-            return Path(bd) / "voice.wav", [(0.0, 1.0, text)]
+            from core.voice import _file_sha256
+            audio = Path(bd) / "voice.wav"
+            audio.write_bytes(b"RIFF")  # fake audio; this test isolates the policy gate
+            report_path = Path(bd) / "narration_synthesis_report.json"
+            report = json.loads(report_path.read_text())
+            report.update(audio_sha256=_file_sha256(audio), assembled_duration_seconds=1.0,
+                          signal_screen={"version": 1})
+            report_path.write_text(json.dumps(report))
+            return audio, [(0.0, 1.0, text)]
         with patch.object(pipeline, "synthesise", fake_synthesise):
             return pipeline._voice_stage(FakeCheckpoint(), "Ek vakya.", self.build, "hinglish", "male", **kwargs)
 
@@ -68,9 +75,19 @@ class RoboticNarrationGateTests(unittest.TestCase):
         self.assertFalse((self.build / "voice_timings.json").exists())
         self.assertEqual(classify_failure(message)["category"], "audio")
 
-    def test_an_offline_voice_that_was_asked_for_is_not_a_fallback(self):
+    def test_an_explicit_offline_voice_is_not_a_fallback_but_still_cannot_ship(self):
         write_report(self.build, requested_engine="espeak-ng", actual_engine="espeak-ng")
-        self.assertIsNone(pipeline.robotic_narration_problem(self.build))
+        self.assertIn("declared voice (espeak-ng)", pipeline.robotic_narration_problem(self.build))
+        with self.assertRaisesRegex(RuntimeError, "not a production documentary voice"):
+            self.stage(refuse_robotic=True)
+
+    def test_unrecognised_engine_cannot_pass_the_documentary_gate(self):
+        for provider in ("mock", "edge-mock", "espeak_ng", ""):
+            with self.subTest(provider=provider):
+                write_report(self.build, requested_engine=provider, actual_engine=provider)
+                self.assertIn("not a recognised production adapter", pipeline.robotic_narration_problem(self.build))
+                with self.assertRaisesRegex(RuntimeError, "not a recognised production adapter"):
+                    self.stage(refuse_robotic=True)
 
     def test_short_formats_keep_the_fallback(self):
         write_report(self.build, actual_engine="espeak-ng", fallback_reason=REASON)

@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -37,6 +38,7 @@ CHECKLIST = (
 )
 EVIDENCE_FILES = (
     "licenses.csv", "credits.txt", "visual_review_report.json", "visual_consistency_report.json",
+    "documentary_render_identity.json",
     "audio_quality_report.json", "quality_report.json", "research_verification_report.json",
     "narration_synthesis_report.json", "release_metadata.json", "script.json", "chapter_timing.json",
     "provider_report.json", "provider_report.md",
@@ -132,21 +134,35 @@ def create_package(build_dir, video_file, output_dir=None, *, pipeline_job_id=No
         raise FileNotFoundError(f"Documentary build directory does not exist: {build}")
     root = Path(output_dir).resolve() if output_dir else build / "shared_review_package"
     packaging.require_dedicated_output(root, build, video_file)
-    with packaging.package_build_lock(root):
-        return _create_package_locked(build_dir, video_file, output_dir, pipeline_job_id=pipeline_job_id)
+    with packaging.package_build_lock(root), packaging.staged_package(root) as stage:
+        _create_package_locked(build_dir, video_file, stage, pipeline_job_id=pipeline_job_id,
+                               final_root=root)
+    summary = contract.read_json(root / "package_summary.json")
+    print(f"Long-form review package: {root}")
+    print(f"Status: {summary['status']}. Nothing was uploaded.")
+    for line in summary["errors"]:
+        print(f"  BLOCKING: {line}")
+    return root
 
 
 def _shot_media(build: Path, shot: dict) -> Path | None:
+    relative = str(shot.get("media_build_relative") or "").strip()
+    if relative:
+        candidate = build / relative
+        if candidate.is_symlink():
+            raise ValueError("A documentary source visual must not be a symbolic link.")
+        return contract.inside(build, relative)
     raw = str(shot.get("media_path") or "").strip()
-    media = Path(raw) if raw else None
-    if media is not None and not media.is_absolute():
-        # Dossier paths are relative to the repository or to the build directory.
-        media = next((base / media for base in (Path.cwd(), build, build.parent.parent)
-                      if (base / media).is_file()), media)
+    if not raw:
+        return None
+    media = Path(raw)
+    if not media.is_absolute():
+        raise ValueError("A documentary visual must have an exact build-relative or absolute path.")
     return media
 
 
-def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_job_id=None) -> Path:
+def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_job_id=None,
+                           final_root=None) -> Path:
     build = Path(build_dir).resolve()
     video = Path(video_file).resolve()
     if not build.is_dir():
@@ -168,10 +184,51 @@ def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_j
     else:
         licence_blocks_reason = ""
     root = Path(output_dir).resolve() if output_dir else build / "shared_review_package"
-    input_media = [_shot_media(build, shot) for shot in shots if isinstance(shot, dict)]
-    input_frames = [frame for shot in shots if isinstance(shot, dict)
-                    for frame in (shot.get("sample_frames") or []) if frame]
-    packaging.require_dedicated_output(root, build, video, captions, *input_media, *input_frames)
+    # Verify every recorded input before touching an existing review package.
+    from core.visual_integrity import verify_visual
+    input_media, shot_ids = [], set()
+    for index, shot in enumerate(shots, 1):
+        if not isinstance(shot, dict):
+            raise ValueError(f"Visual review shot {index} is not an object.")
+        shot_id = str(shot.get("shot_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", shot_id) or shot_id in shot_ids:
+            raise ValueError(f"Visual review shot {index} has a missing, unsafe or duplicate ID.")
+        shot_ids.add(shot_id)
+        media = _shot_media(build, shot)
+        if media is None or not media.is_file():
+            raise FileNotFoundError(f"Documentary media for {shot_id} is missing: {shot.get('media_path')!r}")
+        verify_visual(media, shot, label=f"Documentary {shot_id}")
+        input_media.append(media)
+    frame_sets = []
+    for shot, media in zip(shots, input_media):
+        frames = shot.get("sample_frames") or []
+        if not isinstance(frames, list):
+            raise ValueError(f"Documentary {shot['shot_id']} has invalid preview-frame evidence.")
+        verified_frames = []
+        for frame in frames:
+            frame_path = Path(str(frame))
+            if frame_path.is_symlink():
+                raise ValueError(f"Documentary {shot['shot_id']} has a symbolic-link preview frame.")
+            if not frame_path.is_file():
+                continue  # Artifact was relocated or a preview is missing; extract from final video instead.
+            resolved = frame_path.resolve()
+            if resolved != media.resolve() and build not in resolved.parents:
+                raise ValueError(f"Documentary {shot['shot_id']} has a preview outside the build.")
+            hashes = shot.get("sample_frame_sha256") or {}
+            if not isinstance(hashes, dict) or hashes.get(str(resolved)) != contract.sha256_file(frame_path):
+                raise ValueError(f"Documentary {shot['shot_id']} preview frame is unverified or changed.")
+            verified_frames.append(frame_path)
+        frame_sets.append(verified_frames)
+    input_frames = [frame for frames in frame_sets for frame in frames]
+    sidecars = [media.with_suffix(media.suffix + ".source.json") for media in input_media]
+    from core.visual_integrity import verify_documentary_render_identity
+    identity_path = build / "documentary_render_identity.json"
+    dossier_path, licence_path, credits_path = (build / "visual_review_report.json", build / "licenses.csv", build / "credits.txt")
+    identity = verify_documentary_render_identity(identity_path, video, captions, dossier_path, licence_path, credits_path)
+    if packaging.load_json(dossier_path) != visual or _license_rows(build) != licences:
+        raise ValueError("Documentary dossier changed while it was being read.")
+    packaging.require_dedicated_output(final_root or root, build, video, captions, *input_media, *input_frames, *sidecars)
+    packaging.require_dedicated_output(root, build, video, captions, *input_media, *input_frames, *sidecars)
     packaging.reset_package_root(root)
     frames_dir = root / "preview" / "frames"
     frames_dir.mkdir(parents=True)
@@ -181,17 +238,19 @@ def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_j
     for name in EVIDENCE_FILES:
         if (build / name).is_file():
             packaging.copy_into(build / name, root, f"evidence/{name}")
+    copied = ((root / "video.mp4", "video_sha256"), (root / "captions.ass", "captions_sha256"),
+              (root / "evidence/visual_review_report.json", "visual_report_sha256"),
+              (root / "evidence/licenses.csv", "licences_sha256"), (root / "evidence/credits.txt", "credits_sha256"))
+    if any(contract.sha256_file(path) != identity[key] for path, key in copied):
+        raise ValueError("Documentary render evidence changed while the package was being created.")
+    verify_documentary_render_identity(identity_path, video, captions, dossier_path, licence_path, credits_path)
 
     scenes, preview_count, screening_counts, licence_blocks, licence_review_notes = [], 0, {}, [], []
-    for index, shot in enumerate(shots, 1):
-        if not isinstance(shot, dict):
-            raise ValueError(f"Visual review shot {index} is not an object.")
-        shot_id = str(shot.get("shot_id") or f"shot_{index:04d}")
-        raw_media = str(shot.get("media_path") or "").strip()
-        media = _shot_media(build, shot)
-        if media is None or not media.is_file():
-            raise FileNotFoundError(f"Documentary media for {shot_id} is missing: {raw_media!r}")
+    for index, (shot, media, frames) in enumerate(zip(shots, input_media, frame_sets), 1):
+        shot_id = str(shot["shot_id"])
         relative = packaging.copy_into(media, root, f"assets/{shot_id}{media.suffix.lower() or '.bin'}")
+        if contract.sha256_file(root / relative) != shot["media_sha256"]:
+            raise ValueError(f"Documentary {shot_id} changed while the package was being created.")
         metadata = {**packaging.load_sidecar(media),
                     **(shot.get("source") if isinstance(shot.get("source"), dict) else {})}
         if shot.get("ai_generated"):
@@ -230,12 +289,15 @@ def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_j
             "assets": [{"path": relative, "asset_type": str(shot.get("media_type") or packaging.asset_type_of(media)),
                         "provenance": provenance, "rights": rights}],
         })
-        for number, frame in enumerate(shot.get("sample_frames") or [], 1):
-            frame_path = Path(str(frame))
-            if frame_path.is_file():
-                shutil.copy2(frame_path, frames_dir / f"{shot_id}_{number:02d}{frame_path.suffix.lower() or '.jpg'}")
-                preview_count += 1
+        verify_visual(media, shot, label=f"Documentary {shot_id}")
+        for number, frame_path in enumerate(frames, 1):
+            target = frames_dir / f"{shot_id}_{number:02d}{frame_path.suffix.lower() or '.jpg'}"
+            shutil.copy2(frame_path, target)
+            if contract.sha256_file(target) != shot["sample_frame_sha256"].get(str(frame_path.resolve())):
+                raise ValueError(f"Documentary {shot_id} preview changed while packaging.")
+            preview_count += 1
 
+    verify_documentary_render_identity(identity_path, video, captions, dossier_path, licence_path, credits_path)
     unresolved = [f"{item.get('shot', 'unknown')}: {item.get('message')}"
                   for item in (visual.get("issues") or []) if isinstance(item, dict)
                   and item.get("level") == "error"
@@ -315,12 +377,8 @@ def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_j
         root, mode="longform", topic=topic, title=publish["title"] or topic, scenes=scenes,
         pipeline_job_id=pipeline_job_id, research=research, narration=narration,
         script=packaging.script_metadata(script), extra={"publish": publish, "evidence_dir": "evidence"})
-    summary = contract.write_package(root, manifest, checklist_title="Documentary: human review required",
-                                     checklist_items=CHECKLIST)
-    print(f"Long-form review package: {root}")
-    print(f"Status: {summary['status']}. Nothing was uploaded.")
-    for line in summary["errors"]:
-        print(f"  BLOCKING: {line}")
+    contract.write_package(root, manifest, checklist_title="Documentary: human review required",
+                           checklist_items=CHECKLIST)
     return root
 
 

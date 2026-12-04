@@ -69,12 +69,15 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
         for index in range(2):
             name = f"img{index}.jpg"
             (self.build / name).write_bytes(b"jpeg-%d" % index)
-            (self.build / f"{name}.source.json").write_text(json.dumps(SIDECAR))
-            assets.append({"scene": index + 1, "file": name})
+            source = self.build / f"{name}.source.json"
+            source.write_text(json.dumps(SIDECAR))
+            assets.append({"scene": index + 1, "file": name, "sha256": contract.sha256_file(self.build / name),
+                           "source_sha256": contract.sha256_file(source)})
         (self.build / "asset_manifest.json").write_text(json.dumps({"assets": assets}))
         (self.build / "script.json").write_text(json.dumps(script))
         (self.build / "subs.ass").write_text("[Script Info]\n[Events]\n")
         (self.build / "quality_report.json").write_text(json.dumps({"status": "PASS", "score": 96}))
+        (self.build / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         (self.build / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural", "language": "english"}))
         if mode == "daily_news":
@@ -91,6 +94,8 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
         (self.build / "credits.txt").write_text("Credits\nNASA/JPL, Public Domain\n")
         (self.build / "visual_review_report.json").write_text(json.dumps({"issues": [], "shots": [{
             "shot_id": "shot_0001", "media_path": str(media), "media_type": "video",
+            "media_build_relative": "shot_0001.mp4", "media_sha256": contract.sha256_file(media),
+            "sidecar_sha256": None,
             "narration": "The probe left Earth in 1977.", "visual_prompt": "A probe", "start_seconds": 0.0,
             "duration_seconds": 3.0, "sample_frames": [],
             "source": {"provider": "NASA", "page_url": SIDECAR["page_url"], "title": "Probe", "creator": "NASA/JPL"},
@@ -116,7 +121,12 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
                     "valid_source_ids": ["S1"], "traceability_status": "source_linked_pending_human_review"}]}}
         for name, data in reports.items():
             (self.build / name).write_text(json.dumps(data))
-        render_real_video(self.output_root / "longform_5.mp4", "longform")
+        video = self.output_root / "longform_5.mp4"
+        render_real_video(video, "longform")
+        from core.visual_integrity import documentary_render_identity
+        contract.write_json(self.build / "documentary_render_identity.json", documentary_render_identity(
+            video, self.build / "subs.ass", self.build / "visual_review_report.json",
+            self.build / "licenses.csv", self.build / "credits.txt"))
 
     # ---- the workflow steps -------------------------------------------------------
     def _package_like_a_workflow(self, mode):

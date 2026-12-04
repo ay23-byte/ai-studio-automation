@@ -10,6 +10,20 @@ from core.news_short_production import _render_media_timeline
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is required")
 class MediaTimelineIntegrationTests(unittest.TestCase):
+    def test_still_visual_covers_its_narration_and_final_tail(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.jpg"
+            Image.new("RGB", (160, 90), (80, 140, 200)).save(source)
+            source.with_suffix(".jpg.source.json").write_text('{"provider":"local fixture"}')
+            work = root / "work"
+            work.mkdir()
+            report = _render_media_timeline(
+                [{"asset_path": str(source), "asset_type": "image"}], [0.2], root / "visuals.mp4", work)
+            self.assertEqual(report["segments"][0]["frame_count"], 24)
+            self.assertEqual(report["total_frames"], 24)
+
     def test_downloaded_video_asset_is_used_as_ffmpeg_timeline_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -22,6 +36,7 @@ class MediaTimelineIntegrationTests(unittest.TestCase):
                 "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30",
                 "-t", "1.5", "-pix_fmt", "yuv420p", str(source)
             ], check=True)
+            source.with_suffix(".mp4.source.json").write_text('{"provider":"local fixture"}')
             report = _render_media_timeline(
                 [{"asset_path": str(source), "asset_type": "video"}],
                 [1.5], output, work
@@ -32,6 +47,7 @@ class MediaTimelineIntegrationTests(unittest.TestCase):
             segment = report["segments"][0]
             self.assertEqual(segment["asset_path"], str(source.resolve()))
             self.assertTrue(segment["source_sha256"])
+            self.assertTrue(segment["sidecar_sha256"])
             probe = subprocess.check_output([
                 "ffprobe", "-v", "error", "-show_entries",
                 "stream=codec_type,width,height:format=duration", "-of", "json", str(output)

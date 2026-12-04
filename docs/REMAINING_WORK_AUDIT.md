@@ -1,10 +1,127 @@
 # Remaining work audit (Phase 0)
 
-Baseline: `main` at `62bbdd2` (M10 merged, PR #351), audited on 2026-12-03 from the
-`arena/cfb906b7-ai-studio-automation` branch. Sections 1–11 retain the baseline findings
-and original plan; this update distinguishes later work from production verification.
+## Current baseline — 2026-12-03
 
-## Branch update — 2026-12-03
+The current work branch starts at merged `main` commit
+`8d2d43ae7b5710ec70d85678c9fe06f34e283b6d`. PR #358 was merged by the repository owner
+at 21:22:08 UTC, with PR head `60550cb645d3ff2497d2a671ce177fa0a54260fc`. The historical
+Phase 0 audit in sections 1–11 describes the earlier `62bbdd2` baseline; the update below
+and the current status table take precedence where they differ. **No real documentary
+or YouTube success is implied by the merge.**
+
+### Unmerged work on this branch
+
+* Narration now checks phrase count, finite durations, full FFmpeg decode and a
+  permissive non-silence threshold before assembling atomically. The report binds the
+  assembled audio SHA-256 to its timing and screening evidence. Chatterbox's phrase cache
+  uses SHA-256 (older size-only cache entries regenerate). Screening detects some missing,
+  corrupted or silent audio; it cannot recognize words, establish completeness or prove
+  the speaker is natural. A test tone can pass; complete human listening remains mandatory.
+* File-bearing checkpoints verify their recorded SHA-256 outputs; legacy checkpoints
+  without digests rerun those stages. Documentary split beats restore all saved parts,
+  while Shorts record exact build-relative visual and source-sidecar hashes. Packaging
+  refuses missing, altered, unrecorded, escaping or legacy unverified visual evidence
+  instead of substituting an old basename. Changed or absent source metadata is not
+  upgraded to trusted provenance. Fresh visual-attempt directories prevent a retry from
+  inheriting an older sidecar. These local hashes are not signatures against a malicious
+  actor who can rewrite both files and records.
+* Automatic recovery and manual resume re-read the job while holding both the local job
+  and default review-package locks. They refuse completed/linked jobs, existing renders,
+  and release-intent/report evidence at the job or default package location. A successful
+  offline FFmpeg resume now exercises real finalisation under both locks, alongside the
+  contention and failure tests. These locks cover only cooperating processes using the same
+  storage and paths; direct pipeline calls, separate runners, nondefault packages and older
+  code are not globally serialized.
+* Standard Shorts, long-form and reviewed-news packages fail audio QA for missing/failed
+  metering or narrators outside the recognised production-adapter allowlist (`edge`,
+  `nvidia_magpie`, `chatterbox`). Long-form also refuses an unrecognised/robotic narrator
+  before rendering by default. `LONGFORM_ALLOW_ROBOTIC_NARRATION=1` permits a diagnostic
+  build but does not make that package releasable. Neither a provider label nor automated
+  metering proves speech, spoken words, completeness, voice identity or naturalness.
+* Documentary dossiers bind every visual and sidecar (including missing-sidecar state) and
+  their previews. The renderer rechecks them and the captions/rights dossier before promoting
+  a candidate MP4; a render identity then binds those records to that video. Content-addressed
+  segment reuse also checks inputs, settings, FFmpeg and the cached segment. The long-form
+  package requires that identity and rechecks source/sidecar and staged-copy hashes. All three
+  package builders stage replacement with backup restoration on ordinary failures. Legacy
+  evidence needs rebuilding; crashes can leave a named backup rather than a package in the
+  expected location.
+* Reviewed-news packages now verify the exact script, visual media and sidecars, scene text,
+  per-scene voice reports/audio, video, captions, narration mix and rights records against
+  renderer evidence. Avatar replacement updates the video identity; technical and audio QA
+  must bind to that video and renderer manifest or the package is blocked. Unbound or missing
+  advisory semantic, caption and asset checks remain `REVIEW` and require human inspection;
+  a bound failing check blocks approval. News package replacement is also staged. Offline
+  real-FFmpeg tests exercise the news renderer through packaging with diagnostic **tones**,
+  simulated QA, and a mocked avatar test. Those are not provider, rights, visual-context,
+  presenter, spoken-word, human-review or release proof.
+* Reviewed-news visual cuts now include the inter-scene narration pauses and final audio
+  tail. Cumulative frame rounding prevents drift, and the producer checks actual segment
+  and output frame counts. All three editors now start their final mix fade after narration
+  ends rather than during the last spoken beat. Older news renders without timing evidence
+  must be rebuilt. Diagnostic FFmpeg tests check four source colours around the news cuts
+  and the final-tone level in news and Shorts; documentary fade wiring is unit-tested.
+  These are not natural-speech, presenter or editorial-quality tests.
+* The footage-source workflow runs full unittest discovery, but its previous abbreviated
+  dependency install left `filelock`, FastAPI and `pytest` absent in a clean environment;
+  their test modules failed to import. It now installs the common CI and development
+  requirements and runs `pip check` before testing. The workflow's existing last step still
+  attempts live, read-only archive and stock-provider searches on a matching pull request;
+  it may use configured provider keys and quota. Its billing and Actions-minute costs have
+  not been confirmed, and the live step was not run locally.
+* Final local validation on this worktree: `unittest discover` **1,689 tests passed** in a
+  clean environment with the footage workflow's corrected requirements; full pytest
+  **1,727 passed, 18 skipped, 913 subtests passed** (one Starlette/httpx deprecation
+  warning); and the requests/Pillow-only news environment **176 tests passed**.
+  Workflow-reliability, protected-manifest and news QA shell regressions passed **67 tests,
+  415 subtests**. The skipped pytest cases are opt-in real-animation tests. This branch has
+  not yet passed its own GitHub Actions validation. Test tones and fake adapters are not
+  live-provider or YouTube evidence.
+
+### Current pull-request reconciliation
+
+Checked against current `main` on 2026-12-03. Mergeability is a point-in-time GitHub
+assessment; green checks at an older head do not validate a merge with current `main`.
+No PR was merged or closed during this reconciliation.
+
+| PR | Current state | Disposition |
+|---|---|---|
+| #352 | Draft, conflicting; historical validation failed | Retain as historical GPS trial evidence; documentary C6 failure and stale protected manifest still need a successful current trial, not a blind merge. |
+| #353 | Open, conflicting; historical checks green | Voice-repository diagnostic is useful; inspect and reconcile against current main before integrating. |
+| #354 | Draft, mergeable; historical checks green | Thumbnail Studio remains unmerged. Do not merge a draft or substitute its UI for verified P0 work. |
+| #355 | Draft, conflicting; historical checks green | Not merged. The current work branch independently adapts checksum/resume protection, output preservation and visual-path fixes; review its migration limits and do not blindly merge #355. |
+| #356 | Open, mergeable; historical checks green | Documentation-only coverage report; review for staleness and overlap with #358 before any merge. |
+| #357 | Draft, conflicting; historical checks green | Narrow claim repair is partly superseded by #358; current production claim mapping remains unverified. |
+| #302, #86 | Open, mergeable | Older archival-download and visual-beat work; review relevance, tests and current baseline before action. |
+| #318, #288, #285, #258, #256, #255, #251, #226, #87, #37, #28, #10, #2 | Open, conflicting | Older work needs individual reconciliation; mergeability is not a substitute for functional or security review. |
+
+### Current CI and trial evidence
+
+* PR #358 final-head validation [47201857045](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47201857045)
+  passed unit, minimal-news and FFmpeg jobs. Animation run
+  [47201857313](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47201857313)
+  passed its Manim, Blender and full-pipeline fallback jobs; two optional jobs were skipped.
+* Post-merge `main` validation [47205884748](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47205884748)
+  completed **successfully** at `8d2d43a`: `unit-tests`, `news-collect-minimal-env` and
+  `ffmpeg-smoke` all passed.
+* Documentary run [47201856811](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47201856811)
+  completed with the **build skipped**; it is not a production trial or render. The last
+  attempted Japan run [47194288280](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47194288280)
+  failed pre-render with four integrity errors and two warnings, including orphan `C12`
+  and unsupported `1945`. No documentary MP4 was produced or independently inspected.
+  The original #352 run failed on `C6`; current safeguards have regression coverage but
+  have not been proven against that unrecovered production draft.
+* General Shorts scheduled run [47268697173](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47268697173)
+  failed at **Fetch private General Shorts voice reference**; the build and review-package
+  steps were skipped. Its annotation says `Not Found`, which alone does not distinguish a
+  missing repository from an inaccessible or misconfigured reference.
+* No fresh authorized private upload/read-back, independent human review of a full video,
+  remote duplicate-prevention drill or release certification has been demonstrated.
+  Provider-backed trials also require confirmation that the actual provider accounts and
+  Actions usage cannot incur charges: `FREE_ONLY_MODE` disables paid AI-video paths, but
+  does not prove that configured text/vision accounts or runner minutes are free.
+
+## Merged PR #358 update — 2026-12-03
 
 ### Implemented and locally tested
 
@@ -42,10 +159,10 @@ and original plan; this update distinguishes later work from production verifica
 
 ### Validation evidence for the later local changes
 
-* Full `unittest discover`: **1,604 passed**. Full pytest: **1,643 passed, 18 skipped,
-  802 subtests passed**, with one Starlette/httpx deprecation warning. Two later diagnostic
-  regressions and the touched modules also passed focused tests. The 18 skips are the
-  opt-in real Manim/Blender animation cases (`PV2_TEST_REAL_ANIMATIONS` was unset).
+* Prior local `unittest discover`: **1,606 tests passed**. Full pytest: **1,643 passed,
+  18 skipped, 802 subtests passed**, with one Starlette/httpx deprecation warning. Two later
+  diagnostic regressions and the touched modules also passed focused tests. The 18 pytest
+  skips were opt-in real Manim/Blender animation cases (`PV2_TEST_REAL_ANIMATIONS` was unset).
 * Minimal news environment (requests and Pillow only): **164 tests passed**, with
   non-fatal unclosed-file `ResourceWarning`s in the news writer and one test.
 * Explicit FFmpeg smoke: Shorts render **3 passed**; shared/local/v2 review handoff
@@ -56,11 +173,11 @@ and original plan; this update distinguishes later work from production verifica
   H.264/AAC render and decode. Its one-second tone is **not speech**; the QA verdict,
   review decisions and YouTube adapter are fixtures. It does not demonstrate a real
   narrator, an independently reviewed production video or a YouTube upload.
-* PR #358 validation run **47194288256** passed all three jobs at head `54b36dc`; it does
-  not validate later changes. In separate animation run **47194288244**, real Manim and
-  Blender renderer jobs passed but the full-demo pipeline fallback failed. Its raw log was
-  inaccessible; a missing `filelock` dependency was reproduced locally, and the workflow
-  now installs and preflights it, but that change has not yet passed a new Actions run.
+* PR #358 validation run **47194288256** passed all three jobs at older head `54b36dc`.
+  In animation run **47194288244**, real Manim and Blender renderer jobs passed but the
+  full-demo pipeline fallback failed. Its raw log was inaccessible; a missing `filelock`
+  dependency was reproduced locally but the original traceback was not confirmed. The
+  later final-head animation run passed after the workflow's dependency change (above).
 * Documentary run **47194288280** at `54b36dc` failed before rendering: its annotation
   reports four claim-integrity errors and two warnings, including orphan `C12` and a
   narration year `1945` not recorded in its referenced claims. No MP4 artifact was
@@ -80,10 +197,18 @@ cross-runner deduplication. Preserve prior evidence, inspect YouTube Studio and 
 any known ID before considering a retry. A distributed durable coordination mechanism is
 still needed for a stronger guarantee.
 
+Standard Shorts validate their current source-visual hashes during rendering and packaging,
+then re-probe the packaged video, but do not yet carry a render-time identity binding that
+MP4 to its visual manifest or narration report. The documentary render identity binds the
+video to its captions and visual/rights dossier, but not to the narration WAV or synthesis
+report. Voice checkpoints bind those files earlier in the build, not through the complete
+render-to-package handoff. Do not treat these records as proof of exactly which voice was
+mixed; exact end-to-end narration and standard-Short render bindings remain open work.
+
 No completed Japan documentary MP4, independent full-video QA, fresh authorized YouTube
 upload/read-back or production release certification has been obtained in this audit.
 The security, deployment, restore-drill and missing-capability items below remain open.
-No merge should be inferred from local tests or older CI results.
+PR #358's merge and the later main CI result are recorded above; neither establishes production acceptance.
 
 ## 1. Scope, method and evidence limits
 
@@ -111,7 +236,10 @@ Evidence that could **not** be collected here, and is therefore never claimed:
 Status vocabulary: IMPLEMENTED, UNIT TESTED, INTEGRATION TESTED, CI VERIFIED, PRODUCTION
 VERIFIED, PARTIAL, NOT VERIFIED, BLOCKED (needs external access), FAIL.
 
-## 2. Pull-request reconciliation
+## 2. Pull-request reconciliation (historical `62bbdd2` snapshot)
+
+The following records the earlier audit; use the current status table above for mergeability
+and for work subsequently incorporated in #358.
 
 | PR | Branch | `validate` | Finding |
 |---|---|---|---|
@@ -122,8 +250,9 @@ VERIFIED, PARTIAL, NOT VERIFIED, BLOCKED (needs external access), FAIL.
 | #356 | `studio/master-prompt-evidence` | pass | Documentation only (`docs/MASTER_PROMPT_STATUS.md`). |
 | #357 | `studio/documentary-claim-repair` | pass | Focused claim repair. **Does not fix the C6 failure**: it runs only when the research-quality gate fails, while C6 is raised later by the editorial gate. Its approach (anchored, source-constrained repair) is sound and is superseded by `core/claim_integrity.py` + `core/claim_repair.py`. |
 
-No open PR duplicates merged work. #353–#356 are independent of the claim fix and remain
-open for the owner to merge or close; this branch does not close them.
+At that earlier baseline, #353–#356 were judged independent of the claim fix. Their
+current conflicts, overlap and draft status are recorded in the current table above;
+none should be merged or closed automatically.
 
 ## 3. Actions evidence (recent runs)
 
@@ -155,14 +284,14 @@ open for the owner to merge or close; this branch does not close them.
 | Editing | Long-form and Shorts editors, EDL, finishing, timeline previews (`core/editor_*.py`, `core/documentary_edl.py`, `core/timeline*.py`) | INTEGRATION TESTED with real FFmpeg |
 | Rendering | FFmpeg pipeline with real renders in CI (`ffmpeg-smoke`) | CI VERIFIED for Shorts, review packages and cinematic renders |
 | QA | Content, visual, audio, caption, semantic and release QA; stage gates; release certification | INTEGRATION TESTED |
-| Checkpoints | Job checkpoints, resume, recovery scripts (`core/jobs.py`, `core/recovery.py`, `scripts/build_with_recovery.py`) | PARTIAL — #355 adds output verification on resume and is unmerged |
+| Checkpoints | Job checkpoints, resume, recovery scripts (`core/jobs.py`, `core/recovery.py`, `scripts/build_with_recovery.py`) | PARTIAL — this unmerged branch verifies output digests and guards local resume; distributed coordination and production validation remain open |
 | Thumbnails | Pipeline thumbnail compositor and uploader (`core/thumbnail.py`) | PARTIAL — the project Thumbnail Studio is only in #354 |
 | Publishing | Private-by-default uploader, approval gate, read-back verification, duplicate ledger (`core/uploader.py`, `core/publish.py`, `core/release_gate.py`) | UNIT TESTED with a fake uploader; no fresh YouTube read-back on this baseline |
 | Channel Studio | Channel identity, analytics shapes (`core/channel_studio.py`) | UNIT TESTED; credentialed analytics NOT VERIFIED |
 | Backups | Studio backup, integrity check and isolated restore drill (`core/studio_backup.py`) | UNIT TESTED |
 | Shorts | Daily news and general Shorts pipelines, dedupe, schedules | CI VERIFIED builds; scheduled run 47024098304 failed on the private voice |
 
-## 5. Verified functionality
+## 5. Verified functionality (historical `62bbdd2` baseline)
 
 * `validate` on `main` (`62bbdd2`): `unit-tests`, `news-collect-minimal-env` and
   `ffmpeg-smoke` all pass (run 47120316902).
@@ -226,9 +355,11 @@ Fixed on this branch by hashing the content on every call.
 
 ### 6.4 Documentary production has no completed MP4 (P0)
 
-Both trial runs failed during research, before any render. No documentary MP4 exists on
-the current implementation, so nothing downstream of the render (QA, approval, private
-upload, read-back) has been exercised for the long-form path on this baseline.
+The documented trial attempts failed during research, before any render. No documentary
+MP4 from this trial has been obtained or independently reviewed, and a fresh successful
+long-form production, private upload and remote read-back have not been demonstrated.
+Offline real-FFmpeg and fake-uploader tests exercise parts of the downstream path but do
+not establish production acceptance.
 
 ### 6.5 Private YouTube upload is not verified on this baseline (P0)
 
@@ -236,7 +367,12 @@ Uploads are private by default and read-back is implemented, but the only record
 read-backs are from older runs and were not inspected here. A fresh private upload and
 remote privacy read-back are required before any upload claim.
 
-## 7. Security review (preliminary)
+## 7. Security review (preliminary, historical baseline)
+
+Items 8–9 below describe gaps found at `62bbdd2`; #358 added exact-snapshot public
+approval and stricter read-back to the reviewed release paths described above. A fresh
+credentialed security and upload audit is still required, and unreviewed or low-level
+entry points must not be assumed safe merely from those tests.
 
 Positive findings from a static pass over `core/`, `scripts/`, `src/`, `pages/`, `backend/`:
 
@@ -297,14 +433,14 @@ Risks and gaps to address:
 * Long-form documentary: no completed, validated MP4; no production report.
 * Shorts: reproducible generation exists; a fresh private-reference run is blocked on
   runner access to the private voice repository (#353).
-* Checkpoint resume verification (#355) and the project Thumbnail Studio (#354) are
-  unmerged.
+* #355 remains unmerged; this branch independently adds local checkpoint verification,
+  with production validation outstanding. The project Thumbnail Studio (#354) is unmerged.
 * Analytics has no credentialed run; date and channel filters exist only in part.
 * Backup and restore drill exists in tests; no disaster-recovery document.
 * No Docker/Compose, health checks or structured deployment story.
 * Eleven of the thirteen required documents do not exist.
 
-## 11. Prioritized plan
+## 11. Prioritized plan (historical; current status above)
 
 **P0 — unblock production**
 

@@ -7,7 +7,8 @@ the script, narration and every earlier download again on the next attempt.
 
 ``Checkpoint`` persists each completed stage in ``build/job_<id>/checkpoint.json``
 (and mirrors it to the ``job_stages`` table). Re-running the same job id skips
-stages whose inputs are unchanged *and* whose output files still exist.
+stages only when inputs and recorded output-file digests still match. Legacy
+file-bearing checkpoints without digests require a fresh stage run.
 """
 from __future__ import annotations
 
@@ -37,6 +38,12 @@ def stable_hash(*parts: Any) -> str:
 
 def resume_enabled() -> bool:
     return os.getenv("AI_STUDIO_RESUME", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _result_digest(value: Any) -> str:
+    payload = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+                         separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 class Checkpoint:
@@ -89,22 +96,54 @@ class Checkpoint:
     def get(self, stage: str) -> dict | None:
         return self.data["stages"].get(stage)
 
+    def _output_path(self, name) -> Path:
+        path = Path(name)
+        return (path if path.is_absolute() else self.build_dir / path).resolve()
+
+    def _file_hashes(self, files) -> dict[str, str]:
+        hashes = {}
+        for name in files:
+            path = self._output_path(name)
+            if not path.is_file() or path.stat().st_size == 0:
+                raise RuntimeError(f"Checkpoint output is missing or empty: {path}")
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            hashes[str(path)] = digest.hexdigest()
+        return hashes
+
     def is_done(self, stage: str, input_hash: str | None = None, files=()) -> bool:
         record = self.get(stage)
-        if not record or record.get("status") != "done":
+        if not isinstance(record, dict) or record.get("status") != "done":
             return False
         if input_hash is not None and record.get("input_hash") != input_hash:
             return False
-        for name in list(files or ()) + list(record.get("files") or ()):
-            path = Path(name)
-            if not path.is_absolute():
-                path = self.build_dir / path
-            try:
-                if not path.is_file() or path.stat().st_size == 0:
+        try:
+            if "result" in record:
+                if record.get("result_sha256") != _result_digest(record["result"]):
                     return False
-            except OSError:
+            elif record.get("result_sha256"):
                 return False
-        return True
+        except (TypeError, ValueError, OverflowError):
+            return False
+        recorded = record.get("files") or []
+        if not isinstance(recorded, list):
+            return False
+        try:
+            recorded_keys = {str(self._output_path(name)) for name in recorded}
+            requested_keys = {str(self._output_path(name)) for name in files or ()}
+            hashes = record.get("file_sha256")
+            # Never bless a legacy existence-only checkpoint after the fact.
+            if recorded_keys or requested_keys:
+                if not isinstance(hashes, dict) or set(hashes) != recorded_keys:
+                    return False
+                if requested_keys and requested_keys != recorded_keys:
+                    return False
+                return self._file_hashes(recorded) == hashes
+            return True  # A fileless stage stores its result in the checkpoint itself.
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return False
 
     def summary(self) -> list[dict]:
         return [
@@ -114,10 +153,14 @@ class Checkpoint:
 
     # ----------------------------------------------------------------- update
     def mark(self, stage: str, status: str, *, input_hash=None, result=None,
-             files=(), error=None, started_at=None, duration_seconds=None) -> dict:
+             files=None, error=None, started_at=None, duration_seconds=None) -> dict:
         previous = self.get(stage) or {}
         previous_attempt = int(previous.get("attempt", 0) or 0)
         attempt = previous_attempt + 1 if status == "running" else max(1, previous_attempt)
+        declared_files = [str(item) for item in files] if files is not None else previous.get("files", [])
+        # Completion must not be recorded when an expected output is missing,
+        # empty or unreadable. Keep the old bytes on disk for investigation.
+        hashes = self._file_hashes(declared_files) if status == "done" else None
         record = {
             "status": status,
             "attempt": attempt,
@@ -125,12 +168,16 @@ class Checkpoint:
             "finished_at": _now() if status in {"done", "failed", "skipped"} else None,
             "duration_seconds": duration_seconds,
             "input_hash": input_hash if input_hash is not None else previous.get("input_hash"),
-            "files": [str(item) for item in files] if files else previous.get("files", []),
+            "files": declared_files,
         }
+        if hashes is not None:
+            record["file_sha256"] = hashes
         if result is not None:
             record["result"] = result
         elif status == "done" and "result" in previous:
             record["result"] = previous["result"]
+        if status == "done" and "result" in record:
+            record["result_sha256"] = _result_digest(record["result"])
         if error:
             record["error"] = str(error)[:1000]
         self.data["stages"][stage] = record
@@ -140,32 +187,58 @@ class Checkpoint:
 
     def run(self, stage: str, fn: Callable[[], Any], *, input_hash: str | None = None,
             files=(), to_result: Callable[[Any], Any] | None = None,
-            from_result: Callable[[Any], Any] | None = None) -> Any:
+            from_result: Callable[[Any], Any] | None = None,
+            files_from_result: Callable[[Any], Any] | None = None) -> Any:
         """Run ``fn`` unless an identical, intact checkpoint already exists.
 
-        ``to_result`` converts the return value into a JSON-safe record;
-        ``from_result`` rebuilds the return value from that record on resume.
+        ``files_from_result`` declares output paths discovered only after a
+        stage runs, such as a nested visual file. It is evaluated again against
+        the stored result before reuse. File-bearing legacy records without
+        hashes are rebuilt; they are never silently accepted by existence alone.
         """
-        if resume_enabled() and self.is_done(stage, input_hash, files):
+        declared = list(files or ())
+        record = self.get(stage)
+        reusable_files = declared[:]
+        can_check_result = True
+        if files_from_result and isinstance(record, dict) and record.get("status") == "done":
+            try:
+                discovered = files_from_result(record.get("result"))
+                if isinstance(discovered, (str, bytes, Path)):
+                    raise ValueError("Expected a collection of output paths.")
+                discovered = list(discovered)
+                if not discovered:
+                    raise ValueError("No result output was recorded.")
+                reusable_files.extend(discovered)
+            except (KeyError, TypeError, ValueError, OSError, RuntimeError):
+                can_check_result = False
+        if resume_enabled() and can_check_result and self.is_done(stage, input_hash, reusable_files):
             record = self.get(stage)
             print(f"[checkpoint] job {self.job_id}: reusing completed stage '{stage}'.")
             stored = record.get("result")
             return from_result(stored) if from_result else stored
         started_at, started = _now(), time.monotonic()
-        self.mark(stage, "running", input_hash=input_hash, started_at=started_at)
+        self.mark(stage, "running", input_hash=input_hash, files=[], started_at=started_at)
         try:
             value = fn()
+            stored = to_result(value) if to_result else value
+            try:
+                stored = json.loads(json.dumps(stored, default=str))
+            except (TypeError, ValueError):
+                stored = None
+            if files_from_result:
+                discovered = files_from_result(stored)
+                if isinstance(discovered, (str, bytes, Path)):
+                    raise ValueError("Expected a collection of output paths.")
+                discovered = list(discovered)
+                if not discovered:
+                    raise ValueError("Stage returned no output paths to checkpoint.")
+                declared.extend(discovered)
+            self.mark(stage, "done", input_hash=input_hash, result=stored, files=declared,
+                      started_at=started_at, duration_seconds=round(time.monotonic() - started, 3))
         except BaseException as exc:
             self.mark(stage, "failed", input_hash=input_hash, error=f"{type(exc).__name__}: {exc}",
                       started_at=started_at, duration_seconds=round(time.monotonic() - started, 3))
             raise
-        stored = to_result(value) if to_result else value
-        try:
-            json.dumps(stored, default=str)
-        except (TypeError, ValueError):
-            stored = None
-        self.mark(stage, "done", input_hash=input_hash, result=stored, files=files,
-                  started_at=started_at, duration_seconds=round(time.monotonic() - started, 3))
         return value
 
 

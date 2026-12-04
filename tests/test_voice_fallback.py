@@ -23,7 +23,8 @@ class VoiceFallbackTests(unittest.TestCase):
             with patch.dict("os.environ", {"TTS_ENGINE": "edge", "CI": "true", "GITHUB_ACTIONS": "false", "TTS_REJECT_ROBOTIC_FALLBACK": "0"}), \
                  patch.object(voice, "_synth_all_edge", side_effect=RuntimeError("NoAudioReceived")), \
                  patch.object(voice, "_synth_all_espeak", side_effect=fake_espeak) as offline, \
-                 patch.object(voice, "_dur", return_value=1.0), \
+                 patch.object(voice, "_screen_narration_audio", return_value={
+                     "decoded_seconds": 1.0, "non_silent_seconds": 1.0, "peak_dbfs": -18.0}), \
                  patch.object(voice, "_join", side_effect=fake_join):
                 output, timings = voice._synthesise_raw("Chernobyl changed history.", build_dir, language="english")
 

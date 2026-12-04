@@ -114,7 +114,8 @@ class ProviderCascadeTests(unittest.TestCase):
             with patch.dict("os.environ", {"TTS_ENGINE": "edge", "GITHUB_ACTIONS": "false", "TTS_REJECT_ROBOTIC_FALLBACK": "0"}), \
                  patch.object(voice, "edge_tts", None), \
                  patch.object(voice, "_synth_all_espeak", side_effect=fake_espeak) as offline, \
-                 patch.object(voice, "_dur", return_value=1.0), \
+                 patch.object(voice, "_screen_narration_audio", return_value={
+                     "decoded_seconds": 1.0, "non_silent_seconds": 1.0, "peak_dbfs": -18.0}), \
                  patch.object(voice, "_join", side_effect=fake_join):
                 output, _ = voice._synthesise_raw("Physics explains the world.", build_dir, language="english")
             offline.assert_called_once()
@@ -150,7 +151,8 @@ class ProviderCascadeTests(unittest.TestCase):
 
             with patch.dict("os.environ", {"TTS_ENGINE": "edge"}), \
                  patch.object(voice, "_synth_all_edge", side_effect=fake_edge), \
-                 patch.object(voice, "_dur", return_value=1.0), \
+                 patch.object(voice, "_screen_narration_audio", return_value={
+                     "decoded_seconds": 1.0, "non_silent_seconds": 1.0, "peak_dbfs": -18.0}), \
                  patch.object(voice, "_join", side_effect=fake_join):
                 voice._synthesise_raw("Physics explains the world.", build_dir, language="english", gender="female")
             report = json.loads((build_dir / "narration_synthesis_report.json").read_text(encoding="utf-8"))

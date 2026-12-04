@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from core.audio_production import (
-    music_profile, narration_cleanup_filter, write_audio_production_report,
+    fade_after_narration, music_profile, narration_cleanup_filter, write_audio_production_report,
 )
 
 
@@ -14,6 +14,13 @@ class AudioProductionTests(unittest.TestCase):
         self.assertIn("lowpass=f=14500", value)
         self.assertIn("afftdn=nf=-28", value)
         self.assertIn("aresample=48000", value)
+
+    def test_final_mix_fade_starts_after_narration_and_requires_a_valid_tail(self):
+        self.assertEqual(fade_after_narration(6, 6.6), "afade=t=out:st=6.000000:d=0.600000")
+        for narration, output in ((-1, 2), (2, 2), (2, 1), (float("nan"), 3),
+                                  (2, float("inf")), (None, 2)):
+            with self.subTest(narration=narration, output=output), self.assertRaises(ValueError):
+                fade_after_narration(narration, output)
 
     def test_topic_selects_distinct_music_moods(self):
         self.assertEqual(music_profile("Quantum physics discovery", "shorts")["mood"], "discovery")

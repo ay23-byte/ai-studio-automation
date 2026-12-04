@@ -4,15 +4,20 @@ This stage intentionally stops at a review MP4. It never uploads or publishes.
 """
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
+import math
 import os
 import subprocess
+import tempfile
 import textwrap
 from pathlib import Path
 from typing import Any
 
 from core.asset_licensing import build_licence_register
-from core.ffmpeg_utils import PROBE_TIMEOUT, ffmpeg_bin, ffprobe_bin, render_timeout
+from core.ffmpeg_utils import PROBE_TIMEOUT, ffmpeg_bin, ffprobe_bin, render_timeout, subtitles_filter
+from core.news_short_evidence import NEWS_FPS, NEWS_SCENE_GAP, NEWS_TAIL, NEWS_TIMELINE_VERSION, visual_frame_spans
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_MEDIA = {"image", "video"}
@@ -39,9 +44,13 @@ def validate_render_inputs(script: dict[str, Any], approval: dict[str, Any] | No
         if media_type not in ALLOWED_MEDIA:
             raise ValueError(f"Scene {index} asset_type must be image or video.")
         path = Path(str(scene.get("asset_path") or "")).expanduser()
+        if path.is_symlink():
+            raise ValueError(f"Scene {index} asset must not be a symbolic link.")
         if not path.is_file():
             raise FileNotFoundError(f"Scene {index} asset does not exist: {path}")
         sidecar = path.with_suffix(path.suffix + ".source.json")
+        if sidecar.is_symlink():
+            raise ValueError(f"Scene {index} provenance must not be a symbolic link.")
         if not sidecar.is_file():
             raise ValueError(f"Scene {index} asset is missing its provenance sidecar: {sidecar}")
         try:
@@ -103,16 +112,47 @@ def _write_ass(scenes: list[dict], durations: list[float], output: Path, languag
     for scene, duration in zip(scenes, durations):
         subtitle = _subtitle_text(scene["say"])
         rows.append(f"Dialogue: 0,{_ass_time(cursor)},{_ass_time(cursor + duration)},News,,0,0,0,,{subtitle}")
-        cursor += duration + 0.25
+        cursor += duration + NEWS_SCENE_GAP
     output.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
-def _render_media_timeline(scenes: list[dict], durations: list[float], output: Path, workdir: Path) -> dict:
-    """Assemble the actual approved scene media into a vertical 30fps timeline."""
+def _assert_video_frames(path: Path, expected: int) -> None:
+    """Check the actual MP4 stream, not only the duration requested from FFmpeg."""
+    try:
+        raw = subprocess.check_output([
+            ffprobe_bin(), "-v", "error", "-select_streams", "v:0", "-show_entries",
+            "stream=nb_frames,avg_frame_rate", "-of", "json", str(path),
+        ], text=True, timeout=PROBE_TIMEOUT)
+        stream = json.loads(raw)["streams"][0]
+        frames = int(stream["nb_frames"])
+        numerator, denominator = map(int, stream["avg_frame_rate"].split("/"))
+        if denominator <= 0 or numerator != NEWS_FPS * denominator or frames != expected:
+            raise ValueError("unexpected frame count or frame rate")
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, IndexError) as exc:
+        raise RuntimeError(f"News video {path.name} does not contain the expected {expected} frames at {NEWS_FPS} fps.") from exc
+
+
+def _render_media_timeline(scenes: list[dict], durations: list[float], output: Path, workdir: Path,
+                           identities: list[dict] | None = None) -> dict:
+    """Assemble the approved media, checking its bytes before and after encoding."""
+    from core.visual_integrity import snapshot_visual, verify_visual
+    if not scenes or len(scenes) != len(durations):
+        raise ValueError("News visual durations must match the scene count.")
+    spans = visual_frame_spans(durations)
+    durations = [round(float(value), 6) for value in durations]
+    identities = identities if identities is not None else [
+        snapshot_visual(Path(str(scene["asset_path"])).expanduser(), require_sidecar=True) for scene in scenes]
+    if len(identities) != len(scenes):
+        raise ValueError("News visual identities do not match the scene count.")
     segments = []
     report = []
-    for index, (scene, duration) in enumerate(zip(scenes, durations), start=1):
-        source = Path(str(scene["asset_path"])).expanduser().resolve()
+    for index, (scene, duration, identity, (start_frame, frame_count)) in enumerate(
+            zip(scenes, durations, identities, spans), start=1):
+        # Hold each scene through its following pause; the last also covers the
+        # final audio tail. Cumulative frame rounding prevents timing drift.
+        visual_duration = frame_count / NEWS_FPS
+        source = Path(str(scene["asset_path"])).expanduser()
+        verify_visual(source, identity, label=f"News scene {index}", require_sidecar=True)
         kind = scene["asset_type"]
         segment = workdir / f"visual_{index:02d}.mp4"
         common = [
@@ -123,7 +163,7 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
             # no audio from stock footage is carried into the final mix.
             args = common + [
                 "-stream_loop", "-1", "-i", str(source),
-                "-t", f"{duration:.3f}",
+                "-t", f"{visual_duration:.9f}",
                 "-vf",
                 "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
                 "crop=1080:1920,setsar=1,fps=30,"
@@ -131,29 +171,32 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
                 "vignette=PI/6,noise=alls=3:allf=t",
                 "-an", "-c:v", "libx264", "-preset", "veryfast",
                 "-crf", "18", "-pix_fmt", "yuv420p",
-                "-r", "30", "-t", f"{duration:.3f}", str(segment),
+                "-r", str(NEWS_FPS), "-frames:v", str(frame_count), str(segment),
             ]
         else:
-            frames = max(1, round(duration * 30))
             args = common + [
-                "-loop", "1", "-i", str(source), "-t", f"{duration:.3f}",
+                "-loop", "1", "-framerate", str(NEWS_FPS), "-i", str(source),
+                "-t", f"{visual_duration:.9f}",
                 "-vf",
                 f"scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop=2160:3840,zoompan=z='min(1.12,1+0.12*on/{frames})':"
+                f"crop=2160:3840,zoompan=z='min(1.12,1+0.12*on/{frame_count})':"
                 f"d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                 f"s=1080x1920:fps=30,setsar=1,"
                 "eq=contrast=1.035:saturation=0.92:brightness=0.005,"
                 "vignette=PI/6,noise=alls=3:allf=t",
                 "-an", "-c:v", "libx264", "-preset", "veryfast",
                 "-crf", "18", "-pix_fmt", "yuv420p",
-                "-r", "30", "-t", f"{duration:.3f}", str(segment),
+                "-r", str(NEWS_FPS), "-frames:v", str(frame_count), str(segment),
             ]
         subprocess.run(args, check=True, timeout=render_timeout())
+        verify_visual(source, identity, label=f"News scene {index}", require_sidecar=True)
+        _assert_video_frames(segment, frame_count)
         segments.append(segment)
         report.append({
-            "shot": index, "asset_type": kind, "asset_path": str(source),
-            "source_sha256": __import__("hashlib").sha256(source.read_bytes()).hexdigest(),
-            "duration_seconds": round(duration, 3),
+            "shot": index, "asset_type": kind, "asset_path": str(source.resolve()),
+            "source_sha256": identity["media_sha256"], "sidecar_sha256": identity["sidecar_sha256"],
+            "duration_seconds": duration,
+            "start_frame": start_frame, "frame_count": frame_count,
             "renderer": "ffmpeg_media_asset",
         })
 
@@ -165,10 +208,17 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
     subprocess.run([
         ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
         "-i", str(concat_list), "-an", "-c:v", "libx264", "-preset", "veryfast",
-        "-crf", "18", "-pix_fmt", "yuv420p", "-r", "30", str(output),
+        "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(NEWS_FPS), str(output),
     ], check=True, timeout=render_timeout())
+    total_frames = sum(count for _, count in spans)
+    _assert_video_frames(output, total_frames)
+    for index, (scene, identity) in enumerate(zip(scenes, identities), 1):
+        verify_visual(Path(str(scene["asset_path"])).expanduser(), identity,
+                      label=f"News scene {index}", require_sidecar=True)
     return {
         "renderer": "ffmpeg_media_asset_timeline",
+        "timeline_version": NEWS_TIMELINE_VERSION, "frames_per_second": NEWS_FPS,
+        "total_frames": total_frames,
         "segments": report,
         "actual_assets_rendered": len(report),
     }
@@ -176,10 +226,23 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
 
 def render_review_copy(script_path: str | Path, approval_path: str | Path,
                        output_dir: str | Path) -> dict:
+    from core.news_short_evidence import scene_narration_identity, verify_news_narrations, verify_news_visuals
+    from core.review_contract import sha256_file, write_json
+    from core.visual_integrity import snapshot_visual, verify_visual
+
     script_path, approval_path = Path(script_path), Path(approval_path)
-    script = json.loads(script_path.read_text(encoding="utf-8"))
+    script_bytes = script_path.read_bytes()
+    script_hash = hashlib.sha256(script_bytes).hexdigest()
+    script = json.loads(script_bytes)
     approval = json.loads(approval_path.read_text(encoding="utf-8"))
     scenes = validate_render_inputs(script, approval)
+    visual_identities = [snapshot_visual(Path(str(scene["asset_path"])).expanduser(), require_sidecar=True)
+                         for scene in scenes]
+    # Metadata and licence decisions must describe the same sidecars that will be rendered.
+    validate_render_inputs(script, approval)
+    for index, (scene, identity) in enumerate(zip(scenes, visual_identities), 1):
+        verify_visual(Path(str(scene["asset_path"])).expanduser(), identity,
+                      label=f"News scene {index}", require_sidecar=True)
     outdir = Path(output_dir)
     outdir.mkdir(parents=True, exist_ok=True)
     build_dir = outdir / "build"
@@ -197,30 +260,46 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     licence = build_licence_register(timeline, outdir)
     if licence["blocked_count"]:
         raise ValueError(f"Licence register blocked {licence['blocked_count']} asset(s); replace them before rendering.")
-    register_rows = __import__("csv").DictReader(
-        open(licence["csv_path"], newline="", encoding="utf-8-sig")
-    )
-    statuses = [row["use_status"] for row in register_rows]
+    with Path(licence["csv_path"]).open(newline="", encoding="utf-8-sig") as handle:
+        statuses = [row["use_status"] for row in csv.DictReader(handle)]
     if any(status not in {"eligible_pending_human_review", "ai_reconstruction_disclosure_and_terms_review"} for status in statuses):
         raise ValueError("An asset did not pass the conservative licence metadata gate.")
+    for index, (scene, identity) in enumerate(zip(scenes, visual_identities), 1):
+        verify_visual(Path(str(scene["asset_path"])).expanduser(), identity,
+                      label=f"News scene {index}", require_sidecar=True)
+    licence_path, credits_path = Path(licence["csv_path"]), Path(licence["credits_path"])
+    licence_hash, credits_hash = sha256_file(licence_path), sha256_file(credits_path)
     # Metadata checks do not prove visual relevance or legal rights. Human review remains mandatory.
 
     from core.voice import synthesise
-    wavs, durations = [], []
+    wavs, durations, narration_scenes = [], [], []
     for index, scene in enumerate(scenes):
         phrase_dir = build_dir / f"voice_{index:02d}"
         wav, _ = synthesise(scene["say"], phrase_dir,
                             language=script.get("language", "hindi"),
                             gender=script.get("voice_gender", "female"))
+        if Path(wav).resolve() != (phrase_dir / "voice.wav").resolve():
+            raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
+        identity, report = scene_narration_identity(
+            wav, phrase_dir / "narration_synthesis_report.json", scene["say"],
+            label=f"Scene {index + 1} narration")
+        narration_scenes.append({"scene": index + 1, **identity})
         wavs.append(wav)
         probe = subprocess.check_output([
             ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1", str(wav)
         ], text=True, timeout=PROBE_TIMEOUT).strip()
-        durations.append(float(probe))
+        duration = float(probe)
+        declared = float(report.get("assembled_duration_seconds") or 0)
+        if (not math.isfinite(duration) or not math.isfinite(declared) or duration <= 0
+                or declared <= 0 or abs(duration - declared) > max(0.35, duration * 0.01)):
+            raise ValueError(f"Scene {index + 1} narration duration does not match its synthesis report.")
+        durations.append(round(duration, 6))
+    voice_record = {"narration_scenes": narration_scenes}
+    verify_news_narrations(scenes, voice_record, outdir)
 
     from core.audio_production import (
-        create_original_music_bed, narration_cleanup_filter, music_profile,
+        create_original_music_bed, fade_after_narration, narration_cleanup_filter, music_profile,
         write_audio_production_report,
     )
     voice_path = outdir / "voice.wav"
@@ -229,7 +308,7 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     for index, wav in enumerate(wavs):
         inputs += ["-i", str(wav)]
         filters.append(f"[{index}:a]aresample=44100,aformat=sample_fmts=s16:channel_layouts=mono"
-                       + (",apad=pad_dur=0.25" if index < len(wavs)-1 else "")
+                       + (f",apad=pad_dur={NEWS_SCENE_GAP}" if index < len(wavs)-1 else "")
                        + f"[a{index}]")
     filters.append("".join(f"[a{i}]" for i in range(len(wavs)))
                    + f"concat=n={len(wavs)}:v=0:a=1[out]")
@@ -237,17 +316,22 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
                     "-filter_complex", ";".join(filters), "-map", "[out]",
                     "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_path)],
                    check=True, timeout=render_timeout())
-    total = sum(durations) + 0.25 * (len(durations)-1)
+    verify_news_narrations(scenes, voice_record, outdir)
+    voice_mix_hash = sha256_file(voice_path)
+    total = sum(durations) + NEWS_SCENE_GAP * (len(durations)-1)
     ass_path = outdir / "captions.ass"
     _write_ass(scenes, durations, ass_path, language=script.get('language', 'hindi'))
+    captions_hash = sha256_file(ass_path)
 
     # Render the actual downloaded/approved media assets. Do not substitute
     # generic motion-graphics cards for footage or photographs.
     visual_path = build_dir / "media_visuals.mp4"
-    visual_report = _render_media_timeline(scenes, durations, visual_path, build_dir)
+    visual_report = _render_media_timeline(scenes, durations, visual_path, build_dir, visual_identities)
     final_path = outdir / "review_short.mp4"
-    subtitle_filter = str(ass_path.resolve()).replace("\\", "/").replace(":", "\\:")
-    mux_duration = total + 0.6
+    subtitle_filter = subtitles_filter(ass_path)
+    mux_duration = visual_report["total_frames"] / NEWS_FPS
+    if abs(mux_duration - (total + NEWS_TAIL)) > 0.5 / NEWS_FPS + 1e-6:
+        raise ValueError("News visual timeline does not cover the narration and final tail.")
     topic = str(script.get("topic") or script.get("title") or "daily news")
     profile = music_profile(topic, "news")
     music_source = "caller_supplied"
@@ -278,19 +362,38 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         f"afade=t=in:st=0:d=1.0[music];"
         "[music][key]sidechaincompress=threshold=0.025:ratio=7:attack=12:release=500:makeup=1[duck];"
         f"[voice][duck]amix=inputs=2:duration=first:normalize=0,"
-        f"afade=t=out:st={max(mux_duration-1.2, 0):.3f}:d=1.2,"
+        # The fade begins after the last narration beat; fading the whole mix
+        # earlier would attenuate the end of the presenter's final sentence.
+        f"{fade_after_narration(total, mux_duration)},"
         "loudnorm=I=-14:TP=-1.5:LRA=9,alimiter=limit=0.95[aout]"
     )
-    subprocess.run([
-        ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(visual_path),
-        "-i", str(voice_path), "-stream_loop", "-1", "-t", f"{mux_duration:.3f}",
-        "-i", str(music_path), "-vf", f"subtitles={subtitle_filter}",
-        "-filter_complex", audio_graph,
-        "-map", "0:v:0", "-map", "[aout]",
-        "-t", f"{mux_duration:.3f}", "-c:v", "libx264", "-preset", "fast",
-        "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-        "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(final_path)
-    ], check=True, timeout=render_timeout())
+    with tempfile.NamedTemporaryFile(prefix=".review-short-candidate-", suffix=".mp4",
+                                     dir=outdir, delete=False) as handle:
+        candidate = Path(handle.name)
+    try:
+        subprocess.run([
+            ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(visual_path),
+            "-i", str(voice_path), "-stream_loop", "-1", "-t", f"{mux_duration:.3f}",
+            "-i", str(music_path), "-vf", subtitle_filter,
+            "-filter_complex", audio_graph,
+            "-map", "0:v:0", "-map", "[aout]",
+            "-t", f"{mux_duration:.9f}", "-frames:v", str(visual_report["total_frames"]),
+            "-c:v", "libx264", "-preset", "fast",
+            "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+            "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(candidate)
+        ], check=True, timeout=render_timeout())
+        if not candidate.is_file() or candidate.stat().st_size == 0:
+            raise RuntimeError("The news renderer did not produce a complete review MP4.")
+        _assert_video_frames(candidate, visual_report["total_frames"])
+        verify_news_visuals(scenes, visual_report)
+        verify_news_narrations(scenes, voice_record, outdir)
+        if (sha256_file(script_path) != script_hash or sha256_file(ass_path) != captions_hash
+                or sha256_file(voice_path) != voice_mix_hash or sha256_file(licence_path) != licence_hash
+                or sha256_file(credits_path) != credits_hash):
+            raise ValueError("News script, captions, narration mix or rights evidence changed during rendering.")
+        os.replace(candidate, final_path)
+    finally:
+        candidate.unlink(missing_ok=True)
     shot_manifest = []
     shot_cursor = 0.0
     for index, (scene, duration) in enumerate(zip(scenes, durations), start=1):
@@ -305,11 +408,18 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
             "source_ids": scene.get("source_ids", []),
             "ai_disclosure": scene.get("ai_disclosure") is True,
         })
-        shot_cursor += duration + (0.25 if index < len(scenes) else 0.0)
+        shot_cursor += duration + (NEWS_SCENE_GAP if index < len(scenes) else 0.0)
 
     manifest = {
         "status": "rendered_for_human_review",
         "video_path": str(final_path),
+        "video_sha256": sha256_file(final_path),
+        "script_sha256": script_hash,
+        "captions_sha256": captions_hash,
+        "voice_mix_sha256": voice_mix_hash,
+        "licence_sha256": licence_hash,
+        "credits_sha256": credits_hash,
+        "narration_scenes": narration_scenes,
         "shots": shot_manifest,
         "duration_seconds": round(total + 0.6, 2),
         "resolution": "1080x1920",
@@ -325,7 +435,5 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         "upload_performed": False,
         "publishable": False,
     }
-    (outdir / "production_manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    write_json(outdir / "production_manifest.json", manifest)
     return manifest

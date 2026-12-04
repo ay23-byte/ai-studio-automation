@@ -61,8 +61,28 @@ def add_3d_presenter(
         source_audio = build / f"voice_{index - 1:02d}" / "voice.wav"
         if not source_audio.is_file() or source_audio.stat().st_size < 1024:
             raise FileNotFoundError(f"Scene {index} narration audio is missing: {source_audio}")
+
+    from core.news_short_evidence import NEWS_FPS, verify_news_narrations, verify_news_render_outputs, verify_news_visuals
+    from core.news_short_production import _assert_video_frames
+    from core.review_contract import sha256_file, write_json
+    scene_texts = [{"say": shot.get("narration")} for shot in shots]
+    visual = manifest.get("visual_renderer") or {}
+    segments = visual.get("segments") or [] if isinstance(visual, dict) else []
+    scene_visuals = [{"asset_path": item.get("asset_path"), "asset_type": item.get("asset_type")}
+                     for item in segments if isinstance(item, dict)]
+    verify_news_render_outputs(manifest, out)
+    verify_news_narrations(scene_texts, manifest, out)
+    verify_news_visuals(scene_visuals, visual)
+    if len(scene_visuals) != len(shots):
+        raise ValueError("News visual and presenter scene counts do not match.")
+    _assert_video_frames(video_path, visual["total_frames"])
+    manifest_hash = sha256_file(manifest_path)
+    for index, record in enumerate(manifest["narration_scenes"], 1):
+        source_audio = build / f"voice_{index - 1:02d}" / "voice.wav"
         target_audio = audio_dir / f"chapter_{index:02d}.wav"
         shutil.copy2(source_audio, target_audio)
+        if sha256_file(target_audio) != record["audio_sha256"]:
+            raise ValueError(f"Scene {index} narration changed during avatar preparation.")
 
     env = os.environ.copy()
     env["AVATAR_AUDIO_DIR"] = str(audio_dir)
@@ -121,14 +141,25 @@ def add_3d_presenter(
         "-filter_complex", ";".join(filters),
         "-map", f"[{current}]", "-map", "0:a:0",
         "-c:v", "libx264", "-preset", "fast", "-crf", "19",
-        "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart",
+        "-pix_fmt", "yuv420p", "-r", str(NEWS_FPS), "-frames:v", str(visual["total_frames"]),
+        "-c:a", "copy", "-movflags", "+faststart",
         str(final_tmp),
     ]
-    _run(command, cwd=root)
-    if not final_tmp.is_file() or final_tmp.stat().st_size < 100000:
-        raise RuntimeError("3D-presenter composite MP4 was not created or is unexpectedly small.")
-    os.replace(final_tmp, video_path)
+    try:
+        _run(command, cwd=root)
+        if not final_tmp.is_file() or final_tmp.stat().st_size < 100000:
+            raise RuntimeError("3D-presenter composite MP4 was not created or is unexpectedly small.")
+        _assert_video_frames(final_tmp, visual["total_frames"])
+        verify_news_render_outputs(manifest, out)
+        verify_news_narrations(scene_texts, manifest, out)
+        verify_news_visuals(scene_visuals, visual)
+        if sha256_file(manifest_path) != manifest_hash:
+            raise ValueError("News render manifest changed during avatar generation.")
+        os.replace(final_tmp, video_path)
+    finally:
+        final_tmp.unlink(missing_ok=True)
 
+    manifest["video_sha256"] = sha256_file(video_path)
     manifest["presenter_mode"] = "required_3d_talking_avatar_picture_in_picture"
     manifest["presenter_gender"] = env["AVATAR_GENDER"]
     manifest["presenter_clips"] = [
@@ -149,7 +180,7 @@ def add_3d_presenter(
         "fallback_to_2d_presenter": False,
         "human_lipsync_review_required": True,
     }
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(manifest_path, manifest)
     return {
         "status": "3d_presenter_integrated",
         "video_path": str(video_path),

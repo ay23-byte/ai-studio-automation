@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import config, db, dedupe, recovery
@@ -121,6 +122,136 @@ class ResumeTests(_Sandbox):
         self.assertEqual(seen["ids"], ["src-a", "src-b"])
         entry = dedupe.Ledger().entries[0]
         self.assertEqual((entry["kind"], entry["source_refs"]), ("news_short", ["src-a", "src-b"]))
+
+
+class SafeResumeTests(_Sandbox):
+    """Both resume entry points fail closed and use the same local release locks."""
+
+    def args(self, job_id):
+        return SimpleNamespace(id=job_id, voice_gender=None)
+
+    def assert_blocked(self, job_id, reason):
+        import run
+        from core import pipeline
+        before = db.get_video(job_id)
+        with patch.object(pipeline, "build_shorts") as automatic, \
+                patch.object(run, "build_shorts") as shorts, patch.object(run, "build_longform") as longform, \
+                patch.object(run, "send") as notify:
+            with self.assertRaisesRegex(RuntimeError, reason):
+                recovery.resume(before)
+            with self.assertRaisesRegex(SystemExit, reason):
+                run.cmd_resume(self.args(job_id))
+        automatic.assert_not_called()
+        shorts.assert_not_called()
+        longform.assert_not_called()
+        notify.assert_not_called()
+        self.assertEqual(db.get_video(job_id), before)
+
+    def test_completed_and_youtube_linked_jobs_are_not_rebuilt(self):
+        for update, reason in (({"status": "done"}, "unfinished"),
+                               ({"status": "published"}, "unfinished"),
+                               ({"status": "failed", "youtube_id": "remote-id"}, "linked")):
+            with self.subTest(update=update):
+                job_id = self.failed_job("RuntimeError: interrupted")
+                db.update_video(job_id, **update)
+                self.assert_blocked(job_id, reason)
+
+    def test_evidence_at_job_or_package_root_is_preserved(self):
+        from core.upload_guard import RELEASE_EVIDENCE_NAMES
+        for subdir in ("", "shared_review_package"):
+            for name in RELEASE_EVIDENCE_NAMES:
+                with self.subTest(subdir=subdir, name=name):
+                    job_id = self.failed_job("RuntimeError: interrupted")
+                    folder = config.BUILD_DIR / f"job_{job_id}" / subdir
+                    folder.mkdir(parents=True)
+                    evidence = folder / name
+                    evidence.write_bytes(b"preserve-this-evidence")
+                    self.assert_blocked(job_id, "release recovery evidence")
+                    self.assertEqual(evidence.read_bytes(), b"preserve-this-evidence")
+
+    def test_broken_evidence_symlink_also_blocks_recovery(self):
+        job_id = self.failed_job("RuntimeError: interrupted")
+        folder = config.BUILD_DIR / f"job_{job_id}" / "shared_review_package"
+        folder.mkdir(parents=True)
+        evidence = folder / "upload_intent.json"
+        evidence.symlink_to(folder / "missing-evidence")
+        self.assert_blocked(job_id, "release recovery evidence")
+        self.assertTrue(evidence.is_symlink())
+
+    def test_existing_default_or_recorded_render_is_never_overwritten(self):
+        for fmt, location in (("shorts", "default"), ("longform", "default"), ("shorts", "recorded")):
+            with self.subTest(fmt=fmt, location=location):
+                job_id = self.failed_job("RuntimeError: interrupted", fmt=fmt)
+                name = f"{'longform' if fmt == 'longform' else 'shorts'}_{job_id}.mp4"
+                video = (config.OUTPUT_DIR / name) if location == "default" else (self.root / f"other-{job_id}.mp4")
+                video.parent.mkdir(parents=True, exist_ok=True)
+                video.write_bytes(b"existing-render")
+                if location == "recorded":
+                    db.update_video(job_id, video_path=str(video))
+                self.assert_blocked(job_id, "render already exists")
+                self.assertEqual(video.read_bytes(), b"existing-render")
+
+    def test_automatic_resume_rechecks_the_current_row_under_the_lock(self):
+        job_id = self.failed_job("RuntimeError: interrupted")
+        stale = db.get_video(job_id)
+        db.update_video(job_id, status="done", youtube_id="newly-linked")
+        with patch("core.pipeline.build_shorts") as build, self.assertRaisesRegex(RuntimeError, "linked"):
+            recovery.resume(stale)
+        build.assert_not_called()
+        self.assertEqual(db.get_video(job_id)["attempts"], 0)
+
+    def test_job_and_package_locks_both_exclude_each_resume_entry_point(self):
+        import run
+        from filelock import Timeout
+        from core.upload_guard import ReviewPackageBusy, job_lock, review_package_lock
+        job_id = self.failed_job("RuntimeError: interrupted")
+        row = db.get_video(job_id)
+        package = config.BUILD_DIR / f"job_{job_id}" / "shared_review_package"
+        with patch("core.pipeline.build_shorts") as automatic, patch.object(run, "build_shorts") as manual:
+            with job_lock(config.BUILD_DIR, job_id):
+                with self.assertRaises(Timeout):
+                    recovery.resume(row)
+                with self.assertRaisesRegex(SystemExit, "busy"):
+                    run.cmd_resume(self.args(job_id))
+            with review_package_lock(package):
+                with self.assertRaises(ReviewPackageBusy):
+                    recovery.resume(row)
+                with self.assertRaisesRegex(SystemExit, "busy"):
+                    run.cmd_resume(self.args(job_id))
+        automatic.assert_not_called()
+        manual.assert_not_called()
+        self.assertEqual(db.get_video(job_id)["attempts"], 0)
+
+    def test_manual_resume_finalises_eligible_short_news_and_longform_jobs(self):
+        import run
+        from filelock import Timeout
+        from core.upload_guard import ReviewPackageBusy, job_lock, review_package_lock
+        for fmt, status in (("shorts", "script_ready"), ("news_short", "building"), ("longform", "failed")):
+            with self.subTest(fmt=fmt, status=status):
+                job_id = self.failed_job("RuntimeError: interrupted", fmt=fmt)
+                db.update_video(job_id, status=status)
+                package = config.BUILD_DIR / f"job_{job_id}" / "shared_review_package"
+                out = config.OUTPUT_DIR / f"render-{job_id}.mp4"
+
+                def fake_build(script, vid, **_):
+                    # The guards remain held through the actual build.
+                    with self.assertRaises(Timeout), job_lock(config.BUILD_DIR, job_id):
+                        pass
+                    with self.assertRaises(ReviewPackageBusy), review_package_lock(package):
+                        pass
+                    db.update_video(vid, status="done", video_path=str(out))
+                    return out
+
+                with patch.object(run, "build_shorts", side_effect=fake_build) as shorts, \
+                        patch.object(run, "build_longform", side_effect=fake_build) as longform, \
+                        patch.object(run, "send") as notify, patch("core.recovery.finalise", wraps=recovery.finalise) as finalise:
+                    run.cmd_resume(self.args(job_id))
+                self.assertEqual((shorts.call_count, longform.call_count), ((0, 1) if fmt == "longform" else (1, 0)))
+                self.assertEqual(db.get_video(job_id)["attempts"], 1)
+                self.assertEqual(db.get_video(job_id)["status"], "done")
+                finalise.assert_called_once()
+                self.assertEqual(finalise.call_args.args[0]["id"], job_id)
+                notify.assert_called_once()
 
 
 class CommandTests(_Sandbox):

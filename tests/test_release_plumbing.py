@@ -213,11 +213,14 @@ class BuildStepTests(unittest.TestCase):
         (build / "img0.jpg.source.json").write_text(json.dumps({
             "provider": "NASA", "page_url": "https://images.nasa.gov/x", "licence": "Public Domain",
             "licence_url": "https://www.nasa.gov/media-guidelines", "attribution_text": "NASA"}))
-        (build / "asset_manifest.json").write_text(json.dumps({"assets": [{"scene": 1, "file": "img0.jpg"}]}))
+        (build / "asset_manifest.json").write_text(json.dumps({"assets": [{
+            "scene": 1, "file": "img0.jpg", "sha256": contract.sha256_file(build / "img0.jpg"),
+            "source_sha256": contract.sha256_file(build / "img0.jpg.source.json")}]}))
         (build / "subs.ass").write_text("[Events]\n")
         (build / "script.json").write_text(json.dumps(
             {"title": "A test", "language": "english", "scenes": [{"say": "One line.", "image": "A thing"}]}))
         (build / "quality_report.json").write_text(json.dumps({"status": quality}))
+        (build / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         (build / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural"}))
         (self.output_root / "shorts_9.mp4").write_bytes(b"\0" * 4096)

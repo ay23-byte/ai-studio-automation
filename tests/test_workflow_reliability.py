@@ -55,6 +55,18 @@ def _steps(text):
 
 
 class ActionVersionTests(unittest.TestCase):
+    def test_footage_source_full_suite_installs_full_test_requirements(self):
+        job = _job_block(_text("footage-source-validation.yml"), "unit-and-live-checks")
+        steps = _steps(job)
+        install = next(block for block in steps if "name: Install FFmpeg and test dependencies" in block)
+        suite = next(block for block in steps if "python -m unittest discover -s tests -v" in block)
+        self.assertIn("python -m pip install -r requirements-ci.txt -r requirements-dev.txt", install)
+        self.assertIn("python -m pip check", install)
+        self.assertLess(steps.index(install), steps.index(suite))
+        # The existing live provider search remains a separate, later check.
+        live = next(block for block in steps if "python -m scripts.check_footage_sources_live" in block)
+        self.assertLess(steps.index(suite), steps.index(live))
+
     def test_v2_real_fallback_installs_and_preflights_ledger_lock_dependency(self):
         job = _job_block(_text("v2-animation-integration.yml"), "pipeline-fallback-smoke")
         self.assertIn("'filelock>=3.13,<4'", job)

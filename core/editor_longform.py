@@ -190,33 +190,63 @@ def _append_credits_card(video_path, credits_path):
         ass_path.unlink(missing_ok=True)
     return video_path
 
-def _segment_key(src, dur, is_image, shot):
-    """Fingerprint of everything that determines a rendered segment."""
-    try:
-        stat = Path(src).stat()
-        identity = [str(Path(src).resolve()), stat.st_size, int(stat.st_mtime)]
-    except OSError:
-        identity = [str(src), 0, 0]
+def _segment_key(src, idx, dur, is_image, shot, identity):
+    """Fingerprint the bytes and settings that determine a cached segment."""
+    from core.review_contract import sha256_file
     from core.visual_consistency import color_grade_filter
-    payload = [identity, round(float(dur), 3), bool(is_image),
-               (shot or {}).get("cinema_settings") or {}, color_grade_filter(), W, H, ENC]
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    from core import cinematic_motion
+
+    executable = shutil.which(ffmpeg_bin())
+    binary = None
+    if executable:
+        # Do not memoise by size or timestamp: a same-size replacement on a
+        # coarse-timestamp filesystem must invalidate an otherwise valid cache.
+        binary = sha256_file(Path(executable).resolve())
+    payload = {
+        "schema": 2, "source": identity, "index": idx, "duration": float(dur),
+        "image": bool(is_image), "settings": (shot or {}).get("cinema_settings") or {},
+        "grade": color_grade_filter(), "width": W, "height": H, "encoding": ENC,
+        "renderer_sha256": sha256_file(__file__),
+        "motion_sha256": sha256_file(cinematic_motion.__file__), "ffmpeg_sha256": binary,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str, allow_nan=False).encode("utf-8")).hexdigest()
 
 
 def _cached_seg(src, idx, dur, is_image, bd, shot=None, reuse=False):
-    """Render one segment, reusing an intact identical one from an earlier attempt."""
+    """Reuse only a hash-verified segment from the identical media and settings.
+
+    Old size/mtime-only keys and changed segment bytes are rendered again. Hashes
+    detect changes, not an attacker who can rewrite both the key and the files.
+    """
+    from core.review_contract import sha256_file, write_json
+    from core.visual_integrity import snapshot_visual, verify_visual
+
     out = bd / f"lseg{idx}.mp4"
     key_path = bd / f"lseg{idx}.key"
-    key = _segment_key(src, dur, is_image, shot)
-    if reuse and out.is_file() and out.stat().st_size > 0 and key_path.is_file():
+    identity = snapshot_visual(src)
+    key = _segment_key(src, idx, dur, is_image, shot, identity)
+    if reuse and not out.is_symlink() and out.is_file() and out.stat().st_size > 0 \
+            and not key_path.is_symlink() and key_path.is_file():
         try:
-            if key_path.read_text(encoding="utf-8").strip() == key:
+            record = json.loads(key_path.read_text(encoding="utf-8"))
+            if (isinstance(record, dict) and record.get("schema") == 2 and record.get("key") == key
+                    and record.get("segment_sha256") == sha256_file(out)):
+                verify_visual(src, identity, label=f"Documentary segment {idx + 1}")
+                if _segment_key(src, idx, dur, is_image, shot, identity) != key:
+                    raise ValueError("Documentary segment renderer changed during cache verification.")
                 return out
-        except OSError:
+        except (OSError, ValueError, TypeError):
             pass
     key_path.unlink(missing_ok=True)
+    if out.is_symlink():
+        out.unlink()
     result = _seg(src, idx, dur, is_image, bd, shot)
-    key_path.write_text(key, encoding="utf-8")
+    verify_visual(src, identity, label=f"Documentary segment {idx + 1}")
+    if _segment_key(src, idx, dur, is_image, shot, identity) != key:
+        raise ValueError(f"Documentary segment {idx + 1} renderer or settings changed during encoding.")
+    if Path(result) != out or not out.is_file() or out.is_symlink() or out.stat().st_size == 0:
+        raise RuntimeError(f"Documentary segment {idx + 1} is missing or invalid.")
+    write_json(key_path, {"schema": 2, "key": key, "segment_sha256": sha256_file(out)})
     return result
 
 
@@ -259,7 +289,7 @@ def _create_original_ambient_bed(path, duration, topic=""):
 
 def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path, reuse=False):
     from core.audio_production import (
-        narration_cleanup_filter, music_profile, write_audio_production_report,
+        fade_after_narration, narration_cleanup_filter, music_profile, write_audio_production_report,
     )
     from core.documentary_audio_engine import chapter_music_cue_plan, create_chapter_music_bed
     T = total + 1.5
@@ -324,7 +354,7 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
         afilt.append("[mu][key]"
                      "sidechaincompress=threshold=0.03:ratio=5:attack=15:release=600:makeup=1[duck]")
         mix_in = ["[va]","[duck]"]
-    fade = f"afade=t=out:st={max(T-2.0,0):.3f}:d=2.0"
+    fade = fade_after_narration(total, T)
     afilt.append("".join(mix_in)+f"amix=inputs={len(mix_in)}:duration=first:dropout_transition=0:"
                  f"normalize=0,alimiter=limit=0.95,{fade},{_audio_master_filter()}[aout]")
     filt += ";".join(afilt)

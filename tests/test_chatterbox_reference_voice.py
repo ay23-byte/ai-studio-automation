@@ -61,9 +61,15 @@ class ChatterboxReferenceVoiceTests(unittest.TestCase):
             audio = root / "voice.wav"
             audio.write_bytes(b"audio")
             checkpoint = Checkpoint(1, root, mirror_to_db=False)
+            def fake_synthesise(text, build_dir, language, gender):
+                import json
+                report = {"audio_sha256": voice._file_sha256(audio), "signal_screen": {"version": 1},
+                          "assembled_duration_seconds": 1.0}
+                (root / "narration_synthesis_report.json").write_text(json.dumps(report))
+                return audio, [(0, 1, text)]  # isolated cache-identity fixture, not speech
             with patch.dict(os.environ, {"CHATTERBOX_REFERENCE_AUDIO_PATH": str(reference),
                                          "TTS_ENGINE": "chatterbox"}), patch.object(
-                    pipeline, "synthesise", return_value=(audio, [(0, 1, "Hello")])) as synthesise:
+                    pipeline, "synthesise", side_effect=fake_synthesise) as synthesise:
                 for data in (b"A" * 2048, None, b"B" * 4096):
                     if data:
                         reference.write_bytes(data)
