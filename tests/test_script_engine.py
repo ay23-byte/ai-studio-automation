@@ -18,6 +18,16 @@ class GeminiFailoverTests(unittest.TestCase):
         self.assertEqual(result, '{"title":"valid response"}')
         self.assertEqual([c.args[1] for c in call.call_args_list], ["primary", "fallback-a"])
 
+    def test_documentary_quality_retry_starts_with_the_next_configured_model(self):
+        failure = script_engine.GeminiRequestError("alternate", "Unavailable", status_code=503, retryable=True)
+        with (patch.object(script_engine, "GEMINI_MODEL", "primary"),
+              patch.object(script_engine, "GEMINI_FALLBACK_MODELS", ["alternate", "third"]),
+              patch.object(script_engine, "GEMINI_API_KEY", "test-key"),
+              patch.object(script_engine, "_ask_model", side_effect=[failure, '{"title":"valid"}']) as ask):
+            result = script_engine._ask_gemini("documentary rewrite", model_offset=1)
+        self.assertEqual(result, '{"title":"valid"}')
+        self.assertEqual([call.args[1] for call in ask.call_args_list], ["alternate", "third"])
+
     def test_non_retryable_auth_error_does_not_rotate_models(self):
         failure = script_engine.GeminiRequestError(
             "primary", "HTTP 403 forbidden", status_code=403, retryable=False

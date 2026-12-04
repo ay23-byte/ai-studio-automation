@@ -34,6 +34,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
                 script_engine.generate_longform_script("GPS clocks", "physics", 16, 18, "hinglish")
         language.assert_not_called()
         self.assertEqual(ask.call_count, 3)
+        self.assertEqual([call.kwargs.get("model_offset", 0) for call in ask.call_args_list], [0, 1, 2])
         self.assertIn("at least 8 complete source records", ask.call_args_list[0].args[0])
         self.assertIn("at least 15 distinct, checkable claims", ask.call_args_list[0].args[0])
         self.assertIn("only 1 structured claims; need at least 15", ask.call_args_list[1].args[0])

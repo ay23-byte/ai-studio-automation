@@ -229,12 +229,15 @@ def _ask_model(prompt: str, model: str, attempts: int = 3):
     raise GeminiRequestError(model, f"Gemini request failed for {model}.", retryable=True)
 
 
-def _ask_gemini_models_once(prompt: str) -> str:
+def _ask_gemini_models_once(prompt: str, *, model_offset: int = 0) -> str:
     """Try every configured Gemini model, then models discovered for this key."""
     try:
         models = gemini_policy.model_chain(GEMINI_MODEL, GEMINI_FALLBACK_MODELS)
     except gemini_policy.GeminiConfigError as exc:
         raise RuntimeError(str(exc)) from exc
+    if model_offset:
+        offset = model_offset % len(models)
+        models = models[offset:] + models[:offset]
 
     clock = gemini_policy.Stopwatch()
     attempted = []
@@ -310,7 +313,7 @@ def _ask_gemini_models_once(prompt: str) -> str:
 
 
 
-def _ask_gemini_models(prompt: str) -> str:
+def _ask_gemini_models(prompt: str, *, model_offset: int = 0) -> str:
     """Retry the complete Gemini chain after a transient provider-wide outage.
 
     Per-model retries can exhaust a short outage window. This bounded outer
@@ -330,6 +333,8 @@ def _ask_gemini_models(prompt: str) -> str:
 
     for retry_index in range(extra_retries + 1):
         try:
+            if model_offset:
+                return _ask_gemini_models_once(prompt, model_offset=model_offset)
             return _ask_gemini_models_once(prompt)
         except RuntimeError as exc:
             transient = "Gemini is temporarily unavailable across all configured models." in str(exc)
@@ -345,7 +350,7 @@ def _ask_gemini_models(prompt: str) -> str:
 
 
 
-def _ask_gemini(prompt: str) -> str:
+def _ask_gemini(prompt: str, *, model_offset: int = 0) -> str:
     """Generate valid JSON: Gemini first, then validated configured fallbacks.
 
     A provider returning HTTP 200 is not enough: documentary generation must
@@ -356,7 +361,8 @@ def _ask_gemini(prompt: str) -> str:
     gemini_error = None
     if GEMINI_API_KEY:
         try:
-            text = _ask_gemini_models(prompt)
+            text = (_ask_gemini_models(prompt, model_offset=model_offset) if model_offset
+                    else _ask_gemini_models(prompt))
             _parse(text)
             return text
         except (RuntimeError, ValueError) as exc:
@@ -1551,7 +1557,9 @@ def generate_longform_script(topic: str, category: str = "finance",
     diagnostics = RejectedLongformRecorder(os.environ.get("AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR"))
     for attempt in range(3):
         try:
-            generated = _ask_gemini(prompt)
+            # Valid JSON can still be a poor documentary draft. Give the next
+            # configured text model the first attempt on a bounded rewrite.
+            generated = _ask_gemini(prompt, model_offset=attempt) if attempt else _ask_gemini(prompt)
             last_generation_error = None
         except RuntimeError as exc:
             # _ask_gemini has already exhausted every configured model and its
