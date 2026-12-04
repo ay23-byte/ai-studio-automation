@@ -1,12 +1,12 @@
 {
-  "topic": "JAPAN: THE MIRACLE OF REBIRTH — How Japan Rose from the Ashes of World War II",
-  "category": "history",
-  "semantic_review": true,
+  "topic": "How Atomic Clocks Make GPS Work",
+  "category": "physics",
   "minutes": "18",
-  "language": "english",
+  "language": "hinglish",
   "channel_profile": "standard",
+  "semantic_review": false,
   "voice_gender": "male",
   "presenter_mode": "talking_avatar_auto",
   "visual_mode": "video_first",
-  "run_request_id": "japan-miracle-claim-integrity-trial-2026-12-03"
+  "run_request_id": "gps-citation-preflight-chapter-repair"
 }
