@@ -6,6 +6,11 @@ from core.channel_profile import apply_configured_channel_profile
 
 from core import gemini as gemini_policy
 
+DOCUMENTARY_MIN_SOURCES = 8
+DOCUMENTARY_MIN_DOMAINS = 5
+DOCUMENTARY_MIN_CLAIMS = 15
+DOCUMENTARY_MIN_LINKED_CLAIMS = 0.80
+
 
 class GeminiRequestError(RuntimeError):
     """Gemini API failure with metadata for safe model failover."""
@@ -224,12 +229,15 @@ def _ask_model(prompt: str, model: str, attempts: int = 3):
     raise GeminiRequestError(model, f"Gemini request failed for {model}.", retryable=True)
 
 
-def _ask_gemini_models_once(prompt: str) -> str:
+def _ask_gemini_models_once(prompt: str, *, model_offset: int = 0) -> str:
     """Try every configured Gemini model, then models discovered for this key."""
     try:
         models = gemini_policy.model_chain(GEMINI_MODEL, GEMINI_FALLBACK_MODELS)
     except gemini_policy.GeminiConfigError as exc:
         raise RuntimeError(str(exc)) from exc
+    if model_offset:
+        offset = model_offset % len(models)
+        models = models[offset:] + models[:offset]
 
     clock = gemini_policy.Stopwatch()
     attempted = []
@@ -305,7 +313,7 @@ def _ask_gemini_models_once(prompt: str) -> str:
 
 
 
-def _ask_gemini_models(prompt: str) -> str:
+def _ask_gemini_models(prompt: str, *, model_offset: int = 0) -> str:
     """Retry the complete Gemini chain after a transient provider-wide outage.
 
     Per-model retries can exhaust a short outage window. This bounded outer
@@ -325,6 +333,8 @@ def _ask_gemini_models(prompt: str) -> str:
 
     for retry_index in range(extra_retries + 1):
         try:
+            if model_offset:
+                return _ask_gemini_models_once(prompt, model_offset=model_offset)
             return _ask_gemini_models_once(prompt)
         except RuntimeError as exc:
             transient = "Gemini is temporarily unavailable across all configured models." in str(exc)
@@ -340,7 +350,7 @@ def _ask_gemini_models(prompt: str) -> str:
 
 
 
-def _ask_gemini(prompt: str) -> str:
+def _ask_gemini(prompt: str, *, model_offset: int = 0) -> str:
     """Generate valid JSON: Gemini first, then validated configured fallbacks.
 
     A provider returning HTTP 200 is not enough: documentary generation must
@@ -351,7 +361,8 @@ def _ask_gemini(prompt: str) -> str:
     gemini_error = None
     if GEMINI_API_KEY:
         try:
-            text = _ask_gemini_models(prompt)
+            text = (_ask_gemini_models(prompt, model_offset=model_offset) if model_offset
+                    else _ask_gemini_models(prompt))
             _parse(text)
             return text
         except (RuntimeError, ValueError) as exc:
@@ -1170,9 +1181,10 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
     )
 
 
-def validate_longform_research_quality(script: dict, min_sources: int = 8,
-                                         min_claims: int = 15, min_domains: int = 5,
-                                         min_claim_coverage: float = 0.80) -> dict:
+def validate_longform_research_quality(script: dict, min_sources: int = DOCUMENTARY_MIN_SOURCES,
+                                       min_claims: int = DOCUMENTARY_MIN_CLAIMS,
+                                       min_domains: int = DOCUMENTARY_MIN_DOMAINS,
+                                       min_claim_coverage: float = DOCUMENTARY_MIN_LINKED_CLAIMS) -> dict:
     """Reject thin or poorly linked research before expensive video rendering.
 
     This checks dossier completeness and traceability only. It does not verify
@@ -1238,6 +1250,17 @@ def validate_longform_research_quality(script: dict, min_sources: int = 8,
                          + "; ".join(problems) + ". Regenerate the research before rendering.")
     script["research_quality"] = result
     return script
+
+
+def _research_retry_prompt(error: ValueError) -> str:
+    return (
+        "\n\nRESEARCH QUALITY REPAIR REQUIRED: " + str(error) + " "
+        "Build a complete research ledger for the original topic before drafting. Return the complete "
+        "documentary JSON in the requested language and runtime. Preserve independently verifiable records. "
+        "Prefer directly accessible primary sources, official datasets, peer-reviewed research and reputable "
+        "independent reporting. Record a specific evidence note and source IDs for each factual claim and "
+        "map it to the chapters that state it. Do not invent or duplicate evidence to satisfy the counts."
+    )
 
 
 def _claim_integrity_snapshot(report: dict) -> dict:
@@ -1497,6 +1520,14 @@ def generate_longform_script(topic: str, category: str = "finance",
         duration_min=duration_min, duration_max=duration_max, language=language_labels[requested_language],
         minimum_words=minimum_words, target_words=target_words, target_wpm=target_wpm,
         maximum_words=target_words + max(50, int(target_words * 0.02)))
+    prompt += (
+        "\n\nBuild the source and claim ledger before drafting chapters. "
+        f"Supply at least {DOCUMENTARY_MIN_SOURCES} complete source records across "
+        f"{DOCUMENTARY_MIN_DOMAINS} publisher domains and at least {DOCUMENTARY_MIN_CLAIMS} distinct, checkable claims. "
+        f"At least {DOCUMENTARY_MIN_LINKED_CLAIMS:.0%} of claims must have source links and specific evidence notes. "
+        "These minimums apply even when recent-news discovery returns no leads. "
+        "Do not invent sources or duplicate claims to reach the counts."
+    )
     if auto_category:
         prompt += (
             "\n\nUNIVERSAL DOCUMENTARY CATEGORY: Infer the most accurate subject category "
@@ -1526,7 +1557,9 @@ def generate_longform_script(topic: str, category: str = "finance",
     diagnostics = RejectedLongformRecorder(os.environ.get("AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR"))
     for attempt in range(3):
         try:
-            generated = _ask_gemini(prompt)
+            # Valid JSON can still be a poor documentary draft. Give the next
+            # configured text model the first attempt on a bounded rewrite.
+            generated = _ask_gemini(prompt, model_offset=attempt) if attempt else _ask_gemini(prompt)
             last_generation_error = None
         except RuntimeError as exc:
             # _ask_gemini has already exhausted every configured model and its
@@ -1565,6 +1598,21 @@ def generate_longform_script(topic: str, category: str = "finance",
             category = requested_category
         script["category"] = category
         script["research_sources"] = research_sources
+        # Changing a draft's language cannot add missing source or claim records.
+        # The full check still runs after normalization and claim-reference repair.
+        sources = script.get("sources")
+        claims = script.get("claims")
+        if (not isinstance(sources, list) or len(sources) < DOCUMENTARY_MIN_SOURCES
+                or not isinstance(claims, list) or len(claims) < DOCUMENTARY_MIN_CLAIMS):
+            try:
+                validate_longform_research_quality(script)
+            except ValueError as exc:
+                diagnostics.record(script, attempt + 1, "research", exc)
+                if attempt == 2:
+                    raise
+                prompt += _research_retry_prompt(exc)
+                print(f"Research ledger is incomplete before language repair. Retrying evidence ({attempt + 1}/2).")
+                continue
         try:
             validate_longform_language(script, requested_language)
         except ValueError as exc:
@@ -1610,17 +1658,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             diagnostics.record(script, attempt + 1, "research", exc)
             if attempt == 2:
                 raise
-            prompt += (
-                "\n\nRESEARCH QUALITY REPAIR REQUIRED: The previous complete script failed "
-                "the automated research-dossier completeness check: " + str(exc) + ". "
-                "Rewrite the complete documentary JSON with at least 8 complete source records "
-                "from at least 5 distinct publisher domains and at least 15 specific, checkable "
-                "claims. At least 80% of claims must link to existing source_ids and include a "
-                "specific evidence note. Prefer primary sources, official datasets, peer-reviewed "
-                "research and reputable independent reporting. Do not invent URLs, publications, "
-                "dates, source records, evidence or claims. If evidence cannot be found, narrow "
-                "the narration rather than fabricate it. Keep all source and claim IDs consistent."
-            )
+            prompt += _research_retry_prompt(exc)
             print(f"Research dossier failed quality gate; requesting evidence-led rewrite {attempt + 1}/2.")
             continue
         except Exception as exc:
