@@ -84,9 +84,11 @@ workflow or merged PR is not by itself proof of a reviewed production video or u
    workspace paths with real users; public approval must remain separate and version-bound.
 5. **P3 — operations/security:** the Streamlit dashboard is not authenticated; do not expose
    it publicly. Dependency scanning, rate limiting, secret storage, SSRF/path boundaries and
-   independent restore drills need further work. Some older architecture documentation
-   incorrectly describes scheduled automatic private uploads and must be reconciled with the
-   current review-first workflows.
+   an independent restore drill now exists (`scripts/restore_drill.py`, documented in
+   `docs/BACKUP_AND_RESTORE.md`) but has never been run against a real production workspace
+   from a separate machine, and archives are neither encrypted nor stored off-site. Some older
+   architecture documentation incorrectly describes scheduled automatic private uploads and
+   must be reconciled with the current review-first workflows.
 
 The project is **not commercially production-ready**. Full contents of Actions artifacts,
 real provider output, a complete human review and a fresh remote YouTube read-back were not
@@ -309,7 +311,7 @@ strong as the machine and paths that produced it.
 
 No completed Japan documentary MP4, independent full-video QA, fresh authorized YouTube
 upload/read-back or production release certification has been obtained in this audit.
-The security, deployment, restore-drill and missing-capability items below remain open.
+The security, deployment, production restore-drill and missing-capability items below remain open.
 PR #358's merge and the later main CI result are recorded above; neither establishes production acceptance.
 
 ## 1. Scope, method and evidence limits
@@ -390,7 +392,7 @@ none should be merged or closed automatically.
 | Thumbnails | Pipeline thumbnail compositor and uploader (`core/thumbnail.py`) | PARTIAL — the project Thumbnail Studio is only in #354 |
 | Publishing | Private-by-default uploader, approval gate, read-back verification, duplicate ledger (`core/uploader.py`, `core/publish.py`, `core/release_gate.py`) | UNIT TESTED with a fake uploader; no fresh YouTube read-back on this baseline |
 | Channel Studio | Channel identity, analytics shapes (`core/channel_studio.py`) | UNIT TESTED; credentialed analytics NOT VERIFIED |
-| Backups | Studio backup, integrity check and isolated restore drill (`core/studio_backup.py`) | UNIT TESTED |
+| Backups | Studio backup, integrity check and isolated restore drill (`core/studio_backup.py`, `scripts/restore_drill.py`) | UNIT TESTED; local drill only, no production disaster-recovery run, off-site retention or encryption |
 | Shorts | Daily news and general Shorts pipelines, dedupe, schedules | CI VERIFIED builds; scheduled run 47024098304 failed on the private voice |
 
 ## 5. Verified functionality (historical `62bbdd2` baseline)
@@ -538,7 +540,9 @@ Risks and gaps to address:
 * #355 remains unmerged; this branch independently adds local checkpoint verification,
   with production validation outstanding. The project Thumbnail Studio (#354) is unmerged.
 * Analytics has no credentialed run; date and channel filters exist only in part.
-* Backup and restore drill exists in tests; no disaster-recovery document.
+* Backup, isolated restore and a machine-readable drill now exist (`scripts/restore_drill.py`,
+  `docs/BACKUP_AND_RESTORE.md`) and are tested locally; no production disaster-recovery run,
+  off-site retention, archive encryption or operator-signed evidence exists.
 * No Docker/Compose, health checks or structured deployment story.
 * Eleven of the thirteen required documents do not exist.
 

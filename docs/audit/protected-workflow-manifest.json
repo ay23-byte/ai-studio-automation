@@ -329,6 +329,7 @@
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
     "scripts/render_standard_short_review.py": "ef66890cd365daf1fc2d72461489d30d87731e4cde09573cccef4c4cdf345b82",
     "scripts/resolve_documentary_request.py": "a72903f98a715f4c33bcda1be725e8bd0a68162dfe2849ca7a9d443d908f46a5",
+    "scripts/restore_drill.py": "de83d4512199907c77b03aba3c835276e8cb4f55af44ed49ab6c0278e922dc89",
     "scripts/run_daily_news_short.py": "4befb1a386eb7fa0aa2b542e7c468590440b0bbd0f9d43f9e73f8c48751ba2bb",
     "scripts/studio_backup.py": "e6f4b3a1cd897f6601e949fdf962efc48273e4d328b950661fca2ce3250d16b6",
     "scripts/upload_approved_news_short.py": "8bd467cafc87d6238e2f87a54f544b859452d817dfa537ddcfdbdf0637d4c48a",
