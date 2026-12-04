@@ -810,7 +810,8 @@ def _check(name: str, problems: list[str], passed_detail: str) -> dict:
 def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str | None = None,
                      expected_mode: str | None = None, expected_job_id: str | None = None,
                      expected_run_id: str | None = None, decode: bool = True,
-                     now: datetime | None = None) -> dict:
+                     now: datetime | None = None, automated: bool = False,
+                     expected_commit: str | None = None) -> dict:
     """Decide whether this exact package may be uploaded privately.
 
     Pure evaluation: reads the package, changes nothing, uploads nothing.  The
@@ -869,6 +870,13 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
         if built_by != str(expected_run_id):
             identity.append(f"Wrong artifact: the package was built by workflow run {built_by or 'unknown'}, "
                             f"not the selected run {expected_run_id}.")
+    if automated:
+        source = manifest.get("source") or {}
+        if (expected_mode not in MODES or not str(expected_run_id or "").isdigit()
+                or not re.fullmatch(r"[0-9a-f]{40}", expected_commit or "")):
+            identity.append("Automated review requires the trusted mode, build run and commit.")
+        elif source.get("commit") != expected_commit:
+            identity.append("The package commit does not match the trusted build commit.")
     report["checks"].append(_check("artifact identity", identity,
                                    "Job, mode, source run and MP4 SHA-256 match the request."))
 
@@ -932,6 +940,22 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
     report["checks"].append(_check("rights evidence", evidence,
                                    "Every asset has a recorded origin and, for source assets, an accepted licence."))
 
+    if automated:
+        report["review_method"] = "automated"
+        problems = [f"qa/{name}.json is {statuses.get(name)}. Automated release requires a definitive PASS."
+                    for name in HUMAN_RESOLVABLE_QA if statuses.get(name) != "PASS"]
+        if any((manifest.get("research") or {}).get(key) for key in ("claims", "sources")):
+            problems.append("This package needs an automated claim and source review report.")
+        for scene in manifest.get("scenes") or []:
+            for asset in (scene.get("assets") or []) if isinstance(scene, dict) else []:
+                provenance = asset.get("provenance") or {}
+                rights = asset.get("rights") or {}
+                if provenance.get("origin") == "source" and (
+                        not is_http_url(rights.get("license_url")) or not str(rights.get("attribution") or "").strip()):
+                    problems.append(f"{asset.get('asset_id')}: automated release requires recorded licence terms and attribution.")
+        report["checks"].append(_check("automated review", problems, "All required automated checks passed."))
+        return finish()
+
     # --- human decisions ----------------------------------------------------------
     if decisions is None:
         stored = root / DECISIONS_NAME
@@ -966,7 +990,8 @@ def summarize(report: dict) -> str:
              f"- Job: `{report.get('job_id')}` ({report.get('mode')})",
              f"- Topic: {report.get('topic')}",
              f"- MP4 SHA-256: `{report.get('video_sha256')}`",
-             f"- Reviewer: {report.get('reviewer') or 'none'}", "",
+             ("- Review method: automated" if report.get("review_method") == "automated"
+              else f"- Reviewer: {report.get('reviewer') or 'none'}"), "",
              "| Check | Result | Detail |", "|---|---|---|"]
     for check in report.get("checks") or []:
         detail = str(check.get("detail") or "").replace("|", "\\|").replace("\n", " ")

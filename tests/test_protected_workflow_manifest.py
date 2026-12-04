@@ -38,6 +38,7 @@ EXPECTED_SECRETS = {
     "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN",
 }
 EXPECTED_VARIABLES = {
+    "AUTOMATIC_PRIVATE_RELEASE",
     "CHATTERBOX_REFERENCE_REPO", "GENERAL_SHORTS_VOICE", "TTS_PRONUNCIATION_MAP",
     "BUILD_RECOVERY_ATTEMPTS",
     "DVIDS_API_REFERER",
@@ -147,7 +148,7 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(self.manifest["schedules"], EXPECTED_SCHEDULES)
         # The added unscheduled internal voice audition workflow is also protected and audited.
         # Includes the audited manifest-maintenance workflow; no scheduled workflow was added.
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 38)
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 39)
         self.assertEqual(self.manifest["workflows"]["v2-animation-integration.yml"]["schedules"], [])
         self.assertEqual(set(self.manifest["workflows"]["v2-animation-integration.yml"]["triggers"]),
                          {"workflow_dispatch", "pull_request"})

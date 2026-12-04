@@ -1,0 +1,154 @@
+name: Automatic private release
+on:
+  workflow_run:
+    workflows:
+      - '1. Daily general Shorts — build and package'
+      - '2. Build a Documentary — human review required'
+      - 'Daily news Short — build for human review'
+    branches: [main]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      vars.AUTOMATIC_PRIVATE_RELEASE != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Resolve the trusted workflow and artifact
+        id: source
+        env:
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_PATH: ${{ github.event.workflow_run.path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ && "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          case "${SOURCE_PATH%%@*}" in
+            .github/workflows/make_shorts.yml) mode=shortform; prefix=shorts-review ;;
+            .github/workflows/make_longform.yml) mode=longform; prefix=longform-review ;;
+            .github/workflows/daily-news-auto-short.yml) mode=daily_news; prefix=news-short-auto ;;
+            *) exit 1 ;;
+          esac
+          printf 'mode=%s\nartifact=%s-%s\n' "$mode" "$prefix" "$SOURCE_RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install release dependencies
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+          fi
+          python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt
+
+      - name: Verify the source run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          MODE: ${{ steps.source.outputs.mode }}
+        run: python scripts/verify_source_run.py --run-id "$SOURCE_RUN_ID" --mode "$MODE" --ref main
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.source.outputs.artifact }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: release-artifact
+
+      - name: Review the package without YouTube credentials
+        id: review
+        env:
+          MODE: ${{ steps.source.outputs.mode }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          if [[ "$MODE" == daily_news ]] && ! find release-artifact -name production_manifest.json -print -quit | grep -q .; then
+            if python -c 'import json; from pathlib import Path; p=list(Path("release-artifact").rglob("run_report.json")); raise SystemExit(0 if len(p)==1 and json.loads(p[0].read_text()).get("outcome")=="skipped" else 1)'; then
+              echo "No qualifying news story. No upload." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          python scripts/release_review_package.py --artifact-root release-artifact --automated-review \
+            --check-only --mode "$MODE" --source-run-id "$SOURCE_RUN_ID" \
+            --build-commit "$SOURCE_SHA" --report-dir release-evidence
+          cp release-evidence/release_report.json release-evidence/automated_review.json
+          digest="$(python -c 'import json; print(json.load(open("release-evidence/automated_review.json"))["video_sha256"])')"
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Reserve the exact MP4 across runners
+        if: steps.review.outputs.digest != ''
+        uses: actions/github-script@v9
+        env:
+          VIDEO_SHA256: ${{ steps.review.outputs.digest }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        with:
+          script: |
+            const digest = process.env.VIDEO_SHA256;
+            if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error("Invalid digest");
+            await github.rest.git.createRef({
+              ...context.repo,
+              ref: "refs/tags/studio-private-release/" + digest,
+              sha: process.env.SOURCE_SHA
+            });
+            core.notice("Reserved an upload attempt for this digest. An existing reservation blocks another upload.");
+
+      - name: Upload privately and verify YouTube read-back
+        if: steps.review.outputs.digest != ''
+        env:
+          MODE: ${{ steps.source.outputs.mode }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          VIDEO_SHA256: ${{ steps.review.outputs.digest }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_CHANNEL_ID: ${{ vars.YT_CHANNEL_ID }}
+          YT_CHANNEL_HANDLE: ${{ vars.YT_CHANNEL_HANDLE || '@engineeringphysics-n5g' }}
+          YT_CHANNEL_VERIFY: "1"
+          PRIVACY: "private"
+          PUBLISH_AT_IST: ""
+          ALLOW_PUBLIC_PUBLISH: "0"
+        run: |
+          python scripts/release_review_package.py --artifact-root release-artifact --automated-review \
+            --mode "$MODE" --source-run-id "$SOURCE_RUN_ID" --build-commit "$SOURCE_SHA" \
+            --video-sha256 "$VIDEO_SHA256" --report-dir release-evidence --confirm-private-upload
+
+      - name: Write the outcome to the run summary
+        if: always()
+        run: |
+          if [[ -f release-evidence/release_report.md ]]; then
+            cat release-evidence/release_report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: automatic-private-release-${{ github.run_id }}
+          path: release-evidence/
+          if-no-files-found: ignore
+          retention-days: 90

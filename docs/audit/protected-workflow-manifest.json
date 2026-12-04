@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 38,
+    "protected_workflow_count": 39,
     "protected_config_count": 3
   },
   "schedules": {
@@ -67,6 +67,7 @@
     "YT_REFRESH_TOKEN"
   ],
   "variables": [
+    "AUTOMATIC_PRIVATE_RELEASE",
     "BUILD_RECOVERY_ATTEMPTS",
     "CHATTERBOX_REFERENCE_REPO",
     "DVIDS_API_REFERER",
@@ -89,8 +90,10 @@
   ],
   "artifact_names": [
     "${{ steps.asset-source.outputs.artifact_name }}",
+    "${{ steps.source.outputs.artifact }}",
     "archival-documentary-production-trial",
     "archival-video-e2e-evidence",
+    "automatic-private-release-${{ github.run_id }}",
     "avatar-studio-browser-test-results",
     "blender-renderer-smoke-${{ github.run_id }}",
     "chernobyl-documentary-review-copy",
@@ -132,6 +135,7 @@
   "immutable_files": {
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
+    ".github/workflows/automatic-private-release.yml": "bd91e89afa425752c47f0a17104b96efe0898f154b04a23e467ceca3a5a8b61d",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "4bb9abc7058807fa0ca9134c308fecc2a0c1ded587be21503a17ccc64b04cf69",
     ".github/workflows/daily-news-auto-short.yml": "a95b3f341cacd52bb406c62d709974108f275a9c4b1a4e0e9f5c2fc34b56f502",
@@ -263,7 +267,7 @@
     "core/release_gate.py": "e7951ef001fb6ad390bac014bbf41b3593b0d2284041f33d0ef16ea015754d81",
     "core/render_join.py": "eb813a11cc367ef62566e86dd18ff0a8b64a203465a54198e0ad4b13f72702b8",
     "core/research_verification.py": "84e3983ea03481f943fa8bca39775c53a28197fb1bac5f9859b83b5aba079d76",
-    "core/review_contract.py": "479acee7db2b8cd8f1b85dedcb754ea31d5fb45a3a30ec0dff1a6d0a987a63fc",
+    "core/review_contract.py": "f16a218f022e2a5ab8f934abecf2fbfb529c4b5cef56dbdf5243b35ba868d187",
     "core/review_dashboard.py": "37db82da8d278b819c93f6e9461b53b0b61d6b24a64414bffc4b355c05653b53",
     "core/review_packaging.py": "c78e023b0d68b682f824b648c5d5e6a5685937ebdc38c196baa728943f7f0d1d",
     "core/run_report.py": "71e153efe66648cb4e6c23ffe6818e18ca7680c797277bd1ff4ab6fcf7efe755",
@@ -324,7 +328,7 @@
     "scripts/register_indian_archive_asset.py": "96af68e15cf951ffd9998afba6fa892fa38824580c8367572ae740ff3d948943",
     "scripts/register_mixkit_asset.py": "827ef7984a3f827a4b43191d5dc79d79c25be65453ea2cbcc11240ed44fbbbef",
     "scripts/release_news_private_artifact.py": "4d7c5dfe9658d77c55f874f61bb4afe310b00332e41b791bcf300e5be954a5b4",
-    "scripts/release_review_package.py": "55948cd914524e64787fb0716afb530be0070d70fe2d32ae53e2243f77ccbb4a",
+    "scripts/release_review_package.py": "077f355f50f90df6e5c3bc3226653f778dd12337e2b04e00722bffbb0e9d34d4",
     "scripts/render_longform_script.py": "9019fe5e260911d1859bff079ce0b126a086335723d27698241baa6caf7d50a6",
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
     "scripts/render_standard_short_review.py": "ef66890cd365daf1fc2d72461489d30d87731e4cde09573cccef4c4cdf345b82",
@@ -511,6 +515,50 @@
       ],
       "privacy_lines": [],
       "upload_lines": []
+    },
+    "automatic-private-release.yml": {
+      "sha256": "bd91e89afa425752c47f0a17104b96efe0898f154b04a23e467ceca3a5a8b61d",
+      "display_name": "Automatic private release",
+      "on_sha256": "20c3ffe419084661e7726993f3728f5e2c33297723036aec4286d523546b00ca",
+      "triggers": [
+        "workflow_run"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [
+        "YT_CLIENT_ID",
+        "YT_CLIENT_SECRET",
+        "YT_REFRESH_TOKEN"
+      ],
+      "variables": [
+        "AUTOMATIC_PRIVATE_RELEASE",
+        "YT_CHANNEL_HANDLE",
+        "YT_CHANNEL_ID"
+      ],
+      "artifact_names": [
+        "${{ steps.source.outputs.artifact }}",
+        "automatic-private-release-${{ github.run_id }}"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/download-artifact@v8",
+        "actions/github-script@v9",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v7"
+      ],
+      "runs_on": [
+        "ubuntu-latest"
+      ],
+      "timeout_minutes": [
+        "45"
+      ],
+      "privacy_lines": [
+        "ALLOW_PUBLIC_PUBLISH: \"0\"",
+        "PRIVACY: \"private\""
+      ],
+      "upload_lines": [
+        "python scripts/release_review_package.py --artifact-root release-artifact --automated-review \\"
+      ]
     },
     "avatar-studio-browser.yml": {
       "sha256": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
