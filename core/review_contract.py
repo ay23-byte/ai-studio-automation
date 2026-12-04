@@ -942,8 +942,19 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
 
     if automated:
         report["review_method"] = "automated"
+        automated_passes = {name for name in HUMAN_RESOLVABLE_QA if statuses.get(name) == "PASS"}
+        if manifest.get("mode") == "daily_news" and statuses.get("captions") == "REVIEW":
+            caption_qa = read_json(inside(root, QA_FILES["captions"]), what="caption QA")
+            renderer_manifest = inside(root, "evidence/renderer_manifest.json")
+            if (caption_qa.get("automated_check") == "rendered_news_caption_text_and_timing_v1"
+                    and caption_qa.get("automated_status") == "PASS"
+                    and actual_sha and caption_qa.get("video_sha256") == actual_sha
+                    and renderer_manifest.is_file()
+                    and caption_qa.get("renderer_manifest_sha256") == sha256_file(renderer_manifest)):
+                automated_passes.add("captions")
+        report["automated_qa_passes"] = sorted(automated_passes)
         problems = [f"qa/{name}.json is {statuses.get(name)}. Automated release requires a definitive PASS."
-                    for name in HUMAN_RESOLVABLE_QA if statuses.get(name) != "PASS"]
+                    for name in HUMAN_RESOLVABLE_QA if name not in automated_passes]
         if any((manifest.get("research") or {}).get(key) for key in ("claims", "sources")):
             problems.append("This package needs an automated claim and source review report.")
         for scene in manifest.get("scenes") or []:

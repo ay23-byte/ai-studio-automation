@@ -218,8 +218,17 @@ def _create_package_locked(script_path: str | Path, render_dir: str | Path,
         narration_scenes.append({"scene": index, **metadata,
                                  **renderer_manifest["narration_scenes"][index - 1]})
     packaging.write_qa(root, "audio", audio_state, audio_details, **qa_identity)
-    _sub_report(root, "captions", bound_report(_json(advanced / "caption_qa_report.json")),
-                missing_blocks=False, label="caption audit for this render")
+    caption_report = bound_report(_json(advanced / "caption_qa_report.json"))
+    if (caption_report and caption_report.get("status") == "PASS"
+            and caption_report.get("caption_text_and_timing_verified") is True
+            and caption_report.get("caption_count") == caption_report.get("scene_count") == len(source_scenes)):
+        packaging.write_qa(root, "captions", "REVIEW",
+                           ["Caption text and timings match the renderer's script and scene timings.",
+                            "The structural audit does not measure translation quality or visual readability."],
+                           automated_status="PASS", automated_check="rendered_news_caption_text_and_timing_v1",
+                           **qa_identity)
+    else:
+        _sub_report(root, "captions", caption_report, missing_blocks=False, label="caption audit for this render")
     _sub_report(root, "assets", bound_report(_json(advanced / "scene_asset_provenance_report.json")),
                 missing_blocks=False, label="asset provenance audit for this render")
 

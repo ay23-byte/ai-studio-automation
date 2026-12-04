@@ -213,6 +213,23 @@ class DailyNewsPackageTests(unittest.TestCase):
         self.assertEqual(summary["qa_statuses"]["semantic"], "REVIEW")
         self.assertEqual(summary["qa_statuses"]["captions"], "REVIEW")
 
+    def test_only_bound_complete_caption_evidence_counts_for_automatic_review(self):
+        root, manifest, _ = self.package(advanced={"caption_qa_report": {
+            "status": "PASS", "caption_text_and_timing_verified": True, "caption_count": 2, "scene_count": 2,
+        }})
+        source = manifest["source"]
+        with fake_media("daily_news"):
+            result = contract.evaluate_release(root, automated=True, expected_mode="daily_news",
+                                               expected_run_id=source.get("workflow_run_id"),
+                                               expected_commit=source.get("commit"))
+        self.assertIn("captions", result["automated_qa_passes"])
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["qa_statuses"]["captions"], "REVIEW")
+        (root / "evidence/renderer_manifest.json").write_text("{}")
+        with fake_media("daily_news"):
+            changed = contract.evaluate_release(root, automated=True)
+        self.assertNotIn("captions", changed["automated_qa_passes"])
+
     def test_robotic_mock_and_unrecognised_scene_engines_cannot_be_approved(self):
         for index, provider in enumerate(("espeak-ng", "tone", "silence", "mock", "edge-mock", "espeak_ng", "")):
             with self.subTest(provider=provider):
