@@ -82,12 +82,26 @@ class ResumeTests(_Sandbox):
         self.assertEqual(recovery.find_failed_job(before)["id"], new)
         self.assertNotEqual(old, new)
 
-    def test_longform_and_scriptless_jobs_are_not_resumed_automatically(self):
-        long_id = self.failed_job("RuntimeError: x", fmt="longform")
+    def test_unclassified_longform_failures_and_scriptless_jobs_are_not_resumed(self):
+        long_id = self.failed_job("RuntimeError: Documentary research preflight failed", fmt="longform")
         self.assertFalse(recovery.can_resume(db.get_video(long_id))[0])
         short_id = self.failed_job("RuntimeError: x")
         db.update_video(short_id, script_json="")
         self.assertFalse(recovery.can_resume(db.get_video(short_id))[0])
+
+    def test_longform_transient_failure_resumes_the_same_job(self):
+        script = {"title": "Why ice floats", "sections": [{"narration": "Ice is less dense than water."}],
+                  "voice_gender": "female", "subtitle_language": "english"}
+        job = db.save_video(script["title"], "longform", "hinglish", "science", script)
+        db.update_video(job, status="failed", error="FFmpegTimeout: render timed out")
+        self.assertTrue(recovery.can_resume(db.get_video(job))[0])
+        with patch("core.pipeline.build_longform", return_value="longform.mp4") as render, \
+                patch("core.pipeline.build_shorts") as shorts, patch("core.recovery.finalise") as finalise:
+            self.assertEqual(recovery.resume(db.get_video(job)), "longform.mp4")
+        render.assert_called_once_with(script, job, language="hinglish", voice_gender="female",
+                                       subtitle_language="english")
+        shorts.assert_not_called()
+        finalise.assert_called_once()
 
     def test_resume_rebuilds_and_records_the_job_like_the_normal_path(self):
         topics_file = self.root / "topics.json"
