@@ -1,4 +1,5 @@
 """Fail-closed narration screening; tones below are fixtures, not human speech."""
+import hashlib
 import json
 import math
 import os
@@ -60,6 +61,72 @@ class NarrationCardinalityTests(unittest.TestCase):
                 voice._synthesise_raw(long_text, tmp, language="english")
             join.assert_not_called()
             self.assertFalse((Path(tmp) / "voice.wav").exists())
+
+
+class NarrationEvidenceBindingTests(unittest.TestCase):
+    """A valid-looking WAV cannot carry a report for different requested text."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def _run_stage(self, *, reported_text="Requested words.", screen=None, report_language="english"):
+        from core import pipeline
+
+        class Checkpoint:
+            def run(self, _stage, fn, **_kwargs):
+                return fn()
+
+        def fake_provider(text, build_dir, language, gender):
+            audio = Path(build_dir) / "voice.wav"
+            audio.write_bytes(b"diagnostic fixture; this is not speech")
+            report = {
+                "audio_sha256": voice._file_sha256(audio),
+                "text_sha256": hashlib.sha256(reported_text.encode()).hexdigest(),
+                "language": report_language,
+                "assembled_duration_seconds": 1.0,
+                "signal_screen": screen if screen is not None else {
+                    "version": 1, "phrase_count": 1,
+                    "minimum_phrase_non_silent_seconds": 0.7,
+                    "assembled_non_silent_seconds": 0.7,
+                },
+            }
+            (Path(build_dir) / "narration_synthesis_report.json").write_text(json.dumps(report))
+            return audio, [(0.0, 1.0, text)]
+
+        with patch.dict(os.environ, {"TTS_ENGINE": "edge", "NVIDIA_TTS_ENABLED": "0"}), \
+                patch.object(pipeline, "synthesise", side_effect=fake_provider):
+            return pipeline._voice_stage(Checkpoint(), "Requested words.", self.root, "english", "male")
+
+    def test_matching_report_is_accepted_as_evidence_not_as_proof_of_speech(self):
+        audio, timings = self._run_stage()
+        self.assertTrue(audio.is_file())
+        self.assertEqual(timings[0][2], "Requested words.")
+
+    def test_report_for_different_text_is_refused_before_timing_checkpoint(self):
+        with self.assertRaises(voice.NarrationIncompleteError):
+            self._run_stage(reported_text="Different words.")
+        self.assertFalse((self.root / "voice_timings.json").exists())
+
+    def test_incomplete_or_inconsistent_signal_screen_is_refused(self):
+        for screen in (
+            {"version": 1},
+            {"version": 1, "phrase_count": 0,
+             "minimum_phrase_non_silent_seconds": 0.7, "assembled_non_silent_seconds": 0.7},
+            {"version": 1, "phrase_count": 2,
+             "minimum_phrase_non_silent_seconds": 0.7, "assembled_non_silent_seconds": 0.7},
+            {"version": 1, "phrase_count": 1,
+             "minimum_phrase_non_silent_seconds": float("nan"), "assembled_non_silent_seconds": 0.7},
+        ):
+            with self.subTest(screen=screen), self.assertRaises(voice.NarrationIncompleteError):
+                self._run_stage(screen=screen)
+            self.assertFalse((self.root / "voice_timings.json").exists())
+
+    def test_report_for_different_language_is_refused(self):
+        with self.assertRaises(voice.NarrationIncompleteError):
+            self._run_stage(report_language="hindi")
+        self.assertFalse((self.root / "voice_timings.json").exists())
 
 
 @unittest.skipUnless(have_ffmpeg(), "FFmpeg and FFprobe are required for the real decode tests")

@@ -5,6 +5,7 @@ exercises timing alignment, caption burn-in, the explainer-card fallback, the
 batched join, technical QA, sidecar/manifest writing, checkpoint resume and the
 release gate exactly as a production run does.
 """
+import hashlib
 import json
 import math
 import os
@@ -41,13 +42,16 @@ def _fake_synthesise(text, build_dir, language="english", gender="male"):
                     "-ac", "1", str(path)], check=True)
     from core.voice import _file_sha256, _speech_chunks
     sentences = _speech_chunks(text, language=language)
+    step = 6.0 / max(len(sentences), 1)
     (Path(build_dir) / "narration_synthesis_report.json").write_text(json.dumps({
         "requested_engine": "tone", "actual_engine": "tone", "voice": "test tone (not speech)",
         "language": language, "audio_sha256": _file_sha256(path),
-        "signal_screen": {"version": 1}, "assembled_duration_seconds": 6.0,
-        "human_voice_review": "pending",
+        "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "signal_screen": {"version": 1, "phrase_count": len(sentences),
+                          "minimum_phrase_non_silent_seconds": round(step * 0.8, 3),
+                          "assembled_non_silent_seconds": 5.4},
+        "assembled_duration_seconds": 6.0, "human_voice_review": "pending",
     }))
-    step = 6.0 / max(len(sentences), 1)
     return path, [(i * step, (i + 1) * step, sentence) for i, sentence in enumerate(sentences)]
 
 

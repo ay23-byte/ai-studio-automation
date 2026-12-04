@@ -134,13 +134,27 @@ def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, v
     sidecars = [path.with_suffix(path.suffix + ".source.json") for path in media_files]
     packaging.require_dedicated_output(final_root or root, build, video_path, captions, *media_files, *sidecars)
     packaging.require_dedicated_output(root, build, video_path, captions, *media_files, *sidecars)
+    # The MP4 is only reviewable if it is provably the render of this build's
+    # narration, script, captions, visuals, rights register and timings. Older
+    # builds carry no identity and must be rendered again rather than packaged.
+    from core.visual_integrity import verify_shorts_render_identity
+    identity_path = build / "shorts_render_identity.json"
+    render_inputs = (video_path, captions, build / "asset_manifest.json", build / "licenses.csv",
+                     build / "credits.txt", build / "voice.wav",
+                     build / "narration_synthesis_report.json", build / "script.json",
+                     build / "voice_timings.json", build / "scene_timing.json")
+    identity = verify_shorts_render_identity(identity_path, *render_inputs)
     packaging.reset_package_root(root)
 
     packaging.copy_into(video_path, root, "video.mp4")
     packaging.copy_into(captions, root, "captions.ass")
+    for path, key in ((root / "video.mp4", "video_sha256"), (root / "captions.ass", "captions_sha256")):
+        if contract.sha256_file(path) != identity[key]:
+            raise ValueError("The Short or its captions changed while the package was being created.")
     for name in ("credits.txt", "licenses.csv", "asset_manifest.json", "quality_report.json",
                  "audio_quality_report.json", "visual_fallback_report.json", "narration_synthesis_report.json",
-                 "verification.json", "script.json"):
+                 "verification.json", "script.json", "voice_timings.json", "scene_timing.json",
+                 "shorts_render_identity.json"):
         if (build / name).is_file():
             packaging.copy_into(build / name, root, f"evidence/{name}")
 
@@ -160,6 +174,7 @@ def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, v
                        "assets": [{"path": relative, "asset_type": packaging.asset_type_of(media),
                                    "provenance": provenance, "rights": rights}]})
     verified_shorts_media(build, len(scenes_in))
+    verify_shorts_render_identity(identity_path, *render_inputs)
 
     quality = packaging.load_json(build / "quality_report.json")
     quality_status = str(quality.get("status") or "").upper()

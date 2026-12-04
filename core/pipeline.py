@@ -3,7 +3,7 @@ import math, random, re, subprocess, os, tempfile, time
 from pathlib import Path
 from core import config as cfg
 from core.voice import (CHATTERBOX_PRONUNCIATION_VERSION, NarrationIncompleteError,
-                        _file_sha256, _speech_chunks, chatterbox_reference_fingerprint, pick_voice, synthesise)
+                        _speech_chunks, chatterbox_reference_fingerprint, pick_voice, synthesise)
 from core.images import generate_image, fetch_clip, generate_ai_video
 from core.db import save_video, update_video
 from core.cinematic_shot_planner import plan_cinematic_shots, write_cinematic_shot_plan
@@ -107,23 +107,35 @@ def _verify_documentary_visuals(timeline, report):
         verify_visual(media, shot, label=f"Documentary shot {index}")
 
 
+def _digest_render_inputs(paths):
+    from core.narration_integrity import regular_file
+    from core.review_contract import sha256_file
+
+    return {key: sha256_file(regular_file(path, key.replace("_sha256", ""))) for key, path in paths.items()}
+
+
 def _render_verified_documentary(timeline, visual_report, build_dir, voice, captions, total,
-                                 output, music, render):
-    """Publish a render only after its dossier and source bytes stay consistent."""
+                                 output, music, render, voice_binding):
+    """Publish only if narration, visual and rights inputs stay consistent."""
     import json
-    from core.review_contract import sha256_file, write_json
+    from core.narration_integrity import regular_file
+    from core.review_contract import write_json
     from core.visual_integrity import documentary_render_identity
 
     build, output, captions = Path(build_dir), Path(output), Path(captions)
     dossier = build / "visual_review_report.json"
     licences, credits = build / "licenses.csv", build / "credits.txt"
+    report, script, voice_timings = (build / name for name in
+                                     ("narration_synthesis_report.json", "script.json", "voice_timings.json"))
     identity_path = build / "documentary_render_identity.json"
     # A crash cannot leave a success identity for a different render attempt.
-    write_json(identity_path, {"schema_version": 1, "status": "rendering"})
+    write_json(identity_path, {"schema_version": 2, "kind": "documentary", "status": "rendering"})
+    _verify_voice_inputs(build, voice, voice_binding)
     if json.loads(dossier.read_text(encoding="utf-8")) != visual_report:
         raise ValueError("Documentary visual dossier changed before rendering.")
-    inputs = (dossier, captions, licences, credits)
-    before = [sha256_file(path) for path in inputs]
+    inputs = {"visual_report_sha256": dossier, "captions_sha256": captions,
+              "licences_sha256": licences, "credits_sha256": credits}
+    before = _digest_render_inputs(inputs)
     _verify_documentary_visuals(timeline, visual_report)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(prefix=f".{output.stem}.candidate-", suffix=output.suffix or ".mp4",
@@ -132,12 +144,63 @@ def _render_verified_documentary(timeline, visual_report, build_dir, voice, capt
     try:
         render(timeline, voice, captions, total, candidate, music,
                credits_path=credits, work_dir=build / "render_work")
-        if not candidate.is_file() or candidate.stat().st_size == 0:
-            raise RuntimeError("Documentary renderer did not produce a complete output.")
+        regular_file(candidate, "Documentary candidate video")
         _verify_documentary_visuals(timeline, visual_report)
-        if [sha256_file(path) for path in inputs] != before:
+        _verify_voice_inputs(build, voice, voice_binding)
+        if _digest_render_inputs(inputs) != before:
             raise ValueError("Documentary visual/rights dossier or captions changed during rendering.")
-        identity = documentary_render_identity(candidate, captions, dossier, licences, credits)
+        identity = documentary_render_identity(candidate, captions, dossier, licences, credits,
+                                               voice, report, script, voice_timings)
+        os.replace(candidate, output)
+        write_json(identity_path, identity)
+    finally:
+        candidate.unlink(missing_ok=True)
+    return identity_path
+
+
+def _verify_short_visuals(build, media):
+    from core.asset_manifest import verified_shorts_media
+
+    recorded = verified_shorts_media(build, len(media))
+    for index, (item, path) in enumerate(zip(media, recorded), 1):
+        if not isinstance(item, dict) or not item.get("path") or Path(item["path"]).resolve() != path:
+            raise ValueError(f"Short scene {index} does not match its recorded render visual.")
+
+
+def _render_verified_short(media, lens, cuts, build_dir, voice, captions, total, output, music,
+                           render, voice_binding, prepared_inputs):
+    """Keep the prior MP4 unless every recorded Short input survives the render."""
+    from core.narration_integrity import regular_file
+    from core.review_contract import write_json
+    from core.visual_integrity import shorts_render_identity
+
+    build, output, captions = Path(build_dir), Path(output), Path(captions)
+    manifest, licences, credits = (build / name for name in ("asset_manifest.json", "licenses.csv", "credits.txt"))
+    report, script, voice_timings, scene_timing = (build / name for name in
+        ("narration_synthesis_report.json", "script.json", "voice_timings.json", "scene_timing.json"))
+    identity_path = build / "shorts_render_identity.json"
+    write_json(identity_path, {"schema_version": 1, "kind": "standard_short", "status": "rendering"})
+    _verify_voice_inputs(build, voice, voice_binding)
+    _verify_short_visuals(build, media)
+    inputs = {"asset_manifest_sha256": manifest, "licences_sha256": licences,
+              "credits_sha256": credits, "scene_timing_sha256": scene_timing}
+    if _digest_render_inputs(inputs) != prepared_inputs:
+        raise ValueError("Short visual, rights or scene timing evidence changed before rendering.")
+    inputs["captions_sha256"] = captions
+    before = _digest_render_inputs(inputs)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix=f".{output.stem}.candidate-", suffix=output.suffix or ".mp4",
+                                     dir=output.parent, delete=False) as handle:
+        candidate = Path(handle.name)
+    try:
+        render(media, lens, cuts, voice, captions, total, candidate, music, work_dir=build / "render_work")
+        regular_file(candidate, "Short candidate video")
+        _verify_short_visuals(build, media)
+        _verify_voice_inputs(build, voice, voice_binding)
+        if _digest_render_inputs(inputs) != before:
+            raise ValueError("Short visual, rights, scene timing or captions evidence changed during rendering.")
+        identity = shorts_render_identity(candidate, captions, manifest, licences, credits, voice,
+                                          report, script, voice_timings, scene_timing)
         os.replace(candidate, output)
         write_json(identity_path, identity)
     finally:
@@ -182,20 +245,16 @@ def robotic_narration_problem(build_dir):
             "not a production documentary voice. Choose a suitable narrator and start a new run.")
 
 
-def _assert_validated_voice_report(voice_path, report_path):
-    """Require the synthesis screen to describe these exact narration bytes."""
-    import json
+def _assert_validated_voice_report(voice_path, report_path, text, language):
+    """Require the synthesis screen to describe this audio and voice request."""
+    from core.narration_integrity import narration_identity
     try:
-        report = json.loads(Path(report_path).read_text(encoding="utf-8"))
-        screen = report.get("signal_screen") if isinstance(report, dict) else None
-        expected = report.get("audio_sha256") if isinstance(report, dict) else None
-        if (not isinstance(screen, dict) or screen.get("version") != 1
-                or not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
-                or _file_sha256(voice_path) != expected):
-            raise ValueError("Narration screening evidence does not match the audio.")
+        _, report = narration_identity(
+            voice_path, report_path, text, label="Narration", language=language,
+            phrase_count=len(_speech_chunks(text, language=language)))
     except (OSError, ValueError, TypeError) as exc:
         raise NarrationIncompleteError(
-            "Narration screening evidence is missing, invalid or does not match the audio.") from exc
+            "Narration screening evidence is missing, invalid or does not match the audio and requested text.") from exc
     return report
 
 
@@ -238,7 +297,7 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
     policy_names = ("TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
                     "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS")
-    signature = stable_hash("voice-signal-screen-v1", text, language, gender, engine, reference,
+    signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine, reference,
                             CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
                             os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"),
                             os.getenv("TTS_VOICE", ""), pick_voice(language, gender),
@@ -255,7 +314,7 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
         path, timings = synthesise(text, bd, language=language, gender=gender)
         if Path(path).resolve() != voice_path.resolve():
             raise NarrationIncompleteError("Narration provider returned an unexpected audio path.")
-        report = _assert_validated_voice_report(voice_path, report_path)
+        report = _assert_validated_voice_report(voice_path, report_path, text, language)
         timings = _validated_voice_timings(timings, text, language, report)
         if refuse_robotic:
             # Raised inside the checkpointed step, so a later run speaks the narration again.
@@ -269,7 +328,7 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
                           files=[voice_path.name, timings_path.name, report_path.name])
     if Path(path or voice_path).resolve() != voice_path.resolve():
         raise NarrationIncompleteError("The resumed narration points to an unexpected audio path.")
-    report = _assert_validated_voice_report(voice_path, report_path)
+    report = _assert_validated_voice_report(voice_path, report_path, text, language)
     if refuse_robotic:
         problem = robotic_narration_problem(bd)
         if problem:
@@ -279,6 +338,49 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
     except (OSError, ValueError) as exc:
         raise NarrationIncompleteError("Narration timings are missing or unreadable.") from exc
     return voice_path, _validated_voice_timings(timings, text, language, report)
+
+
+def _snapshot_voice_inputs(build_dir, voice, text, language, timings, kind, *, script=None):
+    """Check and hash the voice stage while retaining its exact requested script."""
+    import json
+    from core.narration_integrity import regular_file
+    from core.review_contract import read_json, sha256_file
+    from core.visual_integrity import script_narration
+
+    build, voice = Path(build_dir), Path(voice)
+    expected_voice = build / "voice.wav"
+    if voice.is_symlink() or voice.resolve() != expected_voice.resolve():
+        raise NarrationIncompleteError("Narration is not the build's regular voice.wav.")
+    paths = {"voice_sha256": voice, "narration_report_sha256": build / "narration_synthesis_report.json",
+             "voice_timings_sha256": build / "voice_timings.json", "script_sha256": build / "script.json"}
+    try:
+        for key, path in paths.items():
+            regular_file(path, key.replace("_sha256", ""))
+        saved_script = read_json(paths["script_sha256"], what="render script")
+        if (script is not None and saved_script != script) or script_narration(saved_script, kind) != text:
+            raise ValueError("Narration does not match the build script.")
+        report = _assert_validated_voice_report(voice, paths["narration_report_sha256"], text, language)
+        saved_timings = json.loads(paths["voice_timings_sha256"].read_text(encoding="utf-8"))
+        if (_validated_voice_timings(saved_timings, text, language, report) !=
+                _validated_voice_timings(timings, text, language, report)):
+            raise ValueError("Narration timings changed after the voice stage.")
+        return {key: sha256_file(path) for key, path in paths.items()}
+    except (OSError, UnicodeError, ValueError, TypeError) as exc:
+        raise NarrationIncompleteError("Narration, timings or script are missing or inconsistent.") from exc
+
+
+def _bind_voice_inputs(build_dir, voice, text, language, timings, kind, script):
+    """Remember the completed voice stage before potentially lengthy visual work."""
+    hashes = _snapshot_voice_inputs(build_dir, voice, text, language, timings, kind, script=script)
+    return {"kind": kind, "text": text, "language": language, "timings": tuple(timings), "hashes": hashes}
+
+
+def _verify_voice_inputs(build_dir, voice, binding):
+    current = _snapshot_voice_inputs(build_dir, voice, binding["text"], binding["language"],
+                                     binding["timings"], binding["kind"])
+    if current != binding["hashes"]:
+        raise NarrationIncompleteError("Narration, timings or script changed after the voice stage; rebuild it.")
+    return current
 
 
 def measured_runtime_report(script, narration, narration_seconds):
@@ -969,6 +1071,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         scene_texts = [str(sc.get("say", "")) for sc in scenes]
         full_text = " ".join(scene_texts)
         voice_path, timings = _voice_stage(checkpoint, full_text, bd, language, voice_gender)
+        voice_binding = _bind_voice_inputs(bd, voice_path, full_text, language, timings, "standard_short", script)
         total = _media_seconds(voice_path)
 
         # Scene timing follows the measured narration, not an equal split, so
@@ -989,6 +1092,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             {"scene": i + 1, "start": round(starts[i], 3), "duration": round(lens[i], 3),
              "say": scene_texts[i]} for i in range(n)
         ], ensure_ascii=False, indent=2), encoding="utf-8")
+        prepared_inputs = _digest_render_inputs({"scene_timing_sha256": bd / "scene_timing.json"})
 
         # Visuals (each scene is its own resumable stage)
         media = []
@@ -1055,8 +1159,12 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
 
         # The review package needs the exact render inputs and their provenance;
         # never continue with an old or missing manifest after a failed write.
-        from core.asset_manifest import verified_shorts_media, write_shorts_asset_manifest
+        from core.asset_manifest import write_shorts_asset_manifest
         write_shorts_asset_manifest(bd, scenes, media)
+        _verify_short_visuals(bd, media)
+        prepared_inputs.update(_digest_render_inputs({
+            "asset_manifest_sha256": bd / "asset_manifest.json", "licences_sha256": bd / "licenses.csv",
+            "credits_sha256": bd / "credits.txt"}))
 
         # Captions
         caption_items = []
@@ -1095,10 +1203,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             except OSError as exc:
                 print(f"WARNING: footage provider report could not be written: {exc}")
         checkpoint.mark("render", "running")
-        shorts_render(media, lens, cuts, voice_path, ass, total, out, music, work_dir=bd / "render_work")
-        # Refuse if an input or its source record changed while rendering.
-        verified_shorts_media(bd, len(scenes))
-        checkpoint.mark("render", "done", files=[str(out)])
+        short_identity_path = _render_verified_short(
+            media, lens, cuts, bd, voice_path, ass, total, out, music, shorts_render,
+            voice_binding, prepared_inputs)
+        checkpoint.mark("render", "done", files=[str(out), str(short_identity_path)])
         _quality_check(job_id, out, ass, bd)
         # Machine-measured audio evidence is required by the autonomous private-release gate.
         # This does not claim a human listening review; it measures loudness, true peak,
@@ -1244,6 +1352,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     # Enforce the documentary-only neural voice contract before any footage,
     # animation or expensive visual rendering begins. Shorts/news keep their
     # existing provider policy and do not enter this gate.
+    voice_binding = _bind_voice_inputs(bd, voice_path, full_narration, language, timings,
+                                       "documentary", script)
     from core.documentary_audio_engine import write_narration_contract
     audio_contract = write_narration_contract(bd, timings, full_narration, language)
     print(f"Documentary narration contract: {audio_contract['status']} "
@@ -2081,7 +2191,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     # Persistent segments are content-checked; the final output is replaced
     # only after its visual inputs, dossier and rights records remain unchanged.
     render_identity_path = _render_verified_documentary(
-        shot_timeline, visual_report, bd, voice_path, ass, total, out, music, lf_render)
+        shot_timeline, visual_report, bd, voice_path, ass, total, out, music, lf_render,
+        voice_binding)
     render_inputs = (bd / "visual_review_report.json", ass, bd / "licenses.csv", credits_file)
     checkpoint.mark("render", "done", files=[str(path.resolve()) for path in
                                               (out, *render_inputs, render_identity_path)])

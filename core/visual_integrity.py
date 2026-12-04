@@ -50,26 +50,94 @@ def verify_visual(path, evidence, *, label: str = "visual", require_sidecar: boo
     return current
 
 
-def documentary_render_identity(video, captions, visual_report, licences, credits) -> dict:
-    """Link a completed documentary to its pre-render visual and rights dossier."""
-    return {
-        "schema_version": 1,
-        "status": "complete",
-        "video_sha256": sha256_file(video),
-        "captions_sha256": sha256_file(captions),
-        "visual_report_sha256": sha256_file(visual_report),
-        "licences_sha256": sha256_file(licences),
-        "credits_sha256": sha256_file(credits),
-    }
+def script_narration(script, kind: str) -> str:
+    """Reconstruct exactly the text passed to the standard pipeline's voice stage."""
+    if kind == "documentary":
+        key, field = "sections", "narration"
+    elif kind == "standard_short":
+        key, field = "scenes", "say"
+    else:
+        raise ValueError("Unknown render kind for narration identity.")
+    rows = script.get(key) if isinstance(script, dict) else None
+    if (not isinstance(rows, list) or not rows or
+            any(not isinstance(row, dict) or not isinstance(row.get(field), str)
+                or not row[field].strip() for row in rows)):
+        raise ValueError(f"The {kind} script has missing narration; rebuild it.")
+    return " ".join(row[field] for row in rows)
 
 
-def verify_documentary_render_identity(identity_path, video, captions, visual_report, licences, credits) -> dict:
-    """Reject a legacy, interrupted or mismatched documentary render record."""
+def _validate_render_narration(kind, script, voice, report):
+    """Check the script, synthesis evidence and WAV before recording a render."""
+    from core.narration_integrity import narration_identity, regular_file
+    from core.voice import _speech_chunks
+
+    script_data = read_json(regular_file(script, "Render script"), what="render script")
+    text = script_narration(script_data, kind)
+    report_data = read_json(regular_file(report, "Narration synthesis report"), what="narration synthesis report")
+    language = report_data.get("language")
+    if not isinstance(language, str) or not language.strip():
+        raise ValueError("Narration synthesis report is missing its language.")
+    narration_identity(voice, report, text, label="Render narration", language=language,
+                       phrase_count=len(_speech_chunks(text, language=language)))
+
+
+def _render_identity(kind, version, inputs):
+    from core.narration_integrity import regular_file
+
+    _validate_render_narration(kind, inputs["script_sha256"], inputs["voice_sha256"],
+                               inputs["narration_report_sha256"])
+    return {"schema_version": version, "kind": kind, "status": "complete",
+            **{key: sha256_file(regular_file(path, key.replace("_sha256", "")))
+               for key, path in inputs.items()}}
+
+
+def documentary_render_identity(video, captions, visual_report, licences, credits,
+                                voice, narration_report, script, voice_timings) -> dict:
+    """Bind a documentary to its script, screened narration and visual dossier."""
+    return _render_identity("documentary", 2, {
+        "video_sha256": video, "captions_sha256": captions, "visual_report_sha256": visual_report,
+        "licences_sha256": licences, "credits_sha256": credits, "voice_sha256": voice,
+        "narration_report_sha256": narration_report, "script_sha256": script,
+        "voice_timings_sha256": voice_timings,
+    })
+
+
+def shorts_render_identity(video, captions, asset_manifest, licences, credits, voice,
+                           narration_report, script, voice_timings, scene_timing) -> dict:
+    """Bind a standard Short to its script, screened narration and visual dossier."""
+    return _render_identity("standard_short", 1, {
+        "video_sha256": video, "captions_sha256": captions, "asset_manifest_sha256": asset_manifest,
+        "licences_sha256": licences, "credits_sha256": credits, "voice_sha256": voice,
+        "narration_report_sha256": narration_report, "script_sha256": script,
+        "voice_timings_sha256": voice_timings, "scene_timing_sha256": scene_timing,
+    })
+
+
+def _verify_render_identity(identity_path, kind, make_identity, *args):
+    from core.narration_integrity import regular_file
+
     try:
-        expected = read_json(identity_path, what="documentary render identity")
-        current = documentary_render_identity(video, captions, visual_report, licences, credits)
-    except (OSError, ValueError) as exc:
-        raise ValueError("The documentary render identity is missing or invalid; rebuild it.") from exc
+        expected = read_json(regular_file(identity_path, f"{kind} render identity"), what=f"{kind} render identity")
+        current = make_identity(*args)
+    except (OSError, ValueError, TypeError) as exc:
+        raise ValueError(f"The {kind} render identity or its inputs are missing or invalid; rebuild it.") from exc
     if expected != current:
-        raise ValueError("The documentary render, captions or visual/rights dossier changed or lack a verified render identity; rebuild it.")
+        raise ValueError(f"The {kind} render or its narration, script, captions or visual/rights evidence "
+                         "changed or lacks a verified render identity; rebuild it.")
     return current
+
+
+def verify_documentary_render_identity(identity_path, video, captions, visual_report, licences, credits,
+                                       voice, narration_report, script, voice_timings) -> dict:
+    """Reject a legacy, interrupted or mismatched documentary render record."""
+    return _verify_render_identity(identity_path, "documentary", documentary_render_identity,
+                                   video, captions, visual_report, licences, credits,
+                                   voice, narration_report, script, voice_timings)
+
+
+def verify_shorts_render_identity(identity_path, video, captions, asset_manifest, licences, credits,
+                                  voice, narration_report, script, voice_timings, scene_timing) -> dict:
+    """Reject an unbound, interrupted or mismatched standard Short render."""
+    return _verify_render_identity(identity_path, "standard Short", shorts_render_identity,
+                                   video, captions, asset_manifest, licences, credits,
+                                   voice, narration_report, script, voice_timings, scene_timing)
