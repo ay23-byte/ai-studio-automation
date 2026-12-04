@@ -179,7 +179,7 @@
     "core/archival_images.py": "ff116db262f3638fc20356cdd4ae17c04f6049b11c1454037ee79373186cc84c",
     "core/asset_licensing.py": "efc3f4535a918b408294276d34f678869af398db4cf036c815521d3f43b58eba",
     "core/asset_manifest.py": "93215b6d5a3933282bec073c00127f93d4246e491139033a69631e9dd480bad9",
-    "core/asset_studio.py": "509f8b40f477fb279cf0dea999fafddf3ead608d396bd7c10ddadba2040a2e47",
+    "core/asset_studio.py": "191a3c6186ae4545b0a9786a95e3998ba82d9197ef809069269babd1782ae673",
     "core/audio_production.py": "c87f7695cd3a34e2cec27cedb294fac6e2bfb9b5fd66845140f1a2bfc359b6d7",
     "core/audio_quality.py": "861e01ce7b7392945d18aa3792e7b15661e17850e19dd064b3592ebf0d6b25b3",
     "core/avatar_clip_generation.py": "5b5e8dacff640c9f84abeff8d53517c1e13e8b5315abc25a338f9b7b6ac3db28",

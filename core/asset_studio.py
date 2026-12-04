@@ -105,6 +105,15 @@ def _invoke(request: dict, output: Path) -> dict:
     if PROVIDERS[provider][1] == "audio":
         env.update(TTS_ENGINE=provider, TTS_REQUIRE_ENGINE=provider, ALLOW_CHATTERBOX_ON_CI="true",
                    CHATTERBOX_REFERENCE_AUDIO_PATH="", CHATTERBOX_REFERENCE_REQUIRED="false")
+        if overrides := request.get("pronunciation"):
+            try:
+                configured = json.loads(env.get("TTS_PRONUNCIATION_MAP", "{}"))
+            except ValueError:
+                configured = {}
+            fallback = configured if isinstance(configured, dict) else {}
+            supplied = {term.casefold() for term in overrides}
+            merged = {term: spoken for term, spoken in fallback.items() if term.strip().casefold() not in supplied}
+            env["TTS_PRONUNCIATION_MAP"] = json.dumps({**merged, **overrides}, ensure_ascii=False)
         if provider == "chatterbox":
             env["CHATTERBOX_PLAYBACK_SPEED"] = str(request["speed"])
         else:
@@ -160,8 +169,29 @@ def _inspect(kind: str, media: Path) -> dict:
     return metadata
 
 
+def parse_pronunciation(text: str) -> dict[str, str]:
+    """Read audition-only term and spoken-form pairs from a plain text editor."""
+    if len(text) > 1700 or any(ord(char) < 32 and char not in "\r\n\t" for char in text):
+        raise ValueError("Enter up to 1700 characters of plain text.")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) > 12:
+        raise ValueError("Enter at most 12 pronunciation overrides.")
+    entries = {}
+    used = set()
+    for line in lines:
+        term, separator, spoken = (part.strip() for part in line.partition("="))
+        if not separator or "=" in spoken or not 1 <= len(term) <= 60 or not 1 <= len(spoken) <= 80:
+            raise ValueError("Write one term and spoken form per line, separated by =.")
+        if term.casefold() in used:
+            raise ValueError("Use only one spoken form for each term.")
+        used.add(term.casefold())
+        entries[term] = spoken
+    return entries
+
+
 def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: int | None = None,
-                 unit_index: int | None = None, gender: str = "male", speed: float = 1) -> str:
+                 unit_index: int | None = None, gender: str = "male", speed: float = 1,
+                 pronunciation: str = "") -> str:
     if provider not in PROVIDERS:
         raise ValueError("Choose a supported media provider.")
     kind = PROVIDERS[provider][1]
@@ -170,6 +200,9 @@ def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: in
         raise ValueError("Enter a shorter, non-empty prompt for this provider.")
     if gender not in {"male", "female"} or not 0.85 <= speed <= 1.10:
         raise ValueError("Choose a supported voice and playback speed.")
+    if pronunciation and kind != "audio":
+        raise ValueError("Pronunciation overrides only apply to a narration audition.")
+    overrides = parse_pronunciation(pronunciation)
     project = projects.get_project(project_id)
     revision = script_studio.get_revision(project_id, revision_id) if revision_id is not None else None
     if unit_index is not None:
@@ -195,7 +228,8 @@ def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: in
         with tempfile.TemporaryDirectory(dir=root) as directory:
             temporary = Path(directory)
             report = _invoke({"provider": provider, "prompt": prompt, "language": language,
-                              "gender": gender, "speed": speed, "aspect_ratio": aspect_ratio}, temporary)
+                              "gender": gender, "speed": speed, "aspect_ratio": aspect_ratio,
+                              "pronunciation": overrides}, temporary)
             filename = report.get("filename")
             if filename not in {"asset.png", "asset.mp4", "voice.wav"}:
                 raise ValueError("Unexpected provider output path.")
@@ -213,6 +247,8 @@ def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: in
                             continue
                     metadata[key] = value
             metadata["synthetic_visual"] = provider in {"pollinations", "openvino"}
+            if kind == "audio":
+                metadata.update(language=language, speed=speed, pronunciation=overrides)
             metadata["size_bytes"] = media.stat().st_size
             metadata["review_required"] = True
             with media.open("rb") as content:
