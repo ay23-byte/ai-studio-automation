@@ -541,7 +541,7 @@ class DocumentaryProductionTests(unittest.TestCase):
     def _ask(self, draft, repair):
         calls = {"draft": 0, "repair": 0}
 
-        def ask(prompt):
+        def ask(prompt, *, model_offset=0):
             if "You are repairing the claim ledger" in prompt:
                 calls["repair"] += 1
                 return json.dumps(repair)
