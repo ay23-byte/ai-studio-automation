@@ -62,9 +62,10 @@ workflow or merged PR is not by itself proof of a reviewed production video or u
   narration/render-identity work and nothing else. Local results on that branch with the pinned
   FFmpeg/FFprobe tools: **1747 pytest passed, 18 skipped, 923 subtests passed** and
   **1709 unittest tests OK**, including real offline FFmpeg Shorts/documentary render tests and
-  the new tamper/missing/interrupted identity regressions. These are local, pre-CI results;
-  GitHub Actions for this branch had not run when this line was written, so they are not CI or
-  production evidence.
+  the new tamper/missing/interrupted identity regressions. Draft PR #367 reports Actions run
+  `47322432631` with `unit-tests`, `ffmpeg-smoke` and `news-collect-minimal-env` all **PASS**.
+  CI passing code is still not production, upload or release evidence: no new production
+  documentary, real provider narration, human review or YouTube read-back was performed.
 
 ### Current blockers and priority order
 
