@@ -544,6 +544,10 @@ The archive includes the SQLite database, completed Asset Studio files and avail
 
 ### Project release evidence
 
+The **Automatic private release** workflow evaluates successful scheduled builds on `main` for all three formats. It checks the originating build, the exact media and QA hashes, definitive automated QA, and recorded asset rights before loading YouTube credentials. For an eligible package, it reserves the video hash in GitHub and uses the same private-only uploader and read-back receipt as the manual release workflows. Set `AUTOMATIC_PRIVATE_RELEASE=off` to pause this route.
+
+Current production packages still emit `REVIEW` for some visual, audio, caption, or rights checks. A package with research claims or sources also needs automated evidence review that this workflow does not yet provide. The automatic route records these blockers and makes no upload attempt for such packages. It never creates human decisions or treats inconclusive QA as a pass. A reserved hash stops duplicate attempts across automatic runners. A crash after reservation requires reconciliation with the recorded GitHub evidence and YouTube before attempting the same file again.
+
 Run this read-only check against a project job and the review package for its exact MP4. Use the full commit SHA recorded at build time and include the workflow run ID when available.
 
 ```bash
