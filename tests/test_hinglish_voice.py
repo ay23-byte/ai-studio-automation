@@ -54,6 +54,14 @@ class HinglishChatterboxLanguageTests(unittest.TestCase):
         text = voice._apply_pronunciation_map("NASA का data", {"NASA": "एन ए एस ए"})
         self.assertEqual(voice._chatterbox_spoken_text(text, "hi"), "एन ए एस ए का डेटा")
 
+    def test_gps_documentary_terms_are_spelled_for_hindi_synthesis_only(self):
+        text = "GPS में Einstein की relativity का असर microseconds में दिखता है।"
+        self.assertEqual(
+            voice._chatterbox_spoken_text(text, "hi"),
+            "जी पी एस में आइंस्टाइन की रिलेटिविटी का असर माइक्रोसेकंड्स में दिखता है।",
+        )
+        self.assertEqual(voice._chatterbox_spoken_text(text, "en"), text)
+
     def test_phrase_cache_fingerprint_tracks_actual_language(self):
         hindi = voice._chatterbox_phrase_signature("आज हम technology समझेंगे", "hinglish")
         english = voice._chatterbox_phrase_signature("Today we study technology", "hinglish")
