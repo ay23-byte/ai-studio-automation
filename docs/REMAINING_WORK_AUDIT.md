@@ -560,7 +560,12 @@ Risks and gaps to address:
   `docs/BACKUP_AND_RESTORE.md`) and are tested locally; no production disaster-recovery run,
   off-site retention, archive encryption or operator-signed evidence exists.
 * No Docker/Compose, health checks or structured deployment story.
-* Eleven of the thirteen required documents do not exist.
+* Eleven of the thirteen required documents did not exist at the audit baseline. On
+  this branch `docs/INSTALLATION.md`, `docs/CONFIGURATION.md`, `docs/PROVIDER_SETUP.md`,
+  `docs/SECURITY.md`, `docs/CI_POLICY.md`, `docs/BACKUP_AND_RESTORE.md` and
+  `docs/JAPAN_DOCUMENTARY_TRIAL_RUNBOOK.md` were added and were checked against the code
+  and workflows, not against a production run. Acceptance and release reports still
+  exist only as templates/historical documents until a real trial is recorded.
 
 ## 11. Prioritized plan (historical; current status above)
 
