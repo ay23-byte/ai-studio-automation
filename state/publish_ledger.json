@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-03T16:28:50+00:00",
+  "updated_at": "2026-12-04T03:57:10+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -800,6 +800,20 @@
       "topic": "Star explosion revealing link between two types of supernovae provide fresh insights on their classification",
       "source_refs": [
         "4b3125b8da90e4f3cbce"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "7a562d4a9f2de9e728944e93",
+      "created_at": "2026-12-04T03:57:10+00:00",
+      "title": "Rajya Sabha Passes Delimitation Bills to Expand Parliament",
+      "status": "built",
+      "updated_at": "2026-12-04T03:57:10+00:00",
+      "topic": "Delimitation: Rajya Sabha passes Modi government's bills to expand parliament",
+      "source_refs": [
+        "928e7c7aba750f0ec893",
+        "7ff4f99f2e65f9867a71"
       ],
       "job_id": 1
     }
