@@ -20,6 +20,24 @@ def _script(lines):
 
 
 class LongformHinglishQualityTests(unittest.TestCase):
+    def test_documentary_retries_thin_evidence_before_repairing_language(self):
+        thin = {
+            "sources": [{"source_id": "S1", "title": "Reference", "publisher": "Publisher",
+                         "url": "https://example.org/report"}],
+            "claims": [{"claim_id": "C1", "text": "A claim", "source_ids": ["S1"], "evidence": "Page 4"}],
+            "sections": [{"narration": "An English-only chapter."} for _ in range(7)],
+        }
+        with (patch.object(script_engine, "research_topic", return_value=[]),
+              patch.object(script_engine, "_ask_gemini", return_value=json.dumps(thin)) as ask,
+              patch.object(script_engine, "_try_longform_language_fallback") as language):
+            with self.assertRaisesRegex(ValueError, "only 1 complete source records"):
+                script_engine.generate_longform_script("GPS clocks", "physics", 16, 18, "hinglish")
+        language.assert_not_called()
+        self.assertEqual(ask.call_count, 3)
+        self.assertIn("at least 8 complete source records", ask.call_args_list[0].args[0])
+        self.assertIn("at least 15 distinct, checkable claims", ask.call_args_list[0].args[0])
+        self.assertIn("only 1 structured claims; need at least 15", ask.call_args_list[1].args[0])
+
     def test_english_only_documentary_is_rejected_when_hinglish_was_requested(self):
         script = {"sections": [
             {"title": "Origins", "narration": " ".join(
