@@ -38,7 +38,7 @@ CHECKLIST = (
 )
 EVIDENCE_FILES = (
     "licenses.csv", "credits.txt", "visual_review_report.json", "visual_consistency_report.json",
-    "documentary_render_identity.json",
+    "documentary_render_identity.json", "voice.wav", "voice_timings.json",
     "audio_quality_report.json", "quality_report.json", "research_verification_report.json",
     "narration_synthesis_report.json", "release_metadata.json", "script.json", "chapter_timing.json",
     "provider_report.json", "provider_report.md",
@@ -224,7 +224,10 @@ def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_j
     from core.visual_integrity import verify_documentary_render_identity
     identity_path = build / "documentary_render_identity.json"
     dossier_path, licence_path, credits_path = (build / "visual_review_report.json", build / "licenses.csv", build / "credits.txt")
-    identity = verify_documentary_render_identity(identity_path, video, captions, dossier_path, licence_path, credits_path)
+    render_inputs = (video, captions, dossier_path, licence_path, credits_path, build / "voice.wav",
+                     build / "narration_synthesis_report.json", build / "script.json",
+                     build / "voice_timings.json")
+    identity = verify_documentary_render_identity(identity_path, *render_inputs)
     if packaging.load_json(dossier_path) != visual or _license_rows(build) != licences:
         raise ValueError("Documentary dossier changed while it was being read.")
     packaging.require_dedicated_output(final_root or root, build, video, captions, *input_media, *input_frames, *sidecars)
@@ -240,10 +243,14 @@ def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_j
             packaging.copy_into(build / name, root, f"evidence/{name}")
     copied = ((root / "video.mp4", "video_sha256"), (root / "captions.ass", "captions_sha256"),
               (root / "evidence/visual_review_report.json", "visual_report_sha256"),
-              (root / "evidence/licenses.csv", "licences_sha256"), (root / "evidence/credits.txt", "credits_sha256"))
+              (root / "evidence/licenses.csv", "licences_sha256"), (root / "evidence/credits.txt", "credits_sha256"),
+              (root / "evidence/voice.wav", "voice_sha256"),
+              (root / "evidence/narration_synthesis_report.json", "narration_report_sha256"),
+              (root / "evidence/script.json", "script_sha256"),
+              (root / "evidence/voice_timings.json", "voice_timings_sha256"))
     if any(contract.sha256_file(path) != identity[key] for path, key in copied):
         raise ValueError("Documentary render evidence changed while the package was being created.")
-    verify_documentary_render_identity(identity_path, video, captions, dossier_path, licence_path, credits_path)
+    verify_documentary_render_identity(identity_path, *render_inputs)
 
     scenes, preview_count, screening_counts, licence_blocks, licence_review_notes = [], 0, {}, [], []
     for index, (shot, media, frames) in enumerate(zip(shots, input_media, frame_sets), 1):
@@ -297,7 +304,7 @@ def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_j
                 raise ValueError(f"Documentary {shot_id} preview changed while packaging.")
             preview_count += 1
 
-    verify_documentary_render_identity(identity_path, video, captions, dossier_path, licence_path, credits_path)
+    verify_documentary_render_identity(identity_path, *render_inputs)
     unresolved = [f"{item.get('shot', 'unknown')}: {item.get('message')}"
                   for item in (visual.get("issues") or []) if isinstance(item, dict)
                   and item.get("level") == "error"

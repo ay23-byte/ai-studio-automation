@@ -1,6 +1,116 @@
 # Remaining work audit (Phase 0)
 
-## Current baseline — 2026-12-03
+## Current baseline — `44f602f5a8d013688d96278636caa817a2b2f37b`
+
+This branch starts from the merged `main` head above. The earlier sections below are
+historical snapshots; this section takes precedence where they disagree. A passing
+workflow or merged PR is not by itself proof of a reviewed production video or upload.
+
+### Repository and milestone reconciliation
+
+* M1–M10 are represented on `main`. PR #358 added claim and reviewed-release safeguards;
+  PR #359 added local media/checkpoint evidence and recovery safeguards. Both are merged.
+* PR #360 added an explicit General Shorts voice choice. PR #361 added a project Thumbnail
+  Studio and audition pronunciation controls. PR #364 improved documentary evidence-first
+  retries; PR #365 added targeted Hinglish chapter repair. These are merged, but production
+  effectiveness is not established merely by their merges.
+* PR #352 remains a conflicting draft and its original documentary failed on orphan `C6`.
+  PRs #354, #355 and #357 also remain conflicting drafts; their thumbnail, checkpoint and
+  claim-repair work overlaps subsequent merges and must not be blindly merged. PR #353
+  remains conflicting. PR #356 is a mergeable documentation-only PR whose evidence needs
+  updating before use. No PR was merged or closed during this audit.
+* PR #362 is a draft documentary replay; its current head had no checks reported at the
+  time inspected. PR #363 is a draft isolated Shorts review-build trial. PR #366 is a draft
+  documentary replay; its documentary build and unit-test jobs failed. These trial branches
+  are evidence records, not a substitute for review against this baseline.
+
+### CI and production evidence
+
+* Main validation [47312146028](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47312146028)
+  passed the unit, minimal-news and FFmpeg smoke jobs at `44f602f`. This validates that
+  commit, not later branch changes or external production acceptance.
+* Documentary trial [47311353335](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47311353335)
+  failed at **Build long-form video**, before the review-package step. Its annotation reports
+  Hinglish validation failures in chapters 6 and 7; the rejected candidate diagnostics also
+  report seven claim-integrity errors, including unsupported numbers. The MP4 upload step
+  reported no matching MP4. Diagnostic artifacts exist, but their contents and the full
+  draft have not been independently inspected in this restricted environment. No factual
+  claim or narration may be declared correct on the basis of these annotations.
+* Shorts review-build [47305574500](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47305574500)
+  completed its build and package steps with built-in Chatterbox; its private-reference
+  steps were explicitly skipped and it performed no upload. An artifact is listed, but
+  the finished video, voice quality, facts, licences and human-review decisions have not
+  been independently inspected here. Its separate validation run failed unit tests.
+* The failing unit-test annotations expose only exit code 1, not a traceback. To investigate
+  without changing other branches or running any providers, the exact PR-head source archives
+  were tested locally. On PR #363 head `475c57a`, two protected-manifest tests fail because
+  `.github/workflows/general-shorts-review-recheck.yml` is absent from the stored manifest.
+  On PR #366 head `4cdbb3a`, the same two tests fail because the stored hash of
+  `.github/documentary-production-request.json` is stale. These are reproducible failures
+  and likely causes of those CI failures; the inaccessible full CI logs prevent ruling out
+  additional failures. Each PR owner must deliberately review the protected-file change,
+  regenerate the manifest on that PR's own branch and rerun all checks. Do not disable the
+  protection or copy a stale manifest into `main`.
+* At this baseline, focused local claim, Hinglish, voice and protected-manifest tests passed
+  **127 tests and 87 subtests** with the pinned local FFmpeg/FFprobe tools installed.
+  Automated signal checks and tone fixtures do not establish speech, words, pronunciation,
+  factual support or visual relevance.
+* On the active narration-binding branch, the monitored production modules
+  `core/pipeline.py`, `core/visual_integrity.py`, `core/news_short_evidence.py` and both review
+  package builders changed deliberately; `docs/audit/protected-workflow-manifest.json` was
+  regenerated from that checkout. A reviewer must confirm every hash change corresponds to this
+  narration/render-identity work and nothing else. Local results on that branch with the pinned
+  FFmpeg/FFprobe tools: **1747 pytest passed, 18 skipped, 923 subtests passed** and
+  **1709 unittest tests OK**, including real offline FFmpeg Shorts/documentary render tests and
+  the new tamper/missing/interrupted identity regressions. Draft PR #367 reports Actions run
+  `47322432631` with `unit-tests`, `ffmpeg-smoke` and `news-collect-minimal-env` all **PASS**.
+  CI passing code is still not production, upload or release evidence: no new production
+  documentary, real provider narration, human review or YouTube read-back was performed.
+* Cross-run state is now evidenced rather than assumed: the `automation-state` branch exists
+  (`ff3d98e`, `state: news run 47260462307`) and its `publish_ledger.json` records two Shorts
+  entries dated 2026-11-13 with `youtube_id` and `privacy_status: private`. This proves the
+  save path ran at least once for news; it does **not** prove those remote videos are still
+  private, because no YouTube read-back was possible here. The ledger merge was hardened so a
+  stale runner (which restored before the upload and saves `built` with a later timestamp)
+  cannot downgrade `uploaded`, drop `youtube_id` or lose `privacy_status`; a regression test
+  covers both merge orders and determinism. A state save that fails after an upload is still
+  undetected, and runner-local locks are not distributed coordination.
+* The Japan documentary trial is **PREPARED, NOT AUTHORIZED, NOT RUN**; its offline preflight
+  (request resolution, gate and upload unit tests) is recorded in
+  `docs/JAPAN_DOCUMENTARY_TRIAL_RUNBOOK.md`. It stays blocked until authorization, credential
+  presence, artifact retention, a named human reviewer and an authorized private test channel
+  are confirmed. Secret listings are unreadable from this session (HTTP 403), so credential
+  presence is **UNVERIFIED**; earlier pull-request runs reaching script generation suggest a
+  research credential works but do not establish voice or visual provider access.
+
+### Current blockers and priority order
+
+1. **P0 — documentary and voice evidence:** keep claim/source/language gates fail-closed;
+   establish exact narration-to-render/package identity and investigate real provider
+   failures without treating machine checks as transcription or fact-checking. The original
+   `C6` production draft remains unavailable; its successful resolution is not verified.
+2. **P0 — external acceptance:** a controlled Japan documentary trial, complete human review,
+   and a fresh authorized private YouTube upload/read-back remain **BLOCKED / NOT VERIFIED**.
+   No trial is to run until its provider/API and Actions costs, credentials, diagnostic
+   artifact access/retention, test channel and explicit authorization are understood.
+3. **P1 — reliability:** verify recovery and checkpoint behavior with real offline media;
+   preserve upload intents and avoid duplicate attempts. Existing locks and markers do not
+   provide distributed coordination or prove an ambiguous upload did not succeed.
+4. **P1/P2 — product:** validate the merged Thumbnail Studio, source/rights review and
+   workspace paths with real users; public approval must remain separate and version-bound.
+5. **P3 — operations/security:** the Streamlit dashboard is not authenticated; do not expose
+   it publicly. Dependency scanning, rate limiting, secret storage, SSRF/path boundaries and
+   an independent restore drill now exists (`scripts/restore_drill.py`, documented in
+   `docs/BACKUP_AND_RESTORE.md`) but has never been run against a real production workspace
+   from a separate machine, and archives are neither encrypted nor stored off-site. Some older
+   architecture documentation incorrectly describes scheduled automatic private uploads and
+   must be reconciled with the current review-first workflows.
+
+The project is **not commercially production-ready**. Full contents of Actions artifacts,
+real provider output, a complete human review and a fresh remote YouTube read-back were not
+verified during this audit.
+
+## Historical baseline — 2026-12-03 (superseded by the section above)
 
 The current work branch starts at merged `main` commit
 `8d2d43ae7b5710ec70d85678c9fe06f34e283b6d`. PR #358 was merged by the repository owner
@@ -9,7 +119,7 @@ Phase 0 audit in sections 1–11 describes the earlier `62bbdd2` baseline; the u
 and the current status table take precedence where they differ. **No real documentary
 or YouTube success is implied by the merge.**
 
-### Unmerged work on this branch
+### PR #359 work (historical snapshot; now merged)
 
 * Narration now checks phrase count, finite durations, full FFmpeg decode and a
   permissive non-silence threshold before assembling atomically. The report binds the
@@ -40,7 +150,8 @@ or YouTube success is implied by the merge.**
   metering proves speech, spoken words, completeness, voice identity or naturalness.
 * Documentary dossiers bind every visual and sidecar (including missing-sidecar state) and
   their previews. The renderer rechecks them and the captions/rights dossier before promoting
-  a candidate MP4; a render identity then binds those records to that video. Content-addressed
+  a candidate MP4; a render identity then binds those records plus the script, the screened
+  narration WAV/synthesis report and the phrase timings to that video. Content-addressed
   segment reuse also checks inputs, settings, FFmpeg and the cached segment. The long-form
   package requires that identity and rechecks source/sidecar and staged-copy hashes. All three
   package builders stage replacement with backup restoration on ordinary failures. Legacy
@@ -74,11 +185,11 @@ or YouTube success is implied by the merge.**
   **1,727 passed, 18 skipped, 913 subtests passed** (one Starlette/httpx deprecation
   warning); and the requests/Pillow-only news environment **176 tests passed**.
   Workflow-reliability, protected-manifest and news QA shell regressions passed **67 tests,
-  415 subtests**. The skipped pytest cases are opt-in real-animation tests. This branch has
-  not yet passed its own GitHub Actions validation. Test tones and fake adapters are not
-  live-provider or YouTube evidence.
+  415 subtests**. The skipped pytest cases are opt-in real-animation tests. At that snapshot
+  the branch had not yet passed its own GitHub Actions validation; PR #359 later passed and
+  was merged. Test tones and fake adapters are not live-provider or YouTube evidence.
 
-### Current pull-request reconciliation
+### Pull-request reconciliation at the earlier baseline
 
 Checked against current `main` on 2026-12-03. Mergeability is a point-in-time GitHub
 assessment; green checks at an older head do not validate a merge with current `main`.
@@ -197,17 +308,26 @@ cross-runner deduplication. Preserve prior evidence, inspect YouTube Studio and 
 any known ID before considering a retry. A distributed durable coordination mechanism is
 still needed for a stronger guarantee.
 
-Standard Shorts validate their current source-visual hashes during rendering and packaging,
-then re-probe the packaged video, but do not yet carry a render-time identity binding that
-MP4 to its visual manifest or narration report. The documentary render identity binds the
-video to its captions and visual/rights dossier, but not to the narration WAV or synthesis
-report. Voice checkpoints bind those files earlier in the build, not through the complete
-render-to-package handoff. Do not treat these records as proof of exactly which voice was
-mixed; exact end-to-end narration and standard-Short render bindings remain open work.
+Standard Shorts and documentaries now record a render identity before any render begins and
+update it only after the candidate passes every recheck. The identity hashes the MP4, captions,
+visual/rights evidence and the exact script, narration WAV, synthesis report and voice timings;
+the standard-Short identity also hashes the asset manifest and scene timings. A render writes
+`status: rendering` first, rechecks the voice stage and visual dossier both before and after the
+renderer runs, promotes the candidate atomically, and only then writes `status: complete`. The
+package builders verify that identity against their own copies and against the build inputs
+before touching an existing package, and again after staging. Interrupted, failed, or mismatched
+renders keep the previous MP4 and a `rendering` record, and packaging refuses it.
+
+Limits remain. The identity is a local content hash, not a signature or a trusted timestamp: a
+process that can rewrite the artifacts and the record together is not detected, and the hashes
+do not prove that the WAV contains the requested words or a particular speaker. Existing
+documentaries and Shorts rendered before this change have a missing or v1 identity and are
+refused at packaging; rebuild them rather than editing the record. Package evidence is only as
+strong as the machine and paths that produced it.
 
 No completed Japan documentary MP4, independent full-video QA, fresh authorized YouTube
 upload/read-back or production release certification has been obtained in this audit.
-The security, deployment, restore-drill and missing-capability items below remain open.
+The security, deployment, production restore-drill and missing-capability items below remain open.
 PR #358's merge and the later main CI result are recorded above; neither establishes production acceptance.
 
 ## 1. Scope, method and evidence limits
@@ -288,7 +408,7 @@ none should be merged or closed automatically.
 | Thumbnails | Pipeline thumbnail compositor and uploader (`core/thumbnail.py`) | PARTIAL — the project Thumbnail Studio is only in #354 |
 | Publishing | Private-by-default uploader, approval gate, read-back verification, duplicate ledger (`core/uploader.py`, `core/publish.py`, `core/release_gate.py`) | UNIT TESTED with a fake uploader; no fresh YouTube read-back on this baseline |
 | Channel Studio | Channel identity, analytics shapes (`core/channel_studio.py`) | UNIT TESTED; credentialed analytics NOT VERIFIED |
-| Backups | Studio backup, integrity check and isolated restore drill (`core/studio_backup.py`) | UNIT TESTED |
+| Backups | Studio backup, integrity check and isolated restore drill (`core/studio_backup.py`, `scripts/restore_drill.py`) | UNIT TESTED; local drill only, no production disaster-recovery run, off-site retention or encryption |
 | Shorts | Daily news and general Shorts pipelines, dedupe, schedules | CI VERIFIED builds; scheduled run 47024098304 failed on the private voice |
 
 ## 5. Verified functionality (historical `62bbdd2` baseline)
@@ -436,9 +556,16 @@ Risks and gaps to address:
 * #355 remains unmerged; this branch independently adds local checkpoint verification,
   with production validation outstanding. The project Thumbnail Studio (#354) is unmerged.
 * Analytics has no credentialed run; date and channel filters exist only in part.
-* Backup and restore drill exists in tests; no disaster-recovery document.
+* Backup, isolated restore and a machine-readable drill now exist (`scripts/restore_drill.py`,
+  `docs/BACKUP_AND_RESTORE.md`) and are tested locally; no production disaster-recovery run,
+  off-site retention, archive encryption or operator-signed evidence exists.
 * No Docker/Compose, health checks or structured deployment story.
-* Eleven of the thirteen required documents do not exist.
+* Eleven of the thirteen required documents did not exist at the audit baseline. On
+  this branch `docs/INSTALLATION.md`, `docs/CONFIGURATION.md`, `docs/PROVIDER_SETUP.md`,
+  `docs/SECURITY.md`, `docs/CI_POLICY.md`, `docs/BACKUP_AND_RESTORE.md` and
+  `docs/JAPAN_DOCUMENTARY_TRIAL_RUNBOOK.md` were added and were checked against the code
+  and workflows, not against a production run. Acceptance and release reports still
+  exist only as templates/historical documents until a real trial is recorded.
 
 ## 11. Prioritized plan (historical; current status above)
 

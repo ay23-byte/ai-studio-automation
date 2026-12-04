@@ -15,7 +15,7 @@ from core import review_contract as contract
 from scripts import package_build_for_review as build_step
 from scripts import release_review_package as release
 from scripts import verify_source_run as source_run
-from tests.review_package_fixture import approve, fake_media, make_package
+from tests.review_package_fixture import approve, fake_media, make_package, seal_short_render
 
 REPO = "ay23-byte/ai-studio-automation"
 ROOT = Path(__file__).resolve().parents[1]
@@ -223,7 +223,10 @@ class BuildStepTests(unittest.TestCase):
         (build / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         (build / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural"}))
+        (build / "scene_timing.json").write_text(json.dumps([{"scene": 1, "start": 0.0, "duration": 2.0}]))
         (self.output_root / "shorts_9.mp4").write_bytes(b"\0" * 4096)
+        seal_short_render(build, json.loads((build / "script.json").read_text()),
+                          self.output_root / "shorts_9.mp4", build / "subs.ass")
         return build
 
     def test_packages_the_single_build_and_explains_the_next_step(self):

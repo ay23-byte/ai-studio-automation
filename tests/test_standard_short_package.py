@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from core import review_contract as contract
 from scripts.package_standard_short_review import create_review_package, main
-from tests.review_package_fixture import approve, fake_media
+from tests.review_package_fixture import approve, fake_media, seal_short_render
 
 NASA = {"provider": "NASA", "page_url": "https://images.nasa.gov/details/PIA00001", "title": "Mars",
         "creator": "NASA/JPL", "licence": "Public Domain", "licence_url": "https://www.nasa.gov/media-guidelines",
@@ -59,6 +59,7 @@ class StandardShortPackageTests(unittest.TestCase):
         video = self.root / "output" / "shorts_7.mp4"
         video.parent.mkdir(exist_ok=True)
         video.write_bytes(b"\0" * 4096)
+        seal_short_render(build, self.script, video, build / "subs.ass")
         return build, video
 
     def package(self, mode="shortform", **kwargs):
@@ -138,13 +139,16 @@ class StandardShortPackageTests(unittest.TestCase):
                 with fake_media():
                     self.assertFalse(contract.evaluate_release(package, approve(package))["allowed"])
 
-    def test_missing_narrator_metadata_cannot_be_approved(self):
+    def test_missing_narrator_metadata_refuses_the_package(self):
         build, video = self.build()
-        (build / "narration_synthesis_report.json").unlink()
         with fake_media():
-            package = create_review_package(self.script, build, video=video)
-        summary = json.loads((package / "package_summary.json").read_text())
-        self.assertEqual(summary["qa_statuses"]["audio"], "FAIL")
+            existing = create_review_package(self.script, build, video=video)
+        before = (existing / "package_summary.json").read_bytes()
+        (build / "narration_synthesis_report.json").unlink()
+        with fake_media(), self.assertRaisesRegex(ValueError, "render identity or its inputs"):
+            create_review_package(self.script, build, video=video)
+        # The previous, complete package survives the refused rebuild.
+        self.assertEqual((existing / "package_summary.json").read_bytes(), before)
 
     def test_pipeline_quality_failure_or_upload_block_carries_over(self):
         for index, quality in enumerate(({"status": "FAIL", "issues": [{"message": "black frames"}]},

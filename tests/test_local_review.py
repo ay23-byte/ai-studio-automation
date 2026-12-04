@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 from core import config, dedupe, local_review, publish, release_gate
 from core import review_contract as contract
-from tests.review_package_fixture import (approve, fake_media, have_ffmpeg, make_package, render_real_video,
-                                          snapshot_from_upload_call)
+from tests.review_package_fixture import (approve, fake_media, have_ffmpeg, make_package,
+                                          render_real_video, seal_short_render, snapshot_from_upload_call)
 
 NASA = {"provider": "NASA", "page_url": "https://images.nasa.gov/details/PIA00001", "title": "Mars",
         "creator": "NASA/JPL", "licence": "Public Domain", "licence_url": "https://www.nasa.gov/media-guidelines",
@@ -71,6 +71,9 @@ class _Sandbox(unittest.TestCase):
         (job_dir / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         (job_dir / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural", "language": "english"}))
+        (job_dir / "scene_timing.json").write_text(json.dumps(
+            [{"scene": index + 1, "start": index * 2.0, "duration": 2.0} for index in range(len(scenes))]))
+        seal_short_render(job_dir, script, video, job_dir / "subs.ass")
         if fmt == "news_short":
             (job_dir / "verification.json").write_text(json.dumps({"status": "PASS", "sources": [
                 {"source_id": "N1", "title": "T", "publisher": "Reuters", "url": "https://reuters.com/a"}]}))

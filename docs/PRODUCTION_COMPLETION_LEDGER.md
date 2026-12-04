@@ -108,7 +108,11 @@ the table at the end of this section.
   ignore rules, no workflow commits a database or media file).
 * **Open decision:** `db/studio.sqlite` is still tracked in Git (six historical rows). It was
   not removed because deleting your data needs your authorization.
-* **Not verified:** the `automation-state` branch does not exist on GitHub yet.
+* **Not verified at the time:** the `automation-state` branch did not exist on GitHub yet.
+  *Status update 2026-12-04:* the branch now exists (`ff3d98e`, latest commit
+  `state: news run 47260462307`) with `state/publish_ledger.json` and daily-news caches. Its
+  ledger records two 2026-11-13 Shorts entries with `youtube_id` and `privacy_status: private`.
+  The remote privacy of those videos was **not** re-read during this audit.
 * **Status:** UNIT TESTED.
 
 ### 1.5 Validate workflow (brief 3D)
@@ -207,8 +211,9 @@ Results are in the table at the end of this section.
   `download-artifact@v8`, `github-script@v9`, `setup-node@v7`, `cache@v6`. The self-hosted
   Windows workflow was left on the Node 20 majors.
 * **Status.** Credential handling is UNIT TESTED against real git for both checkout layouts.
-  The push itself is **NOT VERIFIED**: the `automation-state` branch still does not exist
-  because no build workflow has run. `checkout`, `setup-python`, `setup-node` and
+  *Status update 2026-12-04:* the push is now observed — `automation-state` exists at `ff3d98e`
+  after a news run saved its state — but this audit did not itself exercise a rejected-push
+  merge against the live branch, and a failed state save after an upload remains undetected. `checkout`, `setup-python`, `setup-node` and
   `upload-artifact` are exercised by pull-request checks (see Results); `download-artifact`,
   `github-script` and `cache` are not.
 

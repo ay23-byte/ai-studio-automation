@@ -10,14 +10,15 @@ from unittest.mock import patch
 
 from core import review_contract as contract
 from scripts.package_longform_review import create_package, main
-from tests.review_package_fixture import approve, fake_media
+from tests.review_package_fixture import approve, fake_media, seal_documentary_render
 
 
-def _bind_fixture_render(build, video):
-    """Simulate the producer's identity record; the media in this fixture is fake."""
-    from core.visual_integrity import documentary_render_identity
-    contract.write_json(build / "documentary_render_identity.json", documentary_render_identity(
-        video, build / "subs.ass", build / "visual_review_report.json", build / "licenses.csv", build / "credits.txt"))
+
+
+def _rebind(build, video):
+    """Re-seal the identity after a fixture intentionally edits render inputs."""
+    script = json.loads((build / "script.json").read_text(encoding="utf-8"))
+    seal_documentary_render(build, script, video, build / "subs.ass")
 
 
 class LongformReviewPackageTests(unittest.TestCase):
@@ -34,8 +35,9 @@ class LongformReviewPackageTests(unittest.TestCase):
         media.write_bytes(b"media" * 100)
         (build / "subs.ass").write_text("[Script Info]\n", encoding="utf-8")
         (build / "credits.txt").write_text("DOCUMENTARY SOURCE CREDITS\nTest credit, CC BY 4.0\n", encoding="utf-8")
-        (build / "script.json").write_text(json.dumps({"title": "Test documentary", "description": "About a test."}),
-                                           encoding="utf-8")
+        script = {"title": "Test documentary", "description": "About a test.",
+                  "sections": [{"narration": "A verified test narration."}]}
+        (build / "script.json").write_text(json.dumps(script), encoding="utf-8")
         (build / "release_metadata.json").write_text(json.dumps(
             {"title": "Test documentary", "description": "About a test.", "tags": ["history"]}), encoding="utf-8")
         (build / "visual_review_report.json").write_text(json.dumps({
@@ -89,7 +91,7 @@ class LongformReviewPackageTests(unittest.TestCase):
         video = self.root / "output" / "longform_42.mp4"
         video.parent.mkdir()
         video.write_bytes(b"video" * 30000)
-        _bind_fixture_render(build, video)
+        seal_documentary_render(build, script, video, build / "subs.ass")
         return build, video
 
     def package(self, **kwargs):
@@ -200,7 +202,7 @@ class LongformReviewPackageTests(unittest.TestCase):
             }],
         }
         visual_path.write_text(json.dumps(visual), encoding="utf-8")
-        _bind_fixture_render(build, video)
+        _rebind(build, video)
         with fake_media("longform"):
             root = create_package(build, video, pipeline_job_id=42)
         summary = json.loads((root / "package_summary.json").read_text(encoding="utf-8"))
@@ -282,7 +284,7 @@ class LongformReviewPackageTests(unittest.TestCase):
                     sidecar.write_text('{"provider":"original"}')
                     report["shots"][0]["sidecar_sha256"] = contract.sha256_file(sidecar)
                     report_path.write_text(json.dumps(report))
-                    _bind_fixture_render(build, video)
+                    _rebind(build, video)
                 with fake_media("longform"):
                     package = create_package(build, video, pipeline_job_id=42)
                 previous = (package / "production_manifest.json").read_bytes()
