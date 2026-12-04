@@ -146,7 +146,7 @@
     ".github/workflows/first-documentary-production-trial.yml": "636070b7465c4dea43c5ffa8d3e5da7767ee6177cd4422ac282403fb871fa520",
     ".github/workflows/footage-live-verification.yml": "6435f55cd32595888c01068d78cfce6e63d58f4512cef7e490101599511d95c1",
     ".github/workflows/footage-provider-api-health.yml": "754234a197b7adee0d278adea9240c4344a106d7360a78b52f6e6cffaac65c09",
-    ".github/workflows/footage-source-validation.yml": "dcde0085f71884510876216ec224e6ce92597ac898294b73689f3aebd17345e0",
+    ".github/workflows/footage-source-validation.yml": "0aa559c6052b7df8971dc3d0357255ee43e576c1a065051ca62b8c3b799817bf",
     ".github/workflows/kaggle-wan-video-worker.yml": "47ba1d1aba10392de7d3a124615b926ef4f8d2b67378a96622af1071fdf93215",
     ".github/workflows/live-documentary-production-validation.yml": "d406844413a466028d8801fc3edc0f0fdacb0cbb2c960a92a57df2ec3d63d616",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
@@ -1133,7 +1133,7 @@
       "upload_lines": []
     },
     "footage-source-validation.yml": {
-      "sha256": "dcde0085f71884510876216ec224e6ce92597ac898294b73689f3aebd17345e0",
+      "sha256": "0aa559c6052b7df8971dc3d0357255ee43e576c1a065051ca62b8c3b799817bf",
       "display_name": "⚙ Internal — Documentary footage source validation",
       "on_sha256": "a8310ac82851c391f71d0157de615b4f269b1d247a11db6ed148cb16ac40cf20",
       "triggers": [

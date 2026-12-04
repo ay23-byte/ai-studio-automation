@@ -62,11 +62,19 @@ or YouTube success is implied by the merge.**
   must be rebuilt. Diagnostic FFmpeg tests check four source colours around the news cuts
   and the final-tone level in news and Shorts; documentary fade wiring is unit-tested.
   These are not natural-speech, presenter or editorial-quality tests.
-* Final local validation on this worktree: `unittest discover` **1,688 tests passed**;
-  full pytest **1,726 passed, 18 skipped, 913 subtests passed** (one Starlette/httpx
-  deprecation warning); and the requests/Pillow-only news environment **176 tests passed**.
-  Protected-workflow, runtime-limit and news QA shell regressions also passed **33 tests,
-  55 subtests**. The skipped pytest cases are opt-in real-animation tests. This branch has
+* The footage-source workflow runs full unittest discovery, but its previous abbreviated
+  dependency install left `filelock`, FastAPI and `pytest` absent in a clean environment;
+  their test modules failed to import. It now installs the common CI and development
+  requirements and runs `pip check` before testing. The workflow's existing last step still
+  attempts live, read-only archive and stock-provider searches on a matching pull request;
+  it may use configured provider keys and quota. Its billing and Actions-minute costs have
+  not been confirmed, and the live step was not run locally.
+* Final local validation on this worktree: `unittest discover` **1,689 tests passed** in a
+  clean environment with the footage workflow's corrected requirements; full pytest
+  **1,727 passed, 18 skipped, 913 subtests passed** (one Starlette/httpx deprecation
+  warning); and the requests/Pillow-only news environment **176 tests passed**.
+  Workflow-reliability, protected-manifest and news QA shell regressions passed **67 tests,
+  415 subtests**. The skipped pytest cases are opt-in real-animation tests. This branch has
   not yet passed its own GitHub Actions validation. Test tones and fake adapters are not
   live-provider or YouTube evidence.
 
@@ -103,6 +111,10 @@ No PR was merged or closed during this reconciliation.
   and unsupported `1945`. No documentary MP4 was produced or independently inspected.
   The original #352 run failed on `C6`; current safeguards have regression coverage but
   have not been proven against that unrecovered production draft.
+* General Shorts scheduled run [47268697173](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47268697173)
+  failed at **Fetch private General Shorts voice reference**; the build and review-package
+  steps were skipped. Its annotation says `Not Found`, which alone does not distinguish a
+  missing repository from an inaccessible or misconfigured reference.
 * No fresh authorized private upload/read-back, independent human review of a full video,
   remote duplicate-prevention drill or release certification has been demonstrated.
   Provider-backed trials also require confirmation that the actual provider accounts and
