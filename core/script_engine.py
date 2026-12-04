@@ -1329,6 +1329,12 @@ def longform_target_wpm() -> int:
     return min(200, max(110, value))
 
 
+class LongformLanguageError(ValueError):
+    def __init__(self, message: str, chapter_indexes: tuple[int, ...] = ()):
+        super().__init__(message)
+        self.chapter_indexes = chapter_indexes
+
+
 def validate_longform_language(script: dict, language: str = "hinglish") -> dict:
     """Fail closed when a long-form script does not match its requested narration language.
 
@@ -1362,6 +1368,7 @@ def validate_longform_language(script: dict, language: str = "hinglish") -> dict
     hindi_words = len(re.findall(r"[\u0900-\u097F]+", text))
     english_words = len(re.findall(r"[A-Za-z]+", text))
     problems = []
+    chapter_indexes = []
 
     if selected == "english":
         if hindi_words:
@@ -1383,11 +1390,14 @@ def validate_longform_language(script: dict, language: str = "hinglish") -> dict
                 f"Hinglish narration has only {english_words}/{total_words} English words in Latin script; "
                 "at least 12% is required."
             )
+        global_failure = bool(problems)
         for item in section_metrics:
             if item["words"] and (
                 item["hindi_words"] < max(5, int(item["words"] * 0.08))
                 or item["english_words"] < max(5, int(item["words"] * 0.08))
             ):
+                if not global_failure:
+                    chapter_indexes.append(item["section"] - 1)
                 problems.append(
                     f"Chapter {item['section']} is not genuinely mixed-language "
                     f"({item['hindi_words']} Hindi, {item['english_words']} English words "
@@ -1395,8 +1405,8 @@ def validate_longform_language(script: dict, language: str = "hinglish") -> dict
                 )
 
     if problems:
-        raise ValueError("Narration language does not match the requested " + selected + " style: "
-                         + " ".join(problems))
+        raise LongformLanguageError("Narration language does not match the requested " + selected + " style: "
+                                    + " ".join(problems), tuple(chapter_indexes))
     report = {
         "language": selected,
         "total_words": total_words,
@@ -1410,12 +1420,13 @@ def validate_longform_language(script: dict, language: str = "hinglish") -> dict
     return report
 
 
-def _longform_language_repair_prompt(prompt: str, language: str, error: Exception) -> str:
+def _longform_language_repair_prompt(prompt: str, language: str, error: Exception, *, focused=False) -> str:
     """Build a focused repair request after a documentary fails narration-language QA."""
     selected = str(language or "hinglish").strip().lower()
     if selected == "hinglish":
+        scope = "Rewrite narration in the supplied chapters" if focused else "Rewrite ALL narration in EVERY chapter"
         instruction = (
-            "Rewrite ALL narration in EVERY chapter as natural, balanced Hindi-English code-mixing. "
+            scope + " as natural, balanced Hindi-English code-mixing. "
             "Use Devanagari for Hindi words and Latin script for English words, technical terms and names. "
             "For EACH chapter, target 30-45% Hindi word-groups in Devanagari AND 30-45% English word-groups "
             "in Latin script; do not target the validator's bare minimum. Every paragraph must contain both "
@@ -1457,11 +1468,15 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
     instructions = _longform_language_repair_prompt("", language, error)
     repair_prompt = prompt + instructions + " Return the complete valid JSON documentary."
     sections = draft.get("sections", [])
-    chapters = [{"index": i, "narration": section["narration"]} for i, section in enumerate(sections)]
+    focus = error.chapter_indexes if isinstance(error, LongformLanguageError) else ()
+    indexes = focus or range(len(sections))
+    chapters = [{"index": i, "narration": sections[i]["narration"]} for i in indexes]
+    if focus:
+        instructions = _longform_language_repair_prompt("", language, error, focused=True)
     # Request only the fields a language editor can change. Rebuilding the whole
     # film here used to discard chapters, source IDs and the supporting claims.
     language_request = instructions + (' Return JSON {"sections":[{"index":0,"narration":"..."}]}. '
-                         'Return every chapter in its original order. Chapters to edit:\n'
+                         'Return every supplied chapter in its original order and keep its original index. Chapters to edit:\n'
                          + json.dumps(chapters, ensure_ascii=False))
     failures = []
     for config in llm.configured_providers():
@@ -1476,14 +1491,19 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                 max_tokens=int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768")),
             ))
             rewrites = candidate.get("sections")
-            if not isinstance(rewrites, list) or len(rewrites) != len(sections):
-                raise ValueError("Language repair must return every chapter.")
-            edited = []
-            for index, (section, rewrite) in enumerate(zip(sections, rewrites)):
+            if not isinstance(rewrites, list) or len(rewrites) != len(chapters):
+                raise ValueError("Language repair must return every supplied chapter.")
+            edited = list(sections)
+            for index, rewrite in zip(indexes, rewrites):
                 if (not isinstance(rewrite, dict) or rewrite.get("index") != index
                         or not isinstance(rewrite.get("narration"), str) or not rewrite["narration"].strip()):
                     raise ValueError(f"Invalid language repair for chapter {index}.")
-                edited.append({**section, "narration": rewrite["narration"]})
+                if focus:
+                    before = len(sections[index]["narration"].split())
+                    after = len(rewrite["narration"].split())
+                    if not 0.8 * before <= after <= 1.25 * before:
+                        raise ValueError(f"Language repair changed the length of chapter {index + 1} too much.")
+                edited[index] = {**sections[index], "narration": rewrite["narration"]}
             candidate = {**draft, "sections": edited}
             validate_longform_language(candidate, language)
             gemini_policy.record_usage(
