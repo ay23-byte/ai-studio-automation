@@ -1486,19 +1486,34 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                 f"Long-form language QA failed; asking {provider} "
                 f"({config.get('model', 'configured model')}) to repair the documentary."
             )
-            candidate = _parse(llm.complete(
-                config, language_request, json_mode=True, temperature=0.35,
-                max_tokens=int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768")),
-            ))
-            rewrites = candidate.get("sections")
-            if not isinstance(rewrites, list) or len(rewrites) != len(chapters):
-                raise ValueError("Language repair must return every supplied chapter.")
+            requests = [[chapter] for chapter in chapters] if focus else [chapters]
+            max_tokens = int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768"))
+            rewrites = []
+            for request in requests:
+                prompt_for_provider = language_request
+                if focus:
+                    index = request[0]["index"]
+                    single = _longform_language_repair_prompt(
+                        "", language, ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing."),
+                        focused=True)
+                    prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
+                                           + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
+                                           + json.dumps(request, ensure_ascii=False))
+                response = _parse(llm.complete(config, prompt_for_provider, json_mode=True, temperature=0.35,
+                                               max_tokens=max_tokens)).get("sections")
+                if not isinstance(response, list) or len(response) != len(request):
+                    raise ValueError("Language repair must return every supplied chapter.")
+                rewrites.extend(response)
             edited = list(sections)
             for index, rewrite in zip(indexes, rewrites):
                 if (not isinstance(rewrite, dict) or rewrite.get("index") != index
                         or not isinstance(rewrite.get("narration"), str) or not rewrite["narration"].strip()):
                     raise ValueError(f"Invalid language repair for chapter {index}.")
                 if focus:
+                    from core.claim_integrity import numbers_in
+
+                    if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
+                        raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
                     before = len(sections[index]["narration"].split())
                     after = len(rewrite["narration"].split())
                     if not 0.8 * before <= after <= 1.25 * before:
