@@ -71,16 +71,20 @@ limit = 480 if kind == "audio" else 800
 with st.form(f"request_asset_{project_id}_{provider}_{revision_id}_{unit_index}"):
     prompt = st.text_area("Audition text" if kind == "audio" else "Visual description",
                           value=suggested[:limit], max_chars=limit)
-    gender, speed = "male", 1.0
+    gender, speed, pronunciation = "male", 1.0, ""
     if kind == "audio":
         if provider == "edge":
             gender = st.selectbox("Voice", ["male", "female"], format_func=str.title)
         speed = st.slider("Playback speed", 0.85, 1.10, 1.0, 0.01)
+        pronunciation = st.text_area("Pronunciation overrides", max_chars=1700,
+                                     placeholder="GPS = जी पी एस\nNIT Hamirpur = एन आई टी हमीरपुर",
+                                     help="Enter one term and spoken form per line. These changes apply only to this audition.")
     if st.form_submit_button("Request asset", type="primary", disabled=not ready[provider]):
         try:
             with st.spinner("Waiting for the selected provider…"):
                 asset_id = asset_studio.create_asset(project_id, provider, prompt, revision_id=revision_id,
-                                                      unit_index=unit_index, gender=gender, speed=speed)
+                                                      unit_index=unit_index, gender=gender, speed=speed,
+                                                      pronunciation=pronunciation)
         except (ValueError, RuntimeError) as exc:
             st.session_state["studio_asset_error"] = str(exc)
         else:
@@ -93,7 +97,7 @@ records = asset_studio.list_assets(project_id)
 if not records:
     st.info("Generated assets and failed requests will appear here.")
     st.stop()
-asset_labels = {row["id"]: f'{asset_studio.PROVIDERS[row["provider"]][0]} · {row["status"].title()} · {row["created_at"]} · {row["id"][:6]}'
+asset_labels = {row["id"]: f'{asset_studio.ASSET_TYPES[row["provider"]][0]} · {row["status"].title()} · {row["created_at"]} · {row["id"][:6]}'
                 for row in records}
 active_key = f"studio_asset_{project_id}"
 if new_asset := st.session_state.pop(f"new_asset_{project_id}", None):
@@ -117,7 +121,10 @@ if media.get("synthetic_visual"):
     st.caption("AI-generated visual")
 if media.get("voice"):
     st.text(f'Voice: {media["voice"]}')
-render = {"image": st.image, "audio": st.audio, "video": st.video}[asset_studio.PROVIDERS[asset["provider"]][1]]
+if media.get("pronunciation"):
+    with st.expander("Pronunciation overrides for this audition"):
+        st.text("\n".join(f"{term} → {spoken}" for term, spoken in media["pronunciation"].items()))
+render = {"image": st.image, "audio": st.audio, "video": st.video}[asset_studio.ASSET_TYPES[asset["provider"]][1]]
 render(str(path))
 if media.get("waveform"):
     st.caption("Peak audio level")

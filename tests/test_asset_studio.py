@@ -1,4 +1,5 @@
 import os
+import json
 import struct
 import tempfile
 import unittest
@@ -89,6 +90,36 @@ class AssetStudioTests(unittest.TestCase):
         result = asset_studio._inspect("audio", path)
         self.assertEqual(result["duration_seconds"], 1)
         self.assertEqual(result["waveform"], [0.5] * 160)
+
+    def test_audition_pronunciation_is_validated_and_persisted(self):
+        entry = "GPS = जी पी एस\nHamirpur = हमीरपुर"
+        overrides = {"GPS": "जी पी एस", "Hamirpur": "हमीरपुर"}
+        with self.assertRaisesRegex(ValueError, "only apply"):
+            asset_studio.create_asset(self.project, "openverse", "GPS", pronunciation=entry)
+        for invalid in ("GPS", "GPS =", "GPS = जी\ngps = पी", "GPS = \x00"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                asset_studio.parse_pronunciation(invalid)
+
+        def audition(request, output):
+            self.assertEqual(request["pronunciation"], overrides)
+            self.assertEqual(request["prompt"], "How GPS works")
+            with wave.open(str(output / "voice.wav"), "wb") as wav:
+                wav.setparams((1, 2, 8000, 8000, "NONE", ""))
+                wav.writeframes(struct.pack("<8000h", *([2500, -2500] * 4000)))
+            return {"filename": "voice.wav", "provider": "edge", "voice": "fixture"}
+
+        with (patch.object(asset_studio, "availability", return_value={"edge": True}),
+              patch.object(asset_studio, "_invoke", side_effect=audition)):
+            saved = asset_studio.create_asset(self.project, "edge", "How GPS works", pronunciation=entry)
+        self.assertEqual(asset_studio.get_asset(self.project, saved)["media"]["pronunciation"], overrides)
+
+        with (patch.dict(os.environ, {"TTS_PRONUNCIATION_MAP": '{"gps":"base","API":"keep"}'}),
+              patch.object(asset_studio.subprocess, "run") as worker):
+            (self.root / "result.json").write_text('{}', encoding="utf-8")
+            asset_studio._invoke({"provider": "edge", "speed": 1.0, "pronunciation": overrides}, self.root)
+            child = worker.call_args.kwargs["env"]
+            self.assertEqual(json.loads(child["TTS_PRONUNCIATION_MAP"]), {"API": "keep", **overrides})
+            self.assertEqual(json.loads(os.environ["TTS_PRONUNCIATION_MAP"])["gps"], "base")
 
     def test_streamlit_creates_and_lists_asset(self):
         from streamlit.testing.v1 import AppTest

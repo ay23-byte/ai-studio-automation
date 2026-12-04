@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -24,6 +25,7 @@ PROVIDERS = {
     "edge": ("Edge neural voice", "audio"),
     "chatterbox": ("Chatterbox multilingual", "audio"),
 }
+ASSET_TYPES = {**PROVIDERS, "thumbnail": ("Thumbnail Studio", "image")}
 _EXTENSIONS = {"image": {"png", "jpg", "webp"}, "video": {"mp4"}, "audio": {"wav"}}
 _MAX_BYTES = 100 * 1024 * 1024
 
@@ -103,6 +105,15 @@ def _invoke(request: dict, output: Path) -> dict:
     if PROVIDERS[provider][1] == "audio":
         env.update(TTS_ENGINE=provider, TTS_REQUIRE_ENGINE=provider, ALLOW_CHATTERBOX_ON_CI="true",
                    CHATTERBOX_REFERENCE_AUDIO_PATH="", CHATTERBOX_REFERENCE_REQUIRED="false")
+        if overrides := request.get("pronunciation"):
+            try:
+                configured = json.loads(env.get("TTS_PRONUNCIATION_MAP", "{}"))
+            except ValueError:
+                configured = {}
+            fallback = configured if isinstance(configured, dict) else {}
+            supplied = {term.casefold() for term in overrides}
+            merged = {term: spoken for term, spoken in fallback.items() if term.strip().casefold() not in supplied}
+            env["TTS_PRONUNCIATION_MAP"] = json.dumps({**merged, **overrides}, ensure_ascii=False)
         if provider == "chatterbox":
             env["CHATTERBOX_PLAYBACK_SPEED"] = str(request["speed"])
         else:
@@ -158,8 +169,29 @@ def _inspect(kind: str, media: Path) -> dict:
     return metadata
 
 
+def parse_pronunciation(text: str) -> dict[str, str]:
+    """Read audition-only term and spoken-form pairs from a plain text editor."""
+    if len(text) > 1700 or any(ord(char) < 32 and char not in "\r\n\t" for char in text):
+        raise ValueError("Enter up to 1700 characters of plain text.")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) > 12:
+        raise ValueError("Enter at most 12 pronunciation overrides.")
+    entries = {}
+    used = set()
+    for line in lines:
+        term, separator, spoken = (part.strip() for part in line.partition("="))
+        if not separator or "=" in spoken or not 1 <= len(term) <= 60 or not 1 <= len(spoken) <= 80:
+            raise ValueError("Write one term and spoken form per line, separated by =.")
+        if term.casefold() in used:
+            raise ValueError("Use only one spoken form for each term.")
+        used.add(term.casefold())
+        entries[term] = spoken
+    return entries
+
+
 def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: int | None = None,
-                 unit_index: int | None = None, gender: str = "male", speed: float = 1) -> str:
+                 unit_index: int | None = None, gender: str = "male", speed: float = 1,
+                 pronunciation: str = "") -> str:
     if provider not in PROVIDERS:
         raise ValueError("Choose a supported media provider.")
     kind = PROVIDERS[provider][1]
@@ -168,6 +200,9 @@ def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: in
         raise ValueError("Enter a shorter, non-empty prompt for this provider.")
     if gender not in {"male", "female"} or not 0.85 <= speed <= 1.10:
         raise ValueError("Choose a supported voice and playback speed.")
+    if pronunciation and kind != "audio":
+        raise ValueError("Pronunciation overrides only apply to a narration audition.")
+    overrides = parse_pronunciation(pronunciation)
     project = projects.get_project(project_id)
     revision = script_studio.get_revision(project_id, revision_id) if revision_id is not None else None
     if unit_index is not None:
@@ -193,7 +228,8 @@ def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: in
         with tempfile.TemporaryDirectory(dir=root) as directory:
             temporary = Path(directory)
             report = _invoke({"provider": provider, "prompt": prompt, "language": language,
-                              "gender": gender, "speed": speed, "aspect_ratio": aspect_ratio}, temporary)
+                              "gender": gender, "speed": speed, "aspect_ratio": aspect_ratio,
+                              "pronunciation": overrides}, temporary)
             filename = report.get("filename")
             if filename not in {"asset.png", "asset.mp4", "voice.wav"}:
                 raise ValueError("Unexpected provider output path.")
@@ -211,6 +247,8 @@ def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: in
                             continue
                     metadata[key] = value
             metadata["synthetic_visual"] = provider in {"pollinations", "openvino"}
+            if kind == "audio":
+                metadata.update(language=language, speed=speed, pronunciation=overrides)
             metadata["size_bytes"] = media.stat().st_size
             metadata["review_required"] = True
             with media.open("rb") as content:
@@ -229,11 +267,71 @@ def create_asset(project_id: int, provider: str, prompt: str, *, revision_id: in
     return asset_id
 
 
-def list_assets(project_id: int) -> list[dict]:
+def save_thumbnail(project_id: int, background_id: str, title: str, *, style: str,
+                   position: str, bold: bool, parent_id: str | None = None) -> str:
+    """Save an immutable thumbnail and link its exact background in the asset catalog."""
+    from PIL import Image
+    from core import thumbnail
+
+    title = " ".join(title.split())
+    if not 1 <= len(title) <= 120:
+        raise ValueError("Enter a title between 1 and 120 characters.")
+    if style not in thumbnail.STUDIO_STYLES or position not in thumbnail.TITLE_POSITIONS or type(bold) is not bool:
+        raise ValueError("Choose a supported style, title position and font weight.")
+    source = get_asset(project_id, background_id)
+    if PROVIDERS.get(source["provider"], (None, None))[1] != "image":
+        raise ValueError("Choose a project image for the background.")
+    if parent_id is not None:
+        parent = get_asset(project_id, parent_id)
+        if parent["provider"] != "thumbnail" or parent["status"] != "completed":
+            raise ValueError("Choose a completed thumbnail to revise.")
+    path = asset_path(project_id, background_id)
+    with path.open("rb") as handle:
+        content = handle.read(_MAX_BYTES + 1)
+    evidence = source["media"]
+    if len(content) > _MAX_BYTES or hashlib.sha256(content).hexdigest() != evidence.get("sha256"):
+        raise ValueError("The background no longer matches its registered checksum.")
+
+    with Image.open(BytesIO(content)) as background:
+        image = thumbnail.compose_project_thumbnail(background, title, style=style, position=position, bold=bold)
+    with BytesIO() as encoded:
+        image.save(encoded, "JPEG", quality=92, optimize=True)
+        jpeg = encoded.getvalue()
+    metadata = {
+        **{key: evidence[key] for key in ("creator", "licence", "license", "licence_url", "page_url", "source_url",
+                                         "attribution_text", "licence_status", "model_license_review", "synthetic_visual")
+           if key in evidence},
+        "extension": "jpg", "width": image.width, "height": image.height, "provider": "Thumbnail Studio",
+        "background_id": background_id, "background_sha256": evidence["sha256"],
+        "background_provider": evidence.get("provider") or evidence.get("source"),
+        "parent_id": parent_id, "style": style, "position": position, "bold": bold, "review_required": True,
+        "size_bytes": len(jpeg), "sha256": hashlib.sha256(jpeg).hexdigest(),
+    }
+    asset_id = uuid4().hex
+    root = _root()
+    target = root / f"{asset_id}.jpg"
+    root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root) as directory:
+        temporary = Path(directory) / target.name
+        temporary.write_bytes(jpeg)
+        try:
+            with db.transaction() as conn:
+                conn.execute("""INSERT INTO project_assets (id, project_id, provider, prompt, status, metadata_json)
+                                VALUES (?, ?, 'thumbnail', ?, 'completed', ?)""",
+                             (asset_id, project_id, title, json.dumps(metadata, ensure_ascii=False)))
+                os.replace(temporary, target)
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+    return asset_id
+
+
+def list_assets(project_id: int, *, provider: str | None = None) -> list[dict]:
     with db.transaction() as conn:
         return [dict(row) for row in conn.execute(
-            "SELECT id, provider, status, created_at FROM project_assets WHERE project_id=? ORDER BY created_at DESC, rowid DESC LIMIT 100",
-            (project_id,),
+            """SELECT id, provider, prompt, status, created_at FROM project_assets
+               WHERE project_id=? AND (? IS NULL OR provider=?) ORDER BY created_at DESC, rowid DESC LIMIT 100""",
+            (project_id, provider, provider),
         )]
 
 
@@ -251,7 +349,7 @@ def get_asset(project_id: int, asset_id: str) -> dict:
 def asset_path(project_id: int, asset_id: str) -> Path:
     asset = get_asset(project_id, asset_id)
     extension = (asset["media"] or {}).get("extension")
-    kind = PROVIDERS[asset["provider"]][1]
+    kind = ASSET_TYPES[asset["provider"]][1]
     if asset["status"] != "completed" or extension not in _EXTENSIONS[kind] or UUID(asset_id).hex != asset_id:
         raise ValueError("No completed media is available.")
     path = _root() / f"{asset_id}.{extension}"
