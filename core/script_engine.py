@@ -1090,6 +1090,7 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
                 "section_index": index,
                 "title": str(section.get("title") or f"Section {index + 1}"),
                 "section_type": str(section.get("section_type") or "context"),
+                "claim_refs": section.get("claim_refs") or [],
                 "current_word_count": current_section_words,
                 "target_additional_words": max(
                     0, round(missing * max(1, current_section_words) / section_word_total)
@@ -1120,7 +1121,8 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
             "claims already present in the supplied script/evidence. Do not introduce new dates, "
             "measurements, named people, quotations, mission events, statistics, or other checkable "
             "facts that are not already supported there. Do not invent interviews or first-hand "
-            "experiences. Expand explanations of already-mentioned engineering choices, constraints, "
+            "experiences. If a number is necessary, use it only for the fact recorded in a claim "
+            "already referenced by that section. Expand explanations of already-mentioned engineering choices, constraints, "
             "cause-and-effect reasoning, stakes, uncertainty and why established details matter. "
             "Every addition must be meaningful, specific to this topic, natural to speak aloud, and "
             "must not repeat existing narration. No headings, bullets, stage directions or visual "
@@ -1275,7 +1277,8 @@ def _claim_integrity_snapshot(report: dict) -> dict:
     }
 
 
-def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15) -> dict:
+def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15,
+                            trim_numeric_narration: bool = False) -> dict:
     """Make claim references complete without weakening any validation rule.
 
     1. normalise IDs and give every section a stable ``section_id``;
@@ -1283,9 +1286,8 @@ def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15) -> dict:
        claim already cites that source and appears verbatim in the chapter;
     3. map other claims only when a narration anchor passes surface checks.
 
-    All changes are recorded and need human review. Matching text is not proof
-    of semantic or factual support. Claims and source links are never invented
-    in this repair; unresolved problems remain editorial errors.
+    For initial drafts, cut unsupported numerical sentences that remain after
+    reference repair. Unresolved problems remain editorial errors.
     """
     from core import claim_integrity, claim_repair
 
@@ -1311,6 +1313,18 @@ def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15) -> dict:
             report = claim_integrity.analyze_claim_integrity(script)
             print(f"Focused claim repair completed with {report['error_count']} remaining error(s); "
                   "all proposed mappings still require human verification.")
+    if trim_numeric_narration and not report["passed"]:
+        repaired, cuts = claim_integrity.trim_unsupported_narration(script, report)
+        if cuts:
+            try:
+                validate_longform_language(repaired, script["language"])
+            except LongformLanguageError as exc:
+                print(f"Numeric narration cuts rejected by language validation: {exc}")
+            else:
+                script = repaired
+                report = claim_integrity.analyze_claim_integrity(script)
+                script["narration_repair_audit"] = list(script.get("narration_repair_audit") or []) + cuts
+                print(f"Cut {len(cuts)} unsupported sentences. Remaining claim errors: {report['error_count']}.")
     script["claim_integrity"] = _claim_integrity_snapshot(report)
     return script
 
@@ -1675,15 +1689,13 @@ def generate_longform_script(topic: str, category: str = "finance",
         try:
             from core.research_verification import append_source_citations_to_description
             script = append_source_citations_to_description(script)
+            script = _repair_claim_integrity(script, trim_numeric_narration=True)
             # Normalize incomplete model-generated visual records before the strict
             # storyboard gate; anchor repair alone cannot fill missing prompts/keywords.
             script = _normalize_longform_visual_fields(script, topic)
             script = _repair_longform_visual_anchors(script)
             script = _normalize_longform_visual_fields(script, topic)
             script = validate_longform_storyboard(script)
-            # Claim integrity before the dossier and editorial gates: stable IDs,
-            # evidence-based mapping and at most one verified machine repair.
-            script = _repair_claim_integrity(script)
         except Exception as exc:
             diagnostics.record(script, attempt + 1, "preflight", exc)
             raise
@@ -1751,8 +1763,10 @@ def generate_longform_script(topic: str, category: str = "finance",
                         # four small, bounded chapter passes before failing closed.
                         max_passes=4,
                     )
-                    script = _repair_claim_integrity(script)
-                    script = validate_longform_runtime(script, duration_max)
+                    script = _repair_claim_integrity(script, trim_numeric_narration=True)
+                    validate_longform_language(script, requested_language)
+                    script = validate_longform_runtime(
+                        script, duration_max, minimum_fraction=0.95, words_per_minute=target_wpm)
                     from core.documentary_editorial_engine import validate_documentary_script
                     validate_documentary_script(script, duration_min=duration_min, duration_max=duration_max)
                 except Exception as expanded_error:

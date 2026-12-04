@@ -1433,7 +1433,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         return {"target": subtitle_target, "mode": mode}
 
     checkpoint.run("subtitles", _translate, files=[translation_path.name],
-                   input_hash=stable_hash(subtitle_target, language, [t[2] for t in timings],
+                   input_hash=stable_hash(subtitle_target, language, timings,
                                           [sec.get("title") for sec in sections]))
     _translated = json.loads(translation_path.read_text(encoding="utf-8"))
     subtitle_timings = [(float(a), float(b), str(c)) for a, b, c in _translated["captions"]]

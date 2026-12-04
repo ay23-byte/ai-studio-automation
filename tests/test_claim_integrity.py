@@ -650,6 +650,31 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertNotIn("claim_repair_audit", result)
         self.assertTrue(result["claim_integrity"]["passed"])
 
+    def test_unsupported_numbers_are_cut_before_rewriting_the_documentary(self):
+        draft = documentary_script()
+        chapter = draft["sections"][0]
+        original = chapter["narration"]
+        unsupported = "An unrelated experiment reported 987654 cats."
+        chapter["narration"] += "\n\n" + unsupported
+        result, calls = self._generate(draft, {"mappings": []})
+        self.assertEqual(calls, {"draft": 1, "repair": 1})
+        self.assertTrue(result["claim_integrity"]["passed"])
+        self.assertEqual(result["sections"][0]["narration"], original)
+        self.assertEqual(result["narration_repair_audit"][0]["sentence"], unsupported)
+        self.assertEqual(result["claims"], claim_integrity.normalize_script(draft)[0]["claims"])
+
+    def test_numeric_cut_cannot_remove_a_claim_anchor(self):
+        draft = documentary_script()
+        chapter = draft["sections"][0]
+        claim = draft["claims"][0]
+        claim["narration_anchor"] = "An unrelated experiment"
+        chapter["narration"] += "\n\nAn unrelated experiment reported 987654 cats."
+        self.assertIn(claim["claim_id"], chapter["claim_refs"])
+        repaired, cuts = claim_integrity.trim_unsupported_narration(
+            draft, claim_integrity.analyze_claim_integrity(draft))
+        self.assertEqual(cuts, [])
+        self.assertEqual(repaired, draft)
+
 
 if __name__ == "__main__":
     unittest.main()

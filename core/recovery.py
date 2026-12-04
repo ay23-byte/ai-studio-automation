@@ -20,7 +20,11 @@ from __future__ import annotations
 import os
 import re
 
-RESUMABLE_FORMATS = {"shorts", "news_short"}
+RESUMABLE_FORMATS = {"shorts", "news_short", "longform"}
+LONGFORM_RETRYABLE_TYPES = {
+    "FFmpegTimeout", "FFmpegError", "ConnectionError", "TimeoutError",
+    "ConnectTimeout", "ReadTimeout",
+}
 
 # Exception class names stored as the prefix of ``videos.error``.
 NON_RETRYABLE_TYPES = {
@@ -34,6 +38,8 @@ NON_RETRYABLE_TYPES = {
     "PublicPublishNotAuthorized": "public publish not authorised",
     "NoPublishableStory": "no publishable story",
     "ValueError": "invalid script or configuration",
+    "ClaimIntegrityError": "invalid documentary claims",
+    "LongformLanguageError": "invalid documentary narration language",
     "KeyError": "invalid script or configuration",
     "TypeError": "programming error",
     "AttributeError": "programming error",
@@ -136,14 +142,19 @@ def can_resume(row: dict) -> tuple[bool, str]:
         return False, f"format '{fmt}' is not resumed automatically"
     if not str(row.get("script_json") or "").strip():
         return False, "the job has no stored script"
-    return classify_error(row.get("error"))
+    error = str(row.get("error") or "").strip()
+    retryable, reason = classify_error(error)
+    if fmt == "longform" and retryable and error:
+        if error.split(":", 1)[0].strip() not in LONGFORM_RETRYABLE_TYPES:
+            return False, "documentary failure is not a recognized transient error"
+    return retryable, reason
 
 
 def resume(row: dict) -> str:
     """Rebuild a still-eligible job while excluding local release operations."""
     import json
     from core import config as cfg, db
-    from core.pipeline import build_shorts
+    from core.pipeline import build_longform, build_shorts
     from core.upload_guard import job_lock, review_package_lock
 
     job_id = int(row["id"])
@@ -158,7 +169,12 @@ def resume(row: dict) -> str:
         script = json.loads(current.get("script_json") or "{}")
         language = current.get("language") or "english"
         db.update_video(job_id, attempts=int(current.get("attempts") or 0) + 1)
-        out = build_shorts(script, job_id, language=language, voice_gender=script.get("voice_gender") or "male")
+        gender = script.get("voice_gender") or "male"
+        if db.normalize_format(current.get("format")) == "longform":
+            out = build_longform(script, job_id, language=language, voice_gender=gender,
+                                 subtitle_language=script.get("subtitle_language"))
+        else:
+            out = build_shorts(script, job_id, language=language, voice_gender=gender)
         finalise(db.get_video(job_id) or current)
         return str(out)
 

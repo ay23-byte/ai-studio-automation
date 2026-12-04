@@ -339,11 +339,12 @@ jobs:
           INPUT_MINUTES: ${{ needs.request.outputs.minutes }}
           INPUT_LANGUAGE: ${{ needs.request.outputs.language || 'hinglish' }}
           INPUT_VOICE_GENDER: ${{ needs.request.outputs.voice_gender }}
+          BUILD_RECOVERY_ATTEMPTS: ${{ vars.BUILD_RECOVERY_ATTEMPTS || '1' }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$INPUT_MINUTES" =~ ^(18|20|22|25|28|30)$ ]] || { echo "::error::minutes must be one of 18, 20, 22, 25, 28 or 30."; exit 1; }
-          python run.py long "$INPUT_TOPIC" \
+          python scripts/build_with_recovery.py -- python run.py long "$INPUT_TOPIC" \
             --category "$INPUT_CATEGORY" \
             --minutes "$INPUT_MINUTES" \
             --language "$INPUT_LANGUAGE" \

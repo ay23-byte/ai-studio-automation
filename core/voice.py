@@ -509,7 +509,7 @@ def chatterbox_reference_fingerprint():
 
 # Spell common loanwords and initialisms for Chatterbox's Hindi token.
 # Keep the original script for subtitle alignment and the English token for English phrases.
-CHATTERBOX_PRONUNCIATION_VERSION = "1"
+CHATTERBOX_PRONUNCIATION_VERSION = "2"
 _HINDI_LOANWORDS = {
     "quantum": "क्वांटम", "physics": "फ़िज़िक्स", "technology": "टेक्नोलॉजी",
     "sensor": "सेंसर", "sensors": "सेंसर्स", "satellite": "सैटेलाइट",
@@ -519,6 +519,10 @@ _HINDI_LOANWORDS = {
     "research": "रिसर्च", "government": "गवर्नमेंट", "inflation": "इन्फ़्लेशन",
     "ISRO": "इसरो", "NASA": "नासा", "AI": "ए आई", "API": "ए पी आई",
     "GPU": "जी पी यू", "CPU": "सी पी यू", "GDP": "जी डी पी", "RBI": "आर बी आई",
+    "GPS": "जी पी एस", "GNSS": "जी एन एस एस", "ESA": "ई एस ए",
+    "einstein": "आइंस्टाइन", "relativity": "रिलेटिविटी", "cesium": "सीज़ियम",
+    "caesium": "सीज़ियम", "rubidium": "रुबिडियम", "microsecond": "माइक्रोसेकंड",
+    "microseconds": "माइक्रोसेकंड्स",
 }
 _HINDI_LOANWORD_PATTERN = re.compile(r"\b[A-Za-z]+\b")
 
