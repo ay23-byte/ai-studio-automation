@@ -526,6 +526,10 @@ Save a timeline and select **Queue preview**. In a separate terminal from the re
 
 Open **Channel Studio** to check a project job against its existing review package, preview the YouTube metadata, and confirm a private upload. The studio verifies the configured target channel and reads back the resulting video before it reports success. It also compares two equal analytics periods for that channel. Reports require configured YouTube read and analytics scopes.
 
+### Thumbnail Studio
+
+Choose a completed image from the project’s Asset Studio, including a generated image when available. Enter the title and choose a style, title position and font weight. **Render and save** creates a new thumbnail in the project asset catalog. Open an earlier design to revise it, check its layout at preview size and download the 1280 × 720 JPEG. Saved versions retain the background’s attribution and checksum. Review those rights before publishing a thumbnail.
+
 ### Local backup and recovery drill
 
 Use a private destination directory and keep the resulting archive with your other project backups.

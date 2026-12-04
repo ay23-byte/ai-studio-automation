@@ -7,6 +7,13 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 from core.ffmpeg_utils import ffmpeg_bin, render_timeout
 
 SIZE = (1280, 720)
+SAFE_AREA = (64, 40, 1216, 680)
+STUDIO_STYLES = {
+    "bold": ("#101d35", "#ffd052"),
+    "cinematic": ("#150e22", "#efae8e"),
+    "minimal": ("#092021", "#7de1cc"),
+}
+TITLE_POSITIONS = ("top", "center", "bottom")
 
 
 def _font(size, bold=True, text=""):
@@ -28,7 +35,7 @@ def _source_frame(source: Path, work: Path):
     return source
 
 
-def _wrap(draw, text, font, max_width):
+def _wrap(draw, text, font, max_width, max_lines=3):
     words, lines, current = str(text or "New Video").split(), [], ""
     for word in words:
         test = f"{current} {word}".strip()
@@ -39,7 +46,35 @@ def _wrap(draw, text, font, max_width):
             current = test
     if current:
         lines.append(current)
-    return lines[:3]
+    return lines[:max_lines]
+
+
+def compose_project_thumbnail(background, title, *, style, position, bold):
+    """Return a 1280×720 composition, keeping the complete title inside the safe area."""
+    panel, accent = STUDIO_STYLES[style]
+    result = ImageOps.fit(ImageOps.exif_transpose(background).convert("RGB"), SIZE,
+                          method=Image.Resampling.LANCZOS)
+    layer = Image.new("RGBA", SIZE)
+    draw = ImageDraw.Draw(layer)
+    margin, inset, far, lower = SAFE_AREA
+    width = SIZE[0] - 2 * margin - 72
+    for size in range(92, 27, -4):
+        font = _font(size, bold, title)
+        lines = _wrap(draw, title, font, width, max_lines=None)
+        if len(lines) <= 3 and max(draw.textlength(line, font=font) for line in lines) <= width:
+            break
+    else:
+        raise ValueError("The title cannot fit. Shorten it or add spaces between long words.")
+
+    line_height = round(size * 1.23)
+    height = len(lines) * line_height + 64
+    top = {"top": inset, "center": (SIZE[1] - height) // 2, "bottom": lower - height}[position]
+    draw.rounded_rectangle((margin, top, far, top + height), radius=20, fill=panel + "e8")
+    draw.rounded_rectangle((margin + 32, top + 17, margin + 96, top + 23), radius=3, fill=accent)
+    for index, line in enumerate(lines):
+        draw.text((margin + 36, top + 40 + line_height * index), line, font=font,
+                  anchor="lt", fill="white")
+    return Image.alpha_composite(result.convert("RGBA"), layer).convert("RGB")
 
 
 def _render(base, title, channel, out, style):

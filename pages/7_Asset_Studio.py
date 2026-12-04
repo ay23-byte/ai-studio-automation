@@ -93,7 +93,7 @@ records = asset_studio.list_assets(project_id)
 if not records:
     st.info("Generated assets and failed requests will appear here.")
     st.stop()
-asset_labels = {row["id"]: f'{asset_studio.PROVIDERS[row["provider"]][0]} · {row["status"].title()} · {row["created_at"]} · {row["id"][:6]}'
+asset_labels = {row["id"]: f'{asset_studio.ASSET_TYPES[row["provider"]][0]} · {row["status"].title()} · {row["created_at"]} · {row["id"][:6]}'
                 for row in records}
 active_key = f"studio_asset_{project_id}"
 if new_asset := st.session_state.pop(f"new_asset_{project_id}", None):
@@ -117,7 +117,7 @@ if media.get("synthetic_visual"):
     st.caption("AI-generated visual")
 if media.get("voice"):
     st.text(f'Voice: {media["voice"]}')
-render = {"image": st.image, "audio": st.audio, "video": st.video}[asset_studio.PROVIDERS[asset["provider"]][1]]
+render = {"image": st.image, "audio": st.audio, "video": st.video}[asset_studio.ASSET_TYPES[asset["provider"]][1]]
 render(str(path))
 if media.get("waveform"):
     st.caption("Peak audio level")

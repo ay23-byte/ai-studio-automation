@@ -40,8 +40,8 @@ if master:
 visual, narration = {}, {}
 for asset_id in sorted(asset_ids):
     asset = asset_studio.get_asset(project_id, asset_id)
-    label = f'{asset_studio.PROVIDERS[asset["provider"]][0]} · {asset["prompt"][:42]} · {asset_id[:8]}'
-    track = narration if asset_studio.PROVIDERS[asset["provider"]][1] == "audio" else visual
+    label = f'{asset_studio.ASSET_TYPES[asset["provider"]][0]} · {asset["prompt"][:42]} · {asset_id[:8]}'
+    track = narration if asset_studio.ASSET_TYPES[asset["provider"]][1] == "audio" else visual
     track[label] = asset
 
 if not visual:
