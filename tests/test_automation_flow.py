@@ -414,6 +414,24 @@ class PersistStateTests(unittest.TestCase):
         self.assertEqual(set(merged), {"a", "b"})
         self.assertEqual(merged["a"]["youtube_id"], "yt1")  # proof of upload survives
 
+    def test_a_stale_runner_cannot_downgrade_a_recorded_upload(self):
+        from scripts import persist_state
+        uploaded = {"kind": "shorts", "key": "a", "title": "A", "status": "uploaded",
+                    "youtube_id": "yt1", "privacy_status": "private", "updated_at": "2026-01-01"}
+        stale = {"kind": "shorts", "key": "a", "title": "A", "status": "built", "updated_at": "2026-01-05"}
+        for ours, theirs in ((stale, uploaded), (uploaded, stale)):
+            with self.subTest(ours=ours["status"], theirs=theirs["status"]):
+                entry = persist_state.merge_ledgers(
+                    {"version": 1, "entries": [ours]}, {"version": 1, "entries": [theirs]})["entries"][0]
+                self.assertEqual(entry["status"], "uploaded")
+                self.assertEqual(entry["youtube_id"], "yt1")
+                self.assertEqual(entry["privacy_status"], "private")
+        # Merging the same state twice must stay deterministic, or every save would commit.
+        once = persist_state.merge_ledgers({"version": 1, "entries": [stale]},
+                                           {"version": 1, "entries": [uploaded]})
+        twice = persist_state.merge_ledgers({"version": 1, "entries": [uploaded]}, once)
+        self.assertEqual(json.dumps(once, sort_keys=True), json.dumps(twice, sort_keys=True))
+
     def test_seen_caches_are_unioned(self):
         from scripts import persist_state
         merged = persist_state._merge_seen({"ids": ["b", "c"], "updated_at": "2"}, {"ids": ["a", "b"], "updated_at": "1"})

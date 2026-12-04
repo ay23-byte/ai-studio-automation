@@ -66,6 +66,22 @@ workflow or merged PR is not by itself proof of a reviewed production video or u
   `47322432631` with `unit-tests`, `ffmpeg-smoke` and `news-collect-minimal-env` all **PASS**.
   CI passing code is still not production, upload or release evidence: no new production
   documentary, real provider narration, human review or YouTube read-back was performed.
+* Cross-run state is now evidenced rather than assumed: the `automation-state` branch exists
+  (`ff3d98e`, `state: news run 47260462307`) and its `publish_ledger.json` records two Shorts
+  entries dated 2026-11-13 with `youtube_id` and `privacy_status: private`. This proves the
+  save path ran at least once for news; it does **not** prove those remote videos are still
+  private, because no YouTube read-back was possible here. The ledger merge was hardened so a
+  stale runner (which restored before the upload and saves `built` with a later timestamp)
+  cannot downgrade `uploaded`, drop `youtube_id` or lose `privacy_status`; a regression test
+  covers both merge orders and determinism. A state save that fails after an upload is still
+  undetected, and runner-local locks are not distributed coordination.
+* The Japan documentary trial is **PREPARED, NOT AUTHORIZED, NOT RUN**; its offline preflight
+  (request resolution, gate and upload unit tests) is recorded in
+  `docs/JAPAN_DOCUMENTARY_TRIAL_RUNBOOK.md`. It stays blocked until authorization, credential
+  presence, artifact retention, a named human reviewer and an authorized private test channel
+  are confirmed. Secret listings are unreadable from this session (HTTP 403), so credential
+  presence is **UNVERIFIED**; earlier pull-request runs reaching script generation suggest a
+  research credential works but do not establish voice or visual provider access.
 
 ### Current blockers and priority order
 

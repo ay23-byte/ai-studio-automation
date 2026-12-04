@@ -317,7 +317,7 @@
     "scripts/package_daily_news_review.py": "21892b86732ccbdb6f9c074f3b7efb9703b41f41b4a1a50250977697af544068",
     "scripts/package_longform_review.py": "e0ce3dc6f8c8c209869d9cd9f4d91dff78388898faa58932d070031a1316dc21",
     "scripts/package_standard_short_review.py": "a144fc067be90316b4cbc8d8e44ebff18e35f53037345eac2973fe075e745577",
-    "scripts/persist_state.py": "f55020d7ef2d80f79a6693bb507069227ac8217c0c07bf09e6d122e2f3bef175",
+    "scripts/persist_state.py": "105e9e0b09db17163b44c5c5b90e580318d977f5338c4e96d4ef6c8b8d71c127",
     "scripts/prepare_news_short_assets.py": "18af4ce73a5e9237cc11aa44a194b7b2f5df3587e0daca398023c190f94b7dd4",
     "scripts/preview_worker.py": "83db7039aa300c1181e504aa61ea9d306e2129090c686bc753f42d936baa2bcf",
     "scripts/qa_news_short.py": "83f2d3baae82777c0f147bc48c15980fb5f615a8b2072ed392c8f0cb1c879421",
