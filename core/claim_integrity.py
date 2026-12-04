@@ -29,6 +29,7 @@ pending until a human approves them.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import re
 from typing import Any, Iterable
@@ -872,6 +873,69 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
                         "method": method, "evidence": evidence_text[:200],
                         "verification_status": "pending_human"})
     return result, changes
+
+
+def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any]
+                               ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Cut failed sentences after reference repair, without adding any factual text."""
+    targets: dict[int, set[str]] = {}
+    for issue in report["issues"]:
+        if issue["severity"] == "error" and issue["code"] in {
+            "unsupported_numeric_narration", "number_covered_by_unreferenced_claim",
+        }:
+            targets.setdefault(issue["section_index"] - 1, set()).add(issue["sentence"])
+    if not targets or sum(map(len, targets.values())) != report["error_count"]:
+        return script, []
+
+    result = copy.deepcopy(script)
+    audit = []
+    claims = {claim["claim_id"]: claim for claim in report["claims"]}
+    original_claims = {claim.get("claim_id"): claim for claim in script.get("claims", [])
+                       if isinstance(claim, dict)}
+    for index, unwanted in targets.items():
+        section = result["sections"][index]
+        before = section["narration"]
+        # Keep whitespace within retained sentences and between retained neighbors.
+        parts = re.split(r"(?<=[.!?।])(\s+)", before)
+        removed = []
+        for position in range(0, len(parts), 2):
+            sentence = _WHITESPACE.sub(" ", parts[position]).strip()
+            if sentence in unwanted:
+                removed.append(sentence)
+                parts[position] = ""
+                if position + 1 < len(parts):
+                    parts[position + 1] = ""
+        after = "".join(parts).strip()
+        if not removed or not after:
+            continue
+
+        # Preserve exact claim statements and explicit ledger anchors already in use.
+        protected = [
+            phrase
+            for ref in _as_list(section.get("claim_refs")) if ref in claims
+            for phrase in (claims[ref]["text"], original_claims.get(ref, {}).get("narration_anchor"))
+            if phrase and _contains(before, phrase)
+        ]
+        if any(not _contains(after, phrase) for phrase in protected):
+            continue
+        section["narration"] = after
+        if isinstance(section.get("visuals"), list):
+            section["visuals"] = [
+                beat for beat in section["visuals"]
+                if not isinstance(beat, dict)
+                or str(beat.get("narration_anchor") or "").strip().casefold() in after.casefold()
+            ]
+        audit.extend({"action": "trim_unsupported_sentence", "section_index": index + 1,
+                      "section_id": section.get("section_id"), "sentence": sentence}
+                     for sentence in removed)
+
+    if not audit:
+        return script, []
+    updated = analyze_claim_integrity(result)
+    if (not updated["passed"]
+            or any(issue not in report["issues"] for issue in updated["issues"])):
+        return script, []
+    return result, audit
 
 
 # --------------------------------------------------------------------------- versioning
