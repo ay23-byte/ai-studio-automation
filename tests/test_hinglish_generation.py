@@ -112,6 +112,34 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertIn("most sentences must mix both languages", prompt)
         self.assertIn("do not target the validator's bare minimum", prompt)
 
+    def test_one_bad_chapter_is_repaired_without_sending_or_replacing_good_chapters(self):
+        from core import llm
+
+        good = "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है। " * 20
+        bad = "This chapter explains the motion of particles in warm metal and how they move faster. " * 20
+        draft = {"sections": [{"narration": good, "claim_refs": ["C1"]},
+                              {"narration": bad, "claim_refs": ["C2"]},
+                              {"narration": good, "claim_refs": ["C3"]}]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        self.assertEqual(caught.exception.chapter_indexes, (1,))
+        provider = {"name": "groq", "model": "test"}
+        replies = [json.dumps({"sections": [{"index": 1, "narration": good}]}, ensure_ascii=False),
+                   json.dumps({"sections": [{"index": 0, "narration": good}]}),
+                   json.dumps({"sections": [{"index": 1, "narration": "कुछ words बहुत कम।"}]})]
+        with (patch.object(llm, "configured_providers", return_value=[provider]),
+              patch.object(llm, "complete", side_effect=replies) as complete,
+              patch.object(script_engine.gemini_policy, "record_usage")):
+            result, _ = script_engine._try_longform_language_fallback("Prompt", "hinglish", caught.exception, draft)
+            for _ in range(2):
+                rejected, _ = script_engine._try_longform_language_fallback("Prompt", "hinglish", caught.exception, draft)
+                self.assertIsNone(rejected)
+        sent = complete.call_args_list[0].args[1].split("Chapters to edit:\n", 1)[1]
+        self.assertEqual(json.loads(sent), [{"index": 1, "narration": bad}])
+        self.assertEqual(result["sections"][0], draft["sections"][0])
+        self.assertEqual(result["sections"][1], {"narration": good, "claim_refs": ["C2"]})
+        self.assertEqual(result["sections"][2], draft["sections"][2])
+
     def test_english_and_hindi_language_modes_are_also_enforced(self):
         english = {"sections": [{"narration": "The ship crossed the North Atlantic."}]}
         self.assertEqual(script_engine.validate_longform_language(english, "english")["status"], "PASS")
