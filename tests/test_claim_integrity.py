@@ -553,7 +553,7 @@ class DocumentaryProductionTests(unittest.TestCase):
         ask, calls = self._ask(draft, repair)
         with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
                 patch.object(script_engine, "research_topic", return_value=[]), \
-                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "longform_target_wpm", return_value=112), \
                 patch.object(script_engine, "_model_beats", return_value=[
                     {"narration_anchor": "The surviving records are incomplete",
                      "visual_prompt": "Archival ledger on a desk", "visual_type": "archival",

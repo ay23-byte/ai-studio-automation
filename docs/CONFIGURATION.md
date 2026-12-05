@@ -47,6 +47,7 @@ free paths; empty values fall back to the defaults shown in code.
 | `NARRATION_MAX_CHARS_PER_SECOND` | Upper sanity bound on speech rate; non-finite values do not disable it. |
 | `CHATTERBOX_REFERENCE_AUDIO_PATH`, `CHATTERBOX_REFERENCE_REQUIRED` | Voice reference and whether a missing reference is fatal. |
 | `CHATTERBOX_CFG_WEIGHT`, `CHATTERBOX_PLAYBACK_SPEED`, `CHATTERBOX_TORCH_THREADS` | Chatterbox tuning. |
+| `LONGFORM_TARGET_WPM` | Draft word budget for documentaries. The documentary workflow uses 145 WPM for English and 185 WPM for other languages. Local runs can set this environment variable to match their delivery settings. The measured audio runtime still gates rendering. |
 
 ## 4. Documentary and Shorts shape
 
