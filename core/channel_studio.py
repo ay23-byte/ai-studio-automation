@@ -1,6 +1,9 @@
 """Project-scoped publishing actions and read-only YouTube receipts."""
 
+import hashlib
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from filelock import FileLock, Timeout
 
@@ -77,3 +80,25 @@ def check_uploaded_video(project_id: int, job_id: int) -> dict:
         "publish_at": status.get("publish_at"),
         "upload_status": status.get("upload_status"),
     }
+
+
+def apply_project_thumbnail(project_id: int, job_id: int, asset_id: str) -> None:
+    """Set a saved project thumbnail on a linked private video."""
+    from core import asset_studio, uploader
+
+    video_id = _job(project_id, job_id).get("youtube_id")
+    if not video_id:
+        raise ValueError("Upload the video privately before applying a thumbnail.")
+    asset = asset_studio.get_asset(project_id, asset_id)
+    if asset["provider"] != "thumbnail":
+        raise ValueError("Select a saved Thumbnail Studio export.")
+    image = asset_studio.asset_path(project_id, asset_id)
+    with image.open("rb") as stream:
+        jpeg = stream.read(2_000_001)
+    if not 0 < len(jpeg) <= 2_000_000 or hashlib.sha256(jpeg).hexdigest() != asset["media"].get("sha256"):
+        raise ValueError("The saved thumbnail changed or exceeds the upload size limit.")
+    # Upload the checked bytes, even if the source file changes after validation.
+    with TemporaryDirectory() as directory:
+        snapshot = Path(directory) / "thumbnail.jpg"
+        snapshot.write_bytes(jpeg)
+        uploader.set_video_thumbnail(video_id, snapshot, job_id=job_id)

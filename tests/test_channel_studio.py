@@ -1,3 +1,4 @@
+import hashlib
 import tempfile
 import unittest
 from datetime import date
@@ -43,6 +44,32 @@ class ChannelStudioTests(unittest.TestCase):
             self.assertTrue(status["found"])
             self.assertFalse(status["same_channel"])
             upload.assert_not_called()
+
+    def test_thumbnail_upload_is_project_scoped_and_checks_saved_bytes(self):
+        other = projects.create_project("Other", "Electricity", "shorts", "english")
+        db.update_video(self.job, youtube_id="demo_id")
+        image = config.BUILD_DIR.parent / "export.jpg"
+        image.write_bytes(b"fixture")
+        media = {"sha256": hashlib.sha256(b"fixture").hexdigest()}
+
+        def verify_snapshot(vid, snapshot, *, job_id):
+            self.assertEqual(vid, "demo_id")
+            self.assertEqual(job_id, self.job)
+            self.assertNotEqual(snapshot, image)
+            self.assertEqual(snapshot.read_bytes(), b"fixture")
+
+        with (patch("core.asset_studio.get_asset", return_value={"provider": "thumbnail", "media": media}) as asset,
+              patch("core.asset_studio.asset_path", return_value=image),
+              patch("core.uploader.set_video_thumbnail", side_effect=verify_snapshot) as upload):
+            with self.assertRaises(projects.ProjectNotFound):
+                channel_studio.apply_project_thumbnail(other, self.job, "asset")
+            asset.assert_not_called()
+            channel_studio.apply_project_thumbnail(self.project, self.job, "asset")
+            asset.assert_called_once_with(self.project, "asset")
+            image.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                channel_studio.apply_project_thumbnail(self.project, self.job, "asset")
+            upload.assert_called_once()
 
     def test_channel_page_lists_project_and_leaves_upload_gated(self):
         from streamlit.testing.v1 import AppTest
