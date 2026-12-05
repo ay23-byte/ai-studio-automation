@@ -135,7 +135,7 @@
   "immutable_files": {
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
-    ".github/workflows/automatic-private-release.yml": "bd91e89afa425752c47f0a17104b96efe0898f154b04a23e467ceca3a5a8b61d",
+    ".github/workflows/automatic-private-release.yml": "cd4974416e482fc7f0a42c82c2915db265c9d03877fc49e1be46fa74eae69e69",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "4bb9abc7058807fa0ca9134c308fecc2a0c1ded587be21503a17ccc64b04cf69",
     ".github/workflows/daily-news-auto-short.yml": "a95b3f341cacd52bb406c62d709974108f275a9c4b1a4e0e9f5c2fc34b56f502",
@@ -330,7 +330,7 @@
     "scripts/register_indian_archive_asset.py": "96af68e15cf951ffd9998afba6fa892fa38824580c8367572ae740ff3d948943",
     "scripts/register_mixkit_asset.py": "827ef7984a3f827a4b43191d5dc79d79c25be65453ea2cbcc11240ed44fbbbef",
     "scripts/release_news_private_artifact.py": "4d7c5dfe9658d77c55f874f61bb4afe310b00332e41b791bcf300e5be954a5b4",
-    "scripts/release_review_package.py": "077f355f50f90df6e5c3bc3226653f778dd12337e2b04e00722bffbb0e9d34d4",
+    "scripts/release_review_package.py": "765687fa202cf62cf5b5abcf50c6d5362ae1cc1228eb877fe41e9b50ab89594a",
     "scripts/render_longform_script.py": "9019fe5e260911d1859bff079ce0b126a086335723d27698241baa6caf7d50a6",
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
     "scripts/render_standard_short_review.py": "ef66890cd365daf1fc2d72461489d30d87731e4cde09573cccef4c4cdf345b82",
@@ -519,7 +519,7 @@
       "upload_lines": []
     },
     "automatic-private-release.yml": {
-      "sha256": "bd91e89afa425752c47f0a17104b96efe0898f154b04a23e467ceca3a5a8b61d",
+      "sha256": "cd4974416e482fc7f0a42c82c2915db265c9d03877fc49e1be46fa74eae69e69",
       "display_name": "Automatic private release",
       "on_sha256": "20c3ffe419084661e7726993f3728f5e2c33297723036aec4286d523546b00ca",
       "triggers": [

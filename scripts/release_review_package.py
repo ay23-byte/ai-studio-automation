@@ -305,9 +305,17 @@ def main(argv=None) -> int:
     if args.artifact_root:
         packages = contract.find_packages(args.artifact_root)
         if len(packages) != 1:
-            print(f"::error::Release blocked. Nothing was uploaded. Expected exactly one review package in the "
-                  f"artifacts of the source run, found {len(packages)}. A build made before the shared review "
-                  "package existed cannot be released; rebuild it.")
+            reason = f"Expected exactly one review package in the source artifacts, found {len(packages)}."
+            if args.report_dir:
+                destination = Path(args.report_dir)
+                destination.mkdir(parents=True, exist_ok=True)
+                _write_report(destination, {
+                    "outcome": "blocked", "allowed": False, "mode": args.mode,
+                    "source_run_id": args.source_run_id, "build_commit": args.build_commit,
+                    "video_sha256": None, "blocking": [reason],
+                    "checks": [{"name": "package", "status": "BLOCKED", "detail": reason}],
+                })
+            print(f"::error::Release blocked. Nothing was uploaded. {reason}")
             return 2
         package_dir = packages[0]
         print(f"Review package: {package_dir}")
