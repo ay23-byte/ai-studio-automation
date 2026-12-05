@@ -427,6 +427,7 @@ jobs:
             build/job_*/visual_consistency_report.json
             build/job_*/visual_review_report.json
             build/job_*/research_verification_report.json
+            build/job_*/research_source_text_audit.json
             build/job_*/audio_quality_report.json
             build/job_*/licenses.csv
             build/job_*/credits.txt

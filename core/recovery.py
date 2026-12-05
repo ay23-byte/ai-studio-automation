@@ -39,6 +39,7 @@ NON_RETRYABLE_TYPES = {
     "NoPublishableStory": "no publishable story",
     "ValueError": "invalid script or configuration",
     "ClaimIntegrityError": "invalid documentary claims",
+    "DocumentarySourceAuditError": "unverified documentary sources",
     "LongformLanguageError": "invalid documentary narration language",
     "KeyError": "invalid script or configuration",
     "TypeError": "programming error",

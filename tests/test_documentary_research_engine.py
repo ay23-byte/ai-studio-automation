@@ -127,6 +127,22 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
         self.assertNotIn("secret", " ".join(parser.parts))
         self.assertEqual(" ".join(parser.title_parts), "Science")
 
+    def test_inline_elements_do_not_fragment_a_supporting_sentence(self):
+        from core.documentary_research_engine import _TextExtractor
+        parser = _TextExtractor()
+        parser.feed("<p>The <a>Hubble</a> Space <strong>Telescope</strong> measured the expansion "
+                    "rate of the universe.</p><p>Another paragraph follows.</p>")
+        self.assertEqual(_best_passage(
+            "The Hubble Space Telescope measured the expansion rate of the universe.",
+            parser.readable_text())["score"], 1.0)
+
+    def test_curated_leads_are_limited_to_the_matching_topic(self):
+        from urllib.parse import urlparse
+        from core.documentary_research_engine import documentary_reference_leads
+        leads = documentary_reference_leads("Japan's Miracle: From Postwar Recovery to Growth")
+        self.assertGreaterEqual(len({urlparse(item["url"]).hostname for item in leads}), 5)
+        self.assertEqual(documentary_reference_leads("Japan's lunar lander"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,17 @@
+[
+  {
+    "subject": "japan",
+    "keywords": ["miracle", "rebirth", "reconstruction", "postwar", "world war ii"],
+    "sources": [
+      {"publisher": "U.S. Office of the Historian", "title": "Occupation and Reconstruction of Japan, 1945–52", "url": "https://history.state.gov/milestones/1945-1952/japan-reconstruction"},
+      {"publisher": "National Diet Library of Japan", "title": "Reconstruction of Japan", "url": "https://www.ndl.go.jp/modern/e/cha5/index.html"},
+      {"publisher": "Japan Ministry of Foreign Affairs", "title": "External Economic Relations — From Recovery to Prosperity", "url": "https://www.mofa.go.jp/policy/other/bluebook/1985/1985-3-1.htm"},
+      {"publisher": "Japan Bank for International Cooperation", "title": "Japan's participation in the world economic system", "url": "https://www.jbic.go.jp/en/information/today/today_202305/jtd_202305_column1.html"},
+      {"publisher": "OECD", "title": "Japan and the OECD", "url": "https://www.oecd.org/en/countries/japan.html"},
+      {"publisher": "Central Japan Railway Company", "title": "About the Shinkansen", "url": "https://global.jr-central.co.jp/en/company/about_shinkansen/"},
+      {"publisher": "Toyota Motor Corporation", "title": "History of Toyota — The Beginnings", "url": "https://global.toyota/en/company/trajectory-of-toyota/history/01/"},
+      {"publisher": "Toyota Motor Corporation", "title": "History of Toyota — Inheritance and Evolution", "url": "https://global.toyota/en/company/trajectory-of-toyota/history/02/"},
+      {"publisher": "Cambridge University Press", "title": "The postwar Japanese economy, 1945–1973", "url": "https://www.cambridge.org/core/books/abs/economic-emergence-of-modern-japan/postwar-japanese-economy-19451973/C89289EB4F716390DE6BD0F6636B4C09"}
+    ]
+  }
+]
