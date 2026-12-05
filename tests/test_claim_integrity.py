@@ -688,6 +688,7 @@ class DocumentaryProductionTests(unittest.TestCase):
         }
         ask, _ = self._ask(draft, {})
         with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
+                patch.object(research, "documentary_source_packet", return_value=[]), \
                 patch.object(research, "audit_documentary_sources",
                              side_effect=[report, {"status": "PASS"}]) as audit, \
                 patch.object(script_engine, "research_topic", return_value=[]), \

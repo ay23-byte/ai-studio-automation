@@ -7,7 +7,7 @@ Evidence recorded 5 December 2026. The tests use isolated workspaces. The table 
 | ID | Expected result | Environment and action | Actual result and evidence | Status |
 |---|---|---|---|---|
 | A | Build a Short and verify its private upload | GitHub Actions Shorts build and local acceptance tests | A prior review build produced a package. Local pipeline tests exercise release, but a fresh unattended upload for this revision has no recorded read-back. [Shorts build](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47305574500) | PARTIAL |
-| B | Render and independently verify the full documentary, then verify private upload | Provider-backed documentary trials in GitHub Actions | GPS retrieved 2 of 8 sources and matched 0 of 16 claims. Lensing retrieved 3 of 8 sources and matched 0 of 15 claims. Both stopped before narration. The Japan run tests the source-audit change. [GPS](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47386753313) · [Lensing](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47387649632) · [Japan](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47472482720) | FAIL |
+| B | Render and independently verify the full documentary, then verify private upload | Provider-backed documentary trials in GitHub Actions | GPS retrieved 2 of 8 sources and matched 0 of 16 claims. Lensing retrieved 3 of 8 sources and matched 0 of 15 claims. Japan retrieved 7 of 9 sources and matched 0 of 17 claims. All stopped before narration. [GPS](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47386753313) · [Lensing](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47387649632) · [Japan](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47472482720) | FAIL |
 | C | Recover after a worker interruption without duplicate outputs | Local `tests/test_build_recovery.py` | A simulated documentary render timeout resumed the same job. Runner loss and recovery across fresh runners remain unverified. | PARTIAL |
 | D | Reuse validated stage artifacts after resuming | Local `tests/test_build_recovery.py` and the repository checkpoint test suite | Tests cover same-job resume, lock contention, and preservation of existing renders. There is no completed provider-backed interruption drill for an 18-minute build. | PARTIAL |
 | E | Prevent a second insert for the same approved version | Local `tests/test_publish_safety.py`, `tests/test_automatic_private_release.py`, and `tests/test_review_release_e2e.py` | Local release and guard tests passed. The YouTube transport uses fixtures. No live duplicate insert was attempted. | PARTIAL |
@@ -26,7 +26,7 @@ python -m pytest -q tests/test_review_release_e2e.py tests/test_build_recovery.p
   tests/test_automatic_private_release.py tests/test_projects_api.py
 ```
 
-The source-audit branch recorded 1,767 passed and 18 skipped in the full suite before the final curated-leads test was added. The focused acceptance command passed 88 tests. The final source and storyboard regression selection passed 114 tests.
+The source-audit branch recorded 1,768 passed and 18 skipped before the passage-first change. The focused acceptance command passed 88 tests.
 
 ## Certification decision
 

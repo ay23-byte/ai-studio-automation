@@ -340,3 +340,30 @@ def documentary_reference_leads(topic: str) -> list[dict[str, str]]:
                 and any(keyword in normalized_topic for keyword in entry["keywords"])):
             return entry["sources"]
     return []
+
+
+def documentary_source_packet(leads: list[dict[str, str]],
+                              fetcher: Callable[[str], dict[str, Any]], *,
+                              topic: str = "") -> list[dict[str, Any]]:
+    """Collect short passages from reachable publisher leads for the drafting model."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    topic_terms = set(_tokens(topic))
+
+    def retrieve(lead: dict[str, str]) -> dict[str, Any] | None:
+        try:
+            page = fetcher(lead["url"])
+        except ValueError:
+            return None
+        terms = set(_tokens(lead["title"])) | topic_terms
+        passages = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", page["text"])
+                    if 75 <= len(part.strip()) <= 1200]
+        ranked = sorted(dict.fromkeys(passages),
+                        key=lambda part: len(terms.intersection(_tokens(part))), reverse=True)
+        relevant = [part for part in ranked[:6] if terms.intersection(_tokens(part))]
+        if not relevant:
+            return None
+        return {**lead, "passages": relevant}
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        return [entry for entry in executor.map(retrieve, leads[:12]) if entry is not None]

@@ -143,6 +143,22 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
         self.assertGreaterEqual(len({urlparse(item["url"]).hostname for item in leads}), 5)
         self.assertEqual(documentary_reference_leads("Japan's lunar lander"), [])
 
+    def test_source_packet_includes_passages_and_omits_unavailable_links(self):
+        from core.documentary_research_engine import documentary_source_packet
+        leads = [
+            {"title": "Japan economic recovery", "url": "https://example.org/available"},
+            {"title": "Postwar archives", "url": "https://example.org/blocked"},
+        ]
+        passage = "Postwar Japan joined the World Bank and received financing for infrastructure projects."
+
+        def fetch(url):
+            if url.endswith("/blocked"):
+                raise ValueError("HTTP 403")
+            return {"text": "Menu items\n" + passage}
+
+        self.assertEqual(documentary_source_packet(leads, fetch),
+                         [{**leads[0], "passages": [passage]}])
+
 
 if __name__ == "__main__":
     unittest.main()
