@@ -884,7 +884,7 @@ def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any]
             "unsupported_numeric_narration", "number_covered_by_unreferenced_claim",
         }:
             targets.setdefault(issue["section_index"] - 1, set()).add(issue["sentence"])
-    if not targets or sum(map(len, targets.values())) != report["error_count"]:
+    if not targets:
         return script, []
 
     result = copy.deepcopy(script)
@@ -932,8 +932,13 @@ def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any]
     if not audit:
         return script, []
     updated = analyze_claim_integrity(result)
+    # An empty reference list can change from error to warning once its
+    # unsupported numeric sentences are gone. Keep all other checks intact.
+    previous_issues = [{key: value for key, value in issue.items() if key != "severity"}
+                       for issue in report["issues"]]
     if (not updated["passed"]
-            or any(issue not in report["issues"] for issue in updated["issues"])):
+            or any({key: value for key, value in issue.items() if key != "severity"} not in previous_issues
+                   for issue in updated["issues"])):
         return script, []
     return result, audit
 
