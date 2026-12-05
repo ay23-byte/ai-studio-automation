@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-05T12:49:14+00:00",
+  "updated_at": "2026-12-05T21:58:01+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -854,6 +854,22 @@
       "status": "built",
       "updated_at": "2026-12-05T12:49:14+00:00",
       "topic": "How Tuned Mass Dampers Prevent Skyscrapers from Swaying",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "b2182c36492c01f6562a28f9",
+      "created_at": "2026-12-05T21:58:01+00:00",
+      "title": "RBI Hikes Repo Rate by 50 Bps to 6%",
+      "status": "built",
+      "updated_at": "2026-12-05T21:58:01+00:00",
+      "topic": "RBI hikes repo rate by 50 bps to 6%: What it means for your loans, EMIs and savings | Explained",
+      "source_refs": [
+        "097f9ec61cd979df6afe",
+        "071412b3671e45dfaa93",
+        "4ac1d7b93148f4817f1b",
+        "c1c9ca1af0b3ca929e9d"
+      ],
       "job_id": 1
     }
   ]
