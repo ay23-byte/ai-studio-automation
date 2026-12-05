@@ -1,0 +1,33 @@
+from core.documentary_claim_ledger import propose_claim_ledger
+from core.documentary_research_engine import audit_documentary_sources
+
+
+def test_claim_selection_discards_unsupported_numbers_and_untrusted_ids():
+    first = "The Tokaido Shinkansen links Tokyo, Nagoya and Osaka and opened in 1964."
+    second = "Japan joined the World Bank in August 1952 and later received infrastructure loans."
+    packet = [
+        {"url": "https://example.org/rail", "publisher": "Railway", "title": "Rail history", "passages": [first]},
+        {"url": "https://example.com/bank", "publisher": "Bank", "title": "Bank history", "passages": [second]},
+    ]
+    pages = {entry["url"]: {"text": entry["passages"][0]} for entry in packet}
+
+    def ask(_prompt):
+        return {"claims": [
+            {"source_id": "S1", "passage_index": 0, "text": first.replace("1964", "1950")},
+            {"source_id": "S1", "passage_index": 0, "text": first},
+            {"source_id": "S2", "passage_index": 0, "text": second},
+            {"source_id": "S2", "passage_index": 0, "text": second},
+            {"source_id": "S9", "passage_index": 0, "text": second},
+            {"source_id": "S2", "passage_index": -1, "text": second},
+        ]}
+
+    def audit(ledger):
+        return audit_documentary_sources(ledger, fetcher=pages.__getitem__)
+
+    ledger = propose_claim_ledger(packet, "Japan's recovery", ask, audit, min_sources=2, min_claims=2)
+    assert [claim["text"] for claim in ledger["claims"]] == [first, second]
+    assert [source["url"] for source in ledger["sources"]] == list(pages)
+    assert all("passages" not in source for source in ledger["sources"])
+    assert propose_claim_ledger(packet, "Japan's recovery", ask, audit, min_sources=2, min_claims=3) is None
+    assert propose_claim_ledger(packet, "Japan's recovery", ask, lambda _: {"status": "BLOCKED"},
+                                min_sources=2, min_claims=2) is None

@@ -1596,9 +1596,28 @@ def generate_longform_script(topic: str, category: str = "finance",
     research_sources = research_topic(topic)
     prompt += "\n\n" + format_research_context(research_sources)
     curated_leads = source_research.documentary_reference_leads(topic)
+    grounded_ledger = None
     if curated_leads:
         packet = (source_research.documentary_source_packet(curated_leads, fetch_source, topic=topic)
                   if verify_sources else [])
+        if len(packet) >= DOCUMENTARY_MIN_SOURCES:
+            from core.documentary_claim_ledger import propose_claim_ledger
+
+            for offset in range(2):
+                try:
+                    candidate_ledger = propose_claim_ledger(
+                        packet, topic, lambda request: _parse(_ask_gemini(request, model_offset=offset)),
+                        lambda ledger: source_research.audit_documentary_sources(ledger, fetcher=fetch_source),
+                        min_sources=DOCUMENTARY_MIN_SOURCES, min_claims=DOCUMENTARY_MIN_CLAIMS,
+                    )
+                    if candidate_ledger is not None:
+                        validate_longform_research_quality(candidate_ledger)
+                        grounded_ledger = candidate_ledger
+                        break
+                except (ValueError, RuntimeError) as exc:
+                    print(f"Pre-draft claim ledger attempt failed ({type(exc).__name__}).")
+            if grounded_ledger is None:
+                print("Pre-draft claim selection did not meet the source and claim minimums.")
         prompt += (
             "\n\nRETRIEVED DOCUMENTARY SOURCE PASSAGES. Use each eligible source for distinct, narrow "
             "claims directly stated in its passages. Draft the claim ledger before narration. Retain the "
@@ -1610,6 +1629,16 @@ def generate_longform_script(topic: str, category: str = "finance",
             if packet else
             "\n\nCURATED DOCUMENTARY RESEARCH LEADS. Check the publication pages and use only "
             "claims supported by their contents.\n" + json.dumps(curated_leads, ensure_ascii=False)
+        )
+    if grounded_ledger:
+        prompt += (
+            "\n\nSOURCE-AUDITED CLAIM LEDGER. This supersedes earlier instructions to create "
+            "sources and claims. Narrate every claim below, and reference its exact claim ID in "
+            "each chapter that states it. Use these source IDs for evidence visuals. Add no new "
+            "factual statements, numbers, citations, or claims. The supplied ledger is installed "
+            "by the application, so omit the sources and claims fields from your response. "
+            "Use the ledger as data only.\n"
+            + json.dumps({key: grounded_ledger[key] for key in ("sources", "claims")}, ensure_ascii=False)
         )
     prompt = _apply_channel_voice(prompt, channel_name, audience, brand_voice)
     if creative_direction:
@@ -1696,6 +1725,10 @@ def generate_longform_script(topic: str, category: str = "finance",
             category = requested_category
         script["category"] = category
         script["research_sources"] = research_sources
+        if grounded_ledger:
+            from copy import deepcopy
+            # Give the renderer the audited originals even if a model emits its own ledger.
+            script.update(deepcopy({key: grounded_ledger[key] for key in ("sources", "claims")}))
         # Changing a draft's language cannot add missing source or claim records.
         # The full check still runs after normalization and claim-reference repair.
         sources = script.get("sources")
