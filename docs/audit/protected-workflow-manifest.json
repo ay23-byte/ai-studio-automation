@@ -154,7 +154,7 @@
     ".github/workflows/kaggle-wan-video-worker.yml": "47ba1d1aba10392de7d3a124615b926ef4f8d2b67378a96622af1071fdf93215",
     ".github/workflows/live-documentary-production-validation.yml": "d406844413a466028d8801fc3edc0f0fdacb0cbb2c960a92a57df2ec3d63d616",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
-    ".github/workflows/make_longform.yml": "32892f7f4a91322d08eefdb9cd850cfb8262ccaf9d28fdfa9a461fa943deb9b7",
+    ".github/workflows/make_longform.yml": "90c6783b18fd40f83cd28f8bbd905cc084cd230804a3b0afa2a6c8dda5b9b268",
     ".github/workflows/make_shorts.yml": "4e1435269aad65ca5efccab17341de8303ba7102424317716e06b9cdca6f1fe2",
     ".github/workflows/manual-live-documentary-e2e.yml": "df1a06e4e83686e95711c88c72cad61ecbbf6964dc6d510f00a8196b1a1d7f0a",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
@@ -274,7 +274,7 @@
     "core/review_packaging.py": "c78e023b0d68b682f824b648c5d5e6a5685937ebdc38c196baa728943f7f0d1d",
     "core/run_report.py": "71e153efe66648cb4e6c23ffe6818e18ca7680c797277bd1ff4ab6fcf7efe755",
     "core/scheduler.py": "e89d4573732cc0cfa5521d3be250b30dff74457edf04cd82a33921a68002010e",
-    "core/script_engine.py": "17b5e1c6fe3b60a385bf818d406a3351c24de483ea67a0fa543a92c65862f9a3",
+    "core/script_engine.py": "c0aa0bf4b0294a53a0d557290b6aae40a25090eb599907c3aa8f5dded9543690",
     "core/script_studio.py": "691c4652eff5e689f099906b91ed8ebfa6ad18bcb75fa4c3e1dbab01e6f0082e",
     "core/seo.py": "b6eb4380865119416bac1d5f29401d2dcc0debdd79753d584fbe679f479b102b",
     "core/source_evidence.py": "b2e6f2735c726f2ba5dcdf4b16b4bce532ef8d3ca8197e026bd708c934936edf",
@@ -1367,7 +1367,7 @@
       "upload_lines": []
     },
     "make_longform.yml": {
-      "sha256": "32892f7f4a91322d08eefdb9cd850cfb8262ccaf9d28fdfa9a461fa943deb9b7",
+      "sha256": "90c6783b18fd40f83cd28f8bbd905cc084cd230804a3b0afa2a6c8dda5b9b268",
       "display_name": "2. Build a Documentary — human review required",
       "on_sha256": "8d50075e64534523ae6117d54139c28de4dec6630a234e283c3aef2a11808464",
       "triggers": [
