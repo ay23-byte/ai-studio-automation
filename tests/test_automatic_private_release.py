@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,20 @@ from tests.review_package_fixture import FakeUploader, fake_media, make_package
 
 
 class AutomaticPrivateReleaseTests(unittest.TestCase):
+    def test_missing_package_writes_a_blocked_receipt_for_the_source_run(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            report_dir = root / "report"
+            status = release.main(["--artifact-root", str(root), "--automated-review", "--check-only",
+                                   "--mode", "daily_news", "--source-run-id", "4242",
+                                   "--build-commit", "a" * 40, "--report-dir", str(report_dir)])
+            self.assertEqual(status, 2)
+            report = json.loads((report_dir / contract.RELEASE_REPORT_NAME).read_text())
+            self.assertEqual(report["outcome"], "blocked")
+            self.assertEqual(report["source_run_id"], "4242")
+            self.assertIsNone(report["video_sha256"])
+            self.assertIn("found 0", report["blocking"][0])
+
     def run_release(self, root, manifest, uploader, **overrides):
         request = dict(expected_mode=manifest["mode"], source_run_id="4242",
                        expected_commit="a" * 40, automated=True, uploader=uploader)

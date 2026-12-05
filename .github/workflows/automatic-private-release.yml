@@ -92,10 +92,16 @@ jobs:
               exit 0
             fi
           fi
+          review_status=0
           python scripts/release_review_package.py --artifact-root release-artifact --automated-review \
             --check-only --mode "$MODE" --source-run-id "$SOURCE_RUN_ID" \
-            --build-commit "$SOURCE_SHA" --report-dir release-evidence
-          cp release-evidence/release_report.json release-evidence/automated_review.json
+            --build-commit "$SOURCE_SHA" --report-dir release-evidence || review_status=$?
+          if [[ -f release-evidence/release_report.json ]]; then
+            cp release-evidence/release_report.json release-evidence/automated_review.json
+          fi
+          if [[ "$review_status" != 0 ]]; then
+            exit "$review_status"
+          fi
           digest="$(python -c 'import json; print(json.load(open("release-evidence/automated_review.json"))["video_sha256"])')"
           [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
