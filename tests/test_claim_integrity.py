@@ -676,6 +676,42 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertEqual(cuts, [])
         self.assertEqual(repaired, draft)
 
+    def test_numeric_cut_resolves_dependent_empty_reference_error(self):
+        draft = documentary_script()
+        draft["sections"].append({
+            "title": "Closing thought", "claim_refs": [],
+            "narration": "What should we learn from this? An unrelated experiment reported 987654 cats.",
+        })
+        report = claim_integrity.analyze_claim_integrity(draft)
+        self.assertTrue(any(issue["code"] == "section_without_claim_refs" and issue["severity"] == "error"
+                            for issue in report["issues"]))
+        repaired, cuts = claim_integrity.trim_unsupported_narration(draft, report)
+        self.assertEqual(len(cuts), 1)
+        self.assertEqual(repaired["sections"][-1]["narration"], "What should we learn from this?")
+        self.assertTrue(claim_integrity.analyze_claim_integrity(repaired)["passed"])
+
+    def test_malformed_editorial_retry_uses_remaining_attempt(self):
+        draft = documentary_script()
+        malformed = RuntimeError("Gemini returned invalid JSON; all configured fallback providers failed.")
+        rejected = self._paraphrased_draft()
+        requests = []
+
+        def ask(prompt, *, model_offset=0):
+            if "You are repairing the claim ledger" in prompt:
+                return '{"mappings":[]}'
+            requests.append((prompt, model_offset))
+            if model_offset == 1:
+                raise malformed
+            return json.dumps(rejected if model_offset == 0 else draft)
+
+        with patch.object(self, "_ask", return_value=(ask, {})):
+            result, _ = self._generate(draft, {})
+        self.assertTrue(result["claim_integrity"]["passed"])
+        self.assertEqual([offset for _, offset in requests], [0, 1, 2])
+        self.assertIn("EDITORIAL REPAIR REQUIRED", requests[1][0])
+        self.assertNotIn("EDITORIAL REPAIR REQUIRED", requests[2][0])
+        self.assertIn("english narration", requests[2][0])
+
     def test_live_source_failure_requests_a_new_evidence_draft(self):
         from core import documentary_research_engine as research
         draft = documentary_script()
