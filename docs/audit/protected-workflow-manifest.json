@@ -188,7 +188,7 @@
     "core/audio_quality.py": "861e01ce7b7392945d18aa3792e7b15661e17850e19dd064b3592ebf0d6b25b3",
     "core/avatar_clip_generation.py": "5b5e8dacff640c9f84abeff8d53517c1e13e8b5315abc25a338f9b7b6ac3db28",
     "core/channel_profile.py": "8530bdb1f8f718782f9253f8ab965aeb66eb6dbc78d4998cf1220120ca050d53",
-    "core/channel_studio.py": "fa1971cab6d9900e6fd6feead2fae9b573c5125c3af1f579a861f15e9d9f0e97",
+    "core/channel_studio.py": "b3e42c24c0b5e12d69589638ef8c11ba1966e84d5cd26ca25abd7dd38c3c0f86",
     "core/cinematic_motion.py": "aa95e3d79ebbbc6d67319f9d0a6f6e3cdf87a5935614aec4f6b306b80cbc9738",
     "core/cinematic_renderer.py": "acbf3004c11c5674a4178e6c295790b54e04305300ebb9342c1299c7b266bc80",
     "core/cinematic_shot_planner.py": "c05d22bccf9f6e753745c9ad15995455a69466fda7da7911d884f523dc168b78",
