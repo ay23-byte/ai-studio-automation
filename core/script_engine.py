@@ -1565,11 +1565,14 @@ def generate_longform_script(topic: str, category: str = "finance",
     target_wpm = longform_target_wpm()
     minimum_words = int(duration_max * target_wpm * 0.95)
     target_words = int(duration_max * target_wpm)
+    maximum_words = target_words + max(50, int(target_words * 0.02))
+    # Leave room for model variance while catching costly overlength drafts before TTS.
+    draft_ceiling = max(maximum_words, int(target_words * 1.10))
     prompt = LONGFORM_PROMPT.format(
         topic=topic, category=("auto" if auto_category else requested_category),
         duration_min=duration_min, duration_max=duration_max, language=language_labels[requested_language],
         minimum_words=minimum_words, target_words=target_words, target_wpm=target_wpm,
-        maximum_words=target_words + max(50, int(target_words * 0.02)))
+        maximum_words=maximum_words)
     prompt += (
         "\n\nBuild the source and claim ledger before drafting chapters. "
         f"Supply at least {DOCUMENTARY_MIN_SOURCES} complete source records across "
@@ -1831,6 +1834,23 @@ def generate_longform_script(topic: str, category: str = "finance",
                 prompt = source_retry_base + source_research.source_audit_retry_prompt(exc.source_audit)
                 print(f"{exc} Requesting a corrected draft ({attempt + 1}/2).")
                 continue
+        actual_words = count_longform_narration_words(script)
+        if actual_words > draft_ceiling:
+            exc = ValueError(
+                f"Draft contains {actual_words} spoken words. The pre-synthesis limit is "
+                f"{draft_ceiling} at the configured {target_wpm} WPM."
+            )
+            diagnostics.record(script, attempt + 1, "runtime", exc)
+            if attempt == 2:
+                raise exc
+            prompt += (
+                f"\n\nOVERLENGTH DRAFT: {exc} Return the complete documentary with approximately "
+                f"{target_words} spoken words and at most {maximum_words}. Shorten repetition, "
+                "transitions and commentary. Retain the source ledger, supported claims, chapter "
+                "structure and exact storyboard anchors."
+            )
+            print(f"{exc} Retrying before narration synthesis ({attempt + 1}/2).")
+            continue
         try:
             script = validate_longform_runtime(script, duration_max, minimum_fraction=0.95, words_per_minute=target_wpm)
             print(
