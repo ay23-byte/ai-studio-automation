@@ -1624,13 +1624,33 @@ def generate_longform_script(topic: str, category: str = "finance",
     last_generation_error = None
     last_runtime_error = None
     from core.generation_diagnostics import RejectedLongformRecorder
+    from core.claim_integrity import analyze_claim_integrity
+    from core.documentary_editorial_engine import validate_documentary_script
+    from core.documentary_source_repair import repair_rejected_claims
     from core.source_evidence import normalize_known_source_urls
 
-    def check_sources(candidate: dict) -> None:
+    def check_sources(candidate: dict) -> dict:
         normalize_known_source_urls(candidate)
         report = source_research.audit_documentary_sources(candidate, fetcher=fetch_source)
-        if report["status"] != "PASS":
-            raise source_research.DocumentarySourceAuditError(report)
+        if report["status"] == "PASS":
+            return candidate
+        try:
+            repaired = repair_rejected_claims(candidate, report, lambda prompt: _parse(_ask_gemini(prompt)))
+            if repaired is not None:
+                validate_longform_language(repaired, requested_language)
+                validate_documentary_script(repaired, duration_min=duration_min, duration_max=duration_max)
+                validate_longform_research_quality(repaired)
+                if (count_longform_narration_words(candidate) >= minimum_words
+                        and count_longform_narration_words(repaired) < minimum_words):
+                    raise ValueError("Focused source repair cut narration below the runtime floor.")
+                audited = source_research.audit_documentary_sources(repaired, fetcher=fetch_source)
+                if audited["status"] == "PASS":
+                    repaired["claim_integrity"] = _claim_integrity_snapshot(analyze_claim_integrity(repaired))
+                    print("Focused source repair passed. The accepted claims and source records were preserved.")
+                    return repaired
+        except (ValueError, RuntimeError):
+            print("Focused source repair did not produce a valid draft.")
+        raise source_research.DocumentarySourceAuditError(report)
 
     diagnostics = RejectedLongformRecorder(os.environ.get("AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR"))
     for attempt in range(3):
@@ -1741,7 +1761,6 @@ def generate_longform_script(topic: str, category: str = "finance",
             diagnostics.record(script, attempt + 1, "research", exc)
             raise
         try:
-            from core.documentary_editorial_engine import validate_documentary_script
             validate_documentary_script(script, duration_min=duration_min, duration_max=duration_max)
         except ValueError as exc:
             diagnostics.record(script, attempt + 1, "editorial", exc)
@@ -1770,7 +1789,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             raise
         if verify_sources:
             try:
-                check_sources(script)
+                script = check_sources(script)
             except source_research.DocumentarySourceAuditError as exc:
                 diagnostics.record(script, attempt + 1, "source_text", exc)
                 if attempt == 2:
@@ -1791,10 +1810,10 @@ def generate_longform_script(topic: str, category: str = "finance",
         except ValueError as exc:
             diagnostics.record(script, attempt + 1, "runtime", exc)
             last_runtime_error = exc
-            if attempt == 2:
+            if attempt == 2 or verify_sources:
                 print(
-                    "Full-script rewrites did not meet the runtime floor; "
-                    "switching to focused narration-only chapter expansion."
+                    "The draft did not meet the runtime floor. Expanding narration "
+                    "while preserving the existing claim ledger."
                 )
                 try:
                     script = _expand_longform_narration(
@@ -1805,12 +1824,11 @@ def generate_longform_script(topic: str, category: str = "finance",
                     )
                     script = _repair_claim_integrity(script, trim_numeric_narration=True)
                     validate_longform_language(script, requested_language)
-                    script = validate_longform_runtime(
-                        script, duration_max, minimum_fraction=0.95, words_per_minute=target_wpm)
-                    from core.documentary_editorial_engine import validate_documentary_script
                     validate_documentary_script(script, duration_min=duration_min, duration_max=duration_max)
                     if verify_sources:
-                        check_sources(script)
+                        script = check_sources(script)
+                    script = validate_longform_runtime(
+                        script, duration_max, minimum_fraction=0.95, words_per_minute=target_wpm)
                 except Exception as expanded_error:
                     diagnostics.record(script, attempt + 1, "expanded", expanded_error)
                     raise
