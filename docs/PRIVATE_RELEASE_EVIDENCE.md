@@ -93,5 +93,14 @@ a readable publisher quote, and still requires a definitive `qa/*.json` PASS.
   a real item page, an access date, a record digest, and a manifest fingerprint that still
   matches. Documented in `docs/LICENCE_EVIDENCE_POLICY.md`. `facts` is untouched: a claim
   still needs a verbatim quote from a publisher page the review can read.
-- **STILL OPEN:** whether the daily Shorts themselves should be sourced from providers whose
-  licence pages a CI runner can read (option c). That is a sourcing decision, not a gate.
+- **DECIDED (owner, 2026-12): option (c)** — source daily Shorts from providers whose licence
+  pages a CI runner can read, in the order the evidence supports. Measured on run 47841960172
+  (`docs/audit/licence-page-access.txt`): Wikimedia Commons and the Creative Commons deeds read
+  from a runner, Pixabay's item and licence pages return HTTP 403, Openverse's site does too.
+  `core/licence_access.py` holds that table and ranks every provider; the still-image chain now
+  tries Commons first, then Pixabay (policy), then Openverse, and the stock-video pool keeps
+  Coverr first because the measurement says its licence page reads. Re-measure with
+  `python scripts/check_licence_access.py`.
+- **STILL OPEN:** daily Shorts' *clips* still come from Pixabay when `COVERR_API_KEY` is unset,
+  because it is the only keyless stock-video provider. That is an operator/sourcing action,
+  not a gate: see `docs/LICENCE_EVIDENCE_POLICY.md`.

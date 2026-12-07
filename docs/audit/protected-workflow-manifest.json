@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 40,
+    "protected_workflow_count": 39,
     "protected_config_count": 3
   },
   "schedules": {
@@ -143,7 +143,6 @@
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "c0c79bcd6a4e75d8210942f1df63719eabde875d17f0f2e12078de26f8a579fc",
     ".github/workflows/daily-news-shorts.yml": "c161926460b0a6586dadafd9ed24ba2401e5864f45d6ec17951cf949660b3fde",
-    ".github/workflows/diag-licence-access.yml": "2e1aa29dcc43cee20f3cfb79f56de02bd8faaffc75b015e5a996904478bf4cea",
     ".github/workflows/documentary-audit.yml": "0aea996b844b5e411b186867eff56715b12c78dd0ffad41ab84d76ff89548334",
     ".github/workflows/documentary-e2e-smoke.yml": "32847c33716846f32eee9608b5e63a53c5cde804cb6cf14f1e2e571ea6204bc6",
     ".github/workflows/documentary-voice-audition.yml": "7e1e7caf30424021b3d2698282abbdfc0ca6df000cff5fd05e5a2ff1e06aae55",
@@ -230,8 +229,9 @@
     "core/generation_diagnostics.py": "121cfade92bcd1b2be5ae2bdbab38c0fe0de26849c1c95f01c2d27a263afe691",
     "core/graphic_scenes.py": "bc8f4785120bcc4f34c99120e4dfbbc9869061e00e2a0b178ef14498427cfe36",
     "core/health.py": "d90e1e5a52b5e1166ee0afea5a9b9df961ebe2ca519cd16352907bfdab23fd52",
-    "core/images.py": "d03ee06a990757232e7274a236a7d6154503c54774678791eb2219f8b8254d5d",
+    "core/images.py": "6e633f73fef101d03f9ea3d8c8acd4408b1d37278cbba8f6288235a0a7d817c0",
     "core/jobs.py": "67f2c6a5152d2f49814399dff55ab7876fa83b731002507cf6510d200519b531",
+    "core/licence_access.py": "61646ebf80cb4f0b40ca298e66a6273eca22b7ee7cb32936c1da62aaed6700b0",
     "core/licence_evidence.py": "bd938514dce7142cee7b793ec2f18b730c5c925b11861811662d269a6c2a56b8",
     "core/llm.py": "0e1b097f409059dadbce5e52613352f69ffd598e089ed6df008b44337d1d739d",
     "core/local_review.py": "50374c4376db0f1573f2bf7ed7165ef28c5c8a610c068a218a2d6411a7ffef72",
@@ -313,11 +313,11 @@
     "scripts/certify_release.py": "94d0ea06e3f66b2c6180eb1682a121645c2a181cdad7d18388ae8e9e04496b7a",
     "scripts/certify_studio_release.py": "ad6a00c67c579b6eac3caadca10274bcbb6edfb512b76add112573082d65f5bc",
     "scripts/check_footage_sources_live.py": "5b34892304804ac5bdb9c6aa8f251d6679a88c0ebdfe1d8209a23d7929737010",
+    "scripts/check_licence_access.py": "5ff2e21fff8a7dcc604ed18d5db7c20368311f43177b28ab3864f39a9a505242",
     "scripts/check_presenter_clips.py": "92add93c4ce0a76c874d9649f2d286292e3799a03c0eb1786785ad66b91a2a52",
     "scripts/collect_daily_news.py": "6a3b16a7b414b388cb9d58bd686ed86587deeb1fd29b171751844b60b8721589",
     "scripts/create_daily_news_voice_audition.py": "245324c57097dc62dd81a981bd903c426552d68419b3c6c3f760ad2a24c8ef45",
     "scripts/create_voice_audition.py": "56fe4306daa1258445d04f459f61c75ebddd1e51fe74a1283cbc045ef8172069",
-    "scripts/diag_licence_access.py": "874da74f35a0b087b5aeaf87df2944a587a83131b8eb07f7f72128d358395063",
     "scripts/documentary_topic_queue.py": "e3aeab6e3bf8a9966c45eee55e0f19c4267b68548d250ed253ec65765fe88e40",
     "scripts/draft_reviewed_news_short.py": "840c8e47d17e0c8c6741252528f7fa252fc4ab9e7f61ebc62f1afa677f92d84f",
     "scripts/generate_openvino_video.py": "9dec4941a1efe107444810c9fd880e40e07bc67e33c13bd17e9b70b6d1fe7829",
@@ -912,32 +912,6 @@
         "actions/checkout@v7",
         "actions/setup-python@v7",
         "actions/upload-artifact@v7"
-      ],
-      "runs_on": [
-        "ubuntu-latest"
-      ],
-      "timeout_minutes": [
-        "15"
-      ],
-      "privacy_lines": [],
-      "upload_lines": []
-    },
-    "diag-licence-access.yml": {
-      "sha256": "2e1aa29dcc43cee20f3cfb79f56de02bd8faaffc75b015e5a996904478bf4cea",
-      "display_name": "Diag — licence page access from a runner (temporary)",
-      "on_sha256": "25878a1db7d27a8bcd9427b5d976f34fc9d29da1e24b408b4dd36d5b5b71ab90",
-      "triggers": [
-        "push",
-        "workflow_dispatch"
-      ],
-      "schedules": [],
-      "dispatch_inputs": {},
-      "secrets": [],
-      "variables": [],
-      "artifact_names": [],
-      "actions": [
-        "actions/checkout@v7",
-        "actions/setup-python@v7"
       ],
       "runs_on": [
         "ubuntu-latest"
