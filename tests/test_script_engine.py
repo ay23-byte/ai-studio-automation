@@ -295,6 +295,21 @@ class LongformNarrationExpansionTests(unittest.TestCase):
         self.assertIn("coordinated technical effort", expanded["sections"][0]["narration"])
         self.assertNotIn("coordinated technical effort", script["sections"][0]["narration"])
 
+    def test_duplicate_only_pass_retries_and_keeps_only_fresh_sentences(self):
+        original = "The ship turns a large propeller using its main engine."
+        fresh = ("The engine transmits torque through the shaft so that the propeller blades "
+                 "can move the surrounding water and produce thrust.")
+        script = {"sections": [{"narration": original}, {"narration": "Another chapter."}]}
+        responses = [__import__("json").dumps({"section_additions": [
+            {"section_index": 1, "additional_narration": text}]})
+            for text in (original, original + " " + fresh + " " + fresh)]
+        with (patch.object(script_engine, "_ask_gemini", side_effect=responses),
+              patch.object(script_engine, "_repair_longform_visual_anchors", side_effect=lambda s: s),
+              patch.object(script_engine, "validate_longform_storyboard", side_effect=lambda s: s)):
+            result = script_engine._expand_longform_narration(script, "Ships", "science", "English",
+                                                               33, 30, max_passes=2)
+        self.assertEqual(result["sections"][1]["narration"], "Another chapter.\n\n" + fresh)
+
     def test_chapter_expansion_caps_oversized_model_additions(self):
         script = {
             "sections": [{
