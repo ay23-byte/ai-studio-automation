@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -205,6 +206,24 @@ class DailyNewsPackageTests(unittest.TestCase):
                 _, _, summary = self.package(**kwargs)
                 self.assertEqual(summary["status"], "FAIL")
                 self.assertEqual(summary["qa_statuses"][report], "FAIL")
+
+    def test_a_provider_that_refuses_the_runner_is_captured_in_the_package(self):
+        # Pixabay answers HTTP 403 to CI runners, so the build's own provider record is
+        # captured into the manifest (see docs/LICENCE_EVIDENCE_POLICY.md).
+        pixabay = {"provider": "Pixabay", "asset_type": "stock_image",
+                   "page_url": "https://pixabay.com/photos/engineer-broadcast-4922416/",
+                   "licence": "Pixabay Content License",
+                   "licence_url": "https://pixabay.com/service/license-summary/",
+                   "creator": "ann", "date_accessed": "2026-12-07",
+                   "attribution_text": "Engineer by ann — Pixabay Content License"}
+        from core import licence_evidence
+        with patch.object(sys.modules[__name__], "SIDECAR", pixabay):
+            _, manifest, _ = self.package()
+        for scene in manifest["scenes"]:
+            for asset in scene["assets"]:
+                record = asset["rights"].get("captured_evidence")
+                self.assertIsNotNone(record, "the build must capture the provider record")
+                self.assertTrue(licence_evidence.verify(record, url=asset["provenance"]["source_url"])[0])
 
     def test_advisory_checks_that_did_not_run_need_a_human_but_do_not_block(self):
         _, _, summary = self.package(advanced={"semantic_qa_report": {"status": "NOT_RUN"},
