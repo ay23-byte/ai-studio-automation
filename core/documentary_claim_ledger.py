@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 
 
-def collect_documentary_leads(topic, curated, recent, minimum, ask):
+def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=()):
     """Use a short research-only request for topics outside the curated catalogue."""
     from urllib.parse import urlsplit
+    excluded = set(exclude)
     leads = {}
     def add(rows):
         for row in rows:
@@ -17,17 +18,19 @@ def collect_documentary_leads(topic, curated, recent, minimum, ask):
                 parsed = urlsplit(fields["url"])
             except ValueError:
                 continue
-            if all(fields.values()) and parsed.scheme in {"http", "https"} and parsed.hostname:
+            if all(fields.values()) and parsed.scheme in {"http", "https"} and parsed.hostname and fields["url"] not in excluded:
                 leads.setdefault(fields["url"], fields)
     add(curated)
     add(recent or [])
     if len(leads) < minimum:
         try:
-            result = ask("Find up to 12 distinct primary or reputable publisher pages on this topic. "
+            result = ask("Find up to 12 article pages across at least five reputable publisher domains on this topic. "
                          "Return JSON with a sources array, each containing url, title and publisher. "
                          "Use specific articles you can identify, omit uncertain URLs. These are only "
                          "discovery leads, their contents will be fetched independently. Topic: "
-                         + json.dumps(topic, ensure_ascii=False))
+                         + json.dumps(topic, ensure_ascii=False)
+                         + (" Previously attempted URLs to exclude: " + json.dumps(sorted(excluded))
+                            if excluded else ""))
             if isinstance(result, dict) and isinstance(result.get("sources"), list):
                 add(result["sources"])
         except (ValueError, RuntimeError):

@@ -34,7 +34,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
                 script_engine.generate_longform_script("GPS clocks", "physics", 16, 18, "hinglish")
         language.assert_not_called()
         self.assertIn("discovery leads", ask.call_args_list[0].args[0])
-        drafts = ask.call_args_list[1:]
+        self.assertIn("Previously attempted URLs", ask.call_args_list[1].args[0])
+        drafts = ask.call_args_list[2:]
         self.assertEqual(len(drafts), 3)
         self.assertEqual([call.kwargs.get("model_offset", 0) for call in drafts], [0, 1, 2])
         self.assertIn("at least 8 complete source records", drafts[0].args[0])
