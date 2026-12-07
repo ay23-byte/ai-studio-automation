@@ -76,7 +76,7 @@ def release_package(package_dir, decisions, expected_sha256, confirm_private_upl
                     expected_job_id: str | None = None, requested_privacy: str | None = "private",
                     publish_at: str | None = "", report_dir=None, uploader=None,
                     processing_wait_seconds: int = 600, automated: bool = False,
-                    expected_commit: str | None = None) -> dict:
+                    expected_commit: str | None = None, rendered_review=None) -> dict:
     """Serialize package builds and releases, regardless of report path."""
     from core.upload_guard import ReviewPackageBusy, review_package_lock
     root = Path(package_dir).resolve()
@@ -84,7 +84,7 @@ def release_package(package_dir, decisions, expected_sha256, confirm_private_upl
               "expected_job_id": expected_job_id, "requested_privacy": requested_privacy,
               "publish_at": publish_at, "report_dir": report_dir, "uploader": uploader,
               "processing_wait_seconds": processing_wait_seconds, "automated": automated,
-              "expected_commit": expected_commit}
+              "expected_commit": expected_commit, "rendered_review": rendered_review}
     try:
         with review_package_lock(root):
             return _release_package_locked(root, decisions, expected_sha256, confirm_private_upload, **kwargs)
@@ -97,7 +97,7 @@ def _release_package_locked(package_dir, decisions, expected_sha256, confirm_pri
                             expected_job_id: str | None = None, requested_privacy: str | None = "private",
                             publish_at: str | None = "", report_dir=None, uploader=None,
                             processing_wait_seconds: int = 600, automated: bool = False,
-                            expected_commit: str | None = None) -> dict:
+                            expected_commit: str | None = None, rendered_review=None) -> dict:
     """Validate everything, upload PRIVATE, read the result back. Returns the release report."""
     root = Path(package_dir).resolve()
     package_exists = root.is_dir()
@@ -141,7 +141,7 @@ def _release_package_locked(package_dir, decisions, expected_sha256, confirm_pri
     evaluation = contract.evaluate_release(
         root, loaded, expected_sha256=str(expected_sha256).lower(), expected_mode=expected_mode,
         expected_job_id=expected_job_id, expected_run_id=str(source_run_id) if source_run_id else None,
-        automated=automated, expected_commit=expected_commit)
+        automated=automated, expected_commit=expected_commit, rendered_review=rendered_review)
     report.update({key: evaluation[key] for key in evaluation if key not in {"schema_version"}})
     report["upload"] = None
     if not evaluation["allowed"]:
@@ -285,6 +285,7 @@ def main(argv=None) -> int:
     review = parser.add_mutually_exclusive_group(required=True)
     review.add_argument("--decisions", help="review_decisions.json exported from the dashboard")
     review.add_argument("--automated-review", action="store_true", help="Require definitive automated QA")
+    parser.add_argument("--rendered-review", help="Release-run evidence path outside the downloaded artifact")
     parser.add_argument("--check-only", action="store_true", help="Evaluate automated review without YouTube access")
     parser.add_argument("--build-commit")
     parser.add_argument("--video-sha256")
@@ -320,10 +321,20 @@ def main(argv=None) -> int:
         package_dir = packages[0]
         print(f"Review package: {package_dir}")
     try:
+        rendered_review = None
+        if args.rendered_review and args.mode in contract.MODES and args.automated_review:
+            evidence = Path(args.rendered_review).resolve()
+            if evidence.is_relative_to(Path(args.artifact_root or package_dir).resolve()):
+                parser.error("Rendered review must reside outside the build artifact")
+            if args.check_only:
+                from core.rendered_release_review import review_render
+                rendered_review = review_render(package_dir, evidence)
+            else:
+                rendered_review = contract.read_json(evidence, what="rendered review")
         if args.check_only:
             report = contract.evaluate_release(
                 package_dir, automated=True, expected_commit=args.build_commit, expected_mode=args.mode,
-                expected_run_id=args.source_run_id, expected_sha256=args.video_sha256)
+                expected_run_id=args.source_run_id, expected_sha256=args.video_sha256, rendered_review=rendered_review)
             report["outcome"] = "automated_review_passed" if report["allowed"] else "blocked"
             destination = Path(args.report_dir or package_dir)
             destination.mkdir(parents=True, exist_ok=True)
@@ -335,7 +346,7 @@ def main(argv=None) -> int:
             expected_mode=args.mode, source_run_id=args.source_run_id, expected_job_id=args.job_id,
             requested_privacy=os.environ.get("PRIVACY") or "private",
             publish_at=os.environ.get("PUBLISH_AT_IST") or "", report_dir=args.report_dir,
-            automated=args.automated_review, expected_commit=args.build_commit)
+            automated=args.automated_review, expected_commit=args.build_commit, rendered_review=rendered_review)
     except ReleaseBlocked as exc:
         print(f"::error::Release blocked. Nothing was uploaded. {str(exc).splitlines()[0]}")
         print(str(exc))

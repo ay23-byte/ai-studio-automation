@@ -1600,6 +1600,12 @@ def generate_longform_script(topic: str, category: str = "finance",
     prompt += "\n\n" + format_research_context(research_sources)
     curated_leads = source_research.documentary_reference_leads(topic)
     grounded_ledger = None
+    if verify_sources:
+        from core.documentary_claim_ledger import collect_documentary_leads
+        curated_leads = collect_documentary_leads(
+            topic, curated_leads, research_sources, DOCUMENTARY_MIN_SOURCES,
+            lambda request: _parse(_ask_gemini(request)),
+        )
     if curated_leads:
         packet = (source_research.documentary_source_packet(curated_leads, fetch_source, topic=topic)
                   if verify_sources else [])

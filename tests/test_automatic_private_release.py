@@ -68,3 +68,18 @@ class AutomaticPrivateReleaseTests(unittest.TestCase):
             manifest = make_package(root, qa=dict.fromkeys(contract.QA_FILES, "PASS"))
             with self.assertRaises(release.ReleaseUnverified):
                 self.run_release(root, manifest, FakeUploader(privacy="unlisted"))
+
+
+def test_rendered_evidence_binds_actual_video_and_entire_manifest(tmp_path):
+    manifest = make_package(tmp_path, mode="shortform", qa={"semantic": "REVIEW"})
+    receipt = {"schema": "rendered-media-review-v1", "video_sha256": manifest["video"]["sha256"],
+               "manifest_sha256": contract.sha256_file(tmp_path / contract.MANIFEST_NAME),
+               "passed": ["semantic", "audio", "assets", "captions", "facts"]}
+    with fake_media("shortform"):
+        def evaluate(proof):
+            return contract.evaluate_release(tmp_path, automated=True, expected_mode="shortform",
+                                             expected_run_id="4242", expected_commit="a" * 40,
+                                             rendered_review=proof)["allowed"]
+        assert evaluate(receipt)
+        for key in ("video_sha256", "manifest_sha256", "schema"):
+            assert not evaluate({**receipt, key: "wrong"})

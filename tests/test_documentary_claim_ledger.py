@@ -31,3 +31,16 @@ def test_claim_selection_discards_unsupported_numbers_and_untrusted_ids():
     assert propose_claim_ledger(packet, "Japan's recovery", ask, audit, min_sources=2, min_claims=3) is None
     assert propose_claim_ledger(packet, "Japan's recovery", ask, lambda _: {"status": "BLOCKED"},
                                 min_sources=2, min_claims=2) is None
+
+
+def test_off_catalogue_topic_discovers_source_leads_without_replacing_known_urls():
+    from core.documentary_claim_ledger import collect_documentary_leads
+    known = {"title": "Ship engines", "publisher": "Institute", "url": "https://example.org/engines"}
+    extra = {**known, "url": "https://example.com/ships"}
+    calls = []
+    def ask(prompt):
+        calls.append(prompt)
+        return {"sources": [extra, {**known, "title": "duplicate"}, {}, {"url": "invalid"}]}
+    assert collect_documentary_leads("cargo ships", [], [known], 8, ask) == [known, extra]
+    assert collect_documentary_leads("cargo ships", [known], [], 1, ask) == [known]
+    assert len(calls) == 1

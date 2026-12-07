@@ -79,6 +79,8 @@ jobs:
       - name: Review the package without YouTube credentials
         id: review
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RELEASE_REVIEW_MODEL: ${{ vars.RELEASE_REVIEW_MODEL || vars.GEMINI_MODEL }}
           MODE: ${{ steps.source.outputs.mode }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -93,7 +95,7 @@ jobs:
             fi
           fi
           review_status=0
-          python scripts/release_review_package.py --artifact-root release-artifact --automated-review \
+          python scripts/release_review_package.py --artifact-root release-artifact --rendered-review release-evidence/rendered_review.json --automated-review \
             --check-only --mode "$MODE" --source-run-id "$SOURCE_RUN_ID" \
             --build-commit "$SOURCE_SHA" --report-dir release-evidence || review_status=$?
           if [[ -f release-evidence/release_report.json ]]; then
@@ -140,7 +142,7 @@ jobs:
           PUBLISH_AT_IST: ""
           ALLOW_PUBLIC_PUBLISH: "0"
         run: |
-          python scripts/release_review_package.py --artifact-root release-artifact --automated-review \
+          python scripts/release_review_package.py --artifact-root release-artifact --rendered-review release-evidence/rendered_review.json --automated-review \
             --mode "$MODE" --source-run-id "$SOURCE_RUN_ID" --build-commit "$SOURCE_SHA" \
             --video-sha256 "$VIDEO_SHA256" --report-dir release-evidence --confirm-private-upload
 

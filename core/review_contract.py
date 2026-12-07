@@ -811,7 +811,7 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
                      expected_mode: str | None = None, expected_job_id: str | None = None,
                      expected_run_id: str | None = None, decode: bool = True,
                      now: datetime | None = None, automated: bool = False,
-                     expected_commit: str | None = None) -> dict:
+                     expected_commit: str | None = None, rendered_review=None) -> dict:
     """Decide whether this exact package may be uploaded privately.
 
     Pure evaluation: reads the package, changes nothing, uploads nothing.  The
@@ -952,11 +952,24 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
                     and renderer_manifest.is_file()
                     and caption_qa.get("renderer_manifest_sha256") == sha256_file(renderer_manifest)):
                 automated_passes.add("captions")
+        rendered_passes = set()
+        if (manifest.get("mode") in MODES and isinstance(rendered_review, dict)
+                and rendered_review.get("schema") == "rendered-media-review-v1"
+                and actual_sha and rendered_review.get("video_sha256") == actual_sha
+                and rendered_review.get("manifest_sha256") == sha256_file(root / MANIFEST_NAME)):
+            rendered_passes = set(rendered_review.get("passed") or [])
+            automated_passes.update(name for name in HUMAN_RESOLVABLE_QA
+                                    if statuses.get(name) == "REVIEW" and name in rendered_passes)
         report["automated_qa_passes"] = sorted(automated_passes)
         problems = [f"qa/{name}.json is {statuses.get(name)}. Automated release requires a definitive PASS."
                     for name in HUMAN_RESOLVABLE_QA if name not in automated_passes]
-        if any((manifest.get("research") or {}).get(key) for key in ("claims", "sources")):
+        if "facts" not in rendered_passes and any((manifest.get("research") or {}).get(key) for key in ("claims", "sources")):
             problems.append("This package needs an automated claim and source review report.")
+        if rendered_review is not None:
+            missing = (set(HUMAN_RESOLVABLE_QA) | {"facts"}) - rendered_passes
+            if missing:
+                problems.append("Rendered review did not pass " + ", ".join(sorted(missing)) + ". "
+                                + str(rendered_review.get("error") or "See the scene observations."))
         for scene in manifest.get("scenes") or []:
             for asset in (scene.get("assets") or []) if isinstance(scene, dict) else []:
                 provenance = asset.get("provenance") or {}

@@ -4,6 +4,37 @@ from __future__ import annotations
 import json
 
 
+def collect_documentary_leads(topic, curated, recent, minimum, ask):
+    """Use a short research-only request for topics outside the curated catalogue."""
+    from urllib.parse import urlsplit
+    leads = {}
+    def add(rows):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            fields = {key: str(row.get(key) or "").strip() for key in ("url", "publisher", "title")}
+            try:
+                parsed = urlsplit(fields["url"])
+            except ValueError:
+                continue
+            if all(fields.values()) and parsed.scheme in {"http", "https"} and parsed.hostname:
+                leads.setdefault(fields["url"], fields)
+    add(curated)
+    add(recent or [])
+    if len(leads) < minimum:
+        try:
+            result = ask("Find up to 12 distinct primary or reputable publisher pages on this topic. "
+                         "Return JSON with a sources array, each containing url, title and publisher. "
+                         "Use specific articles you can identify, omit uncertain URLs. These are only "
+                         "discovery leads, their contents will be fetched independently. Topic: "
+                         + json.dumps(topic, ensure_ascii=False))
+            if isinstance(result, dict) and isinstance(result.get("sources"), list):
+                add(result["sources"])
+        except (ValueError, RuntimeError):
+            pass  # Source discovery is optional; the ordinary audited draft path still runs.
+    return list(leads.values())[:12]
+
+
 def propose_claim_ledger(packet, topic, ask, audit, *, min_sources, min_claims):
     """Return only checked claims with URLs from the retrieved packet."""
     if len(packet) < min_sources:

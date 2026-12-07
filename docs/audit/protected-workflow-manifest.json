@@ -83,6 +83,7 @@
     "NVIDIA_LLM_MODEL",
     "NVIDIA_TTS_MODEL",
     "NVIDIA_TTS_VOICE",
+    "RELEASE_REVIEW_MODEL",
     "REPLICATE_VIDEO_MODEL",
     "TTS_PRONUNCIATION_MAP",
     "YT_CHANNEL_HANDLE",
@@ -135,7 +136,7 @@
   "immutable_files": {
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
-    ".github/workflows/automatic-private-release.yml": "cd4974416e482fc7f0a42c82c2915db265c9d03877fc49e1be46fa74eae69e69",
+    ".github/workflows/automatic-private-release.yml": "48d1f382d3e0cff4bf3d7dfa54087c643082d700d40b07d893a5e7074e6de962",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "4bb9abc7058807fa0ca9134c308fecc2a0c1ded587be21503a17ccc64b04cf69",
     ".github/workflows/daily-news-auto-short.yml": "a95b3f341cacd52bb406c62d709974108f275a9c4b1a4e0e9f5c2fc34b56f502",
@@ -201,7 +202,7 @@
     "core/db.py": "fd6908ed216c76f194862be9514b1206811409baf619dc19bef49a8abaee3d62",
     "core/dedupe.py": "61e03294e6375abb4d266d0c63f6c150a38134d654048fe278077b356e202d1f",
     "core/documentary_audio_engine.py": "970871310e7d066d6b1417f38e2851b519b31ca90f79876382d982ac1c675878",
-    "core/documentary_claim_ledger.py": "54bb3f6cb9269ad2cf1e04d375dd96e96fbde865b13a7d25b941cf8888e2fb62",
+    "core/documentary_claim_ledger.py": "0c4707f8d0f26a7bf2bdcf8fb85b6173d1fe8662c7d46d40d5ec4ba8ae295abd",
     "core/documentary_editorial_engine.py": "575c53c62b2e4fc83bf272d253645d950d4c4fff17e3054949117a58d10bbd8f",
     "core/documentary_editorial_qa.py": "65523d6859c6a1d925a55aac643478b8c9ff62ee7b163ad80ab47793f7ee8ebb",
     "core/documentary_edl.py": "5c3ef0fdc729425a860d920d194294bccfea1981aa5f9d98abf3c875e39fcb4d",
@@ -249,7 +250,7 @@
     "core/news_short_production.py": "487c3a435a230e82d5c1188cae89c143487da8187a83e0e960753b0d1355847b",
     "core/news_short_scene_qa.py": "e4084c03ceb24a1482d387ae1bcc705e3caf498dbc9c8283a69c3225f1a03b41",
     "core/news_shorts_writer.py": "d7ae656ddbef77ed1dccb9a126c23ebb868a8ba8297b5e95cec5250f82822e96",
-    "core/news_source_verification.py": "64ec355843f9fe87c49a3a594e3916746f5a2288214a86d7532358ed659b6875",
+    "core/news_source_verification.py": "40f678ee8c9eb95dae7b294823154f6f6001e6932116536a767fcf174883cc74",
     "core/notify.py": "5000eb5f68d54684c918073f7bead667644abf7adf9be1defb3874b6c14a8797",
     "core/openverse_images.py": "b6dae0eb985e5a9171be526ca691c9a718aa50ba23237cd3a04367f551536483",
     "core/openvino_video.py": "31dda50497f3d1c60df4a02b3875eec057066e754e82a89e1fdf912bdc9b326d",
@@ -268,13 +269,14 @@
     "core/release_certification.py": "f0c4d4fad26d1649f10d7e55fc3575fc161233a80114fd883b7b5f0ce9f742d2",
     "core/release_gate.py": "e7951ef001fb6ad390bac014bbf41b3593b0d2284041f33d0ef16ea015754d81",
     "core/render_join.py": "eb813a11cc367ef62566e86dd18ff0a8b64a203465a54198e0ad4b13f72702b8",
+    "core/rendered_release_review.py": "ad77758ebca0d5995aa43e3aae8d2d4f85ed7d40fe0a3cdca9a69105ff0bc1f2",
     "core/research_verification.py": "84e3983ea03481f943fa8bca39775c53a28197fb1bac5f9859b83b5aba079d76",
-    "core/review_contract.py": "9f583a5ff9c5a7949a6404915482426a62ada47839e26f9a0cc64891c0cd79d1",
+    "core/review_contract.py": "72c8d67c3e813d9494e375333995e50547e92302cb9ca609a7973af13bfbae16",
     "core/review_dashboard.py": "37db82da8d278b819c93f6e9461b53b0b61d6b24a64414bffc4b355c05653b53",
     "core/review_packaging.py": "c78e023b0d68b682f824b648c5d5e6a5685937ebdc38c196baa728943f7f0d1d",
     "core/run_report.py": "71e153efe66648cb4e6c23ffe6818e18ca7680c797277bd1ff4ab6fcf7efe755",
     "core/scheduler.py": "e89d4573732cc0cfa5521d3be250b30dff74457edf04cd82a33921a68002010e",
-    "core/script_engine.py": "6a8be4de4411110f6cdca472c5ae1794950ca56578b85515289a15d24aebff75",
+    "core/script_engine.py": "ab9c47f7efba3be3b5344f803e2e5a24f32dcf25d305eca0e5e0b201765c2637",
     "core/script_studio.py": "691c4652eff5e689f099906b91ed8ebfa6ad18bcb75fa4c3e1dbab01e6f0082e",
     "core/seo.py": "b6eb4380865119416bac1d5f29401d2dcc0debdd79753d584fbe679f479b102b",
     "core/source_evidence.py": "b2e6f2735c726f2ba5dcdf4b16b4bce532ef8d3ca8197e026bd708c934936edf",
@@ -330,7 +332,7 @@
     "scripts/register_indian_archive_asset.py": "96af68e15cf951ffd9998afba6fa892fa38824580c8367572ae740ff3d948943",
     "scripts/register_mixkit_asset.py": "827ef7984a3f827a4b43191d5dc79d79c25be65453ea2cbcc11240ed44fbbbef",
     "scripts/release_news_private_artifact.py": "4d7c5dfe9658d77c55f874f61bb4afe310b00332e41b791bcf300e5be954a5b4",
-    "scripts/release_review_package.py": "765687fa202cf62cf5b5abcf50c6d5362ae1cc1228eb877fe41e9b50ab89594a",
+    "scripts/release_review_package.py": "c3163712bfc60ca3e1b34cf507a4af318ccd9a90f921f8d04fd984a213958442",
     "scripts/render_longform_script.py": "9019fe5e260911d1859bff079ce0b126a086335723d27698241baa6caf7d50a6",
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
     "scripts/render_standard_short_review.py": "ef66890cd365daf1fc2d72461489d30d87731e4cde09573cccef4c4cdf345b82",
@@ -519,7 +521,7 @@
       "upload_lines": []
     },
     "automatic-private-release.yml": {
-      "sha256": "cd4974416e482fc7f0a42c82c2915db265c9d03877fc49e1be46fa74eae69e69",
+      "sha256": "48d1f382d3e0cff4bf3d7dfa54087c643082d700d40b07d893a5e7074e6de962",
       "display_name": "Automatic private release",
       "on_sha256": "20c3ffe419084661e7726993f3728f5e2c33297723036aec4286d523546b00ca",
       "triggers": [
@@ -528,12 +530,15 @@
       "schedules": [],
       "dispatch_inputs": {},
       "secrets": [
+        "GEMINI_API_KEY",
         "YT_CLIENT_ID",
         "YT_CLIENT_SECRET",
         "YT_REFRESH_TOKEN"
       ],
       "variables": [
         "AUTOMATIC_PRIVATE_RELEASE",
+        "GEMINI_MODEL",
+        "RELEASE_REVIEW_MODEL",
         "YT_CHANNEL_HANDLE",
         "YT_CHANNEL_ID"
       ],
@@ -559,7 +564,7 @@
         "PRIVACY: \"private\""
       ],
       "upload_lines": [
-        "python scripts/release_review_package.py --artifact-root release-artifact --automated-review \\"
+        "python scripts/release_review_package.py --artifact-root release-artifact --rendered-review release-evidence/rendered_review.json --automated-review \\"
       ]
     },
     "avatar-studio-browser.yml": {
