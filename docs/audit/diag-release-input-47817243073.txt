@@ -1,0 +1,141 @@
+# Release-input diagnostic for build run 47817243073
+
+Generated: 2026-12-07T13:20:28Z
+Artifact size: 70M
+
+## Directories (maxdepth 3)
+artifact
+artifact/build
+artifact/build/job_1
+artifact/build/job_1/chatterbox_cache
+artifact/build/job_1/shared_review_package
+artifact/build/job_1/thumbnails
+artifact/build/job_1/visual_attempts
+artifact/db
+artifact/output
+artifact/output/daily_news
+artifact/output/logs
+artifact/state
+artifact/state/daily_news
+
+## production_manifest.json files
+15930 artifact/build/job_1/shared_review_package/production_manifest.json
+
+## MP4 files
+4447797 artifact/build/job_1/shared_review_package/assets/scene_01.mp4
+11444629 artifact/build/job_1/shared_review_package/assets/scene_04.mp4
+15786196 artifact/build/job_1/shared_review_package/video.mp4
+4447797 artifact/build/job_1/visual_attempts/scene-001-yfyhpx4n/raw0.mp4
+11444629 artifact/build/job_1/visual_attempts/scene-004-nk7u48bf/raw3.mp4
+15786196 artifact/output/shorts_1.mp4
+
+## Manifest inspection (expected schema 2 and a known mode)
+manifests found: 1
+  artifact/build/job_1/shared_review_package/production_manifest.json: schema=2 mode='daily_news' known_mode=True video_sibling=True
+## contract.find_packages('artifact')
+count: 1
+   artifact/build/job_1/shared_review_package
+
+## release_review_package.py --check-only (mode=daily_news, run 47817243073)
+Review package: artifact/build/job_1/shared_review_package
+## Release evaluation: BLOCKED
+
+- Job: `daily_news-run47817243073-a1-j1` (daily_news)
+- Topic: Adani Enterprises to Raise ₹1,000 Crore via NCD Issue
+- MP4 SHA-256: `4b55b531400850bb51e1e665cb2b76598c2d17c969016b757b110ef9cb18f0e7`
+- Review method: automated
+
+| Check | Result | Detail |
+|---|---|---|
+| package | PASS | Manifest schema v2 with job id, video hash and fingerprint. |
+| artifact identity | PASS | Job, mode, source run and MP4 SHA-256 match the request. |
+| automated QA | PASS | The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW. |
+| rights evidence | PASS | Every asset has a recorded origin and, for source assets, an accepted licence. |
+| automated review | BLOCKED | qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; qa/audio.json is REVIEW. Automated release requires a definitive PASS.; qa/captions.json is REVIEW. Automated release requires a definitive PASS.; qa/assets.json is REVIEW. Automated release requires a definitive PASS.; This package needs an automated claim and source review report.; Rendered review did not pass assets, audio, captions, facts, semantic. Source returned HTTP 403 |
+
+
+exit_code=2
+
+## release_evidence files
+3416 release-evidence/release_report.json
+1202 release-evidence/release_report.md
+273 release-evidence/rendered_review.json
+
+## release_report.json
+{
+  "schema_version": 1,
+  "evaluated_at": "2026-12-07T13:20:29+00:00",
+  "allowed": false,
+  "checks": [
+    {
+      "name": "package",
+      "status": "PASS",
+      "detail": "Manifest schema v2 with job id, video hash and fingerprint.",
+      "problems": []
+    },
+    {
+      "name": "artifact identity",
+      "status": "PASS",
+      "detail": "Job, mode, source run and MP4 SHA-256 match the request.",
+      "problems": []
+    },
+    {
+      "name": "automated QA",
+      "status": "PASS",
+      "detail": "The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW.",
+      "problems": []
+    },
+    {
+      "name": "rights evidence",
+      "status": "PASS",
+      "detail": "Every asset has a recorded origin and, for source assets, an accepted licence.",
+      "problems": []
+    },
+    {
+      "name": "automated review",
+      "status": "BLOCKED",
+      "detail": "qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; qa/audio.json is REVIEW. Automated release requires a definitive PASS.; qa/captions.json is REVIEW. Automated release requires a definitive PASS.; qa/assets.json is REVIEW. Automated release requires a definitive PASS.; This package needs an automated claim and source review report.; Rendered review did not pass assets, audio, captions, facts, semantic. Source returned HTTP 403",
+      "problems": [
+        "qa/semantic.json is REVIEW. Automated release requires a definitive PASS.",
+        "qa/audio.json is REVIEW. Automated release requires a definitive PASS.",
+        "qa/captions.json is REVIEW. Automated release requires a definitive PASS.",
+        "qa/assets.json is REVIEW. Automated release requires a definitive PASS.",
+        "This package needs an automated claim and source review report.",
+        "Rendered review did not pass assets, audio, captions, facts, semantic. Source returned HTTP 403"
+      ]
+    }
+  ],
+  "blocking": [
+    "automated review: qa/semantic.json is REVIEW. Automated release requires a definitive PASS.",
+    "automated review: qa/audio.json is REVIEW. Automated release requires a definitive PASS.",
+    "automated review: qa/captions.json is REVIEW. Automated release requires a definitive PASS.",
+    "automated review: qa/assets.json is REVIEW. Automated release requires a definitive PASS.",
+    "automated review: This package needs an automated claim and source review report.",
+    "automated review: Rendered review did not pass assets, audio, captions, facts, semantic. Source returned HTTP 403"
+  ],
+  "job_id": "daily_news-run47817243073-a1-j1",
+  "mode": "daily_news",
+  "topic": "Adani Enterprises to Raise ₹1,000 Crore via NCD Issue",
+  "video_sha256": "4b55b531400850bb51e1e665cb2b76598c2d17c969016b757b110ef9cb18f0e7",
+  "manifest_fingerprint": "0527091730acaf34f0c7821a47c430d6594fe215055325ac77190a088d32d20d",
+  "reviewer": null,
+  "source": {
+    "workflow_run_id": "47817243073",
+    "workflow_run_attempt": "1",
+    "workflow": "Daily news Short — build for human review",
+    "repository": "ay23-byte/ai-studio-automation",
+    "commit": "a8c90a728443bc78d9af0e75e93d9fc5707e2a12",
+    "ref": "main",
+    "pipeline_job_id": 1
+  },
+  "qa_statuses": {
+    "technical": "PASS",
+    "semantic": "REVIEW",
+    "audio": "REVIEW",
+    "captions": "REVIEW",
+    "assets": "REVIEW"
+  },
+  "review_method": "automated",
+  "automated_qa_passes": [],
+  "outcome": "blocked"
+}

@@ -102,6 +102,18 @@ jobs:
             cp release-evidence/release_report.json release-evidence/automated_review.json
           fi
           if [[ "$review_status" != 0 ]]; then
+            # Refusing to certify a package is a legitimate outcome (nothing is uploaded,
+            # a human reviews); a missing or malformed input stays a failed release.
+            if python scripts/release_blocked.py --report release-evidence/release_report.json; then
+              {
+                echo "## Private release: awaiting human review, nothing uploaded"
+                echo
+                echo "The automated review did not certify this package, so no upload was attempted."
+                echo "Download the release-evidence artifact for the exact blocking checks."
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning title=Automatic private release refused::The automated review is not definitive. Nothing was uploaded; a human review is required."
+              exit 0
+            fi
             exit "$review_status"
           fi
           digest="$(python -c 'import json; print(json.load(open("release-evidence/automated_review.json"))["video_sha256"])')"

@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from core import review_contract as contract
+from core import licence_evidence
 
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 #: Actual engine identifiers emitted by the production ``core.voice`` adapter.
@@ -177,6 +178,14 @@ def describe_asset(metadata: dict, *, prompt: str = "", licence_row: dict | None
         rights["rights_basis"] = str(metadata["rights_basis"])[:600]
     if metadata.get("terms_reviewed") is True:
         rights["terms_reviewed"] = True
+    # Some providers refuse the release runner's request for their licence page. For those,
+    # the build's own provider record is captured and hashed into the manifest, so the
+    # review can confirm the licence it recorded without reading a page it cannot reach.
+    captured = licence_evidence.capture({**metadata, "provider": provider, "licence": licence,
+                                         "licence_url": rights.get("license_url"),
+                                         "page_url": source_url})
+    if captured:
+        rights["captured_evidence"] = captured
     return provenance, rights
 
 

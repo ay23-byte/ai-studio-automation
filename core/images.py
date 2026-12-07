@@ -308,34 +308,44 @@ def generate_image(scene_prompt, path, category="general", search_query=None):
 
     full = _image_style(category) + scene_prompt
     if _cloudflare(full, path): print(f"  image ok (cloudflare)"); return True
-    if _pixabay_image(query, path): return True
-    # Openverse is a free, keyless source for stills with item-level commercial
-    # licence metadata. Use it before the synthetic endpoint so a provider outage
-    # does not turn a news Short into a text-card slideshow.
-    try:
-        from core.openverse_images import fetch_openverse_image
-        used_openverse_ids = set()
-        minimum = float(os.getenv("OPENVERSE_IMAGE_MIN_RELEVANCE", "0.25") or 0.25)
-        if fetch_openverse_image(query, path, used_ids=used_openverse_ids,
-                                 min_relevance=minimum):
-            print("  image ok (Openverse openly licensed still; provenance recorded)")
-            return True
-    except Exception as exc:
-        print(f"  Openverse still fallback unavailable: {type(exc).__name__}: {str(exc)[:180]}")
-    # Independent Commons API fallback: this avoids depending on Openverse's
-    # datacenter-IP authentication policy while retaining per-file licence data.
-    try:
-        from core.wikimedia_images import fetch_wikimedia_image
-        if fetch_wikimedia_image(query, path):
-            print("  image ok (Wikimedia Commons openly licensed still; provenance recorded)")
-            return True
-    except Exception as exc:
-        print(f"  Wikimedia Commons still fallback unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+    for name, fetch in still_providers():
+        try:
+            if fetch(query, path):
+                print(f"  image ok ({name} still; provenance recorded)")
+                return True
+        except Exception as exc:
+            print(f"  {name} still unavailable: {type(exc).__name__}: {str(exc)[:180]}")
     if _nvidia_flux_image(full, path): return True
     if _pollinations(full, path): print(f"  image ok (pollinations)"); return True
     print(f"  image failed: {scene_prompt[:50]}"); return False
 
 COVERR_LICENCE_URL = "https://coverr.co/license"
+def _openverse_still(query, path):
+    from core.openverse_images import fetch_openverse_image
+    minimum = float(os.getenv("OPENVERSE_IMAGE_MIN_RELEVANCE", "0.25") or 0.25)
+    return fetch_openverse_image(query, path, used_ids=set(), min_relevance=minimum)
+
+
+def _commons_still(query, path):
+    from core.wikimedia_images import fetch_wikimedia_image
+    return fetch_wikimedia_image(query, path)
+
+
+def still_providers():
+    """Source-image providers ordered by how well the release review can settle their rights.
+
+    A provider whose item and licence pages a CI runner cannot read needs a human review or
+    the captured-record policy (``core.licence_evidence``), so it is tried after one whose
+    pages read live. The order is measured, not chosen: see ``core/licence_access.py`` and
+    ``docs/audit/licence-page-access.txt``. ``_pixabay_image`` and ``_commons_still`` take
+    (query, path); the Openverse wrapper does too.
+    """
+    from core import licence_access
+    providers = {"Wikimedia Commons": _commons_still, "Pixabay": _pixabay_image,
+                 "Openverse": _openverse_still}
+    return [(name, providers[name]) for name in licence_access.order(list(providers))]
+
+
 PIXABAY_LICENCE_URL = "https://pixabay.com/service/license-summary/"
 # One answer per query per run: scenes repeat queries, and both libraries meter requests.
 _STOCK_SEARCH_CACHE = {}
@@ -719,12 +729,17 @@ def stock_providers(scene_prompt=""):
             return True, "configured", ""
         return check
 
-    return [
-        Provider("Coverr", coverr_search, kind="stock", min_relevance=0.45,
-                 status=status("coverr", COVERR_API_KEY, "COVERR_API_KEY"), after_download=_coverr_download_ping),
-        Provider("Pixabay", pixabay_search, kind="stock", min_relevance=0.45,
-                 status=status("pixabay", PIXABAY_API_KEY, "PIXABAY_API_KEY")),
-    ]
+    from core import licence_access
+    providers = {
+        # Coverr's licence page reads from a CI runner; Pixabay's does not (it is covered by
+        # the captured-record policy instead). Order is measured: core/licence_access.py.
+        "Coverr": Provider("Coverr", coverr_search, kind="stock", min_relevance=0.45,
+                           status=status("coverr", COVERR_API_KEY, "COVERR_API_KEY"),
+                           after_download=_coverr_download_ping),
+        "Pixabay": Provider("Pixabay", pixabay_search, kind="stock", min_relevance=0.45,
+                            status=status("pixabay", PIXABAY_API_KEY, "PIXABAY_API_KEY")),
+    }
+    return [providers[name] for name in licence_access.order(list(providers))]
 
 
 def _stock_count(provider, amount):

@@ -32,6 +32,7 @@ class VisualProviderQueryTests(unittest.TestCase):
         prompt = "Create a visual that directly illustrates this exact spoken narration. Spoken line: ..."
         query = "noise cancelling headphones sound wave interference"
         with patch("core.images._cloudflare", return_value=False), \
+             patch("core.images._commons_still", return_value=False), \
              patch("core.images._pixabay_image", return_value=True) as pixabay:
             self.assertTrue(generate_image(prompt, "scene.jpg", search_query=query))
         pixabay.assert_called_once_with(query, "scene.jpg")
