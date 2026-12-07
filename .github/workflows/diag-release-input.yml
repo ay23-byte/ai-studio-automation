@@ -1,0 +1,150 @@
+name: 'Diag — release input layout (temporary)'
+# TEMPORARY diagnostic workflow. It downloads one already-built artifact and
+# records what the release review actually sees, so the blocked automatic
+# private release can be fixed from evidence instead of inference. Delete it
+# once docs/audit/diag-release-input-47817243073.txt has been read.
+on:
+  push:
+    branches: ['arena/**']
+    paths:
+      - '.github/workflows/diag-release-input.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_RUN_ID: "47817243073"
+      SOURCE_SHA: "a8c90a728443bc78d9af0e75e93d9fc5707e2a12"
+      REPORT: docs/audit/diag-release-input-47817243073.txt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Download the build artifact under test
+        uses: actions/download-artifact@v8
+        with:
+          name: news-short-auto-47817243073
+          run-id: 47817243073
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifact
+
+      - name: Install FFmpeg and runtime dependencies
+        run: |
+          set -euo pipefail
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+          fi
+          python -m pip install --quiet --retries 5 --timeout 60 -r requirements-ci.txt
+
+      - name: Record the artifact tree
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$(dirname "$REPORT")"
+          {
+            echo "# Release-input diagnostic for build run ${SOURCE_RUN_ID}"
+            echo
+            echo "Generated: $(date -u +%FT%TZ)"
+            echo "Artifact size: $(du -sh artifact | cut -f1)"
+            echo
+            echo "## Directories (maxdepth 3)"
+            find artifact -maxdepth 3 -type d | sort | head -100
+            echo
+            echo "## production_manifest.json files"
+            find artifact -name production_manifest.json -printf '%s %p\n' | sort -k2 | head -30
+            echo
+            echo "## MP4 files"
+            find artifact -name '*.mp4' -printf '%s %p\n' | sort -k2 | head -30
+          } >> "$REPORT"
+          tail -n 5 "$REPORT"
+
+      - name: Inspect manifests with the release contract
+        shell: bash
+        run: |
+          set -uo pipefail
+          python - >> "$REPORT" 2>&1 <<'PY'
+          import glob, json
+          from core.review_contract import MODES, find_packages
+
+          print()
+          print("## Manifest inspection (expected schema 2 and a known mode)")
+          paths = sorted(glob.glob("artifact/**/production_manifest.json", recursive=True))
+          print("manifests found:", len(paths))
+          for path in paths[:15]:
+              try:
+                  data = json.load(open(path, encoding="utf-8"))
+              except Exception as exc:  # noqa: BLE001 - diagnostic
+                  print(f"  {path}: unreadable ({type(exc).__name__})")
+                  continue
+              sibling = path.rsplit("/", 1)[0] + "/video.mp4"
+              import os
+              print(f"  {path}: schema={data.get('schema_version')} "
+                    f"mode={data.get('mode')!r} known_mode={data.get('mode') in MODES} "
+                    f"video_sibling={os.path.isfile(sibling)}")
+          print("## contract.find_packages('artifact')")
+          found = find_packages("artifact")
+          print("count:", len(found))
+          for item in found:
+              print("  ", item)
+          PY
+
+      - name: Run the release review exactly as the release workflow does
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p release-evidence
+          {
+            echo
+            echo "## release_review_package.py --check-only (mode=daily_news, run ${SOURCE_RUN_ID})"
+          } >> "$REPORT"
+          python scripts/release_review_package.py \
+            --artifact-root artifact \
+            --rendered-review release-evidence/rendered_review.json \
+            --automated-review \
+            --check-only \
+            --mode daily_news \
+            --source-run-id "$SOURCE_RUN_ID" \
+            --build-commit "$SOURCE_SHA" \
+            --report-dir release-evidence >> "$REPORT" 2>&1
+          status=$?
+          {
+            echo
+            echo "exit_code=${status}"
+            echo
+            echo "## release_evidence files"
+            find release-evidence -type f -printf '%s %p\n' | sort -k2 || true
+          } >> "$REPORT"
+          if [ -f release-evidence/release_report.json ]; then
+            echo >> "$REPORT"
+            echo "## release_report.json" >> "$REPORT"
+            cat release-evidence/release_report.json >> "$REPORT"
+          fi
+          exit 0
+
+      - name: Commit the diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "studio-diag-bot"
+          git config user.email "studio-diag-bot@users.noreply.github.com"
+          git add "$REPORT"
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git commit -m "[diag] release input layout for build run ${SOURCE_RUN_ID}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
