@@ -1060,8 +1060,11 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
     The original runtime gate remains authoritative.
     """
     from copy import deepcopy
+    from core.documentary_editorial_engine import _sentences
 
     expanded = deepcopy(script)
+    spoken = {sentence for section in expanded.get("sections") or []
+              for sentence in _sentences(section.get("narration"))}
     # A small tolerance above the requested runtime prevents model over-expansion
     # from turning a 12-minute documentary into a 20-minute TTS job.
     if max_words is None:
@@ -1133,6 +1136,10 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
             "EXISTING SECTIONS:\n" + json.dumps(section_payload, ensure_ascii=False) +
             "\n\nEXISTING EVIDENCE:\n" + json.dumps(evidence_payload, ensure_ascii=False)
         )
+        if pass_index:
+            prompt += ("\nThe preceding pass left a word deficit after repeated sentences were discarded. "
+                       "Develop a different supported explanation for each chapter. Use Hindi in "
+                       "Devanagari and English in Latin script when Hinglish is requested.")
         generated = _parse(_ask_gemini(prompt))
         additions = generated.get("section_additions")
         if not isinstance(additions, list):
@@ -1149,10 +1156,19 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
             if index < 0 or index >= len(sections) or index in seen:
                 continue
             text = str(item.get("additional_narration") or "").strip()
-            text = _cap_narration_addition(text, remaining_budget)
+            fresh = []
+            proposed = set()
+            for sentence in re.split(r"(?<=[.!?।])\s+", text):
+                keys = _sentences(sentence)
+                if any(key in spoken or key in proposed for key in keys):
+                    continue
+                proposed.update(keys)
+                fresh.append(sentence)
+            text = _cap_narration_addition(" ".join(fresh), remaining_budget)
             if len(text.split()) < 20:
                 continue
             seen.add(index)
+            spoken.update(_sentences(text))
             accepted_words = len(text.split())
             remaining_budget -= accepted_words
             sections[index]["narration"] = (
@@ -1173,8 +1189,6 @@ def _expand_longform_narration(script: dict, topic: str, category: str,
         )
         if current_words >= minimum_words:
             return expanded
-        if added_words == 0:
-            break
 
     raise ValueError(
         f"Long-form narration remains too short after chapter expansion: "
