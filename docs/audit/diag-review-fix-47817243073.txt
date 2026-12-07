@@ -7,3 +7,61 @@ Traceback (most recent call last):
   File "/home/runner/work/ai-studio-automation/ai-studio-automation/scripts/diag_review_fix.py", line 16, in <module>
     from core import rendered_release_review as reviewer
 ModuleNotFoundError: No module named 'core'
+# Rendered-review re-run on build run 47817243073
+
+Generated: 2026-12-07T13:31:49Z
+Commit: 1f44df7
+
+## 1. review_render on the real package (clip reviewer stubbed)
+
+packages found: 1 ['artifact/build/job_1/shared_review_package']
+{
+  "passed": [
+    "audio",
+    "captions"
+  ],
+  "error": null,
+  "unverifiable_sources": null,
+  "unverifiable_rights_pages": {
+    "https://pixabay.com/photos/engineer-broadcast-4922416/": "Source returned HTTP 403",
+    "https://pixabay.com/photos/graph-chart-pen-document-ink-5598156/": "Source returned HTTP 403",
+    "https://pixabay.com/photos/planner-flatlay-calendar-schedule-4233904/": "Source returned HTTP 403",
+    "https://pixabay.com/service/license-summary/": "Source returned HTTP 403",
+    "https://pixabay.com/videos/id-308076/": "Source returned HTTP 403"
+  },
+  "source_tier_verification": {
+    "ok": true,
+    "reason": "two independent eligible sources including tier2"
+  }
+}
+
+## 2. release_review_package.py --check-only
+exit_code=2
+Review package: artifact/build/job_1/shared_review_package
+## Release evaluation: BLOCKED
+
+- Job: `daily_news-run47817243073-a1-j1` (daily_news)
+- Topic: Adani Enterprises to Raise ₹1,000 Crore via NCD Issue
+- MP4 SHA-256: `4b55b531400850bb51e1e665cb2b76598c2d17c969016b757b110ef9cb18f0e7`
+- Review method: automated
+
+| Check | Result | Detail |
+|---|---|---|
+| package | PASS | Manifest schema v2 with job id, video hash and fingerprint. |
+| artifact identity | PASS | Job, mode, source run and MP4 SHA-256 match the request. |
+| automated QA | PASS | The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW. |
+| rights evidence | PASS | Every asset has a recorded origin and, for source assets, an accepted licence. |
+| automated review | BLOCKED | qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; qa/audio.json is REVIEW. Automated release requires a definitive PASS.; qa/captions.json is REVIEW. Automated release requires a definitive PASS.; qa/assets.json is REVIEW. Automated release requires a definitive PASS.; This package needs an automated claim and source review report.; Rendered review did not pass assets, audio, captions, facts, semantic. No Gemini credential for rendered media review |
+
+
+## 3. scripts/release_blocked.py (how the workflow reads that exit code)
+The automated review refused to certify this package; nothing was uploaded.
+classifier_exit_code=0
+
+## 4. Blocking checks in the report
+allowed: False | outcome: blocked
+- package: PASS :: Manifest schema v2 with job id, video hash and fingerprint.
+- artifact identity: PASS :: Job, mode, source run and MP4 SHA-256 match the request.
+- automated QA: PASS :: The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW.
+- rights evidence: PASS :: Every asset has a recorded origin and, for source assets, an accepted licence.
+- automated review: BLOCKED :: qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; qa/audio.json is REVIEW. Automated release requires a definitive PASS.; qa/captions.json is REVIEW. Automated release requires a definitive PASS.; qa/assets.json is REVIEW. Automated release requires a definitive PASS.; This 
