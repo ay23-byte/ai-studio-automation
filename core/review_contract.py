@@ -977,7 +977,17 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
                 if provenance.get("origin") == "source" and (
                         not is_http_url(rights.get("license_url")) or not str(rights.get("attribution") or "").strip()):
                     problems.append(f"{asset.get('asset_id')}: automated release requires recorded licence terms and attribution.")
-        report["checks"].append(_check("automated review", problems, "All required automated checks passed."))
+        review_check = _check("automated review", problems, "All required automated checks passed.")
+        captured = (rendered_review or {}).get("captured_rights_pages") if isinstance(rendered_review, dict) else None
+        if captured:
+            providers = sorted({str(item.get("provider")) for item in captured.values()
+                                if isinstance(item, dict) and item.get("provider")})
+            review_check["captured_rights_pages"] = sorted(captured)
+            review_check["detail"] = (review_check["detail"] + " " if problems else "") + (
+                f"{len(captured)} rights page(s) were confirmed from hashed build-time provider records"
+                + (f" ({', '.join(providers)})" if providers else "")
+                + ", because the provider refuses CI runners.")
+        report["checks"].append(review_check)
         return finish()
 
     # --- human decisions ----------------------------------------------------------

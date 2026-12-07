@@ -44,8 +44,8 @@ Measured detail from the re-run on the real package:
   which the contract promotes only when the rendered review certifies every dimension.
 
 Consequence worth stating plainly: while daily Shorts are built from Pixabay stock, the
-unattended release can never certify them, because the rights pages it must read are refused.
-That is a policy and sourcing question, not a bug — see "Open decision" below.
+unattended release could never certify them, because the rights pages it must read are
+refused. That is the decision recorded below.
 
 ## What changed
 
@@ -63,23 +63,35 @@ That is a policy and sourcing question, not a bug — see "Open decision" below.
    uploaded") and the `release-evidence` artifact. A missing or malformed input (no package,
    identity mismatch, bad arguments) still fails the run, so a real regression stays visible.
 
-No upload path, decision contract, QA threshold or manifest rule was changed.
+3. **Licence evidence captured and hashed at build time** (owner decision, 2026-12) — see
+   `docs/LICENCE_EVIDENCE_POLICY.md`. For providers whose licence pages refuse CI runners
+   (currently Pixabay only), the build records the provider's own API record for the exact
+   item, hashes it into the manifest, and the review accepts it *only* when the live page
+   cannot be read and every policy check passes. Live pages always take precedence, every
+   settled URL is written to the receipt (`captured_rights_pages`) and to the release report,
+   and an edited record is refused because the manifest identity check fails first.
+
+No upload path, decision contract, QA threshold or manifest rule was changed. The rights
+gate still refuses an asset whose recorded licence is unusable, still refuses `facts` without
+a readable publisher quote, and still requires a definitive `qa/*.json` PASS.
 
 ## Labels
 
 - **UNIT TESTED:** `tests/test_rendered_review_resilience.py` (refused source, refused
-  rights page, fully readable package, daily-news eligibility) and
-  `tests/test_release_blocked_outcome.py` (refusal vs hard failure vs missing report).
+  rights page, captured record accepted, edited record refused, release-report annotation,
+  daily-news eligibility), `tests/test_licence_evidence.py` (what the policy accepts and
+  refuses) and `tests/test_release_blocked_outcome.py` (refusal vs hard failure vs missing
+  report).
 - **PRODUCTION-OBSERVED:** the re-run above, on the real 70 MB artifact of run 47817243073 —
   receipt without error, unverifiable pages listed, CLI exit 2, classifier exit 0. The
   release-path suites CI runs with real FFmpeg (`test_review_release_e2e`,
   `test_local_review`, `test_v2_real_review_e2e`) pass, 27 tests, in the same job.
 - **NOT YET OBSERVED:** the next scheduled *build* → *release* pair. That run is the last
   piece of evidence that the refusal is reported as a warning instead of a red failure.
-- **OPEN DECISION (owner):** whether an unattended release may ever certify a package whose
-  publisher refuses the runner. Today it may not, deliberately: `facts` requires a verbatim
-  quote read from the publisher at review time, and `assets` requires a readable rights page.
-  Options are (a) keep it and accept human review on days sourced from blocking publishers,
-  (b) accept licence evidence captured and hashed at build time, or (c) source daily Shorts
-  from providers with machine-readable licences. (b) and (c) are policy/sourcing changes and
-  need their own review; this patch does not choose either.
+- **DECIDED (owner, 2026-12): option (b)** — accept licence evidence captured and hashed at
+  build time, narrowly: one provider policy at a time, exact licence label and licence page,
+  a real item page, an access date, a record digest, and a manifest fingerprint that still
+  matches. Documented in `docs/LICENCE_EVIDENCE_POLICY.md`. `facts` is untouched: a claim
+  still needs a verbatim quote from a publisher page the review can read.
+- **STILL OPEN:** whether the daily Shorts themselves should be sourced from providers whose
+  licence pages a CI runner can read (option c). That is a sourcing decision, not a gate.

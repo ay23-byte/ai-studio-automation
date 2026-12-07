@@ -9,6 +9,7 @@ from pathlib import Path
 
 import requests
 
+from core import licence_evidence
 from core import review_contract as contract
 from core.documentary_research_engine import fetch_source_page
 from core.ffmpeg_utils import ffmpeg_bin
@@ -105,7 +106,9 @@ def review_render(root, destination, *, ask=_review_clip, fetch=fetch_source_pag
         if unverifiable_sources:
             receipt["unverifiable_sources"] = unverifiable_sources
         scenes = manifest["scenes"]
-        rights_pages, unverifiable_rights = {}, {}
+        # Captured provider records are trustworthy only while the fingerprint binds them to
+        # the package; the identity check above already refused a manifest that fails it.
+        rights_pages, unverifiable_rights, captured_rights = {}, {}, {}
         for scene in scenes:
             for asset in scene["assets"]:
                 origin = asset["provenance"]["origin"]
@@ -114,14 +117,28 @@ def review_render(root, destination, *, ask=_review_clip, fetch=fetch_source_pag
                 if origin != "source":
                     raise ValueError("Asset lacks independently verifiable source rights")
                 for url in (asset["provenance"]["source_url"], asset["rights"]["license_url"]):
-                    if url in rights_pages or url in unverifiable_rights:
+                    if url in rights_pages or url in unverifiable_rights or url in captured_rights:
                         continue
                     try:
                         rights_pages[url] = get_text(url)[:4000]
+                        continue
                     except (OSError, ValueError, requests.RequestException) as exc:
-                        unverifiable_rights[url] = _fetch_note(exc)
+                        note = _fetch_note(exc)
+                    record = (asset.get("rights") or {}).get("captured_evidence")
+                    usable, reason = licence_evidence.verify(record, url=url)
+                    if not usable:
+                        unverifiable_rights[url] = f"{note}; {reason}"
+                        continue
+                    # The provider refuses this runner, but the build captured its own record
+                    # for this item and the manifest binds it: accept that, and say so.
+                    rights_pages[url] = licence_evidence.summary_text(record)[:4000]
+                    captured_rights[url] = {"provider": record["provider"], "licence": record["licence"],
+                                            "captured": record["date_accessed"],
+                                            "record_sha256": record["record_sha256"]}
         if unverifiable_rights:
             receipt["unverifiable_rights_pages"] = dict(sorted(unverifiable_rights.items()))
+        if captured_rights:
+            receipt["captured_rights_pages"] = dict(sorted(captured_rights.items()))
         ids = [scene["scene_id"] for scene in scenes]
         if not ids or len(set(ids)) != len(ids):
             raise ValueError("Invalid scene inventory")

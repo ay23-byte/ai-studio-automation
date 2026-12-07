@@ -8,13 +8,16 @@ unverifiable, the remaining dimensions are still reviewed, and the dimensions th
 depend on those pages (facts for a source, assets for a rights page) stay unpassed so
 an unattended release is still refused.
 """
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from core import rendered_release_review as reviewer
-from tests.review_package_fixture import make_package
+from core import review_contract as contract
+from core import review_packaging as packaging
+from tests.review_package_fixture import fake_media, make_package
 
 
 QUOTE = "The port opened its first railway terminal in 1975."
@@ -32,6 +35,19 @@ def _ask(clip, data):
 
 def _render(command, **kwargs):
     Path(command[-1]).write_bytes(b"review clip")
+
+
+def pixabay_asset():
+    """A source asset as the build records a Pixabay still, with its captured record."""
+    provenance, rights = packaging.describe_asset({
+        "provider": "Pixabay", "asset_type": "stock_image",
+        "page_url": "https://pixabay.com/photos/engineer-broadcast-4922416/",
+        "licence": "Pixabay Content License",
+        "licence_url": "https://pixabay.com/service/license-summary/",
+        "creator": "ann", "date_accessed": "2026-12-07",
+        "attribution_text": "Engineer by ann — Pixabay Content License",
+    })
+    return {"asset_type": "image", "provenance": provenance, "rights": rights}
 
 
 class _Base(unittest.TestCase):
@@ -99,6 +115,77 @@ class RenderedReviewResilienceTests(_Base):
         self.assertNotIn("unverifiable_sources", receipt)
         self.assertIn("audio", receipt["passed"])
         self.assertIn("captions", receipt["passed"])
+
+
+class CapturedProviderEvidenceTests(_Base):
+    """Decision (owner): a hashed build-time provider record may stand in for a refused page."""
+
+    def setUp(self):
+        super().setUp()
+        self.package = self.root / "pixabay"
+        make_package(self.package, mode=self.mode, research=self.research,
+                     assets=[pixabay_asset(), pixabay_asset()])
+
+    def test_a_refused_page_settles_from_the_hashed_provider_record(self):
+        receipt = self.review(lambda url: (_ for _ in ()).throw(OSError("Source returned HTTP 403")))
+
+        self.assertNotIn("error", receipt)
+        self.assertNotIn("unverifiable_rights_pages", receipt)
+        self.assertIn("assets", receipt["passed"])
+        captured = receipt["captured_rights_pages"]
+        self.assertEqual(set(captured), {"https://pixabay.com/photos/engineer-broadcast-4922416/",
+                                         "https://pixabay.com/service/license-summary/"})
+        self.assertEqual({item["provider"] for item in captured.values()}, {"Pixabay"})
+        self.assertTrue(all(len(item["record_sha256"]) == 64 for item in captured.values()))
+
+    def test_the_release_report_names_the_pages_settled_from_captured_records(self):
+        receipt = self.review(lambda url: (_ for _ in ()).throw(OSError("Source returned HTTP 403")))
+
+        with fake_media("shortform"):
+            report = contract.evaluate_release(self.package, automated=True, rendered_review=receipt)
+
+        check = next(item for item in report["checks"] if item["name"] == "automated review")
+        self.assertIn("hashed build-time provider records", check["detail"])
+        self.assertIn("Pixabay", check["detail"])
+        self.assertEqual(len(check["captured_rights_pages"]), 2)
+
+    def test_a_live_page_still_wins_and_nothing_is_captured(self):
+        receipt = self.review(lambda url: {"text": QUOTE})
+
+        self.assertIn("assets", receipt["passed"])
+        self.assertNotIn("captured_rights_pages", receipt)
+        self.assertNotIn("unverifiable_rights_pages", receipt)
+
+    def _tampered_manifest(self):
+        manifest_path = self.package / "production_manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for scene in manifest["scenes"]:
+            for asset in scene["assets"]:
+                asset["rights"]["captured_evidence"]["page_url"] = "https://pixabay.com/photos/elsewhere/"
+        return manifest
+
+    def test_an_edited_record_cannot_even_be_read_as_a_package(self):
+        manifest_path = self.package / "production_manifest.json"
+        manifest_path.write_text(json.dumps(self._tampered_manifest()), encoding="utf-8")
+
+        receipt = self.review(lambda url: {"text": QUOTE})
+
+        # The fingerprint no longer matches, so the package is rejected before review.
+        self.assertIn("identity", receipt["error"])
+        self.assertEqual(receipt.get("passed", []), [])
+
+    def test_a_tampered_record_keeps_the_asset_open_even_when_the_page_is_refused(self):
+        tampered = self._tampered_manifest()
+        # Simulate a reader that did not re-check the fingerprint: the record is still refused,
+        # because it no longer matches its own digest.
+        with patch.object(reviewer.contract, "read_manifest", return_value=tampered), \
+                patch.object(reviewer.contract, "manifest_structure_problems", return_value=[]):
+            receipt = self.review(lambda url: (_ for _ in ()).throw(OSError("Source returned HTTP 403")))
+
+        self.assertNotIn("assets", receipt["passed"])
+        self.assertTrue(receipt["unverifiable_rights_pages"])
+        self.assertIn("digest", " ".join(receipt["unverifiable_rights_pages"].values()))
+        self.assertNotIn("captured_rights_pages", receipt)
 
 
 class DailyNewsEligibilityIsAResultNotACrashTests(_Base):
