@@ -1,0 +1,9 @@
+# Rendered-review re-run on build run 47817243073
+
+Generated: 2026-12-07T13:26:31Z
+Commit: 5e6c48d
+
+Traceback (most recent call last):
+  File "/home/runner/work/ai-studio-automation/ai-studio-automation/scripts/diag_review_fix.py", line 16, in <module>
+    from core import rendered_release_review as reviewer
+ModuleNotFoundError: No module named 'core'
