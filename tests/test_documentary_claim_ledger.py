@@ -1,0 +1,65 @@
+from core.documentary_claim_ledger import propose_claim_ledger
+from core.documentary_research_engine import audit_documentary_sources
+
+
+def test_claim_selection_discards_unsupported_numbers_and_untrusted_ids():
+    first = "The Tokaido Shinkansen links Tokyo, Nagoya and Osaka and opened in 1964."
+    second = "Japan joined the World Bank in August 1952 and later received infrastructure loans."
+    packet = [
+        {"url": "https://example.org/rail", "publisher": "Railway", "title": "Rail history", "passages": [first]},
+        {"url": "https://example.com/bank", "publisher": "Bank", "title": "Bank history", "passages": [second]},
+    ]
+    pages = {entry["url"]: {"text": entry["passages"][0]} for entry in packet}
+
+    def ask(_prompt):
+        return {"claims": [
+            {"source_id": "S1", "passage_index": 0, "text": first.replace("1964", "1950")},
+            {"source_id": "S1", "passage_index": 0, "text": first},
+            {"source_id": "S2", "passage_index": 0, "text": second},
+            {"source_id": "S2", "passage_index": 0, "text": second},
+            {"source_id": "S9", "passage_index": 0, "text": second},
+            {"source_id": "S2", "passage_index": -1, "text": second},
+        ]}
+
+    def audit(ledger):
+        return audit_documentary_sources(ledger, fetcher=pages.__getitem__)
+
+    ledger = propose_claim_ledger(packet, "Japan's recovery", ask, audit, min_sources=2, min_claims=2)
+    assert [claim["text"] for claim in ledger["claims"]] == [first, second]
+    assert [source["url"] for source in ledger["sources"]] == list(pages)
+    assert all("passages" not in source for source in ledger["sources"])
+    assert propose_claim_ledger(packet, "Japan's recovery", ask, audit, min_sources=2, min_claims=3) is None
+    assert propose_claim_ledger(packet, "Japan's recovery", ask, lambda _: {"status": "BLOCKED"},
+                                min_sources=2, min_claims=2) is None
+
+
+def test_off_catalogue_topic_discovers_source_leads_without_replacing_known_urls():
+    from core.documentary_claim_ledger import collect_documentary_leads
+    known = {"title": "Ship engines", "publisher": "Institute", "url": "https://example.org/engines"}
+    extra = {**known, "url": "https://example.com/ships"}
+    calls = []
+    def ask(prompt):
+        calls.append(prompt)
+        return {"sources": [extra, {**known, "title": "duplicate"}, {}, {"url": "invalid"}]}
+    assert collect_documentary_leads("cargo ships", [], [known], 8, ask) == [known, extra]
+    assert collect_documentary_leads("cargo ships", [known], [], 1, ask) == [known]
+    assert len(calls) == 1
+
+
+def test_replacement_discovery_excludes_failed_and_previously_read_pages():
+    from core.documentary_claim_ledger import collect_documentary_leads
+    failed = {"title": "Missing", "publisher": "A", "url": "https://example.org/missing"}
+    usable = {**failed, "url": "https://example.com/engine"}
+    def ask(prompt):
+        assert failed["url"] in prompt
+        return {"sources": [failed, usable, usable]}
+    assert collect_documentary_leads("ship power", [], [], 8, ask, exclude=[failed["url"]]) == [usable]
+
+
+def test_scheduled_cargo_topic_has_diverse_curated_article_urls():
+    from urllib.parse import urlparse
+    from core.documentary_research_engine import documentary_reference_leads
+    leads = documentary_reference_leads("How the world's largest cargo ships are powered")
+    assert len({row["url"] for row in leads}) >= 8
+    assert len({urlparse(row["url"]).hostname for row in leads}) >= 5
+    assert not documentary_reference_leads("Cargo ships carrying ancient artifacts")

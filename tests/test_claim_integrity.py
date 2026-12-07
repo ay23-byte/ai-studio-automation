@@ -549,18 +549,19 @@ class DocumentaryProductionTests(unittest.TestCase):
             return json.dumps(draft)
         return ask, calls
 
-    def _generate(self, draft, repair):
+    def _generate(self, draft, repair, *, verify_sources=False):
         ask, calls = self._ask(draft, repair)
         with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
                 patch.object(script_engine, "research_topic", return_value=[]), \
-                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "longform_target_wpm", return_value=112), \
                 patch.object(script_engine, "_model_beats", return_value=[
                     {"narration_anchor": "The surviving records are incomplete",
                      "visual_prompt": "Archival ledger on a desk", "visual_type": "archival",
                      "subject": "ledger", "keywords": ["ledger"], "search_queries": ["archive ledger"]}]), \
                 patch.object(script_engine.gemini_policy, "last_usage", return_value=None):
             result = script_engine.generate_longform_script(
-                "Japan's miracle", "history", duration_min=2, duration_max=3, language="english")
+                "Japan's miracle", "history", duration_min=2, duration_max=3, language="english",
+                verify_sources=verify_sources)
         return result, calls
 
     def _paraphrased_draft(self):
@@ -674,6 +675,69 @@ class DocumentaryProductionTests(unittest.TestCase):
             draft, claim_integrity.analyze_claim_integrity(draft))
         self.assertEqual(cuts, [])
         self.assertEqual(repaired, draft)
+
+    def test_numeric_cut_resolves_dependent_empty_reference_error(self):
+        draft = documentary_script()
+        draft["sections"].append({
+            "title": "Closing thought", "claim_refs": [],
+            "narration": "What should we learn from this? An unrelated experiment reported 987654 cats.",
+        })
+        report = claim_integrity.analyze_claim_integrity(draft)
+        self.assertTrue(any(issue["code"] == "section_without_claim_refs" and issue["severity"] == "error"
+                            for issue in report["issues"]))
+        repaired, cuts = claim_integrity.trim_unsupported_narration(draft, report)
+        self.assertEqual(len(cuts), 1)
+        self.assertEqual(repaired["sections"][-1]["narration"], "What should we learn from this?")
+        self.assertTrue(claim_integrity.analyze_claim_integrity(repaired)["passed"])
+
+    def test_malformed_editorial_retry_uses_remaining_attempt(self):
+        draft = documentary_script()
+        malformed = RuntimeError("Gemini returned invalid JSON; all configured fallback providers failed.")
+        rejected = self._paraphrased_draft()
+        requests = []
+
+        def ask(prompt, *, model_offset=0):
+            if "You are repairing the claim ledger" in prompt:
+                return '{"mappings":[]}'
+            requests.append((prompt, model_offset))
+            if model_offset == 1:
+                raise malformed
+            return json.dumps(rejected if model_offset == 0 else draft)
+
+        with patch.object(self, "_ask", return_value=(ask, {})):
+            result, _ = self._generate(draft, {})
+        self.assertTrue(result["claim_integrity"]["passed"])
+        self.assertEqual([offset for _, offset in requests], [0, 1, 2])
+        self.assertIn("EDITORIAL REPAIR REQUIRED", requests[1][0])
+        self.assertNotIn("EDITORIAL REPAIR REQUIRED", requests[2][0])
+        self.assertIn("english narration", requests[2][0])
+
+    def test_live_source_failure_requests_a_new_evidence_draft(self):
+        from core import documentary_research_engine as research
+        draft = documentary_script()
+        report = {
+            "status": "BLOCKED", "source_count": 1, "retrieved_source_count": 0,
+            "claim_count": 1, "source_text_supported_claim_count": 0,
+            "sources": [{"status": "failed", "url": "https://example.org/unavailable"}],
+            "claims": [{"status": "source_text_not_found", "claim_id": "C1",
+                        "claim_text": "A fact", "source_ids": ["S1"], "supporting_passage": ""}],
+        }
+        ask, _ = self._ask(draft, {})
+        with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
+                patch.object(research, "documentary_source_packet", return_value=[]), \
+                patch.object(research, "audit_documentary_sources",
+                             side_effect=[report, {"status": "PASS"}]) as audit, \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely", side_effect=lambda script, *_: script):
+            result = script_engine.generate_longform_script(
+                "Japan's miracle", "history", duration_min=2, duration_max=3,
+                language="english", verify_sources=True)
+            retry_prompt = script_engine._ask_gemini.call_args.args[0]
+        self.assertEqual(audit.call_count, 2)
+        self.assertIn("LIVE SOURCE AUDIT FAILED", retry_prompt)
+        self.assertIn("https://example.org/unavailable", retry_prompt)
+        self.assertTrue(result["claim_integrity"]["passed"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,89 @@
+[
+  {
+    "subject": "japan",
+    "keywords": ["miracle", "rebirth", "reconstruction", "postwar", "world war ii"],
+    "sources": [
+      {"publisher": "U.S. Office of the Historian", "title": "Occupation and Reconstruction of Japan, 1945–52", "url": "https://history.state.gov/milestones/1945-1952/japan-reconstruction"},
+      {"publisher": "National Diet Library of Japan", "title": "Reconstruction of Japan", "url": "https://www.ndl.go.jp/modern/e/cha5/index.html"},
+      {"publisher": "Japan Ministry of Foreign Affairs", "title": "External Economic Relations — From Recovery to Prosperity", "url": "https://www.mofa.go.jp/policy/other/bluebook/1985/1985-3-1.htm"},
+      {"publisher": "Japan Bank for International Cooperation", "title": "Japan's participation in the world economic system", "url": "https://www.jbic.go.jp/en/information/today/today_202305/jtd_202305_column1.html"},
+      {"publisher": "World Bank", "title": "Japan and the World Bank", "url": "https://www.worldbank.org/ext/en/country/japan"},
+      {"publisher": "Columbia University", "title": "The American Occupation of Japan", "url": "https://afe.easia.columbia.edu/special/japan_1900_occupation.htm"},
+      {"publisher": "OECD", "title": "Japan and the OECD", "url": "https://www.oecd.org/en/countries/japan.html"},
+      {"publisher": "Central Japan Railway Company", "title": "About the Shinkansen", "url": "https://global.jr-central.co.jp/en/company/about_shinkansen/"},
+      {"publisher": "Toyota Motor Corporation", "title": "History of Toyota — The Beginnings", "url": "https://global.toyota/en/company/trajectory-of-toyota/history/01/"},
+      {"publisher": "Toyota Motor Corporation", "title": "History of Toyota — Inheritance and Evolution", "url": "https://global.toyota/en/company/trajectory-of-toyota/history/02/"},
+      {"publisher": "Cambridge University Press", "title": "The postwar Japanese economy, 1945–1973", "url": "https://www.cambridge.org/core/books/abs/economic-emergence-of-modern-japan/postwar-japanese-economy-19451973/C89289EB4F716390DE6BD0F6636B4C09"}
+    ]
+  },
+  {
+    "subject": "cargo ships",
+    "keywords": [
+      "powered",
+      "propulsion",
+      "engines"
+    ],
+    "sources": [
+      {
+        "publisher": "Wärtsilä",
+        "title": "Container ships and their propulsion arrangements",
+        "url": "https://www.wartsila.com/encyclopedia/term/container-ships"
+      },
+      {
+        "publisher": "International Maritime Organization",
+        "title": "Speed management and propulsion power",
+        "url": "https://greenvoyage2050.imo.org/technology/speed-management/"
+      },
+      {
+        "publisher": "ABB",
+        "title": "Shaft generators for large ships",
+        "url": "https://www.abb.com/gb/en/company/innovation/news/shaft-generators-marine-shipping"
+      },
+      {
+        "publisher": "Maersk",
+        "title": "Large container vessel conversion to a dual-fuel methanol engine",
+        "url": "https://www.maersk.com/news/articles/2024/11/18/maersk-completes-first-large-container-vessel-conversion-to-dual-fuel-methanol-engine"
+      },
+      {
+        "publisher": "WinGD",
+        "title": "X92-B engine",
+        "url": "https://win-gd.com/products-solutions/engines/x92-b"
+      },
+      {
+        "publisher": "DNV",
+        "title": "Methanol conversions of mega container vessels",
+        "url": "https://www.dnv.com/expert-story/maritime-impact/retrofitting-at-scale-lessons-from-delivering-the-worlds-first-methanol-mega-containership-conversion/"
+      },
+      {
+        "publisher": "Wärtsilä",
+        "title": "Fourteen-cylinder low-speed engine enters service",
+        "url": "https://www.wartsila.com/can/media/global-news/12-09-2006-the-world%27s-most-powerful-engine-enters-service"
+      },
+      {
+        "publisher": "International Maritime Organization",
+        "title": "Propeller polishing and propulsion efficiency",
+        "url": "https://greenvoyage2050.imo.org/technology/propeller-polishing/"
+      },
+      {
+        "publisher": "Maersk",
+        "title": "Large methanol-enabled vessel on the Asia–Europe trade lane",
+        "url": "https://www.maersk.com/news/articles/2023/12/07/maersk-to-deploy-first-large-methanol-enabled-vessel-on-asia-europe-trade-lane"
+      },
+      {
+        "publisher": "International Maritime Organization",
+        "title": "Propulsion improving devices",
+        "url": "https://greenvoyage2050.imo.org/technology/propulsion-improving-devices-pids/"
+      },
+      {
+        "publisher": "WinGD",
+        "title": "X82DF-1.0 dual-fuel engine",
+        "url": "https://win-gd.com/products-solutions/engines/x82df-10"
+      },
+      {
+        "publisher": "Wärtsilä",
+        "title": "Dual-fuel two-stroke engines for Baltic container vessels",
+        "url": "https://www.wartsila.com/media/news/08-09-2014-wartsila-low-pressure-dual-fuel-engines-chosen-to-power-container-feeder-vessels-for-baltic-sea-operations"
+      }
+    ]
+  }
+]

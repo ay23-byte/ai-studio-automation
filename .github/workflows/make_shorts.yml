@@ -68,6 +68,7 @@ jobs:
       # into this public automation repository or publish it as a workflow artifact.
       - name: Check private General Shorts voice configuration
         if: env.USE_PRIVATE_VOICE == 'true'
+        id: voice_config
         env:
           VOICE_REFERENCE_TOKEN: ${{ secrets.CHATTERBOX_REFERENCE_TOKEN }}
         shell: bash
@@ -75,13 +76,14 @@ jobs:
           set -euo pipefail
           if [[ -z "${VOICE_REFERENCE_TOKEN//[[:space:]]/}" ]]; then
             message='Set the CHATTERBOX_REFERENCE_TOKEN Actions secret to a token with read access to the private voice repository.'
-            echo "::error title=Private narration configuration::$message"
-            printf '### Private narration blocked\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Private narration configuration::$message"
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Fetch private General Shorts voice reference
-        if: env.USE_PRIVATE_VOICE == 'true'
+        if: env.USE_PRIVATE_VOICE == 'true' && steps.voice_config.outputs.available == 'true'
         id: voice_checkout
         continue-on-error: true
         uses: actions/checkout@v7
@@ -91,18 +93,29 @@ jobs:
           path: private-voice-reference
           persist-credentials: false
 
-      - name: Require the selected private voice reference
+      - name: Resolve the requested private voice reference
+        id: voice
         if: env.USE_PRIVATE_VOICE == 'true'
         env:
+          VOICE_CONFIGURED: ${{ steps.voice_config.outputs.available }}
           VOICE_CHECKOUT_OUTCOME: ${{ steps.voice_checkout.outcome }}
+          BUILD_EVENT: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$VOICE_CHECKOUT_OUTCOME" != success ]]; then
+          if [[ "$VOICE_CONFIGURED" != true ]]; then
+            message='Set the CHATTERBOX_REFERENCE_TOKEN Actions secret to a token with read access to the private voice repository.'
+          elif [[ "$VOICE_CHECKOUT_OUTCOME" != success ]]; then
             message='Check that CHATTERBOX_REFERENCE_REPO names the private voice repository and that CHATTERBOX_REFERENCE_TOKEN can read it.'
           elif [[ ! -f private-voice-reference/reference.wav || ! -s private-voice-reference/reference.wav ]]; then
             message='Add a nonempty reference.wav at the root of the private voice repository.'
           else
+            echo "use_private=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$BUILD_EVENT" == schedule ]]; then
+            echo "::warning title=Using studio narration::$message The scheduled build will use the built-in Chatterbox voice."
+            printf '### Scheduled narrator fallback\n\n%s The build will use the built-in Chatterbox voice.\n' "$message" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo "::error title=Private narration unavailable::$message"
@@ -206,8 +219,8 @@ jobs:
           TTS_REQUIRE_ENGINE: "chatterbox"
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
-          CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ env.USE_PRIVATE_VOICE == 'true' && format('{0}/private-voice-reference/reference.wav', github.workspace) || '' }}
-          CHATTERBOX_REFERENCE_REQUIRED: ${{ env.USE_PRIVATE_VOICE }}
+          CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ steps.voice.outputs.use_private == 'true' && format('{0}/private-voice-reference/reference.wav', github.workspace) || '' }}
+          CHATTERBOX_REFERENCE_REQUIRED: ${{ steps.voice.outputs.use_private == 'true' }}
           CHATTERBOX_CFG_WEIGHT: "0.3"
           # Reference-conditioned delivery is calibrated at neutral playback speed first;
           # adjust only after listening to the A/B diagnostic, not by pitch-shifting audio.

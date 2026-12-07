@@ -6,6 +6,7 @@ prove that an article supports a claim. A human must inspect each cited passage.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -81,7 +82,10 @@ def _wire_origin(source: dict, trusted: dict) -> str:
     text = " ".join(str(source.get(k, "")) for k in
                     ("origin", "wire", "text_snippet", "title")).lower()
     for marker in trusted.get("wire_markers", []):
-        if marker.lower() in text:
+        # Match wire bylines as words ("AP" also appears inside "Japan").
+        host_label = _host(source.get("url", "")).split(".")
+        if (re.search(r"(?<!\w)" + re.escape(marker.casefold()) + r"(?!\w)", text)
+                or marker.casefold() in host_label):
             return marker.lower()
     return "own:" + _host(source.get("url", ""))
 
@@ -124,10 +128,17 @@ def verify_fact_sources(fact: dict, sources: list[dict], *,
         accepted.append({"source_id": str(source_id), "tier": tier,
                          "origin": _wire_origin(source, trusted),
                          "domain": _host(source.get("url", ""))})
-    origins = {s["origin"] for s in accepted}
     has_t1 = any(s["tier"] == "tier1" for s in accepted)
-    has_t2 = any(s["tier"] == "tier2" for s in accepted)
-    enough = has_t1 or (has_t2 and len(origins) >= 2)
+    def publisher(host):
+        return next((domain for tier in ("tier2_major", "tier3_specialist")
+                     for domain in trusted.get(tier, []) if _matches(host, [domain])), host)
+
+    independent_pair = any(
+        first["tier"] == "tier2" and first["origin"] != second["origin"]
+        and publisher(first["domain"]) != publisher(second["domain"])
+        for first in accepted for second in accepted
+    )
+    enough = has_t1 or independent_pair
     reason = "tier1 primary source" if has_t1 else (
         "two independent eligible sources including tier2" if enough else
         "not enough independent eligible sources; require tier1 or two independent sources including tier2")

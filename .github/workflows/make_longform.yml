@@ -313,6 +313,8 @@ jobs:
           CHATTERBOX_PLAYBACK_SPEED: "0.90"
           TTS_DELIVERY_PROFILE: "longform_documentary"
           TTS_PAUSE_SCALE: "1.4"
+          # The English documentary voice delivered 145 WPM with this profile.
+          LONGFORM_TARGET_WPM: ${{ needs.request.outputs.language == 'english' && '145' || '185' }}
           VOICE_COMPRESSOR_RATIO: "2.0"
           VOICE_COMPRESSOR_MAKEUP_DB: "1.0"
           PRESENTER_ENABLED: ${{ needs.request.outputs.presenter_mode == 'off' && '0' || '1' }}
@@ -427,6 +429,7 @@ jobs:
             build/job_*/visual_consistency_report.json
             build/job_*/visual_review_report.json
             build/job_*/research_verification_report.json
+            build/job_*/research_source_text_audit.json
             build/job_*/audio_quality_report.json
             build/job_*/licenses.csv
             build/job_*/credits.txt
