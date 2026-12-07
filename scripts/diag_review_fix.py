@@ -56,7 +56,16 @@ def main() -> int:
     print("classifier_exit_code=", classifier.returncode, sep="")
 
     print()
-    print("## 4. Blocking checks in the report")
+    print("## 4. The validate suite that failed on this branch (real FFmpeg)")
+    smoke = subprocess.run([sys.executable, "-m", "pytest", "tests/test_review_release_e2e.py",
+                            "tests/test_local_review.py", "tests/test_v2_real_review_e2e.py",
+                            "-q", "-rs"], capture_output=True, text=True, timeout=2400)
+    (evidence / "smoke.log").write_text(smoke.stdout + smoke.stderr, encoding="utf-8")
+    print("smoke_exit_code=", smoke.returncode, sep="")
+    print("\n".join((smoke.stdout + smoke.stderr).splitlines()[-60:]))
+
+    print()
+    print("## 5. Blocking checks in the report")
     report = json.loads((evidence / "release_report.json").read_text(encoding="utf-8"))
     print("allowed:", report.get("allowed"), "| outcome:", report.get("outcome"))
     for check in report.get("checks") or []:
