@@ -105,6 +105,7 @@ jobs:
       - name: Run the release review exactly as the release workflow does
         shell: bash
         run: |
+          set +e
           set -uo pipefail
           mkdir -p release-evidence
           {
@@ -121,6 +122,7 @@ jobs:
             --build-commit "$SOURCE_SHA" \
             --report-dir release-evidence >> "$REPORT" 2>&1
           status=$?
+          set +e
           {
             echo
             echo "exit_code=${status}"
