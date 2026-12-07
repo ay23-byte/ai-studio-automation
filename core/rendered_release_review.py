@@ -2,7 +2,6 @@
 import base64
 import json
 import math
-import os
 import subprocess
 import tempfile
 from functools import lru_cache
@@ -40,9 +39,8 @@ def _review_clip(video, packet):
     )
     parts = [{"text": instruction}, {"text": json.dumps(packet, ensure_ascii=False)},
              {"inlineData": {"mimeType": "video/mp4", "data": base64.b64encode(video.read_bytes()).decode()}}]
-    model = os.getenv("RELEASE_REVIEW_MODEL", "").strip() or GEMINI_MODEL
     response = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
         headers={"x-goog-api-key": GEMINI_API_KEY},
         json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json"}},
         timeout=(10, 150))

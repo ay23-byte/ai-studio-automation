@@ -83,7 +83,6 @@
     "NVIDIA_LLM_MODEL",
     "NVIDIA_TTS_MODEL",
     "NVIDIA_TTS_VOICE",
-    "RELEASE_REVIEW_MODEL",
     "REPLICATE_VIDEO_MODEL",
     "TTS_PRONUNCIATION_MAP",
     "YT_CHANNEL_HANDLE",
@@ -136,7 +135,7 @@
   "immutable_files": {
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
-    ".github/workflows/automatic-private-release.yml": "48d1f382d3e0cff4bf3d7dfa54087c643082d700d40b07d893a5e7074e6de962",
+    ".github/workflows/automatic-private-release.yml": "e78318f56ead5bf9925952994637f9bea06a409874e7416a8b302c7ac8662724",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "4bb9abc7058807fa0ca9134c308fecc2a0c1ded587be21503a17ccc64b04cf69",
     ".github/workflows/daily-news-auto-short.yml": "a95b3f341cacd52bb406c62d709974108f275a9c4b1a4e0e9f5c2fc34b56f502",
@@ -269,7 +268,7 @@
     "core/release_certification.py": "f0c4d4fad26d1649f10d7e55fc3575fc161233a80114fd883b7b5f0ce9f742d2",
     "core/release_gate.py": "e7951ef001fb6ad390bac014bbf41b3593b0d2284041f33d0ef16ea015754d81",
     "core/render_join.py": "eb813a11cc367ef62566e86dd18ff0a8b64a203465a54198e0ad4b13f72702b8",
-    "core/rendered_release_review.py": "ad77758ebca0d5995aa43e3aae8d2d4f85ed7d40fe0a3cdca9a69105ff0bc1f2",
+    "core/rendered_release_review.py": "a06589daf1f974b848106ef8d6eb0e7c2d41ced0f2930c1d9edb826aa858cc37",
     "core/research_verification.py": "84e3983ea03481f943fa8bca39775c53a28197fb1bac5f9859b83b5aba079d76",
     "core/review_contract.py": "72c8d67c3e813d9494e375333995e50547e92302cb9ca609a7973af13bfbae16",
     "core/review_dashboard.py": "37db82da8d278b819c93f6e9461b53b0b61d6b24a64414bffc4b355c05653b53",
@@ -521,7 +520,7 @@
       "upload_lines": []
     },
     "automatic-private-release.yml": {
-      "sha256": "48d1f382d3e0cff4bf3d7dfa54087c643082d700d40b07d893a5e7074e6de962",
+      "sha256": "e78318f56ead5bf9925952994637f9bea06a409874e7416a8b302c7ac8662724",
       "display_name": "Automatic private release",
       "on_sha256": "20c3ffe419084661e7726993f3728f5e2c33297723036aec4286d523546b00ca",
       "triggers": [
@@ -538,7 +537,6 @@
       "variables": [
         "AUTOMATIC_PRIVATE_RELEASE",
         "GEMINI_MODEL",
-        "RELEASE_REVIEW_MODEL",
         "YT_CHANNEL_HANDLE",
         "YT_CHANNEL_ID"
       ],
