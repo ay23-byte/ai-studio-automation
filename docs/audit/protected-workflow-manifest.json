@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 39,
+    "protected_workflow_count": 40,
     "protected_config_count": 3
   },
   "schedules": {
@@ -120,6 +120,7 @@
     "news-script-draft-${{ inputs.script_run_id }}",
     "news-script-draft-issue-${{ github.event.issue.number }}",
     "news-short-auto-${{ github.run_id }}",
+    "news-short-auto-47817243073",
     "news-short-review-${{ github.run_id }}",
     "news-visual-review-issue-${{ github.event.issue.number }}",
     "news-visual-review-issue-${{ inputs.issue_number }}",
@@ -143,6 +144,7 @@
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "c0c79bcd6a4e75d8210942f1df63719eabde875d17f0f2e12078de26f8a579fc",
     ".github/workflows/daily-news-shorts.yml": "c161926460b0a6586dadafd9ed24ba2401e5864f45d6ec17951cf949660b3fde",
+    ".github/workflows/diag-review-fix.yml": "7d82649f1ab3cf101dfe8e8a7b75520eb3a136650fea8ea1f1efd91ddbb51187",
     ".github/workflows/documentary-audit.yml": "0aea996b844b5e411b186867eff56715b12c78dd0ffad41ab84d76ff89548334",
     ".github/workflows/documentary-e2e-smoke.yml": "32847c33716846f32eee9608b5e63a53c5cde804cb6cf14f1e2e571ea6204bc6",
     ".github/workflows/documentary-voice-audition.yml": "7e1e7caf30424021b3d2698282abbdfc0ca6df000cff5fd05e5a2ff1e06aae55",
@@ -315,6 +317,7 @@
     "scripts/collect_daily_news.py": "6a3b16a7b414b388cb9d58bd686ed86587deeb1fd29b171751844b60b8721589",
     "scripts/create_daily_news_voice_audition.py": "245324c57097dc62dd81a981bd903c426552d68419b3c6c3f760ad2a24c8ef45",
     "scripts/create_voice_audition.py": "56fe4306daa1258445d04f459f61c75ebddd1e51fe74a1283cbc045ef8172069",
+    "scripts/diag_review_fix.py": "6c789e83b44a74f430941d578ffd1dc7a1b8a4dcaf4868ecf0e9f9e98e47d98c",
     "scripts/documentary_topic_queue.py": "e3aeab6e3bf8a9966c45eee55e0f19c4267b68548d250ed253ec65765fe88e40",
     "scripts/draft_reviewed_news_short.py": "840c8e47d17e0c8c6741252528f7fa252fc4ab9e7f61ebc62f1afa677f92d84f",
     "scripts/generate_openvino_video.py": "9dec4941a1efe107444810c9fd880e40e07bc67e33c13bd17e9b70b6d1fe7829",
@@ -915,6 +918,37 @@
       ],
       "timeout_minutes": [
         "15"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
+    "diag-review-fix.yml": {
+      "sha256": "7d82649f1ab3cf101dfe8e8a7b75520eb3a136650fea8ea1f1efd91ddbb51187",
+      "display_name": "Diag — rendered review on the real artifact (temporary)",
+      "on_sha256": "3ab794ab5fecabd28fe0795c2cd75bc44c4e7c3109c11a3e0d8d8d3895db1630",
+      "triggers": [
+        "push",
+        "workflow_dispatch"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [
+        "GITHUB_TOKEN"
+      ],
+      "variables": [],
+      "artifact_names": [
+        "news-short-auto-47817243073"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/download-artifact@v8",
+        "actions/setup-python@v7"
+      ],
+      "runs_on": [
+        "ubuntu-latest"
+      ],
+      "timeout_minutes": [
+        "25"
       ],
       "privacy_lines": [],
       "upload_lines": []
