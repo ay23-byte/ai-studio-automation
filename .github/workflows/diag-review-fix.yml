@@ -5,6 +5,7 @@ name: 'Diag — rendered review on the real artifact (temporary)'
 # release CLI now report. No upload, no provider call: the clip reviewer is stubbed
 # because the release decision, not the model, is what is being measured.
 # Delete this file once docs/audit/diag-review-fix-47817243073.txt has been read.
+# rerun 2
 on:
   push:
     branches: ['arena/**']
