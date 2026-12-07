@@ -112,9 +112,10 @@ class OpenverseImageTests(unittest.TestCase):
     @patch("core.openverse_images.fetch_openverse_image")
     @patch("core.images._pollinations", return_value=False)
     @patch("core.images._pixabay_image", return_value=False)
+    @patch("core.images._commons_still", return_value=False)
     @patch("core.images._cloudflare", return_value=False)
     def test_news_image_generation_uses_openverse_before_synthetic_fallback(
-        self, cloudflare, pixabay, pollinations, openverse, get
+        self, cloudflare, commons, pixabay, pollinations, openverse, get
     ):
         from core.images import generate_image
         openverse.return_value = True
