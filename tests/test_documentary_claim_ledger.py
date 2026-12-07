@@ -44,3 +44,22 @@ def test_off_catalogue_topic_discovers_source_leads_without_replacing_known_urls
     assert collect_documentary_leads("cargo ships", [], [known], 8, ask) == [known, extra]
     assert collect_documentary_leads("cargo ships", [known], [], 1, ask) == [known]
     assert len(calls) == 1
+
+
+def test_replacement_discovery_excludes_failed_and_previously_read_pages():
+    from core.documentary_claim_ledger import collect_documentary_leads
+    failed = {"title": "Missing", "publisher": "A", "url": "https://example.org/missing"}
+    usable = {**failed, "url": "https://example.com/engine"}
+    def ask(prompt):
+        assert failed["url"] in prompt
+        return {"sources": [failed, usable, usable]}
+    assert collect_documentary_leads("ship power", [], [], 8, ask, exclude=[failed["url"]]) == [usable]
+
+
+def test_scheduled_cargo_topic_has_diverse_curated_article_urls():
+    from urllib.parse import urlparse
+    from core.documentary_research_engine import documentary_reference_leads
+    leads = documentary_reference_leads("How the world's largest cargo ships are powered")
+    assert len({row["url"] for row in leads}) >= 8
+    assert len({urlparse(row["url"]).hostname for row in leads}) >= 5
+    assert not documentary_reference_leads("Cargo ships carrying ancient artifacts")

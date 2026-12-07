@@ -1609,7 +1609,21 @@ def generate_longform_script(topic: str, category: str = "finance",
     if curated_leads:
         packet = (source_research.documentary_source_packet(curated_leads, fetch_source, topic=topic)
                   if verify_sources else [])
-        if len(packet) >= DOCUMENTARY_MIN_SOURCES:
+        def packet_domains():
+            return {urlparse(row["url"]).hostname.lower().removeprefix("www.") for row in packet}
+
+        if verify_sources:
+            print(f"Documentary discovery retrieved usable passages from {len(packet)}/{len(curated_leads)} leads.")
+            if len(packet) < DOCUMENTARY_MIN_SOURCES or len(packet_domains()) < DOCUMENTARY_MIN_DOMAINS:
+                replacements = collect_documentary_leads(
+                    topic, [], [], DOCUMENTARY_MIN_SOURCES,
+                    lambda request: _parse(_ask_gemini(request, model_offset=1)),
+                    exclude=[row["url"] for row in curated_leads],
+                )
+                if replacements:
+                    packet.extend(source_research.documentary_source_packet(replacements, fetch_source, topic=topic))
+                    print(f"After replacement discovery: {len(packet)} pages across {len(packet_domains())} domains.")
+        if len(packet) >= DOCUMENTARY_MIN_SOURCES and len(packet_domains()) >= DOCUMENTARY_MIN_DOMAINS:
             from core.documentary_claim_ledger import propose_claim_ledger
 
             for offset in range(2):
