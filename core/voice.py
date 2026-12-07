@@ -919,6 +919,17 @@ def _playback_speed(engine):
     return max(0.85, min(configured, 1.10))
 
 
+def narration_playback_speed(engine=None):
+    """Public, bounded tempo applied to the configured engine's narration.
+
+    Script sizing needs this value: a slower playback tempo produces fewer words a
+    minute, so a script sized without it runs long. See ``longform_target_wpm`` in
+    ``core/script_engine.py``.
+    """
+    selected = str(engine or os.getenv("TTS_ENGINE", "chatterbox")).strip().lower()
+    return _playback_speed(selected or "chatterbox")
+
+
 def synthesise(text, build_dir, language="hindi", gender="male"):
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
