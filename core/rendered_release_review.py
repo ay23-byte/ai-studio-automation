@@ -11,6 +11,7 @@ import requests
 
 from core import review_contract as contract
 from core.documentary_research_engine import fetch_source_page
+from core.ffmpeg_utils import ffmpeg_bin
 
 
 CHECKS = ("semantic", "audio", "captions", "assets", "facts")
@@ -109,7 +110,7 @@ def review_render(root, destination, *, ask=_review_clip, fetch=fetch_source_pag
                 raise ValueError("No scene covers a rendered review interval")
             with tempfile.TemporaryDirectory() as tmp:
                 clip = Path(tmp) / "review.mp4"
-                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start), "-i", str(video),
+                subprocess.run([ffmpeg_bin(), "-nostdin", "-v", "error", "-ss", str(start), "-i", str(video),
                                 "-t", str(length), "-map", "0:v:0", "-map", "0:a:0", "-vf",
                                 r"scale=-2:min(960\,ih)", "-c:v", "libx264", "-preset", "veryfast",
                                 "-crf", "24", "-c:a", "aac", "-b:a", "128k", str(clip)],
@@ -150,7 +151,7 @@ def review_render(root, destination, *, ask=_review_clip, fetch=fetch_source_pag
         if "facts" not in passed:
             passed.discard("semantic")
         receipt["passed"] = sorted(passed)
-    except (ValueError, TypeError, KeyError, IndexError, OSError, requests.RequestException,
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError, OSError, requests.RequestException,
             subprocess.SubprocessError) as exc:
         receipt["error"] = str(exc)[:500]
     contract.write_json(destination, receipt)
