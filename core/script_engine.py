@@ -1329,18 +1329,51 @@ def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15,
     return script
 
 
-def longform_target_wpm() -> int:
-    """Return the narration word-rate target used to size long-form scripts.
-    Chatterbox's measured delivery in production is materially faster than the
-    old 140 WPM drafting assumption (run 44903253753 measured 181 WPM). A
-    185 WPM target prevents scripts that look long enough on paper from failing
-    the post-synthesis runtime gate. Operators can still override this setting.
-    """
+# Narration rates measured from real builds, in words per minute at playback speed 1.00.
+# The delivered rate depends on the engine and on the reference audio it speaks with, so
+# every value here is evidence, never an assumption:
+#   chatterbox 146 WPM - run 47789993998 measured 151.4 WPM at CHATTERBOX_PLAYBACK_SPEED=1.04
+#   edge       150 WPM - en-IN-PrabhatNeural measured 144 WPM
+#   nvidia     185 WPM - run 44903253753 measured 181 WPM
+# An optimistic value is expensive: it sizes the script, so the over-length documentary is
+# only discovered after the whole narration has been spoken (run 47789993998 spent 27.4
+# minutes of speech on a 22-minute request and was refused before footage).
+_LONGFORM_MEASURED_WPM = {"chatterbox": 146.0, "edge": 150.0, "nvidia": 185.0}
+_LONGFORM_DEFAULT_WPM = 146.0
+
+
+def narration_playback_speed(engine: str) -> float:
+    """Bounded playback tempo applied to ``engine``'s narration (see ``core.voice``)."""
     try:
-        value = int(os.getenv("LONGFORM_TARGET_WPM", "185") or 185)
-    except (TypeError, ValueError):
-        value = 185
-    return min(200, max(110, value))
+        from core.voice import narration_playback_speed as voice_playback_speed
+
+        return float(voice_playback_speed(engine))
+    except Exception:  # pragma: no cover - the voice stack may be unavailable here
+        return 1.0
+
+
+def longform_target_wpm(engine: str | None = None) -> int:
+    """Return the narration word-rate used to size long-form scripts.
+
+    The rate is measured evidence per engine (``_LONGFORM_MEASURED_WPM``), scaled by the
+    playback tempo that will actually be applied to the audio: a 22-minute Chatterbox
+    documentary at ``CHATTERBOX_PLAYBACK_SPEED=0.90`` needs proportionally fewer words than
+    the same request at 1.04. ``LONGFORM_TARGET_WPM`` still overrides everything for an
+    operator who measured a voice directly.
+
+    Sizing the script for a faster rate than the voice delivers produces a documentary that
+    fails the measured-runtime ceiling only after the entire narration has been synthesised.
+    """
+    override = os.getenv("LONGFORM_TARGET_WPM")
+    if override is not None and str(override).strip() != "":
+        try:
+            return min(200, max(110, int(override)))
+        except (TypeError, ValueError):
+            pass
+    selected = str(engine or os.getenv("TTS_ENGINE", "chatterbox")).strip().lower()
+    selected = selected or "chatterbox"
+    base = _LONGFORM_MEASURED_WPM.get(selected, _LONGFORM_DEFAULT_WPM)
+    return min(200, max(110, int(round(base * narration_playback_speed(selected)))))
 
 
 class LongformLanguageError(ValueError):

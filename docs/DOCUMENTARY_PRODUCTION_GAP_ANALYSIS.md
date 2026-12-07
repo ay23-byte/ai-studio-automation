@@ -338,3 +338,36 @@ The compact diagnostics artifact was inspected on 16 Nov 2026 (rather than relyi
 - The complete review artifact is still 15.8 GB. The separate MP4-only artifact is about 800 MB. The full review bundle has not yet been reduced.
 
 New tests: `tests/test_longform_credits.py` and `tests/test_longform_runtime_bounds.py`. CI on the updated PR head must pass before these changes are considered validated. No documentary upload is triggered by these changes.
+
+
+## 8. Why the 22-minute cargo-ship trial (run 47789993998) was refused, and the sizing fix
+
+Run [47789993998](https://github.com/ay23-byte/ai-studio-automation/actions/runs/47789993998)
+(PR #385, 22-minute Hinglish request, `TTS_ENGINE=chatterbox`, `CHATTERBOX_PLAYBACK_SPEED=1.04`,
+male voice) failed at `[Audio]` before any footage was fetched:
+
+> The narration runs 27.4 minutes, 125% of the requested 22 minutes (maximum 110% is allowed).
+> The script has 4148 words, spoken at 151 words a minute.
+
+The measured-runtime ceiling did its job; the fault was upstream. The script engine sized the
+script for **185 WPM** — a rate measured on a different build (run 44903253753, 181 WPM) — while
+this voice actually delivers **151.4 WPM**. A 22-minute request at 185 WPM asks for ~4,070 words
+(4,151 ceiling); the same narration spoken at 151 WPM takes 27.4 minutes. The overrun was therefore
+built into the script and could only appear after the entire narration had been synthesised.
+
+Fix (`core/script_engine.py`, `core/voice.py`):
+
+- Script sizing uses **measured per-engine rates** — chatterbox 146 WPM, edge 150 WPM,
+  nvidia 185 WPM — instead of one global constant.
+- The rate is scaled by the playback tempo that will actually be applied to the audio
+  (`CHATTERBOX_PLAYBACK_SPEED`, default 1.04, bounded 0.85–1.10), so the 0.90 tempo used by
+  `make_longform.yml` also sizes correctly. A slower tempo means fewer words, not longer audio.
+- `LONGFORM_TARGET_WPM` still overrides everything for an operator who measured a voice directly
+  (clamped 110–200 WPM).
+- For the failing request the target is now ~3,344 words: about 22.1 minutes at the measured
+  151.4 WPM, inside both the 80% floor and the 110% ceiling. No gate was relaxed, and the
+  pre-footage refusal still applies when narration is genuinely out of bounds.
+
+Status: **UNIT TESTED** (`tests/test_longform_runtime_gate.py`: measured defaults per engine,
+tempo scaling, override and bounds). **NOT yet verified by a new production build** — the next
+documentary run on a branch that contains this change is the evidence that closes it.
