@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-06T22:01:00+00:00",
+  "updated_at": "2026-12-07T12:33:06+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -907,6 +907,20 @@
       "source_refs": [
         "5c09a7d519de9e856c83",
         "f7727a4cd9d6f0681e9a"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "33516886485586ad7cea8e2f",
+      "created_at": "2026-12-07T12:33:06+00:00",
+      "title": "Adani Enterprises to Raise ₹1,000 Crore via NCD Issue",
+      "status": "built",
+      "updated_at": "2026-12-07T12:33:06+00:00",
+      "topic": "Adani Enterprises to tap corporate bond market with NCD issue of ₹1,000 crore",
+      "source_refs": [
+        "cb5c59017b8e64bb0d78",
+        "061dfc58502f23601d59"
       ],
       "job_id": 1
     }
