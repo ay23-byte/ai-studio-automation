@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-07T12:33:06+00:00",
+  "updated_at": "2026-12-07T14:33:09+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -922,6 +922,16 @@
         "cb5c59017b8e64bb0d78",
         "061dfc58502f23601d59"
       ],
+      "job_id": 1
+    },
+    {
+      "kind": "shorts",
+      "key": "94899d6ee6168da9b5a033b4",
+      "created_at": "2026-12-07T14:33:09+00:00",
+      "title": "Touchscreen Touch कैसे Detect करता है?",
+      "status": "built",
+      "updated_at": "2026-12-07T14:33:09+00:00",
+      "topic": "How Capacitive Touchscreens Detect Human Touch",
       "job_id": 1
     }
   ]
