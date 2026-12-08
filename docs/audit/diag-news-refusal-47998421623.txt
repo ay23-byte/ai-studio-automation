@@ -16,8 +16,20 @@ review_models: ['gemini-3.5-flash-lite']
 error: None
 passed: ['assets', 'audio', 'captions']
 facts_sources: {'used': [], 'cited': [], 'claims_verified': []}
+source_tier_verification: {'ok': True, 'reason': 'two independent eligible sources including tier2'}
+unverifiable_sources: {'S4': 'Source returned HTTP 401'}
 captured_rights_pages: 5
-clip at Nones (Nones)
+clip at 0s (36.5s) model=gemini-3.5-flash-lite
+  scene-01: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+  scene-02: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+  scene-03: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+  scene-04: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+  scene-05: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
 
 ## Package
 manifest: package/build/job_1/shared_review_package/production_manifest.json
