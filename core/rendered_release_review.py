@@ -284,7 +284,17 @@ def review_render(root, destination, *, ask=_review_clip, fetch=fetch_source_pag
                     verified_claims.add(key)
                 else:
                     passed.discard("facts")
-        if set(ids) != covered or set(sources) != cited or set(claims) != verified_claims:
+        # Every source a scene relies on must have been quoted verbatim, and every ledger claim
+        # must have been verified. A source that no scene and no claim relies on needs no quote:
+        # the daily-news packager records its own source list, and demanding quotes for sources
+        # the story never uses made `facts` impossible (build run 47977039944: sources S1+S2,
+        # scenes without source_ids, every scene quoted S1 — refused for the missing S2 quote).
+        used_sources = {str(source_id) for scene in scenes
+                        for source_id in (scene.get("source_ids") or [])}
+        receipt["facts_sources"] = {"used": sorted(used_sources), "cited": sorted(cited),
+                                    "claims_verified": sorted(verified_claims)}
+        if (set(ids) != covered or set(claims) != verified_claims
+                or not used_sources <= cited):
             passed.discard("facts")
         if "facts" not in passed:
             passed.discard("semantic")
