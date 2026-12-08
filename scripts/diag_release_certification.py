@@ -39,6 +39,13 @@ def main() -> int:
     print("assets with a captured provider record:", sum(1 for record in records if record),
           "of", len(records))
 
+    research = manifest.get("research") or {}
+    print("research sources:", [(row.get("source_id"), str(row.get("url"))[:60])
+                                for row in research.get("sources") or []])
+    print("research claims:", [row.get("claim_id") for row in research.get("claims") or []])
+    for scene in manifest.get("scenes") or []:
+        print("scene", scene.get("scene_id"), "source_ids:", scene.get("source_ids"))
+
     receipt = reviewer.review_render(package, evidence / "rendered_review.json")
     print()
     print("## Review receipt")

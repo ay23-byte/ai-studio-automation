@@ -6,7 +6,7 @@ on:
     branches: ['arena/**']
     paths:
       - '.github/workflows/diag-release-certification.yml'
-  workflow_dispatch:
+  workflow_dispatch:  # run 2: print the source graph
 
 permissions:
   actions: read
