@@ -1,0 +1,39 @@
+name: "Diag — why the news release refused (temporary)"
+on:
+  push:
+    paths: [".github/workflows/diag-news-refusal.yml"]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: automatic-private-release-48001293017
+          run-id: 48001293017
+          path: evidence
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: news-short-auto-47998421623
+          run-id: 47998421623
+          path: package
+          github-token: ${{ github.token }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Write the report
+        run: python scripts/diag_news_refusal.py evidence package docs/audit/diag-news-refusal-47998421623.txt
+      - name: Commit the report
+        run: |
+          git config user.name "diag"; git config user.email "diag@users.noreply.github.com"
+          git add docs/audit/diag-news-refusal-47998421623.txt
+          git commit -m "diag: why the news release refused build 47998421623" || exit 0
+          git push origin HEAD:"$GITHUB_REF_NAME"
