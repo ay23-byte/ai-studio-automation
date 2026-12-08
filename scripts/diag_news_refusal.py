@@ -47,17 +47,19 @@ def main(argv=None) -> int:
     lines.append(f"error: {receipt.get('error')}")
     lines.append(f"passed: {receipt.get('passed')}")
     lines.append(f"facts_sources: {receipt.get('facts_sources')}")
+    lines.append(f"source_tier_verification: {receipt.get('source_tier_verification')}")
+    lines.append(f"unverifiable_sources: {receipt.get('unverifiable_sources')}")
     captured = receipt.get("captured_rights_pages") or {}
     lines.append(f"captured_rights_pages: {len(captured)}")
     for clip in receipt.get("clips") or []:
-        lines.append(f"clip at {clip.get('offset_seconds')}s ({clip.get('duration_seconds')}s)")
-        for scene in ((clip.get("result") or {}).get("scenes") or {}).items():
+        lines.append(f"clip at {clip.get('start')}s ({clip.get('duration')}s) model={clip.get('model')}")
+        for scene in ((clip.get("review") or {}).get("scenes") or {}).items():
             name, body = scene
             dims = {k: (v or {}).get("status") for k, v in body.items() if isinstance(v, dict) and k != "quotes"}
             quotes = body.get("quotes") or {}
             lines.append(f"  {name}: {dims}")
             lines.append(f"    quotes: { {k: (str(v)[:90] + '…') for k, v in quotes.items()} }")
-        for claim, body in ((clip.get("result") or {}).get("claims") or {}).items():
+        for claim, body in ((clip.get("review") or {}).get("claims") or {}).items():
             lines.append(f"  claim {claim}: {body}")
     lines.append("")
 
