@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-08T06:19:14+00:00",
+  "updated_at": "2026-12-08T14:15:50+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -976,6 +976,20 @@
         "86c2a6723372ea2c20e5",
         "7dd59003a7b4e6de3629",
         "d404c7fd73c42fba08f7"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "10f27fd49ac4f6e91b2bd356",
+      "created_at": "2026-12-08T14:15:50+00:00",
+      "title": "Delhi Cabinet Approves New Excise Policy, Liquor Prices to Rise by 20-25%",
+      "status": "built",
+      "updated_at": "2026-12-08T14:15:50+00:00",
+      "topic": "Liquor prices set to rise by 20-25% in Delhi as government approves new excise policy",
+      "source_refs": [
+        "e589ff80a66504b21800",
+        "cbc03140f4ede73fbe3b"
       ],
       "job_id": 1
     }
