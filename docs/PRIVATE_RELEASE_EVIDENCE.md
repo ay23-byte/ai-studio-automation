@@ -104,3 +104,34 @@ a readable publisher quote, and still requires a definitive `qa/*.json` PASS.
 - **STILL OPEN:** daily Shorts' *clips* still come from Pixabay when `COVERR_API_KEY` is unset,
   because it is the only keyless stock-video provider. That is an operator/sourcing action,
   not a gate: see `docs/LICENCE_EVIDENCE_POLICY.md`.
+
+## A third cause, measured: the review's only request died on a transient error
+
+`docs/audit/diag-release-certification.txt` runs the real rendered review (real Gemini call)
+on the real package of run 47817243073:
+
+| Attempt | Result |
+|---|---|
+| single bare request to `gemini-3.8-flash` | `503 Server Error` → the whole review recorded `ERROR`, `passed: []` |
+| after moving onto `core.gemini` (chain + backoff) | `review_models: ["gemini-3.6-flash"]`, `error: null` |
+
+`_review_clip` was the only Gemini caller in the repository not using the shared policy in
+`core.gemini` (model chain, failure classification, backoff, usage log). One 503, or one
+retired model id, was enough to make certification impossible — which is exactly what ran
+every day. The fix changes the transport only: same prompt, same required PASS per dimension.
+
+### What the working review then said
+
+The model reviewed the clip instead of failing, and found a real defect in that particular
+Short:
+
+- audio PASS, captions PASS, semantic PASS, assets PASS for all five scenes;
+- `facts` PASS for scenes 1–3 and 5, **BLOCKED for scene 4**: *"The narration falsely states
+  that exact details on fund utilization are not available, whereas the report explicitly
+  states that at least 75% will go toward debt repayment/interest."*
+
+So automatic release now refuses for a reason a human can act on, and would refuse that
+build even if every right page had been readable. The remaining distance is content: the
+script must not claim information is unavailable when the sourced report states it, and the
+Pixabay rights pages of that pre-fix package are unsettled (new builds carry the captured
+records from the policy above).
