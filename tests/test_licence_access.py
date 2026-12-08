@@ -64,8 +64,14 @@ class SourcingTests(unittest.TestCase):
             calls.append("pixabay")
             return True
 
-        with patch.object(images, "_commons_still", side_effect=commons), \
-                patch.object(images, "_pixabay_image", side_effect=pixabay):
+        # Every provider in the chain is stubbed: a stub that is missing reaches the live
+        # service on a runner and decides the result (run 47842485006 failed exactly so).
+        with patch.object(images, "_cloudflare", return_value=False), \
+                patch.object(images, "_commons_still", side_effect=commons), \
+                patch.object(images, "_pixabay_image", side_effect=pixabay), \
+                patch.object(images, "_openverse_still", return_value=False), \
+                patch.object(images, "_nvidia_flux_image", return_value=False), \
+                patch.object(images, "_pollinations", return_value=False):
             self.assertTrue(images.generate_image("a bridge at dusk", Path("unused.jpg")))
         self.assertEqual(calls, ["commons"])
 
@@ -80,16 +86,22 @@ class SourcingTests(unittest.TestCase):
             calls.append("pixabay")
             return True
 
-        with patch.object(images, "_commons_still", side_effect=commons), \
-                patch.object(images, "_pixabay_image", side_effect=pixabay):
+        with patch.object(images, "_cloudflare", return_value=False), \
+                patch.object(images, "_commons_still", side_effect=commons), \
+                patch.object(images, "_pixabay_image", side_effect=pixabay), \
+                patch.object(images, "_openverse_still", return_value=False), \
+                patch.object(images, "_nvidia_flux_image", return_value=False), \
+                patch.object(images, "_pollinations", return_value=False):
             self.assertTrue(images.generate_image("a bridge at dusk", Path("unused.jpg")))
         self.assertEqual(calls, ["commons", "pixabay"])
 
     def test_a_failing_provider_does_not_stop_the_chain(self):
-        with patch.object(images, "_commons_still", side_effect=RuntimeError("commons down")), \
+        with patch.object(images, "_cloudflare", return_value=False), \
+                patch.object(images, "_commons_still", side_effect=RuntimeError("commons down")), \
                 patch.object(images, "_pixabay_image", return_value=False), \
                 patch.object(images, "_openverse_still", side_effect=RuntimeError("openverse down")), \
-                patch.object(images, "_nvidia_flux_image", return_value=True):
+                patch.object(images, "_nvidia_flux_image", return_value=True), \
+                patch.object(images, "_pollinations", return_value=False):
             self.assertTrue(images.generate_image("a bridge at dusk", Path("unused.jpg")))
 
 
