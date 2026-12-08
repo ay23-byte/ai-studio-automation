@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-07T14:33:09+00:00",
+  "updated_at": "2026-12-08T03:27:40+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -932,6 +932,20 @@
       "status": "built",
       "updated_at": "2026-12-07T14:33:09+00:00",
       "topic": "How Capacitive Touchscreens Detect Human Touch",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "3d34b9a153ad58b902574919",
+      "created_at": "2026-12-08T03:27:40+00:00",
+      "title": "Accenture Fires Americas CEO John Walsh; Manish Sharma Takes Over",
+      "status": "built",
+      "updated_at": "2026-12-08T03:27:40+00:00",
+      "topic": "Accenture fires Americas CEO John Walsh over undisclosed relationship with employee",
+      "source_refs": [
+        "f388d453b0845593f816",
+        "bf25e16fc0dc77ad24a6"
+      ],
       "job_id": 1
     }
   ]
