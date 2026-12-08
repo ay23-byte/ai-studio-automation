@@ -1,4 +1,4 @@
-name: 'Daily news Short — build for human review'
+name: 'Daily news Short — build and private release'
 # Build path: discover → source-tier/safety gates → script → render → QA package.
 # The build never receives YouTube credentials or uploads. A separate, manually
 # approved release workflow requires human decisions for the exact package.

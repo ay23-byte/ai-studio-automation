@@ -293,6 +293,30 @@ class SharedReleaseWorkflowTests(unittest.TestCase):
                 self.assertNotRegex(text, r'PRIVACY:\s*"?(public|unlisted)')
                 self.assertNotRegex(text, r'ALLOW_PUBLIC_PUBLISH:\s*"?(1|true|yes)')
 
+    def test_auto_release_watches_only_workflows_that_exist(self):
+        """The release fires on `workflow_run` by workflow *name*.
+
+        A rename that misses one side leaves the chain silently dead: the build completes,
+        no release run appears, and nobody is told. Both sides are compared here so a rename
+        fails locally instead of in production.
+        """
+        import yaml
+
+        release = yaml.safe_load(_text("automatic-private-release.yml"))
+        triggers = release.get("on", release.get(True)) or {}
+        watched = set((triggers.get("workflow_run") or {}).get("workflows") or [])
+        self.assertTrue(watched, "automatic-private-release.yml watches no workflow")
+
+        declared = {}
+        for path in WORKFLOWS:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            if isinstance(data, dict) and data.get("name"):
+                declared[data["name"]] = path.name
+
+        self.assertEqual(sorted(name for name in watched if name not in declared), [])
+        self.assertEqual(declared.get("Daily news Short — build and private release"),
+                         "daily-news-auto-short.yml")
+
     def test_retired_upload_workflow_uploads_nothing(self):
         text = _text("manual-youtube-private-upload.yml")
         self.assertIn("permissions: {}", text)

@@ -4,7 +4,7 @@ on:
     workflows:
       - '1. Daily general Shorts — build and package'
       - '2. Build a Documentary — human review required'
-      - 'Daily news Short — build for human review'
+      - 'Daily news Short — build and private release'
     branches: [main]
     types: [completed]
 
