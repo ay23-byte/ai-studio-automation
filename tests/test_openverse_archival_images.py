@@ -111,11 +111,12 @@ class OpenverseImageTests(unittest.TestCase):
     @patch.object(ov.requests, "get")
     @patch("core.openverse_images.fetch_openverse_image")
     @patch("core.images._pollinations", return_value=False)
+    @patch("core.images._nvidia_flux_image", return_value=False)
     @patch("core.images._pixabay_image", return_value=False)
     @patch("core.images._commons_still", return_value=False)
     @patch("core.images._cloudflare", return_value=False)
     def test_news_image_generation_uses_openverse_before_synthetic_fallback(
-        self, cloudflare, commons, pixabay, pollinations, openverse, get
+        self, cloudflare, commons, pixabay, nvidia, pollinations, openverse, get
     ):
         from core.images import generate_image
         openverse.return_value = True
@@ -127,10 +128,12 @@ class OpenverseImageTests(unittest.TestCase):
 
     @patch("core.openverse_images.fetch_openverse_image")
     @patch("core.images._pollinations", return_value=False)
+    @patch("core.images._nvidia_flux_image", return_value=False)
     @patch("core.images._pixabay_image", return_value=False)
+    @patch("core.images._commons_still", return_value=False)
     @patch("core.images._cloudflare", return_value=False)
     def test_archival_request_never_falls_through_to_openverse_or_synthetic(
-        self, cloudflare, pixabay, pollinations, openverse
+        self, cloudflare, commons, pixabay, nvidia, pollinations, openverse
     ):
         from core.images import generate_image
         with patch("core.archival_images.fetch_archival_image", return_value=False):

@@ -31,9 +31,15 @@ class VisualProviderQueryTests(unittest.TestCase):
     def test_image_libraries_receive_concise_scene_query_not_generation_wrapper(self):
         prompt = "Create a visual that directly illustrates this exact spoken narration. Spoken line: ..."
         query = "noise cancelling headphones sound wave interference"
+        # The whole chain is stubbed. Commons, Pixabay and Openverse are ordered by measured
+        # licence-page access, and a provider left live answers on the runner: that is what
+        # turned run 47842485006 red for a reason nobody had changed.
         with patch("core.images._cloudflare", return_value=False), \
              patch("core.images._commons_still", return_value=False), \
-             patch("core.images._pixabay_image", return_value=True) as pixabay:
+             patch("core.images._pixabay_image", return_value=True) as pixabay, \
+             patch("core.images._openverse_still", return_value=False), \
+             patch("core.images._nvidia_flux_image", return_value=False), \
+             patch("core.images._pollinations", return_value=False):
             self.assertTrue(generate_image(prompt, "scene.jpg", search_query=query))
         pixabay.assert_called_once_with(query, "scene.jpg")
 
