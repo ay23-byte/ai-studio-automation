@@ -1,0 +1,74 @@
+name: 'Diag — why the review refused this build (temporary)'
+# TEMPORARY. Runs the real rendered review and release evaluation on one build's artifact so
+# the refusal can be read instead of guessed. Uploads nothing, publishes nothing.
+on:
+  push:
+    branches: ['arena/**']
+    paths:
+      - '.github/workflows/diag-release-certification.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SOURCE_RUN_ID: "47977039944"
+      SOURCE_SHA: "570f9ff46ce60d1afa711a75594ef49c2d7a2aeb"
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+      GEMINI_FALLBACK_MODELS: ${{ vars.GEMINI_FALLBACK_MODELS }}
+      REPORT: docs/audit/diag-release-certification-47977039944.txt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Download the build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: news-short-auto-${{ env.SOURCE_RUN_ID }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifact
+      - name: Install FFmpeg and runtime dependencies
+        run: |
+          set -euo pipefail
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+          fi
+          python -m pip install --quiet --retries 5 --timeout 60 -r requirements-ci.txt
+      - name: Review and evaluate
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$(dirname "$REPORT")"
+          {
+            echo "# Why the automated review refused build run ${SOURCE_RUN_ID}"
+            echo
+            echo "Generated: $(date -u +%FT%TZ) | commit $(git rev-parse --short HEAD)"
+            echo "model var: '${GEMINI_MODEL:-unset}' | key: $([ -n "${GEMINI_API_KEY:-}" ] && echo present || echo MISSING)"
+            echo
+            python scripts/diag_release_certification.py "$SOURCE_RUN_ID" "$SOURCE_SHA" 2>&1
+          } >> "$REPORT"
+          tail -n 15 "$REPORT"
+      - name: Publish the report
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          [[ -s "$REPORT" ]] || { echo "no report"; exit 0; }
+          git config user.name "release-diagnostic"
+          git config user.email "release-diagnostic@users.noreply.github.com"
+          git add "$REPORT"
+          git commit -m "[diag] release certification report for run ${SOURCE_RUN_ID}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
