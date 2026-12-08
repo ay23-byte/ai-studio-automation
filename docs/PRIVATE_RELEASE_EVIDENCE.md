@@ -164,3 +164,17 @@ have been `PASS` and the private upload would have been attempted.
 
 Not yet proven: the upload step itself has never executed, because certification has never
 passed before now. The next scheduled build is its first run.
+
+## The last gate before an unattended news upload
+
+Run `47989720099` was started from the Actions tab on `main`, built the Tesla/SpaceX news
+Short and finished green. Its release run `47992927759` was **skipped**: the guard accepted
+scheduled builds only. Nothing was wrong with the package — it was never judged.
+
+The guard now also accepts a hand-started build of the daily news Short
+(`.github/workflows/daily-news-auto-short.yml`). Starting that build is the request to publish.
+The documentary and general-Shorts builds remain schedule-only, and the kill switch
+(`AUTOMATIC_PRIVATE_RELEASE=off`) is unchanged.
+
+Certification itself is untouched. The package is still judged by `evaluate_release`; a
+hand-started run whose package does not certify uploads nothing and says which check refused.

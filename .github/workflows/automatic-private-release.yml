@@ -14,12 +14,24 @@ permissions:
 
 jobs:
   release:
+    # A scheduled build of any watched workflow releases itself. A build started by hand from
+    # the Actions tab releases itself too, but only for the daily news Short: that is the one
+    # the operator runs without wanting a review step, and running it is the request to publish.
+    # The documentary and general-Shorts builds stay schedule-only, exactly as their names say.
+    # Nothing here weakens certification: the package is still judged by evaluate_release, and a
+    # package that does not certify uploads nothing.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      vars.AUTOMATIC_PRIVATE_RELEASE != 'off'
+      vars.AUTOMATIC_PRIVATE_RELEASE != 'off' &&
+      (
+        github.event.workflow_run.event == 'schedule' ||
+        (
+          github.event.workflow_run.event == 'workflow_dispatch' &&
+          github.event.workflow_run.path == '.github/workflows/daily-news-auto-short.yml'
+        )
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

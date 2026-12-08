@@ -317,6 +317,28 @@ class SharedReleaseWorkflowTests(unittest.TestCase):
         self.assertEqual(declared.get("Daily news Short — build and private release"),
                          "daily-news-auto-short.yml")
 
+    def test_a_hand_started_news_build_releases_itself(self):
+        """The operator runs the daily news build by hand and expects it to publish.
+
+        Run 47989720099 was started from the Actions tab on main, built a package, and its
+        release run was skipped because the guard accepted scheduled builds only. The news
+        build is the one that is meant to publish without a human step, so a hand-started run
+        of it may release; the documentary and general-Shorts builds stay schedule-only.
+        """
+        import yaml
+
+        data = yaml.safe_load(_text("automatic-private-release.yml"))
+        guard = data["jobs"]["release"]["if"]
+
+        self.assertIn("github.event.workflow_run.event == 'schedule'", guard)
+        self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", guard)
+        self.assertIn("'.github/workflows/daily-news-auto-short.yml'", guard)
+        self.assertIn("head_branch == 'main'", guard)
+        self.assertIn("head_repository.full_name == github.repository", guard)
+        self.assertIn("vars.AUTOMATIC_PRIVATE_RELEASE != 'off'", guard)
+        self.assertNotIn("'.github/workflows/make_longform.yml'", guard)
+        self.assertNotIn("'.github/workflows/make_shorts.yml'", guard)
+
     def test_retired_upload_workflow_uploads_nothing(self):
         text = _text("manual-youtube-private-upload.yml")
         self.assertIn("permissions: {}", text)

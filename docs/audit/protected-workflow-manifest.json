@@ -135,7 +135,7 @@
   "immutable_files": {
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
-    ".github/workflows/automatic-private-release.yml": "d5a4bbaf826976cf71612858d6c592df65861b13abc55167817496bbeb46d85b",
+    ".github/workflows/automatic-private-release.yml": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "4bb9abc7058807fa0ca9134c308fecc2a0c1ded587be21503a17ccc64b04cf69",
     ".github/workflows/daily-news-auto-short.yml": "2d6152fcea2968ebee0aa7dd3464c0820b89bb7d12fbc9da24ed5d2cab386832",
@@ -524,7 +524,7 @@
       "upload_lines": []
     },
     "automatic-private-release.yml": {
-      "sha256": "d5a4bbaf826976cf71612858d6c592df65861b13abc55167817496bbeb46d85b",
+      "sha256": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
       "display_name": "Automatic private release",
       "on_sha256": "7e0dd1168d9833965d35f3d8b68f03dbed15139859acaa2f6a36d342db13aabf",
       "triggers": [
