@@ -1,0 +1,61 @@
+# News release refusal: evidence in evidence
+
+review_method: automated
+automated_qa_passes: ['assets', 'audio', 'captions']
+reviewer: None
+
+## Checks
+- PASS :: package :: Manifest schema v2 with job id, video hash and fingerprint.
+- PASS :: artifact identity :: Job, mode, source run and MP4 SHA-256 match the request.
+- PASS :: automated QA :: The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW.
+- PASS :: rights evidence :: Every asset has a recorded origin and, for source assets, an accepted licence.
+- BLOCKED :: automated review :: qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; This package needs an automated claim and source review report.; Rendered review did not pass facts, semantic. See the scene observations. 5 rights page(s) were confirmed from hashed build-time provider records (Pixabay), because the provider refuses CI runners.
+
+## Rendered review
+review_models: ['gemini-3.5-flash-lite']
+error: None
+passed: ['assets', 'audio', 'captions']
+facts_sources: {'used': [], 'cited': [], 'claims_verified': []}
+source_tier_verification: {'ok': True, 'reason': 'two independent eligible sources including tier2'}
+unverifiable_sources: {'S4': 'Source returned HTTP 401'}
+captured_rights_pages: 5
+clip at 0s (36.5s) model=gemini-3.5-flash-lite
+  scene-01: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+  scene-02: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+  scene-03: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+  scene-04: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+  scene-05: {'semantic': 'PASS', 'audio': 'PASS', 'captions': 'PASS', 'assets': 'PASS', 'facts': 'PASS'}
+    quotes: {}
+
+## Package
+manifest: package/build/job_1/shared_review_package/production_manifest.json
+mode: daily_news scenes: 5
+sources: [('S1', 'https://www.thehindu.com/business/markets/rupee-rises-24-paise-to-9248'), ('S2', 'https://www.thehindu.com/business/Industry/rupee-rises-31-paise-to-927'), ('S3', 'https://www.thehindu.com/business/markets/rupee-rises-14-paise-to-9289'), ('S4', 'https://www.reuters.com')]
+claims: []
+scene scene-01 source_ids: None assets: ['scene-01:a1']
+scene scene-02 source_ids: None assets: ['scene-02:a1']
+scene scene-03 source_ids: None assets: ['scene-03:a1']
+scene scene-04 source_ids: None assets: ['scene-04:a1']
+scene scene-05 source_ids: None assets: ['scene-05:a1']
+
+## Package QA
+- shared_review_package/assets.json: REVIEW automated=None check=None
+    A human must open each source, and confirm licence terms, attribution and usage rights.
+    Fallback text cards: 0 of 5 visuals.
+- shared_review_package/audio.json: REVIEW automated=None check=None
+    Automated audio metering: PASS.
+    Narration engine: chatterbox (requested chatterbox), voice Chatterbox multilingual default speaker, language hinglish.
+    A human must listen to the complete narration and mix.
+- shared_review_package/captions.json: REVIEW automated=None check=None
+    Captions were generated from the narration timing.
+    A human must check wording, timing, spelling and placement.
+- shared_review_package/semantic.json: REVIEW automated=None check=None
+    No automated check establishes that a visual matches its narration.
+    A human must compare every shot with its narration.
+- shared_review_package/technical.json: PASS automated=None check=None
+    1080x1920, 36.5 s, 30.0 fps, h264/aac, 2 audio channel(s).
+    Every video frame and audio sample decoded without error.

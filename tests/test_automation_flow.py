@@ -541,8 +541,12 @@ class WorkflowHygieneTests(unittest.TestCase):
         self.assertNotIn("YT_REFRESH_TOKEN", build)
         self.assertNotIn("YT_CLIENT_SECRET", build)
         self.assertNotIn("YT_REFRESH_TOKEN", release)
-        self.assertIn("REVIEW_REQUIRED", release)
-        self.assertIn("no upload performed", release)
+        # The build hands the package to the automatic release; it no longer asks a person
+        # to review first, and it no longer offers an "upload" input that means "remind me".
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", release)
+        self.assertIn("No human review step is required", release)
+        self.assertNotIn("REVIEW_REQUIRED", release)
+        self.assertNotIn("inputs.upload", news)
         self.assertIn("persist_state.py restore", news)
         self.assertIn("persist_state.py save", news)
 

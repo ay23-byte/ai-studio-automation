@@ -138,7 +138,7 @@
     ".github/workflows/automatic-private-release.yml": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "4bb9abc7058807fa0ca9134c308fecc2a0c1ded587be21503a17ccc64b04cf69",
-    ".github/workflows/daily-news-auto-short.yml": "2d6152fcea2968ebee0aa7dd3464c0820b89bb7d12fbc9da24ed5d2cab386832",
+    ".github/workflows/daily-news-auto-short.yml": "679bafd98db88d13dc446754243a4413c6c14f976ee6bfab773eaba75ee770fa",
     ".github/workflows/daily-news-short-artifact-render.yml": "ef03a6e103c29e5197ee1cd429b8c7615cf15123976314b80a20cee9c93ede29",
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "c0c79bcd6a4e75d8210942f1df63719eabde875d17f0f2e12078de26f8a579fc",
@@ -270,7 +270,7 @@
     "core/release_certification.py": "f0c4d4fad26d1649f10d7e55fc3575fc161233a80114fd883b7b5f0ce9f742d2",
     "core/release_gate.py": "e7951ef001fb6ad390bac014bbf41b3593b0d2284041f33d0ef16ea015754d81",
     "core/render_join.py": "eb813a11cc367ef62566e86dd18ff0a8b64a203465a54198e0ad4b13f72702b8",
-    "core/rendered_release_review.py": "9128ef1c87ee1e72a9a1626088eb93ff0d5dadcd1eb0c9631cc30212b7477828",
+    "core/rendered_release_review.py": "a985cf04c9105d2da8eba744ffbee23d729c81a4032ef0122ede9cf5022b76ea",
     "core/research_verification.py": "84e3983ea03481f943fa8bca39775c53a28197fb1bac5f9859b83b5aba079d76",
     "core/review_contract.py": "e31564278cb98f741e003f31f37956b971880066f3f4ebe7e6bc97e99352c5dd",
     "core/review_dashboard.py": "37db82da8d278b819c93f6e9461b53b0b61d6b24a64414bffc4b355c05653b53",
@@ -654,9 +654,9 @@
       "upload_lines": []
     },
     "daily-news-auto-short.yml": {
-      "sha256": "2d6152fcea2968ebee0aa7dd3464c0820b89bb7d12fbc9da24ed5d2cab386832",
+      "sha256": "679bafd98db88d13dc446754243a4413c6c14f976ee6bfab773eaba75ee770fa",
       "display_name": "Daily news Short — build and private release",
-      "on_sha256": "074b4bac53e7c5551b0609bf90b06fd3dc5fc0ea07e7e540e9586d601fc15a73",
+      "on_sha256": "3f7c51b1ad35af2dd13e9f8fdb1e71512414f1cd5e997696dc782a4de531b085",
       "triggers": [
         "workflow_dispatch",
         "schedule"
@@ -675,11 +675,6 @@
             "hinglish",
             "hindi"
           ]
-        },
-        "upload": {
-          "default": "false",
-          "description": "Request a review reminder (uploads require separate human approval)",
-          "type": "boolean"
         }
       },
       "secrets": [

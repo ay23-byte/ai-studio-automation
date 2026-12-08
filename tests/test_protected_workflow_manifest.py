@@ -169,7 +169,9 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
             "make_shorts.yml": {"topic", "category", "channel_profile", "language", "narration_voice", "upload", "force"},
             "make_longform.yml": {"topic", "category", "semantic_review", "minutes", "language",
                                   "channel_profile", "voice_gender", "presenter_mode", "visual_mode"},
-            "daily-news-auto-short.yml": {"language", "upload"},
+            # The news build no longer offers an "upload" input: every run of it is judged
+            # and released by the automatic path, so there is nothing to request.
+            "daily-news-auto-short.yml": {"language"},
             "release_documentary_private.yml": {"source_run_id", "video_sha256", "review_decisions",
                                                 "review_decisions_path", "confirm_private_upload",
                                                 "confirm_prior_attempts_checked"},
@@ -204,11 +206,17 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertIn("@engineeringphysics-n5g", text)
                 self.assertIn("YT_REFRESH_TOKEN", text)
+        # Each review-only workflow must still say, in its own words, that it does not upload.
+        # The news build hands its package to the automatic release instead of asking a person.
+        notice = {"make_shorts.yml": "REVIEW_REQUIRED",
+                  "release_documentary_auto.yml": "REVIEW_REQUIRED",
+                  "daily-news-auto-short.yml": "AUTOMATIC_PRIVATE_RELEASE"}
         for name in REVIEW_ONLY_WORKFLOWS:
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-            self.assertNotIn("YT_REFRESH_TOKEN", text, name)
-            self.assertEqual(self.manifest["workflows"][name]["upload_lines"], [], name)
-            self.assertIn("REVIEW_REQUIRED", text, name)
+            with self.subTest(workflow=name):
+                self.assertNotIn("YT_REFRESH_TOKEN", text, name)
+                self.assertEqual(self.manifest["workflows"][name]["upload_lines"], [], name)
+                self.assertIn(notice[name], text, name)
 
     def test_private_release_entrypoints_are_monitored(self):
         monitored = set(self.manifest["monitored_files"])

@@ -82,39 +82,102 @@ def _review_clip(video, packet):
         "clip, keyed by claim ID, with status, source_id and quote copied from a linked publisher page. "
         "PASS only when the passage supports the meaning and the narration preserves its scope. "
         "For each scene return semantic, audio, captions, assets and facts "
-        "each as an object with status PASS or BLOCKED and a specific observation, plus quotes."
+        "each as an object with status PASS or BLOCKED and a specific observation, plus quotes. "
+        "Every scene object has exactly this shape: {\"semantic\": {\"status\": \"PASS|BLOCKED\", "
+        "\"observation\": \"...\"}, \"audio\": {...}, \"captions\": {...}, \"assets\": {...}, "
+        "\"facts\": {...}, \"quotes\": {\"<source ID>\": \"<sentence copied character for character "
+        "from that source's text>\"}}. A scene whose facts status is PASS must carry at least one such "
+        "copied sentence from the source text supplied under source_text. If no supplied text supports "
+        "the scene word for word, set facts to BLOCKED and say what is unsupported. Run 48001293017 was "
+        "refused with five facts PASS verdicts and no quotes, which is evidence nobody could check."
     )
+    repair = ((packet or {}).get("_quote_repair") or []) if isinstance(packet, dict) else []
+    if repair:
+        instruction += (
+            " The previous answer marked facts PASS for these scene IDs without quoting the supporting "
+            "sentence: " + ", ".join(str(item) for item in repair) + ". Return every scene object again "
+            "with the same verdicts, and add the exact supporting sentence to quotes for each of them. "
+            "If no supplied text supports a scene word for word, change that scene's facts status to "
+            "BLOCKED and say what is unsupported."
+        )
     parts = [{"text": instruction}, {"text": json.dumps(packet, ensure_ascii=False)},
              {"inlineData": {"mimeType": "video/mp4", "data": base64.b64encode(video.read_bytes()).decode()}}]
-    try:
-        models = gemini_policy.model_chain(GEMINI_MODEL, GEMINI_FALLBACK_MODELS, strict=False)
-    except gemini_policy.GeminiConfigError as exc:
-        raise ValueError(str(exc)) from exc
-    clock, attempted, failures = gemini_policy.Stopwatch(), [], []
-    for model in models:
-        for attempt in range(2):
-            attempted.append(model)
-            try:
-                review = _post_review(parts, model)
-            except _ReviewCallError as exc:
-                failures.append(str(exc))
-                if exc.kind == gemini_policy.AUTH:
-                    gemini_policy.record_usage("rendered_review", model=model, outcome="auth",
-                                               attempted=attempted, failures=failures,
-                                               seconds=clock.seconds())
-                    raise ValueError(f"Gemini rejected the API key: {exc}") from exc
-                if exc.retryable and attempt == 0:
-                    time.sleep(gemini_policy.backoff_delay(attempt, base=5, cap=20))
-                    continue
-                break
-            gemini_policy.record_usage("rendered_review", model=model, outcome="ok",
-                                       attempted=attempted, failures=failures, seconds=clock.seconds())
-            review["_review_model"] = model
-            return review
-    gemini_policy.record_usage("rendered_review", model=None, outcome="unavailable",
-                               attempted=attempted, failures=failures, seconds=clock.seconds())
-    raise ValueError("Rendered media review failed on every configured model: "
-                     + "; ".join(failures)[:400])
+
+    def _ask_once(model_parts):
+        """One review, with the shared model chain, retry and backoff policy."""
+        try:
+            models = gemini_policy.model_chain(GEMINI_MODEL, GEMINI_FALLBACK_MODELS, strict=False)
+        except gemini_policy.GeminiConfigError as exc:
+            raise ValueError(str(exc)) from exc
+        clock, attempted, failures = gemini_policy.Stopwatch(), [], []
+        for model in models:
+            for attempt in range(2):
+                attempted.append(model)
+                try:
+                    review = _post_review(model_parts, model)
+                except _ReviewCallError as exc:
+                    failures.append(str(exc))
+                    if exc.kind == gemini_policy.AUTH:
+                        gemini_policy.record_usage("rendered_review", model=model, outcome="auth",
+                                                   attempted=attempted, failures=failures,
+                                                   seconds=clock.seconds())
+                        raise ValueError(f"Gemini rejected the API key: {exc}") from exc
+                    if exc.retryable and attempt == 0:
+                        time.sleep(gemini_policy.backoff_delay(attempt, base=5, cap=20))
+                        continue
+                    break
+                gemini_policy.record_usage("rendered_review", model=model, outcome="ok",
+                                           attempted=attempted, failures=failures, seconds=clock.seconds())
+                review["_review_model"] = model
+                return review
+        gemini_policy.record_usage("rendered_review", model=None, outcome="unavailable",
+                                   attempted=attempted, failures=failures, seconds=clock.seconds())
+        raise ValueError("Rendered media review failed on every configured model: "
+                         + "; ".join(failures)[:400])
+
+    review = _ask_once(parts)
+    # A verdict of PASS on facts is only checkable if the supporting sentence came with it. When it
+    # did not, ask once more for those scenes and nothing else: a second call cannot make a wrong
+    # verdict right, because the returned sentence still has to appear word for word in the source.
+    if not repair and isinstance(packet, dict) and packet.get("source_text"):
+        missing = _scenes_without_quotes(review)
+        if missing:
+            repaired = _ask_once([{"text": instruction + _REPAIR_NOTE + ", ".join(missing)},
+                                  {"text": json.dumps({**packet, "_quote_repair": missing}, ensure_ascii=False)},
+                                  parts[2]])
+            rows = repaired.get("scenes") if isinstance(repaired, dict) else None
+            if isinstance(rows, dict):
+                for scene_id in missing:
+                    row = rows.get(scene_id)
+                    if not isinstance(row, dict):
+                        continue
+                    # Keep the repaired row when it carries the sentence, or when the model
+                    # backed off to BLOCKED: the stricter answer is always the safer one.
+                    backed_off = (row.get("facts") or {}).get("status") == "BLOCKED"
+                    if _row_has_quote(row) or backed_off:
+                        review.setdefault("scenes", {})[scene_id] = row
+                        review["_quote_repair"] = [*review.get("_quote_repair", []), scene_id]
+    return review
+
+
+_REPAIR_NOTE = (
+    ". The previous answer marked facts PASS for these scene IDs without quoting the supporting "
+    "sentence: "
+)
+
+
+def _row_has_quote(row) -> bool:
+    quotes = (row or {}).get("quotes") or {}
+    return any(isinstance(value, str) and value.strip() for value in quotes.values())
+
+
+def _scenes_without_quotes(review) -> list[str]:
+    """Scenes whose facts verdict claims a passage that was never copied back."""
+    missing = []
+    for scene_id, row in ((review or {}).get("scenes") or {}).items():
+        if isinstance(row, dict) and (row.get("facts") or {}).get("status") == "PASS" and not _row_has_quote(row):
+            missing.append(str(scene_id))
+    return sorted(missing)
 
 
 _WHITESPACE = re.compile(r"\s+")
