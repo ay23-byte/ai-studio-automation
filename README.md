@@ -6,7 +6,7 @@ Automated Hindi/Hinglish YouTube video creator for **Shorts (9:16)** and **long-
 
 ## GitHub Actions: generate a video (not just collect news)
 
-For a daily news Short, run [Daily news Short](.github/workflows/daily-news-auto-short.yml). Both manual and scheduled runs build for human review; neither uploads. The **upload** option requests a reminder, not an upload. After inspecting the exact package and exporting decisions, use [Release approved Short (Private)](.github/workflows/release_shorts_private.yml) with that build's run ID and video SHA-256. The run summary records whether a video was built or the story was skipped.
+For a daily news Short, run [Daily news Short](.github/workflows/daily-news-auto-short.yml). A **scheduled** run (08:15 and 19:15 IST) builds, certifies and releases the Short privately by itself, with no human step. A **manual** run only builds and certifies; it never uploads. If certification refuses, the run stays green and names the check that failed. After inspecting the exact package and exporting decisions, use [Release approved Short (Private)](.github/workflows/release_shorts_private.yml) with that build's run ID and video SHA-256. The run summary records whether a video was built or the story was skipped.
 
 Do **not** use [Research queue — NO VIDEO](.github/workflows/daily-news-shorts.yml) when you need an MP4. That workflow only collects candidate headlines into a JSON/ZIP artifact; it never generates narration or renders video.
 

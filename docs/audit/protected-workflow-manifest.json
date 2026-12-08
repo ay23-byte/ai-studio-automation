@@ -135,10 +135,10 @@
   "immutable_files": {
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
-    ".github/workflows/automatic-private-release.yml": "a8b0af5fbc3b73db35e073ee68967dbc56846345c9f470f2dbec1fb24a78a7c9",
+    ".github/workflows/automatic-private-release.yml": "d5a4bbaf826976cf71612858d6c592df65861b13abc55167817496bbeb46d85b",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "4bb9abc7058807fa0ca9134c308fecc2a0c1ded587be21503a17ccc64b04cf69",
-    ".github/workflows/daily-news-auto-short.yml": "a95b3f341cacd52bb406c62d709974108f275a9c4b1a4e0e9f5c2fc34b56f502",
+    ".github/workflows/daily-news-auto-short.yml": "2d6152fcea2968ebee0aa7dd3464c0820b89bb7d12fbc9da24ed5d2cab386832",
     ".github/workflows/daily-news-short-artifact-render.yml": "ef03a6e103c29e5197ee1cd429b8c7615cf15123976314b80a20cee9c93ede29",
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "c0c79bcd6a4e75d8210942f1df63719eabde875d17f0f2e12078de26f8a579fc",
@@ -524,9 +524,9 @@
       "upload_lines": []
     },
     "automatic-private-release.yml": {
-      "sha256": "a8b0af5fbc3b73db35e073ee68967dbc56846345c9f470f2dbec1fb24a78a7c9",
+      "sha256": "d5a4bbaf826976cf71612858d6c592df65861b13abc55167817496bbeb46d85b",
       "display_name": "Automatic private release",
-      "on_sha256": "20c3ffe419084661e7726993f3728f5e2c33297723036aec4286d523546b00ca",
+      "on_sha256": "7e0dd1168d9833965d35f3d8b68f03dbed15139859acaa2f6a36d342db13aabf",
       "triggers": [
         "workflow_run"
       ],
@@ -654,8 +654,8 @@
       "upload_lines": []
     },
     "daily-news-auto-short.yml": {
-      "sha256": "a95b3f341cacd52bb406c62d709974108f275a9c4b1a4e0e9f5c2fc34b56f502",
-      "display_name": "Daily news Short — build for human review",
+      "sha256": "2d6152fcea2968ebee0aa7dd3464c0820b89bb7d12fbc9da24ed5d2cab386832",
+      "display_name": "Daily news Short — build and private release",
       "on_sha256": "074b4bac53e7c5551b0609bf90b06fd3dc5fc0ea07e7e540e9586d601fc15a73",
       "triggers": [
         "workflow_dispatch",
