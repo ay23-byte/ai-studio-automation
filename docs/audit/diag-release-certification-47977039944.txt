@@ -78,3 +78,85 @@ automated_qa_passes: ['assets', 'audio', 'captions']
 - automated QA: PASS :: The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW.
 - rights evidence: PASS :: Every asset has a recorded origin and, for source assets, an accepted licence.
 - automated review: BLOCKED :: qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; This package needs an automated claim and source review report.; Rendered review did not pass facts, semantic. See the scene observations. 5 rights page(s) were confirmed from hashed build-time provider records (Pixabay), because the provider refuses CI runners.
+# Why the automated review refused build run 47977039944
+
+Generated: 2026-12-08T03:32:54Z | commit 9e29ef7
+model var: 'unset' | key: present
+
+packages found: 1 ['artifact/build/job_1/shared_review_package']
+mode: daily_news | job: daily_news-run47977039944-a1-j1
+qa statuses: {'technical': 'PASS', 'semantic': 'REVIEW', 'audio': 'REVIEW', 'captions': 'REVIEW', 'assets': 'REVIEW'}
+assets with a captured provider record: 4 of 4
+research sources: [('S1', 'https://www.thehindu.com/business/Industry/accenture-fires-a'), ('S2', 'https://www.hindustantimes.com')]
+research claims: []
+scene scene-01 source_ids: None
+scene scene-02 source_ids: None
+scene scene-03 source_ids: None
+scene scene-04 source_ids: None
+
+## Review receipt
+{
+  "passed": [
+    "assets",
+    "audio",
+    "captions"
+  ],
+  "error": null,
+  "review_models": [
+    "gemini-3.5-flash-lite"
+  ],
+  "unverifiable_sources": null,
+  "unverifiable_rights_pages": null,
+  "captured_rights_pages": {
+    "https://pixabay.com/photos/architecture-building-business-2893844/": {
+      "provider": "Pixabay",
+      "licence": "Pixabay Content License",
+      "captured": "2026-12-08",
+      "record_sha256": "1bfab3f53835a368aac685dc46c0798f602a3932a41d593e2fc66fbcb2fa6c7f"
+    },
+    "https://pixabay.com/photos/business-professional-office-10096664/": {
+      "provider": "Pixabay",
+      "licence": "Pixabay Content License",
+      "captured": "2026-12-08",
+      "record_sha256": "dcb474c6cdf89eedbf03dfefd39714a43bdd2c9270931f07a994db6aa783fa34"
+    },
+    "https://pixabay.com/service/license-summary/": {
+      "provider": "Pixabay",
+      "licence": "Pixabay Content License",
+      "captured": "2026-12-08",
+      "record_sha256": "eef8bbcab694a11c09d26208d64cab1890ab3db88ef83e2154a6b5444b2f614d"
+    },
+    "https://pixabay.com/videos/id-272519/": {
+      "provider": "Pixabay",
+      "licence": "Pixabay Content License",
+      "captured": "2026-12-08",
+      "record_sha256": "eef8bbcab694a11c09d26208d64cab1890ab3db88ef83e2154a6b5444b2f614d"
+    },
+    "https://pixabay.com/videos/id-390146/": {
+      "provider": "Pixabay",
+      "licence": "Pixabay Content License",
+      "captured": "2026-12-08",
+      "record_sha256": "e9657b44f22667bb11e5755b56592e65f6e34986833f3075917da070c46b1357"
+    }
+  },
+  "source_tier_verification": {
+    "ok": true,
+    "reason": "two independent eligible sources including tier2"
+  }
+}
+
+## Per-scene verdicts and quote checks
+### clip at 0s (22.266s), model gemini-3.5-flash-lite
+- scene-01: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS
+- scene-02: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS
+- scene-03: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS
+- scene-04: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS
+
+## Release evaluation with this receipt
+allowed: False | outcome: None
+automated_qa_passes: ['assets', 'audio', 'captions']
+- package: PASS :: Manifest schema v2 with job id, video hash and fingerprint.
+- artifact identity: PASS :: Job, mode, source run and MP4 SHA-256 match the request.
+- automated QA: PASS :: The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW.
+- rights evidence: PASS :: Every asset has a recorded origin and, for source assets, an accepted licence.
+- automated review: BLOCKED :: qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; This package needs an automated claim and source review report.; Rendered review did not pass facts, semantic. See the scene observations. 5 rights page(s) were confirmed from hashed build-time provider records (Pixabay), because the provider refuses CI runners.
