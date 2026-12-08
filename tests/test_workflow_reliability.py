@@ -122,7 +122,7 @@ class ActionVersionTests(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertNotIn("--auto-private-release", release)
 
-    def test_daily_news_workflow_builds_for_review_and_never_uploads(self):
+    def test_daily_news_workflow_builds_for_release_and_never_uploads(self):
         text = _text("daily-news-auto-short.yml")
         self.assertNotIn("run_daily_news_short.py --upload", text)
         self.assertNotIn("--upload-after-recovery", text)
@@ -133,9 +133,10 @@ class ActionVersionTests(unittest.TestCase):
         for secret in ("YT_REFRESH_TOKEN", "YT_CLIENT_SECRET", "YT_CLIENT_ID"):
             self.assertNotIn(secret, text)
         self.assertNotIn("scripts/release_news_private_artifact.py", release)
-        self.assertIn("REVIEW_REQUIRED", release)
-        self.assertIn("no upload performed", release)
-        self.assertIn("Release approved Short (Private)", release)
+        # The dependent job explains the automatic release; nothing asks a person to review.
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", release)
+        self.assertIn("No human review step is required", release)
+        self.assertNotIn("REVIEW_REQUIRED", release)
         self.assertIn("db/studio.sqlite", text)
         self.assertIn('UPLOAD_REQUESTED: "false"', text)
         self.assertIn("news-short-auto-${{ github.run_id }}", text)
@@ -415,8 +416,8 @@ class WorkflowStructureTests(unittest.TestCase):
             text = _text(name)
             self.assertIn("scripts/build_with_recovery.py", text, name)
             self.assertIn("BUILD_RECOVERY_ATTEMPTS", text, name)
-        # A completed build cannot contain its later human decision; the dependent
-        # job is only a review reminder and never receives upload credentials.
+        # A completed build never receives upload credentials. Its dependent job points at
+        # the automatic release, which does the judging; it is not a review reminder.
         news = _text("daily-news-auto-short.yml")
         build = _job_block(news, "news-short")
         release = _job_block(news, "release")
@@ -425,8 +426,9 @@ class WorkflowStructureTests(unittest.TestCase):
         self.assertIn('UPLOAD_REQUESTED: "false"', build)
         self.assertIn("needs: news-short", release)
         self.assertIn("needs.news-short.outputs.outcome == 'built'", release)
-        self.assertIn("github.event_name == 'schedule' || inputs.upload", release)
-        self.assertIn("REVIEW_REQUIRED", release)
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", release)
+        self.assertNotIn("REVIEW_REQUIRED", release)
+        self.assertNotIn("inputs.upload", release)
         self.assertNotIn("scripts/release_news_private_artifact.py", release)
         self.assertNotIn("YT_REFRESH_TOKEN", build)
         self.assertNotIn("YT_CLIENT_SECRET", build)
@@ -740,8 +742,11 @@ class DailyNewsAutomaticPrivateReleaseTests(unittest.TestCase):
         self.assertIn("needs: news-short", reminder)
         self.assertIn("needs.news-short.outputs.outcome == 'built'", reminder)
         self.assertIn("github.ref == 'refs/heads/main'", reminder)
-        self.assertIn("REVIEW_REQUIRED", reminder)
-        self.assertIn("no upload performed", reminder)
+        # The dependent job records the handoff to the automatic release; it is not a
+        # review reminder and performs no upload.
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", reminder)
+        self.assertIn("No human review step is required", reminder)
+        self.assertNotIn("no upload performed", reminder)
         self.assertNotIn("YT_REFRESH_TOKEN", build)
         self.assertNotIn("YT_REFRESH_TOKEN", reminder)
         self.assertNotIn("scripts/release_news_private_artifact.py", reminder)

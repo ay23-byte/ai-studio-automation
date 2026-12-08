@@ -138,7 +138,7 @@
     ".github/workflows/automatic-private-release.yml": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "4bb9abc7058807fa0ca9134c308fecc2a0c1ded587be21503a17ccc64b04cf69",
-    ".github/workflows/daily-news-auto-short.yml": "2d6152fcea2968ebee0aa7dd3464c0820b89bb7d12fbc9da24ed5d2cab386832",
+    ".github/workflows/daily-news-auto-short.yml": "679bafd98db88d13dc446754243a4413c6c14f976ee6bfab773eaba75ee770fa",
     ".github/workflows/daily-news-short-artifact-render.yml": "ef03a6e103c29e5197ee1cd429b8c7615cf15123976314b80a20cee9c93ede29",
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "c0c79bcd6a4e75d8210942f1df63719eabde875d17f0f2e12078de26f8a579fc",
@@ -654,9 +654,9 @@
       "upload_lines": []
     },
     "daily-news-auto-short.yml": {
-      "sha256": "2d6152fcea2968ebee0aa7dd3464c0820b89bb7d12fbc9da24ed5d2cab386832",
+      "sha256": "679bafd98db88d13dc446754243a4413c6c14f976ee6bfab773eaba75ee770fa",
       "display_name": "Daily news Short — build and private release",
-      "on_sha256": "074b4bac53e7c5551b0609bf90b06fd3dc5fc0ea07e7e540e9586d601fc15a73",
+      "on_sha256": "3f7c51b1ad35af2dd13e9f8fdb1e71512414f1cd5e997696dc782a4de531b085",
       "triggers": [
         "workflow_dispatch",
         "schedule"
@@ -675,11 +675,6 @@
             "hinglish",
             "hindi"
           ]
-        },
-        "upload": {
-          "default": "false",
-          "description": "Request a review reminder (uploads require separate human approval)",
-          "type": "boolean"
         }
       },
       "secrets": [
