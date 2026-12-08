@@ -2,6 +2,7 @@
 import base64
 import json
 import math
+import re
 import subprocess
 import tempfile
 import time
@@ -116,9 +117,25 @@ def _review_clip(video, packet):
                      + "; ".join(failures)[:400])
 
 
+_WHITESPACE = re.compile(r"\s+")
+
+
+def _flat(text) -> str:
+    """Collapse whitespace layout only; every word, its order and its spelling stay."""
+    return _WHITESPACE.sub(" ", str(text)).strip()
+
+
 def valid_quote(sources, source_id, quote):
-    return (source_id in sources and isinstance(quote, str) and len(quote.strip()) >= 16
-            and quote in sources[source_id])
+    """A quote must appear verbatim in the publisher's text, ignoring line wrapping.
+
+    Page text arrives with the publisher's newlines and indentation while a reviewer quoting
+    it writes one run of spaces, so an exact substring test rejected honest quotes. Only
+    whitespace layout is ignored: change a single word and the quote no longer matches.
+    """
+    if source_id not in sources or not isinstance(quote, str):
+        return False
+    quote = _flat(quote)
+    return len(quote) >= 16 and quote in _flat(sources[source_id])
 
 
 def _fetch_note(exc) -> str:
