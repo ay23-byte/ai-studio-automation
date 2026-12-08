@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-08T05:15:48+00:00",
+  "updated_at": "2026-12-08T06:19:14+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -960,6 +960,22 @@
         "36eb103e08f0e90d9f77",
         "89429840469e8f11cf5b",
         "2fc5431c23683d487138"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "78ae9855a7df6d036d95b51b",
+      "created_at": "2026-12-08T06:19:14+00:00",
+      "title": "Rupee Rises Against U.S. Dollar in Opening Trade",
+      "status": "built",
+      "updated_at": "2026-12-08T06:19:14+00:00",
+      "topic": "Rupee rises 24 paise to 92.48 against U.S. dollar in opening trade",
+      "source_refs": [
+        "62923873aca7d7daab0b",
+        "86c2a6723372ea2c20e5",
+        "7dd59003a7b4e6de3629",
+        "d404c7fd73c42fba08f7"
       ],
       "job_id": 1
     }
