@@ -207,6 +207,45 @@ def search_all(providers: list[Provider], queries: list[str], report: ProviderRe
     return leads
 
 
+def _candidate_frames(path: Path, out_dir: Path) -> list[Path]:
+    """Sample the candidate across its length, not just its first frame.
+
+    The first frame of a stock or archival clip is frequently a fade, a slate or a title
+    card. Screening only that frame told the visual model the clip was about a black
+    rectangle: documentary run 47511275321 recorded repeated "candidate vision mismatch
+    (0.00)" rejections for clips whose own records named the right subject. Three frames
+    spread through the clip show what a viewer would actually see, in both directions — a
+    good clip stops being refused for its opening frame, and a clip that starts on subject
+    and then cuts to something else stops being accepted for it.
+    """
+    import subprocess
+    from core.ffmpeg_utils import ffmpeg_bin, ffprobe_bin
+
+    duration = 0.0
+    try:
+        raw = subprocess.check_output(
+            [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+            stderr=subprocess.DEVNULL, text=True, timeout=30).strip()
+        duration = max(float(raw), 0.1)
+    except Exception:
+        duration = 0.0
+    offsets = [duration * share for share in (0.15, 0.50, 0.85)] if duration else [0.0]
+    frames = []
+    for index, offset in enumerate(offsets):
+        target = out_dir / f"candidate_{index + 1}.jpg"
+        try:
+            subprocess.run([ffmpeg_bin(), "-y", "-ss", f"{offset:.3f}", "-i", str(path),
+                            "-frames:v", "1", "-q:v", "3", str(target)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           check=True, timeout=30)
+            if target.is_file() and target.stat().st_size > 1000:
+                frames.append(target)
+        except Exception:
+            continue
+    return frames
+
+
 def _vision_candidate_problem(path: Path, scene_prompt: str) -> str | None:
     """Reject downloaded candidates whose pixels contradict the shot brief."""
     if os.getenv("FOOTAGE_CANDIDATE_VISION_SCREENING", "1").strip().lower() in {"0", "false", "no", "off"}:
@@ -218,20 +257,16 @@ def _vision_candidate_problem(path: Path, scene_prompt: str) -> str | None:
         # confirmed semantic screening, so this can never authorize upload.
         return None
     import tempfile
-    import subprocess
-    from core.ffmpeg_utils import ffmpeg_bin
     with tempfile.TemporaryDirectory(prefix="footage-vision-") as tmp:
-        frame = Path(tmp) / "candidate.jpg"
         try:
-            subprocess.run([ffmpeg_bin(), "-y", "-i", str(path), "-frames:v", "1",
-                            "-q:v", "3", str(frame)], stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, check=True, timeout=30)
-            if not frame.is_file() or frame.stat().st_size < 1000:
+            frames = _candidate_frames(path, Path(tmp))
+            if not frames:
                 return "could not extract a representative frame for visual screening"
             from core.visual_semantics import verify_shot_semantics
             result = verify_shot_semantics({
                 "narration": scene_prompt, "visual_prompt": scene_prompt,
-                "visual_type": "documentary_b_roll", "sample_frames": [str(frame)],
+                "visual_type": "documentary_b_roll",
+                "sample_frames": [str(frame) for frame in frames],
             })
             status = str(result.get("status") or "uncertain")
             score = float(result.get("match_score") or 0.0)
@@ -248,7 +283,8 @@ def _vision_candidate_problem(path: Path, scene_prompt: str) -> str | None:
 def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", providers: list[Provider],
             download: Callable, relevance: Callable, min_relevance: float = 0.25,
             report: ProviderReport | None = None, scene_label: str = "",
-            prepare: Callable[[dict, float, str], None] | None = None) -> bool:
+            prepare: Callable[[dict, float, str], None] | None = None,
+            scene_match: Callable | None = None) -> bool:
     """Find, download and validate one clip for one scene. Returns ``True`` when a file was selected."""
     report = report or current_report()
     path = Path(path)
@@ -276,6 +312,7 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
     total_selected = sum(usage.values())
     rejected = Counter()
     ranked = []
+    best_scene_match = None
     for candidate in pool.values():
         metadata, provider = candidate["metadata"], candidate["provider"]
         if candidate["identity"] in used_ids:
@@ -297,17 +334,21 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
         if candidate["relevance"] < floor:
             rejected["not relevant enough to the scene"] += 1
             continue
-        scene_match = float(relevance(scene_prompt, metadata) or 0.0) if scene_prompt else 0.0
         # Search-keyword overlap alone is not enough: broad queries routinely return
         # technically valid but visually unrelated clips (e.g. beach footage for a
-        # semiconductor scene). Require a separate match against the full shot brief.
-        # Keep this threshold configurable for specialised provider adapters, but
-        # default to a conservative floor that rejects weak semantic overlap.
+        # semiconductor scene). Require a separate match against the full shot brief,
+        # measured by the provider's own scorer when it has one: the default
+        # ``relevance`` divides by the length of the brief and therefore cannot clear the
+        # floor for a long brief (run 47511275321 refused every candidate this way).
+        brief_score = float((scene_match or relevance)(scene_prompt, metadata) or 0.0) if scene_prompt else 0.0
+        if scene_prompt:
+            best_scene_match = brief_score if best_scene_match is None else max(best_scene_match, brief_score)
         min_scene_match = min(1.0, max(0.0, _number("FOOTAGE_MIN_SCENE_MATCH", 0.30)))
-        if scene_prompt and scene_match < min_scene_match:
+        if scene_prompt and brief_score < min_scene_match:
             rejected[f"scene brief match below {min_scene_match:.2f}"] += 1
             continue
-        candidate["rank"] = rank_score(candidate["relevance"], metadata, usage, total_selected, scene_match)
+        candidate["scene_match"] = round(brief_score, 3)
+        candidate["rank"] = rank_score(candidate["relevance"], metadata, usage, total_selected, brief_score)
         ranked.append(candidate)
     ranked.sort(key=lambda item: -item["rank"]["rank_score"])
 
@@ -417,6 +458,8 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
     if rejected:
         detail = "; ".join(f"{count} {why}" for why, count in rejected.most_common())
         reason = f"{len(pool)} candidate(s) found, none usable: {detail}"
+        if best_scene_match is not None:
+            reason += f" (best scene brief match {best_scene_match:.2f})"
     elif leads:
         reason = "candidates were found but none could be ranked"
     else:
@@ -425,6 +468,7 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
         "scene": label, "status": "needs_manual_review", "queries": queries[:12],
         "candidates_found": len(pool), "candidates_eligible": len(ranked),
         "search_seconds": round(time.monotonic() - started, 1),
+        "best_scene_match": None if best_scene_match is None else round(best_scene_match, 3),
         "reason": reason, "selected": None, "rejected_before_selection": tried,
     })
     print(f"  no usable footage for this scene ({reason}); marked for manual review")
