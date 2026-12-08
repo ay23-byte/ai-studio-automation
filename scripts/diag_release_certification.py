@@ -36,8 +36,9 @@ def main() -> int:
     print()
     print("## Review receipt")
     print(json.dumps({key: receipt.get(key) for key in
-                      ("passed", "error", "unverifiable_sources", "unverifiable_rights_pages",
-                       "captured_rights_pages", "source_tier_verification")}, indent=2)[:4000])
+                      ("passed", "error", "review_models", "unverifiable_sources",
+                       "unverifiable_rights_pages", "captured_rights_pages",
+                       "source_tier_verification")}, indent=2)[:4000])
 
     # The publisher texts the review checks quotes against.
     sources = {}

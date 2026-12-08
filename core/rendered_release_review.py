@@ -4,11 +4,14 @@ import json
 import math
 import subprocess
 import tempfile
+import time
 from functools import lru_cache
 from pathlib import Path
 
 import requests
 
+from core import gemini as gemini_policy
+from core.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODELS, GEMINI_MODEL
 from core import licence_evidence
 from core import review_contract as contract
 from core.documentary_research_engine import fetch_source_page
@@ -18,9 +21,50 @@ from core.ffmpeg_utils import ffmpeg_bin
 CHECKS = ("semantic", "audio", "captions", "assets", "facts")
 
 
-def _review_clip(video, packet):
-    from core.config import GEMINI_API_KEY, GEMINI_MODEL
+class _ReviewCallError(RuntimeError):
+    """One model's attempt at the clip review failed, with the shared failure kind."""
 
+    def __init__(self, model: str, kind: str, status_code: int | None, detail: str = ""):
+        self.model = model
+        self.kind = kind
+        self.status_code = status_code
+        self.retryable = kind in gemini_policy.RETRYABLE_KINDS
+        super().__init__(f"{model}: {kind}" + (f" (HTTP {status_code})" if status_code else "")
+                         + (f" — {detail}" if detail else ""))
+
+
+def _post_review(parts, model):
+    """One generateContent call to one model, classified the way the rest of the repo does."""
+    response = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        headers={"x-goog-api-key": GEMINI_API_KEY},
+        json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json"}},
+        timeout=(10, 150))
+    if response.status_code != 200:
+        kind = gemini_policy.classify(response.status_code, getattr(response, "text", ""))
+        raise _ReviewCallError(model, kind, response.status_code, str(getattr(response, "text", ""))[:160])
+    try:
+        candidate = response.json()["candidates"][0]
+    except (ValueError, KeyError, IndexError) as exc:
+        raise _ReviewCallError(model, gemini_policy.BAD_REQUEST, 200, "unreadable response") from exc
+    if candidate.get("finishReason") != "STOP":
+        raise _ReviewCallError(model, gemini_policy.SERVER, 200, "incomplete rendered media review")
+    try:
+        return json.loads("".join(part.get("text", "") for part in candidate["content"]["parts"]
+                                  if not part.get("thought")))
+    except (ValueError, KeyError, TypeError) as exc:
+        raise _ReviewCallError(model, gemini_policy.BAD_REQUEST, 200, "review was not JSON") from exc
+
+
+def _review_clip(video, packet):
+    """Review the clip with the shared Gemini policy: model chain, classification, backoff.
+
+    A single bare request used to abort the whole release review on the first HTTP 503 or
+    a retired model id (measured on build run 47817243073: ``503 ... gemini-3.8-flash``), so
+    no daily Short could ever be certified. The verdicts are unchanged — the same prompt and
+    the same required PASS — only the transport now retries and falls back like every other
+    Gemini caller in this repository.
+    """
     if not GEMINI_API_KEY:
         raise ValueError("No Gemini credential for rendered media review")
     instruction = (
@@ -41,17 +85,35 @@ def _review_clip(video, packet):
     )
     parts = [{"text": instruction}, {"text": json.dumps(packet, ensure_ascii=False)},
              {"inlineData": {"mimeType": "video/mp4", "data": base64.b64encode(video.read_bytes()).decode()}}]
-    response = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-        headers={"x-goog-api-key": GEMINI_API_KEY},
-        json={"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json"}},
-        timeout=(10, 150))
-    response.raise_for_status()
-    candidate = response.json()["candidates"][0]
-    if candidate.get("finishReason") != "STOP":
-        raise ValueError("Incomplete rendered media review")
-    return json.loads("".join(part.get("text", "") for part in candidate["content"]["parts"]
-                              if not part.get("thought")))
+    try:
+        models = gemini_policy.model_chain(GEMINI_MODEL, GEMINI_FALLBACK_MODELS, strict=False)
+    except gemini_policy.GeminiConfigError as exc:
+        raise ValueError(str(exc)) from exc
+    clock, attempted, failures = gemini_policy.Stopwatch(), [], []
+    for model in models:
+        for attempt in range(2):
+            attempted.append(model)
+            try:
+                review = _post_review(parts, model)
+            except _ReviewCallError as exc:
+                failures.append(str(exc))
+                if exc.kind == gemini_policy.AUTH:
+                    gemini_policy.record_usage("rendered_review", model=model, outcome="auth",
+                                               attempted=attempted, failures=failures,
+                                               seconds=clock.seconds())
+                    raise ValueError(f"Gemini rejected the API key: {exc}") from exc
+                if exc.retryable and attempt == 0:
+                    time.sleep(gemini_policy.backoff_delay(attempt, base=5, cap=20))
+                    continue
+                break
+            gemini_policy.record_usage("rendered_review", model=model, outcome="ok",
+                                       attempted=attempted, failures=failures, seconds=clock.seconds())
+            review["_review_model"] = model
+            return review
+    gemini_policy.record_usage("rendered_review", model=None, outcome="unavailable",
+                               attempted=attempted, failures=failures, seconds=clock.seconds())
+    raise ValueError("Rendered media review failed on every configured model: "
+                     + "; ".join(failures)[:400])
 
 
 def valid_quote(sources, source_id, quote):
@@ -154,6 +216,7 @@ def review_render(root, destination, *, ask=_review_clip, fetch=fetch_source_pag
         if unverifiable_rights:
             passed.discard("assets")
         covered, cited, verified_claims = set(), set(), set()
+        models_used = set()
         receipt["clips"] = []
         for start in range(0, math.ceil(duration), 45 if longform else math.ceil(duration)):
             length = min(45, duration - start) if longform else duration
@@ -174,11 +237,15 @@ def review_render(root, destination, *, ask=_review_clip, fetch=fetch_source_pag
                 response = ask(clip, {"start_seconds": start, "scenes": selected, "research": research,
                                       "source_text": sources, "rights_pages": rights_pages,
                                       "publish": manifest.get("publish")})
+            model = response.pop("_review_model", None) if isinstance(response, dict) else None
             rows = response["scenes"]
             if set(rows) != {scene["scene_id"] for scene in selected}:
                 raise ValueError("Rendered review did not cover every scene")
             covered.update(rows)
-            receipt["clips"].append({"start": start, "duration": length, "review": response})
+            if model:
+                models_used.add(str(model))
+            receipt["clips"].append({"start": start, "duration": length, "model": model,
+                                     "review": response})
             for scene in selected:
                 row = rows[scene["scene_id"]]
                 for name in CHECKS:
@@ -205,6 +272,8 @@ def review_render(root, destination, *, ask=_review_clip, fetch=fetch_source_pag
         if "facts" not in passed:
             passed.discard("semantic")
         receipt["passed"] = sorted(passed)
+        if models_used:
+            receipt["review_models"] = sorted(models_used)
     except (ValueError, TypeError, AttributeError, KeyError, IndexError, OSError, requests.RequestException,
             subprocess.SubprocessError) as exc:
         receipt["error"] = str(exc)[:500]

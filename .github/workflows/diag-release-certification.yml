@@ -3,6 +3,7 @@ name: 'Diag — can the rendered review certify a daily Short? (temporary)'
 # an already-built daily-news artifact, to find out what an automatic private release is
 # missing. It uploads nothing and publishes nothing.
 # Delete with scripts/diag_release_certification.py once the report is read.
+# run 2: after the review moved onto the shared Gemini policy (model chain + backoff)
 on:
   push:
     branches: ['arena/**']
