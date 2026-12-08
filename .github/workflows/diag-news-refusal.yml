@@ -37,3 +37,4 @@ jobs:
           git add docs/audit/diag-news-refusal-47998421623.txt
           git commit -m "diag: why the news release refused build 47998421623" || exit 0
           git push origin HEAD:"$GITHUB_REF_NAME"
+# re-run 2: print unverifiable sources
