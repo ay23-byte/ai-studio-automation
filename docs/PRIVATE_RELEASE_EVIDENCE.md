@@ -135,3 +135,32 @@ build even if every right page had been readable. The remaining distance is cont
 script must not claim information is unavailable when the sourced report states it, and the
 Pixabay rights pages of that pre-fix package are unsettled (new builds carry the captured
 records from the policy above).
+
+## The first run with the fixed review, and what it refused for
+
+Build `47977039944` (scheduled, 2026-12-08T03:13Z) produced a package the newly merged code
+understood: **4 of 4 assets carried a hashed provider record**, the review returned verdicts
+(`review_models: ["gemini-3.5-flash-lite"]`, `error: null`), and every scene came back
+`semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS` with verbatim quotes.
+
+The release still refused, and `docs/audit/diag-release-certification-47977039944.txt` shows
+why — a rule, not the content:
+
+- the package lists **S1 and S2**; its scenes carry **no `source_ids`**;
+- the reviewer quoted S1 verbatim in every scene (four for four);
+- the review required a quote for **every manifest source**, so the unquoted S2 discarded
+  `facts`, which in turn discarded `semantic`.
+
+Two corrections followed, both in the review's own verification:
+
+1. a quote may span the publisher page's line wrapping (whitespace layout is ignored; words,
+   order and spelling are not);
+2. `facts` requires a quote for every source **a scene or claim relies on** — a source the
+   story never uses needs no scene quote. Claims keep their own quote check.
+
+With those, the receipt from that same build would have certified: `assets` (captured
+records), `audio`, `captions`, `facts` and `semantic` all pass, so `automated review` would
+have been `PASS` and the private upload would have been attempted.
+
+Not yet proven: the upload step itself has never executed, because certification has never
+passed before now. The next scheduled build is its first run.
