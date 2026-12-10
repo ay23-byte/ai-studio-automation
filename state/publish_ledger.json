@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-10T04:58:54+00:00",
+  "updated_at": "2026-12-10T17:59:34+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1024,6 +1024,20 @@
       "source_refs": [
         "d94d0917e050f5c177e4",
         "46a3e596920cde11dc3f"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "b382f2e477b76459b0940387",
+      "created_at": "2026-12-10T17:59:34+00:00",
+      "title": "U.S. Fed Raises Interest Rates To 4.00-4.25% Target Range",
+      "status": "built",
+      "updated_at": "2026-12-10T17:59:34+00:00",
+      "topic": "Fed raises interest rates as Trump demands a cut - here's what it means",
+      "source_refs": [
+        "417e8ea5f8739dd61880",
+        "02d4a3ca79bacb5cb721"
       ],
       "job_id": 1
     }
