@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-10T17:59:34+00:00",
+  "updated_at": "2026-12-10T19:19:58+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1039,6 +1039,16 @@
         "417e8ea5f8739dd61880",
         "02d4a3ca79bacb5cb721"
       ],
+      "job_id": 1
+    },
+    {
+      "kind": "shorts",
+      "key": "d5e09e59d4a181e10df65bd3",
+      "created_at": "2026-12-10T19:19:58+00:00",
+      "title": "Metal vs Wood: Temperature Trick!",
+      "status": "built",
+      "updated_at": "2026-12-10T19:19:58+00:00",
+      "topic": "Why Metal Feels Colder Than Wood at the Same Temperature",
       "job_id": 1
     }
   ]
