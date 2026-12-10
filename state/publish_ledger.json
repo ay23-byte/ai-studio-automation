@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-09T18:07:41+00:00",
+  "updated_at": "2026-12-10T04:58:54+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1011,6 +1011,20 @@
       "status": "built",
       "updated_at": "2026-12-09T18:07:41+00:00",
       "topic": "Why Do Mirrors Reverse Left and Right But Not Up and Down?",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "95c34f9499bd8fa73adf9879",
+      "created_at": "2026-12-10T04:58:54+00:00",
+      "title": "India Eases Customs Process to Release Seized UK Bulk Whisky",
+      "status": "built",
+      "updated_at": "2026-12-10T04:58:54+00:00",
+      "topic": "India to release bulk whisky held in trade tariff row",
+      "source_refs": [
+        "d94d0917e050f5c177e4",
+        "46a3e596920cde11dc3f"
+      ],
       "job_id": 1
     }
   ]
