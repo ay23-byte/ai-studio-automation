@@ -56,7 +56,9 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
     output.parent.mkdir(parents=True, exist_ok=True)
     # Include renderer source so a renderer change invalidates old clips.
     import core.code_video_v3 as renderer
-    version = hashlib.sha256(Path(renderer.__file__).read_bytes()).hexdigest()
+    from src import code_video_isolation
+    version = hashlib.sha256(Path(renderer.__file__).read_bytes()
+                             + Path(code_video_isolation.__file__).read_bytes()).hexdigest()
     if scientific:
         from src import code_video_scientific as backend
         from core import animation_integration
@@ -85,7 +87,8 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
                     if rendered is None and svg and scene["kind"] in ("bars","timeline"):
                         rendered = code_video_svg_render.render_svg(scene, target, vertical=vertical)
                     if rendered is None:
-                        render(scene, target, vertical=vertical)
+                        from src.code_video_isolation import run_native
+                        run_native(scene, target, vertical=vertical)
                     if not _valid_clip(target, scene["seconds"], vertical):
                         raise RuntimeError("Scene failed media validation")
                 from src.code_video_recovery import recover_clip
