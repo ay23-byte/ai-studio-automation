@@ -6,6 +6,7 @@ Reuse the existing review contract for strict stream probing and full decoding.
 from __future__ import annotations
 
 import hashlib
+import subprocess
 from pathlib import Path
 
 from core import review_contract as contract
@@ -64,7 +65,7 @@ def inspect(video, content_type, *, captions=None, report_file=None):
         from core.audio_quality import inspect_audio
         try:
             audio_meter = inspect_audio(video, target_lufs=-16.0 if content_type == "documentary" else -14.0)
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             audio_meter = {"status": "ERROR", "issues": ["Audio metering failed: " + type(exc).__name__]}
         if audio_meter.get("status") not in {"PASS", "REVIEW"}:
             checks["audio"] = "FAIL"
