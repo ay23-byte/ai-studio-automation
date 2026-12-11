@@ -194,3 +194,29 @@ def test_controller_routes_manual_documentary_leads(tmp_path):
         result=studio.run(path)
     assert result["editorial"]=="REVIEW_REQUIRED"
     assert start.call_args.kwargs["leads"]==leads
+
+
+def test_controller_routes_opt_in_research_discovery(tmp_path):
+    spec=job(mode="docuframe",content_type="documentary",
+             inputs={"stage":"research","topic":"Wave propagation",
+                     "discover":True})
+    path=create(tmp_path,spec)
+    assert studio.load_job(path)[2]=="docuframe"
+    with patch("src.code_video_docuframe_run.start",
+               return_value=tmp_path/"docuframe_job"/"research_packet.json") as engine:
+        result=studio.run(path)
+    assert result["editorial"]=="REVIEW_REQUIRED"
+    assert engine.call_args.kwargs=={"discover":True}
+
+
+@pytest.mark.parametrize("invalid",[
+    {"stage":"research","topic":"Waves","discover":False},
+    {"stage":"research","topic":"Waves","discover":"yes"},
+    {"stage":"research","topic":"Waves","discover":True,"leads":"leads.json"}
+])
+def test_controller_rejects_unsafe_discovery_modes(tmp_path,invalid):
+    if "leads" in invalid:
+        (tmp_path/"leads.json").write_text("[]",encoding="utf-8")
+    with pytest.raises(ValueError):
+        studio.load_job(create(tmp_path,job(mode="docuframe",
+                   content_type="documentary",inputs=invalid)))

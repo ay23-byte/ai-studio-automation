@@ -15,9 +15,14 @@ def save(path,data):
     with path.open("x",encoding="utf-8") as stream:
         json.dump(data,stream,ensure_ascii=False,indent=2,allow_nan=False)
 
-def start(workspace,topic,*,leads=None):
+def start(workspace,topic,*,leads=None,discover=False):
     # Unavailable sources must not reserve a workspace and block a later retry.
-    packet=research.collect(topic) if leads is None else research.collect(topic,leads=leads)
+    if discover:
+        if leads is not None:
+            raise ValueError("Discovery cannot be combined with manual research leads")
+        packet=research.collect(topic,discover=True)
+    else:
+        packet=research.collect(topic) if leads is None else research.collect(topic,leads=leads)
     root=Path(workspace)
     root.mkdir(parents=True,exist_ok=False)
     save(root/"research_packet.json",packet)
@@ -57,6 +62,8 @@ def main():
         if stage=="research":
             cmd.add_argument("--topic",required=True)
             cmd.add_argument("--leads",type=Path,help="Vetted HTTPS source leads JSON")
+            cmd.add_argument("--discover",action="store_true",
+                             help="Discover sources from free scholarly indexes")
         elif stage=="preview":
             cmd.add_argument("--review",type=Path,required=True)
         else:
@@ -68,7 +75,7 @@ def main():
             if a.leads.stat().st_size>65536:
                 raise ValueError("Source lead list too large")
             supplied=json.loads(a.leads.read_text(encoding="utf-8"))
-        print(start(a.workspace,a.topic,leads=supplied))
+        print(start(a.workspace,a.topic,leads=supplied,discover=a.discover))
     elif a.stage=="preview":
         print(preview(a.workspace,a.review))
     else:

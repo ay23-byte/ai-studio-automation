@@ -106,3 +106,48 @@ does not replace V2's human-reviewed private release command.
   copyright permissions, visual relevance, narration quality, or release approval.
 - `STILLS_REVIEW_REQUIRED` and `REVIEW_REQUIRED` are *not* production
   certifications. This controller never invokes public or private publishing.
+
+
+## Opt-in research discovery for new documentary topics
+
+For topics not in the curated source-lead catalogue, the review-only
+Docuframe research stage now accepts an explicit discovery flag:
+
+```json
+{
+  "version": 1,
+  "mode": "docuframe",
+  "content_type": "documentary",
+  "inputs": {
+    "stage": "research",
+    "topic": "How electromagnetic waves propagate",
+    "discover": true
+  },
+  "options": {}
+}
+```
+
+Run `python -m src.studio_controller run project/research.json`.
+Equivalent standalone command:
+`python -m src.code_video_docuframe_run research --workspace project/docuframe_job --topic "How electromagnetic waves propagate" --discover`.
+
+This is an **opt-in candidate discovery feature**, not general factual
+verification. It queries two public scholarly metadata indexes (Crossref
+and OpenAlex), extracts DOI / publisher landing-page leads, and uses the
+existing SSRF-guarded HTML/text fetcher to collect only relevant retrieved
+passages. It refuses fewer than three distinct source outlets with usable
+passages; it does not manufacture a replacement article or mark a factual
+claim established. Search metadata, venue names, exact dates, article
+authorship, source independence and source reliability require review.
+
+The output remains `REVIEW_REQUIRED`. The editor must check that each
+selected paper is genuinely about the topic, independently published,
+accessible, appropriately attributed and supports any proposed claims.
+Research packets from an index may be paywalled or irrelevant. Retry with
+different reviewed leads rather than bypassing the evidence gate.
+
+Manual `leads` and automatic `discover` are mutually exclusive. The
+controller and CLI reject unknown discovery providers and unsafe URLs. No
+discovery call is made unless explicitly requested. This feature does not
+give the agent authority to write executable code, approve sources, waive
+licensing requirements, or upload videos.

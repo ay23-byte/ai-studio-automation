@@ -43,3 +43,20 @@ def test_failed_research_does_not_reserve_workspace(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match="No source evidence"):
         run.start(workspace,"Unknown history topic")
     assert not workspace.exists()
+
+
+def test_discovery_runs_before_reserving_workspace(tmp_path,monkeypatch):
+    workspace=tmp_path/"discoverable"
+    def reject(topic,**kwargs):
+        assert kwargs=={"discover":True}
+        raise ValueError("Not enough source evidence")
+    monkeypatch.setattr(run.research,"collect",reject)
+    with pytest.raises(ValueError,match="Not enough"):
+        run.start(workspace,"Wave propagation",discover=True)
+    assert not workspace.exists()
+
+
+def test_manual_leads_and_discovery_cannot_be_combined(tmp_path):
+    with pytest.raises(ValueError,match="cannot be combined"):
+        run.start(tmp_path/"blocked","Topic",leads=[],discover=True)
+    assert not (tmp_path/"blocked").exists()
