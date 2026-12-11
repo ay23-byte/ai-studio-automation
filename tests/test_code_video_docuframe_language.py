@@ -21,3 +21,58 @@ def test_invalid_review(key):
     review[key]={} if key=="lines" else False
     with pytest.raises(ValueError):
         localize(data,review,"hi")
+
+
+def test_roman_hinglish_is_reviewable_without_devanagari():
+    data,review=fixture()
+    review["language"]="hinglish"
+    review["lines"]["L1"]={
+        "text":"Ye waves energy transfer karti hain.",
+        "spoken":"Ye waves energy transfer karti hain."}
+    localized=localize(data,review,"hinglish")
+    assert localized["script.json"]["lang"]=="hi"
+    assert "Ye waves" in localized["script.json"]["takes"][0]["lines"][0]["spoken"]
+    assert localized["facts.json"]==data["facts.json"]
+    assert localized["film.json"]==data["film.json"]
+
+
+def test_hindi_still_requires_devanagari():
+    data,review=fixture()
+    review["lines"]["L1"]={"text":"Ye wave kaise chalti hai?",
+                           "spoken":"Ye wave kaise chalti hai?"}
+    with pytest.raises(ValueError,match="Devanagari"):
+        localize(data,review,"hi")
+
+
+def test_hinglish_rejects_non_linguistic_review(tmp_path):
+    data,review=fixture()
+    review["language"]="hinglish"
+    review["lines"]["L1"]={"text":"12345?!", "spoken":"12345?!"}
+    with pytest.raises(ValueError,match="letters"):
+        localize(data,review,"hinglish")
+
+
+def test_reviewer_must_be_real_nonempty_text():
+    data,review=fixture()
+    review["reviewer"]=None
+    with pytest.raises(ValueError,match="reviewer"):
+        localize(data,review,"hi")
+
+
+def test_review_digest_rejects_source_mutation_after_translation():
+    data,review=fixture()
+    data["facts.json"]["facts"][0]["claim"]="The research claim was silently changed."
+    with pytest.raises(ValueError,match="exact original"):
+        localize(data,review,"hi")
+
+
+def test_numeric_upstream_line_ids_use_string_json_review_keys():
+    data,review=fixture()
+    data["script.json"]["takes"][0]["lines"][0]["id"]=1
+    data["script.json"]["takes"][0]["take"]="T01_main"
+    review["script_sha256"]=script_digest(data)
+    review["lines"]={"1":review["lines"]["L1"]}
+    localized=localize(data,review,"hi")
+    assert localized["script.json"]["takes"][0]["lines"][0]["id"]==1
+    assert localized["script.json"]["takes"][0]["take"]=="T01_main"
+    assert localized["facts.json"]==data["facts.json"]
