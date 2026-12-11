@@ -108,3 +108,22 @@ def test_visual_scanner_failure_fails_closed(tmp_path):
         report=quality.inspect(clip,"news_short")
     assert report["checks"]["visual"]=="FAIL"
     assert report["release_eligible"] is False
+
+
+def test_structurally_valid_estimated_captions_still_require_listening(tmp_path):
+    video=tmp_path/"review.mp4"
+    video.write_bytes(b"fixture")
+    caption=tmp_path/"captions.srt"
+    caption.write_text("1\\n00:00:00,000 --> 00:00:00,800\\nHello world\\n",
+                       encoding="utf-8")
+    with patch.object(quality.packaging,"technical_findings",
+                      return_value=("PASS",["decoded"],[])), \
+         patch("core.audio_quality.inspect_audio",return_value={"status":"PASS"}), \
+         patch("core.visual_consistency.media_picture_problem",return_value=None), \
+         patch.object(quality.contract,"probe_video",
+                      return_value={"duration_seconds":1.0}):
+        report=quality.inspect(video,"general_short",captions=caption)
+    assert report["captions"]["status"]=="PASS"
+    assert report["checks"]["captions"]=="REVIEW"
+    assert report["captions"]["timing_alignment"]=="UNVERIFIED"
+    assert report["release_eligible"] is False
