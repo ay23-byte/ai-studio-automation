@@ -69,6 +69,23 @@ def inspect(video, content_type, *, captions=None, report_file=None):
             audio_meter = {"status": "ERROR", "issues": ["Audio metering failed: " + type(exc).__name__]}
         if audio_meter.get("status") not in {"PASS", "REVIEW"}:
             checks["audio"] = "FAIL"
+    # Reuse the established visual consistency sampler for severe exposure
+    # defects. Absence of a measurable defect does NOT certify semantics,
+    # readability, authenticity, originality or visual scene continuity.
+    visual_screening = {"status": "REVIEW",
+                        "sampling": "three representative frames",
+                        "limitations": "Not semantic relevance or full-scene QA"}
+    if status == "PASS":
+        from core.visual_consistency import media_picture_problem
+        try:
+            defect = media_picture_problem(video, window_seconds=None,
+                                           dark_margin=0.0, check_size=False)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            defect = "Visual sampling failed: " + type(exc).__name__
+        if defect:
+            checks["visual"] = "FAIL"
+            visual_screening["status"] = "FAIL"
+            visual_screening["defect"] = str(defect)[:350]
     # Absence of subtitles cannot be silently promoted to caption PASS.
     caption_result = {"status": "REVIEW", "issues": ["No caption file supplied"], "cues": 0}
     if captions is not None:
@@ -83,6 +100,8 @@ def inspect(video, content_type, *, captions=None, report_file=None):
         issues.extend(caption_result["issues"])
     if checks["audio"] == "FAIL":
         issues.extend(str(x)[:300] for x in (audio_meter or {}).get("issues", ["Audio metering failed"]))
+    if checks["visual"] == "FAIL":
+        issues.append(visual_screening["defect"])
     result = {
         "schema_version": 1, "media": video.name,
         "video_sha256": _hash(video) if video.is_file() else None,
@@ -91,6 +110,7 @@ def inspect(video, content_type, *, captions=None, report_file=None):
         "technical_details": details[:25],
         "captions": caption_result,
         "audio_meter": audio_meter,
+        "visual_screening": visual_screening,
         "issues": issues[:30],
         "status": "FAIL" if any(v == "FAIL" for v in checks.values()) else "REVIEW_REQUIRED",
         "release_eligible": False,
