@@ -156,3 +156,29 @@ def test_input_modified_during_render_fails_closed(tmp_path):
             studio.run(path)
     state=json.loads((tmp_path/"studio_state.json").read_text(encoding="utf-8"))
     assert state["status"]=="FAILED"
+
+def test_localized_docuframe_preview_requires_bound_review(tmp_path):
+    (tmp_path/"review.json").write_text("{}",encoding="utf-8")
+    (tmp_path/"translation.json").write_text('{"approved":true}',encoding="utf-8")
+    requested=job(mode="docuframe",content_type="documentary",
+                  inputs={"stage":"preview","review":"review.json",
+                          "language":"hi","localization":"translation.json"})
+    spec_path=create(tmp_path,requested)
+    assert studio.load_job(spec_path)[2]=="docuframe"
+    with patch("src.code_video_docuframe_run.preview",return_value=tmp_path/"film") as engine:
+        result=studio.run(spec_path)
+    assert result["editorial"]=="STILLS_REVIEW_REQUIRED"
+    assert engine.call_args.kwargs["language"]=="hi"
+    assert engine.call_args.kwargs["localization"]=={"approved":True}
+    (tmp_path/"translation.json").write_text('{"approved":false}',encoding="utf-8")
+    with pytest.raises(ValueError,match="different job"):
+        studio.run(spec_path)
+
+
+def test_missing_docuframe_translation_is_rejected(tmp_path):
+    (tmp_path/"review.json").write_text("{}",encoding="utf-8")
+    spec=job(mode="docuframe",content_type="documentary",
+             inputs={"stage":"preview","review":"review.json",
+                     "language":"hinglish","localization":"missing.json"})
+    with pytest.raises(ValueError,match="Localization review missing"):
+        studio.load_job(create(tmp_path,spec))
