@@ -22,7 +22,8 @@ def test_quality_report_never_approves_upload(tmp_path):
     clip=tmp_path/"final.mp4"
     clip.write_bytes(b"synthetic sample")
     with patch.object(quality.packaging,"technical_findings",
-                      return_value=("PASS",["fixture inspected"],[])):
+                      return_value=("PASS",["fixture inspected"],[])), \
+         patch("core.audio_quality.inspect_audio",return_value={"status":"PASS"}):
         report=quality.inspect(clip,"physics_short",report_file=tmp_path/"report.json")
     assert report["checks"]["technical"]=="PASS"
     assert report["status"]=="REVIEW_REQUIRED"
@@ -40,3 +41,15 @@ def test_quality_fails_when_decoding_fails(tmp_path):
     assert report["status"]=="FAIL"
     assert report["release_eligible"] is False
     assert "decode refused" in report["issues"]
+
+def test_bad_audio_meter_blocks_review(tmp_path):
+    clip=tmp_path/"bad-audio.mp4"
+    clip.write_bytes(b"fake")
+    with patch.object(quality.packaging,"technical_findings",
+                      return_value=("PASS",["probe fixture"],[])), \\
+         patch("core.audio_quality.inspect_audio",
+               return_value={"status":"FAIL","issues":["Clipping detected"]}):
+        report=quality.inspect(clip,"news_short")
+    assert report["checks"]["audio"]=="FAIL"
+    assert report["status"]=="FAIL"
+    assert "Clipping detected" in report["issues"]
