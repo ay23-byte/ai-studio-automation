@@ -124,8 +124,17 @@ def _media_gate(path, content_type):
             (info["width"], info["height"]) != dimensions or
             not 1 <= info["duration_seconds"] <= limit):
         raise RuntimeError("Rendered media failed technical review gate")
+    from src.studio_quality import inspect
+    captions = Path(path).parent / "captions.srt"
+    report_file = Path(path).parent / (Path(path).stem + ".studio_quality.json")
+    assessment = inspect(path, content_type,
+                         captions=captions if captions.is_file() else None,
+                         report_file=report_file)
+    if assessment["status"] == "FAIL":
+        raise RuntimeError("Studio quality gate rejected rendered media")
     return {"path": str(path), "duration_seconds": info["duration_seconds"],
             "size_bytes": info["size_bytes"], "technical": "PASS",
+            "quality_report": str(report_file), "release_eligible": False,
             "editorial": "REVIEW_REQUIRED"}
 
 
