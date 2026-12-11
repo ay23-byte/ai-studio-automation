@@ -49,3 +49,11 @@ def test_no_authorship_or_checked_date_is_invented():
     produced=convert(d,s)
     assert "checked" not in produced["facts.json"]
     assert produced["facts.json"]["facts"][0]["sources"][0]["url"]=="https://example.org/paper"
+
+
+def test_short_evidence_beats_do_not_fabricate_youtube_chapters():
+    dossier,script=inputs()
+    output=convert(dossier,script)
+    beats=output["film.json"]["beats"]
+    assert beats and all(beat["chapter"] is False for beat in beats)
+    assert all(beat["source"] for beat in beats)
