@@ -17,7 +17,7 @@ def convert(dossier: ResearchDossier, script: Script, *, lang="en", vertical=Fal
     lines=[]
     beats=[]
     seen=set()
-    for scene in script.scenes:
+    for line_number, scene in enumerate(script.scenes, 1):
         if not scene.id or scene.id in seen:
             raise ValueError("Missing or duplicate scene ID")
         seen.add(scene.id)
@@ -48,13 +48,22 @@ def convert(dossier: ResearchDossier, script: Script, *, lang="en", vertical=Fal
             if not refs:
                 raise ValueError("Missing sources: "+cid)
             facts[cid]=dict(id=cid,claim=c.text,sources=refs)
-        lines.append(dict(id=scene.id,text=narration,spoken=narration,facts=list(ids)))
-        beats.append(dict(scene="title",line=scene.id,text=claims[ids[0]].text,source="; ".join(dict.fromkeys(publishers))))
+        # Pinned upstream Docuframe uses numeric narration IDs in filenames,
+        # timing, captions and ffmpeg segments (segNN.wav); source scene IDs
+        # are not valid for those integer-only fields.
+        lines.append(dict(id=line_number,text=narration,spoken=narration,facts=list(ids)))
+        beats.append(dict(scene="title",line=line_number,text=claims[ids[0]].text,
+                          source="; ".join(dict.fromkeys(publishers))))
     if not lines:
         raise ValueError("No sourced narration")
-    return {"facts.json":{"facts":list(facts.values())},
-            "script.json":{"title":script.title,"lang":lang,"takes":[{"id":"main","title":script.title,"lines":lines}]},
-            "film.json":{"style":"studio-dark","format":"9:16" if vertical else "16:9","beats":beats}}
+    return {"facts.json":{"topic":dossier.topic,"facts":list(facts.values())},
+            # Upstream voice.lines_of explicitly accesses take["take"]; it
+            # does not accept a take["id"] field. Preserve exact contract.
+            "script.json":{"title":script.title,"lang":lang,
+                           "takes":[{"take":"T01_main","lines":lines}]},
+            "film.json":{"style":"studio-dark",
+                         "format":"9:16" if vertical else "16:9",
+                         "lang":lang,"beats":beats}}
 
 def write_inputs(dossier,script,destination,**options):
     data=convert(dossier,script,**options)
