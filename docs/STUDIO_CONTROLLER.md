@@ -55,7 +55,12 @@ dates, factual claims, licensing and sources remains a human review step.
 Change `inputs` to `{"stage":"preview","review":"approved_review.json"}`
 in a new job file (or explicitly update the current job file), then run
 the preview stage. This calls the existing reviewed-dossier converter and
-Docuframe preview adapter. Once the storyboard and stills are reviewed,
+Docuframe preview adapter. For a manually reviewed Hindi or Hinglish
+translation, include `"language":"hi"` or `"language":"hinglish"`
+and `"localization":"approved_translation.json"` in preview inputs.
+The existing localization service must accept the exact original script
+SHA-256 and every translated line; it cannot invent translations.
+Once the storyboard and stills are reviewed,
 run `{"stage":"finish"}` with the explicit flag:
 
 `python -m src.studio_controller run project/finish.json --approve-stills`
