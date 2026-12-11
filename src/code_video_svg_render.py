@@ -11,6 +11,14 @@ def render_svg(scene, output, *, vertical=False):
     validate(scene)
     if scene["kind"] not in ("bars","timeline"):
         raise ValueError("Unsupported SVG scene")
+    return _encode_frames(scene, output, frame_svg, vertical=vertical)
+
+def render_map(scene, output, *, vertical=False):
+    from src.code_video_map import validate as validate_map, frame_svg as map_frame
+    validate_map(scene)
+    return _encode_frames(scene, output, map_frame, vertical=vertical)
+
+def _encode_frames(scene, output, draw_frame, *, vertical=False):
     import cairosvg
     output=Path(output)
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -20,7 +28,7 @@ def render_svg(scene, output, *, vertical=False):
         work=Path(work)
         # Store PNG frames on disk to avoid unbounded pipe writes or RAM use.
         for i in range(count):
-            svg=frame_svg(scene,i/max(1,count-1),vertical=vertical)
+            svg=draw_frame(scene,i/max(1,count-1),vertical=vertical)
             cairosvg.svg2png(bytestring=svg.encode("utf-8"),write_to=str(work/f"frame-{i:05d}.png"),unsafe=False)
         target=work/"clip.mp4"
         subprocess.run([ffmpeg_bin(),"-nostdin","-v","error","-framerate","24",
