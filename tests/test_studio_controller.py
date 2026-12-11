@@ -257,3 +257,42 @@ def test_concurrent_project_lock_remains_exclusive(tmp_path):
     with patch.object(studio,"_dispatch",
                       return_value={"editorial":"REVIEW_REQUIRED","release_eligible":False}):
         assert studio.run(path)["editorial"]=="REVIEW_REQUIRED"
+
+
+def test_killed_lock_owner_allows_real_process_recovery(tmp_path):
+    """Real child holds OS lock, gets killed, then a new controller run succeeds."""
+    import subprocess
+    import sys
+    import time
+    (tmp_path/"voice.wav").write_bytes(b"first")
+    (tmp_path/"scenes.json").write_text("[]",encoding="utf-8")
+    path=create(tmp_path,job())
+    ready=tmp_path/"ready.flag"
+    marker=tmp_path/".studio-run.lock"
+    code=(
+        "import pathlib,sys,time; "
+        "from filelock import FileLock; "
+        "lock=FileLock(sys.argv[1],timeout=0); "
+        "lock.acquire(); pathlib.Path(sys.argv[2]).write_text('locked'); "
+        "time.sleep(30)"
+    )
+    process=subprocess.Popen([sys.executable,"-c",code,str(marker),str(ready)],
+                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        deadline=time.monotonic()+5
+        while not ready.exists() and process.poll() is None and time.monotonic()<deadline:
+            time.sleep(0.05)
+        assert ready.exists(), "Real child never acquired the OS-backed lock"
+        with patch.object(studio,"_dispatch") as renderer:
+            with pytest.raises(RuntimeError,match="another running build"):
+                studio.run(path)
+            renderer.assert_not_called()
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
+    assert marker.exists()
+    with patch.object(studio,"_dispatch",return_value={
+        "editorial":"REVIEW_REQUIRED","release_eligible":False
+    }):
+        assert studio.run(path)["editorial"]=="REVIEW_REQUIRED"
