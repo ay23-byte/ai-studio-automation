@@ -52,7 +52,7 @@ def convert(dossier: ResearchDossier, script: Script, *, lang="en", vertical=Fal
         # timing, captions and ffmpeg segments (segNN.wav); source scene IDs
         # are not valid for those integer-only fields.
         lines.append(dict(id=line_number,text=narration,spoken=narration,facts=list(ids)))
-        beats.append(dict(scene="title",line=line_number,text=claims[ids[0]].text,
+        beats.append(dict(scene="title",chapter=False,line=line_number,text=claims[ids[0]].text,
                           source="; ".join(dict.fromkeys(publishers))))
     if not lines:
         raise ValueError("No sourced narration")
