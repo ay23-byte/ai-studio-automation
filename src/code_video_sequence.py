@@ -45,6 +45,53 @@ def _valid_clip(path, seconds, vertical, audio=False):
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _cache_receipt(clip):
+    return Path(str(clip) + ".receipt.json")
+
+
+def _cache_trusted(clip, seconds, vertical):
+    """Never trust MP4 metadata alone: verify the immutable cache receipt."""
+    if not _valid_clip(clip, seconds, vertical):
+        return False
+    receipt = _cache_receipt(clip)
+    try:
+        if not receipt.is_file() or receipt.stat().st_size > 1024:
+            return False
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+        return (type(record) is dict and record.get("schema") == 1
+                and record.get("bytes") == clip.stat().st_size
+                and record.get("sha256") == _sha256_file(clip))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _seal_cache(clip):
+    receipt = _cache_receipt(clip)
+    record = {"schema": 1, "bytes": clip.stat().st_size,
+              "sha256": _sha256_file(clip)}
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                                     dir=receipt.parent, prefix=".cache-receipt-",
+                                     suffix=".json", delete=False) as output:
+        staged = Path(output.name)
+        try:
+            json.dump(record, output, sort_keys=True)
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+    os.replace(staged, receipt)
+
+
 def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
@@ -76,7 +123,7 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
         for index, scene in enumerate(planned):
             key = hashlib.sha256(json.dumps([version, vertical, scientific, svg, routed, scene],sort_keys=True).encode()).hexdigest()
             clip = cache / (key + ".mp4")
-            if not _valid_clip(clip, scene["seconds"], vertical):
+            if not _cache_trusted(clip, scene["seconds"], vertical):
                 def produce(target):
                     rendered = None
                     if routed:
@@ -93,6 +140,9 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
                         raise RuntimeError("Scene failed media validation")
                 from src.code_video_recovery import recover_clip
                 recover_clip(clip, produce, lambda p: _valid_clip(p, scene["seconds"], vertical), index=index)
+                _seal_cache(clip)
+                if not _cache_trusted(clip, scene["seconds"], vertical):
+                    raise RuntimeError("Scene cache seal failed integrity verification")
             # Safe generated relative names avoid concat-list injection.
             local = work / f"scene-{index:04d}.mp4"
             import shutil
@@ -107,5 +157,11 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
                        check=True,timeout=600,env=env)
         if not _valid_clip(target,duration,vertical,audio=True):
             raise RuntimeError("Final sequence failed media validation")
+        # ffprobe validates the container header, not the complete video/audio
+        # payload. Decode all streams before replacing an accepted output.
+        from core.review_contract import decode_check
+        decoded = decode_check(target, duration_seconds=duration)
+        if decoded.get("decoded") is not True:
+            raise RuntimeError("Final sequence failed full audio/video decode")
         os.replace(target,output)
     return output

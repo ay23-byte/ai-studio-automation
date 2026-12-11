@@ -32,3 +32,43 @@ def test_real_narrated_sequence(tmp_path,vertical):
     assert len(before)==2
     assemble([scene(),scene("bars")],audio,output,cache,vertical=vertical)
     assert before=={p.name:p.stat().st_mtime_ns for p in cache.glob("*.mp4")}
+    from src.code_video_sequence import _cache_trusted
+    clips=sorted(cache.glob("*.mp4"))
+    assert all(_cache_trusted(clip, 1, vertical) for clip in clips)
+    # Appending bytes often leaves ffprobe metadata unchanged, so the receipt
+    # must reject a damaged clip independent of stream probing.
+    corrupt=clips[0]
+    with corrupt.open("ab") as cache_writer:
+        cache_writer.write(b"unexpected trailing payload")
+    assert not _cache_trusted(corrupt, 1, vertical)
+    after_damage=corrupt.stat().st_mtime_ns
+    assemble([scene(),scene("bars")],audio,output,cache,vertical=vertical)
+    assert corrupt.stat().st_mtime_ns!=after_damage
+    assert all(_cache_trusted(clip, 1, vertical) for clip in clips)
+    assert probe_streams(output)["has_audio"]
+    from core.review_contract import decode_check
+    assert decode_check(output, duration_seconds=2)["decoded"] is True
+    if vertical:
+        # The old accepted MP4 must survive if a candidate fails full decode.
+        from unittest.mock import patch
+        original=output.read_bytes()
+        with patch("core.review_contract.decode_check", return_value={"decoded": False}):
+            with pytest.raises(RuntimeError,match="full audio/video decode"):
+                assemble([scene(),scene("bars")],audio,output,cache,vertical=vertical)
+        assert output.read_bytes()==original
+
+
+def test_corrupt_cache_receipt_is_rejected(tmp_path, monkeypatch):
+    from src import code_video_sequence as sequence
+    clip=tmp_path/"scene.mp4"
+    clip.write_bytes(b"synthetic bytes")
+    monkeypatch.setattr(sequence, "_valid_clip", lambda *_args, **_kwargs: True)
+    sequence._seal_cache(clip)
+    assert sequence._cache_trusted(clip, 2, False)
+    receipt=sequence._cache_receipt(clip)
+    receipt.write_text('{"schema":1,"sha256":"bad","bytes":15}',encoding="utf-8")
+    assert not sequence._cache_trusted(clip, 2, False)
+    receipt.write_text("{malformed",encoding="utf-8")
+    assert not sequence._cache_trusted(clip, 2, False)
+    receipt.unlink()
+    assert not sequence._cache_trusted(clip, 2, False)
