@@ -87,7 +87,18 @@ def load_job(spec_path):
             raise ValueError("V2 requires one reviewed dossier")
         if not _relative(root, inputs["dossier"]).is_file():
             raise ValueError("Missing dossier")
-    return root, job, mode, hashlib.sha256(raw).hexdigest()
+    # Bind retries and completed results to the exact input bytes, not merely
+    # the JSON filenames. A changed narration or approved review invalidates
+    # the old checkpoint even if job.json itself is unchanged.
+    fingerprint = hashlib.sha256(raw)
+    for name in sorted(inputs):
+        if name in {"audio", "scenes", "script", "review", "dossier"}:
+            path = _relative(root, inputs[name])
+            fingerprint.update(name.encode("ascii"))
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    fingerprint.update(chunk)
+    return root, job, mode, fingerprint.hexdigest()
 
 
 def _save_json(path, data):
@@ -159,6 +170,7 @@ def _dispatch(root, job, mode, *, approve_stills=False):
     from src.production_v2.pipeline import dossier_from_dict, run_pipeline
     cfg = V2Config.from_env()
     cfg.assert_safe()
+    cfg.output_dir = root / "v2_runs"
     if cfg.upload_enabled:
         raise ValueError("Studio controller cannot run with PV2_UPLOAD enabled")
     dossier = _object(json.loads(_relative(root, inputs["dossier"]).read_text(encoding="utf-8")))
@@ -175,7 +187,11 @@ def _dispatch(root, job, mode, *, approve_stills=False):
 def run(spec_path, *, approve_stills=False):
     root, job, mode, digest = load_job(spec_path)
     marker = root / ".studio-run.lock"
-    state = root / "studio_state.json"
+    # Distinct immutable Docuframe stages use separate checkpoints. A single
+    # SHA-bound state file would otherwise reject the necessary preview and
+    # finish specifications after an earlier research step.
+    stage = job["inputs"].get("stage") if mode == "docuframe" else None
+    state = root / (f"studio_state.{stage}.json" if stage else "studio_state.json")
     try:
         fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError as exc:
@@ -186,6 +202,8 @@ def run(spec_path, *, approve_stills=False):
             previous = _object(json.loads(state.read_text(encoding="utf-8")))
             if previous.get("job_sha256") != digest:
                 raise ValueError("A different job specification already owns this workspace")
+            if previous.get("status") in ("REVIEW_REQUIRED", "STILLS_REVIEW_REQUIRED") and mode == "docuframe":
+                return previous["result"]
             if previous.get("status") == "REVIEW_REQUIRED" and mode == "code_video":
                 final = root / "final.mp4"
                 if final.is_file():
@@ -215,8 +233,8 @@ def main():
     if args.command == "check":
         result = {"mode": mode, "content_type": job["content_type"], "valid": True}
     elif args.command == "status":
-        status = root / "studio_state.json"
-        result = json.loads(status.read_text(encoding="utf-8")) if status.is_file() else {"status": "NOT_STARTED"}
+        states = sorted(root.glob("studio_state*.json"))
+        result = {p.name: json.loads(p.read_text(encoding="utf-8")) for p in states} if states else {"status": "NOT_STARTED"}
     else:
         result = run(args.spec, approve_stills=args.approve_stills)
     print(json.dumps(result, ensure_ascii=False, indent=2))
