@@ -59,7 +59,11 @@ def test_checkpoints_and_resume(tmp_path):
         dispatched.assert_called_once()
     saved = json.loads((tmp_path/"studio_state.json").read_text(encoding="utf-8"))
     assert saved["status"] == "REVIEW_REQUIRED"
-    assert not (tmp_path/".studio-run.lock").exists()
+    from filelock import FileLock
+    # An unlocked marker can remain after a clean or crashed process. It
+    # must not act like a permanent exclusive flag.
+    with FileLock(str(tmp_path/".studio-run.lock"), timeout=0):
+        pass
     (tmp_path/"final.mp4").write_bytes(b"media")
     with patch.object(studio,"_media_gate",return_value={"editorial":"REVIEW_REQUIRED"}) as gate, \
          patch.object(studio,"_dispatch") as dispatched:
@@ -78,7 +82,11 @@ def test_failed_checkpoint_and_cleanup(tmp_path):
     state=json.loads((tmp_path/"studio_state.json").read_text(encoding="utf-8"))
     assert state["status"]=="FAILED" and state["error_type"]=="RuntimeError"
     assert "secret" not in str(state)
-    assert not (tmp_path/".studio-run.lock").exists()
+    from filelock import FileLock
+    # An unlocked marker can remain after a clean or crashed process. It
+    # must not act like a permanent exclusive flag.
+    with FileLock(str(tmp_path/".studio-run.lock"), timeout=0):
+        pass
 
 
 def test_docuframe_requires_explicit_approval(tmp_path):
@@ -220,3 +228,32 @@ def test_controller_rejects_unsafe_discovery_modes(tmp_path,invalid):
     with pytest.raises(ValueError):
         studio.load_job(create(tmp_path,job(mode="docuframe",
                    content_type="documentary",inputs=invalid)))
+
+
+def test_stale_lock_marker_recovers_without_bypassing_digest(tmp_path):
+    from filelock import FileLock
+    (tmp_path/"voice.wav").write_bytes(b"first")
+    (tmp_path/"scenes.json").write_text("[]", encoding="utf-8")
+    path=create(tmp_path,job())
+    (tmp_path/".studio-run.lock").write_text("previous process exited",encoding="utf-8")
+    with patch.object(studio,"_dispatch",
+                      return_value={"editorial":"REVIEW_REQUIRED","release_eligible":False}):
+        result=studio.run(path)
+    assert result["editorial"]=="REVIEW_REQUIRED"
+    with FileLock(str(tmp_path/".studio-run.lock"),timeout=0):
+        pass
+
+
+def test_concurrent_project_lock_remains_exclusive(tmp_path):
+    from filelock import FileLock
+    (tmp_path/"voice.wav").write_bytes(b"first")
+    (tmp_path/"scenes.json").write_text("[]", encoding="utf-8")
+    path=create(tmp_path,job())
+    with FileLock(str(tmp_path/".studio-run.lock"),timeout=0):
+        with patch.object(studio,"_dispatch") as render:
+            with pytest.raises(RuntimeError,match="another running build"):
+                studio.run(path)
+            render.assert_not_called()
+    with patch.object(studio,"_dispatch",
+                      return_value={"editorial":"REVIEW_REQUIRED","release_eligible":False}):
+        assert studio.run(path)["editorial"]=="REVIEW_REQUIRED"
