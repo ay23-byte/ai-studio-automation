@@ -86,7 +86,7 @@ def test_docuframe_requires_explicit_approval(tmp_path):
                                   inputs={"stage":"finish"}))
     with pytest.raises(ValueError,match="approve-stills"):
         studio.run(spec_path)
-    state=json.loads((tmp_path/"studio_state.json").read_text(encoding="utf-8"))
+    state=json.loads((tmp_path/"studio_state.finish.json").read_text(encoding="utf-8"))
     assert state["status"]=="FAILED"
 
 
@@ -107,3 +107,27 @@ def test_media_gate_rejects_missing_audio(tmp_path):
     with patch.object(studio,"probe_streams",return_value=info):
         with pytest.raises(RuntimeError,match="technical review"):
             studio._media_gate(tmp_path/"bad.mp4","physics_short")
+
+def test_changed_audio_invalidates_checkpoint(tmp_path):
+    (tmp_path / "voice.wav").write_bytes(b"first")
+    (tmp_path / "scenes.json").write_text("[]",encoding="utf-8")
+    path=create(tmp_path,job())
+    with patch.object(studio,"_dispatch",return_value={"editorial":"REVIEW_REQUIRED"}):
+        studio.run(path)
+    (tmp_path / "voice.wav").write_bytes(b"changed")
+    with pytest.raises(ValueError,match="different job specification"):
+        studio.run(path)
+
+
+def test_docuframe_stages_use_independent_checkpoints(tmp_path):
+    research=create(tmp_path,job(mode="docuframe",content_type="documentary",
+                                 inputs={"stage":"research","topic":"Historical review"}))
+    with patch.object(studio,"_dispatch",return_value={"editorial":"REVIEW_REQUIRED","research_packet":"packet.json"}):
+        studio.run(research)
+    (tmp_path/"review.json").write_text("{}",encoding="utf-8")
+    preview=create(tmp_path,job(mode="docuframe",content_type="documentary",
+                                inputs={"stage":"preview","review":"review.json"}))
+    with patch.object(studio,"_dispatch",return_value={"editorial":"STILLS_REVIEW_REQUIRED","preview_project":"film"}):
+        studio.run(preview)
+    assert (tmp_path/"studio_state.research.json").is_file()
+    assert (tmp_path/"studio_state.preview.json").is_file()
