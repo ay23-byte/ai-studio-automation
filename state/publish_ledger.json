@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-11T07:04:34+00:00",
+  "updated_at": "2026-12-11T19:11:49+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1062,6 +1062,20 @@
       "source_refs": [
         "b7f36915a5d03d1b340d",
         "4522dd864b822d3e7f16"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "1e44b570c549e1d94b282aed",
+      "created_at": "2026-12-11T19:11:49+00:00",
+      "title": "Sun Pharma Completes $11.75-Billion Acquisition of Organon",
+      "status": "built",
+      "updated_at": "2026-12-11T19:11:49+00:00",
+      "topic": "Sun Pharma completes $11.75-bn Organon acquisition, creates a top 25 global pharma entity",
+      "source_refs": [
+        "fc70f27ec48c819718bd",
+        "b5793962248601611a55"
       ],
       "job_id": 1
     }
