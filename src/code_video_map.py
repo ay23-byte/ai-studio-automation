@@ -8,6 +8,8 @@ def validate(spec):
         raise ValueError("Invalid map schema")
     if not isinstance(spec["title"],str) or not 1<=len(spec["title"])<=80:
         raise ValueError("Invalid title")
+    if not isinstance(spec["source"],str):
+        raise ValueError("Invalid source")
     url=urlsplit(spec["source"])
     if url.scheme!="https" or not url.hostname or url.username or url.password or len(spec["source"])>500:
         raise ValueError("HTTPS source required")
@@ -16,7 +18,7 @@ def validate(spec):
     if not isinstance(spec["points"],list) or not 2<=len(spec["points"])<=12:
         raise ValueError("Expected 2–12 locations")
     for point in spec["points"]:
-        if set(point)!={"label","lat","lon"} or not isinstance(point["label"],str) or not 1<=len(point["label"])<=40:
+        if not isinstance(point,dict) or set(point)!={"label","lat","lon"} or not isinstance(point["label"],str) or not 1<=len(point["label"])<=40:
             raise ValueError("Invalid location")
         for key,limit in (("lat",90),("lon",180)):
             v=point[key]
@@ -32,7 +34,7 @@ def frame_svg(spec,progress,*,vertical=False):
         raise ValueError("Invalid progress")
     w,h=(1080,1920) if vertical else (1920,1080)
     left,top=80,220
-    width=w-160
+    width=min(w-160,1100)
     height=width/2
     def xy(lon,lat):
         return left+(lon+180)*width/360,top+(90-lat)*height/180
@@ -57,7 +59,7 @@ def frame_svg(spec,progress,*,vertical=False):
         if i<=count:
             x,y=xy(p["lon"],p["lat"])
             parts.append(f'<circle cx="{x}" cy="{y}" r="8" fill="#fbbf24"/>')
-            parts.append(f'<text x="{80}" y="{top+height+45+i*29}" font-size="24" fill="white">{i+1}. {escape(p["label"])}</text>')
+            parts.append(f'<text x="{80+(i//6)*(w//2)}" y="{top+height+45+(i%6)*29}" font-size="24" fill="white">{i+1}. {escape(p["label"])}</text>')
             parts.append(f'<text x="{x+10}" y="{y-10}" font-size="20" fill="white">{i+1}</text>')
     parts.append(f'<text x="80" y="{h-40}" font-size="20" fill="#b5c7da">Source: {escape(urlsplit(spec["source"]).hostname)}</text></svg>')
     return "".join(parts)
