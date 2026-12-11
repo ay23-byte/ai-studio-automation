@@ -19,6 +19,45 @@ _ALLOWED_ENV = ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR",
 ROOT = Path(__file__).resolve().parents[1]
 
 
+
+
+def run_bounded_command(args, *, timeout, env, cwd):
+    """Execute a fixed module under a bounded subprocess tree.
+
+    Stdout/stderr are discarded to avoid unbounded memory consumption or
+    leaking subprocess environment details into CI logs.
+    """
+    if type(timeout) not in (int, float) or not 1 <= timeout <= 900:
+        raise ValueError("Invalid process timeout")
+    kwargs = {"cwd": cwd, "env": env, "stdout": subprocess.DEVNULL,
+              "stderr": subprocess.DEVNULL}
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+    elif os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    with subprocess.Popen(args, **kwargs) as proc:
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            if os.name == "posix":
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            elif os.name == "nt":
+                try:
+                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   timeout=20, check=False)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=20)
+            raise RuntimeError("Isolated renderer exceeded its time budget") from exc
+        if code:
+            raise RuntimeError(f"Isolated renderer exited with code {code}")
+
 def run_native(scene, output, *, vertical=False, timeout=None):
     validate(scene)
     output = Path(output).resolve()
@@ -38,34 +77,8 @@ def run_native(scene, output, *, vertical=False, timeout=None):
         args.append("--vertical")
     env = {key: os.environ[key] for key in _ALLOWED_ENV if key in os.environ}
     scene_file.write_text(data, encoding="utf-8")
-    kwargs = {"cwd": ROOT, "env": env, "stdout": subprocess.PIPE,
-              "stderr": subprocess.PIPE}
-    if os.name == "posix":
-        kwargs["start_new_session"] = True
-    elif os.name == "nt":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     try:
-        with subprocess.Popen(args, **kwargs) as proc:
-            try:
-                _out, err = proc.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired as exc:
-                if os.name == "posix":
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                elif os.name == "nt":
-                    # Stop the whole known child tree, including FFmpeg.
-                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   timeout=20, check=False)
-                if proc.poll() is None:
-                    proc.kill()
-                proc.communicate()
-                raise RuntimeError("Isolated native renderer exceeded its time budget") from exc
-            if proc.returncode:
-                # Avoid echoing arbitrary paths, environment or provider secrets.
-                raise RuntimeError(f"Isolated native renderer exited with code {proc.returncode}")
+        run_bounded_command(args, timeout=timeout, env=env, cwd=ROOT)
     finally:
         scene_file.unlink(missing_ok=True)
     if not output.is_file() or output.stat().st_size < 1000:
