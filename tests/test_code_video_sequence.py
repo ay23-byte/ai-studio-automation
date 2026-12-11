@@ -38,8 +38,8 @@ def test_real_narrated_sequence(tmp_path,vertical):
     # Appending bytes often leaves ffprobe metadata unchanged, so the receipt
     # must reject a damaged clip independent of stream probing.
     corrupt=clips[0]
-    with corrupt.open("ab") as output:
-        output.write(b"unexpected trailing payload")
+    with corrupt.open("ab") as cache_writer:
+        cache_writer.write(b"unexpected trailing payload")
     assert not _cache_trusted(corrupt, 1, vertical)
     after_damage=corrupt.stat().st_mtime_ns
     assemble([scene(),scene("bars")],audio,output,cache,vertical=vertical)
