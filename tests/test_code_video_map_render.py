@@ -26,7 +26,9 @@ def test_map_video(tmp_path):
 def test_portrait_legend_stays_inside_frame():
     from src.code_video_map import frame_svg
     root=ET.fromstring(frame_svg(spec(),1,vertical=True))
+    # Numbered pin annotations also begin with digits. Only legend entries
+    # include a period after the item number.
     texts=[node for node in root.findall("{http://www.w3.org/2000/svg}text")
-           if node.text and node.text[:2].strip(". ").isdigit()]
+           if node.text and any(node.text.startswith(f"{i}. ") for i in range(1,13))]
     assert len(texts)==12
     assert all(float(node.attrib["x"])==80 for node in texts)
