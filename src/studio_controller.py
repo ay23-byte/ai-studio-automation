@@ -73,8 +73,11 @@ def load_job(spec_path):
         stage = inputs.get("stage")
         if stage not in STAGES:
             raise ValueError("Invalid documentary stage")
-        if stage == "research" and set(inputs) != {"stage", "topic"}:
-            raise ValueError("Invalid documentary research inputs")
+        if stage == "research":
+            if set(inputs) not in ({"stage", "topic"}, {"stage", "topic", "leads"}):
+                raise ValueError("Invalid documentary research inputs")
+            if "leads" in inputs and not _relative(root, inputs["leads"]).is_file():
+                raise ValueError("Reviewed source lead list missing")
         if stage == "preview":
             if set(inputs) not in ({"stage", "review"},
                                    {"stage", "review", "language", "localization"}):
@@ -101,7 +104,7 @@ def load_job(spec_path):
     # the old checkpoint even if job.json itself is unchanged.
     fingerprint = hashlib.sha256(raw)
     for name in sorted(inputs):
-        if name in {"audio", "scenes", "script", "transcript", "review", "localization", "dossier"}:
+        if name in {"audio", "scenes", "script", "transcript", "review", "localization", "leads", "dossier"}:
             path = _relative(root, inputs[name])
             fingerprint.update(name.encode("ascii"))
             with path.open("rb") as stream:
@@ -182,7 +185,13 @@ def _dispatch(root, job, mode, *, approve_stills=False):
         workspace = root / "docuframe_job"
         stage = inputs["stage"]
         if stage == "research":
-            result = documentary.start(workspace, inputs["topic"])
+            options = {}
+            if "leads" in inputs:
+                path=_relative(root,inputs["leads"])
+                if path.stat().st_size>65536:
+                    raise ValueError("Source lead list too large")
+                options["leads"]=json.loads(path.read_text(encoding="utf-8"))
+            result = documentary.start(workspace, inputs["topic"], **options)
             return {"research_packet": str(result), "editorial": "REVIEW_REQUIRED"}
         if stage == "preview":
             options = {}
