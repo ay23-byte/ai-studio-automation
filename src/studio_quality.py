@@ -59,6 +59,15 @@ def inspect(video, content_type, *, captions=None, report_file=None):
     checks = {"technical": status, "audio": "REVIEW", "captions": "REVIEW",
               "visual": "REVIEW", "factual": "REVIEW", "rights": "REVIEW",
               "editorial": "REVIEW"}
+    audio_meter = None
+    if status == "PASS":
+        from core.audio_quality import inspect_audio
+        try:
+            audio_meter = inspect_audio(video, target_lufs=-16.0 if content_type == "documentary" else -14.0)
+        except (OSError, RuntimeError, ValueError) as exc:
+            audio_meter = {"status": "ERROR", "issues": ["Audio metering failed: " + type(exc).__name__]}
+        if audio_meter.get("status") not in {"PASS", "REVIEW"}:
+            checks["audio"] = "FAIL"
     # Absence of subtitles cannot be silently promoted to caption PASS.
     caption_result = {"status": "REVIEW", "issues": ["No caption file supplied"], "cues": 0}
     if captions is not None:
@@ -68,7 +77,11 @@ def inspect(video, content_type, *, captions=None, report_file=None):
         else:
             caption_result = {"status": "FAIL", "issues": ["Media failed technical gate"], "cues": 0}
         checks["captions"] = caption_result["status"]
-    issues = list(failures) + caption_result["issues"] if checks["captions"] == "FAIL" else list(failures)
+    issues = list(failures)
+    if checks["captions"] == "FAIL":
+        issues.extend(caption_result["issues"])
+    if checks["audio"] == "FAIL":
+        issues.extend(str(x)[:300] for x in (audio_meter or {}).get("issues", ["Audio metering failed"]))
     result = {
         "schema_version": 1, "media": video.name,
         "video_sha256": _hash(video) if video.is_file() else None,
@@ -76,6 +89,7 @@ def inspect(video, content_type, *, captions=None, report_file=None):
         "checks": checks,
         "technical_details": details[:25],
         "captions": caption_result,
+        "audio_meter": audio_meter,
         "issues": issues[:30],
         "status": "FAIL" if any(v == "FAIL" for v in checks.values()) else "REVIEW_REQUIRED",
         "release_eligible": False,
