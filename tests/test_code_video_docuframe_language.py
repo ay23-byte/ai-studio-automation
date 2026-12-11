@@ -64,3 +64,15 @@ def test_review_digest_rejects_source_mutation_after_translation():
     data["facts.json"]["facts"][0]["claim"]="The research claim was silently changed."
     with pytest.raises(ValueError,match="exact original"):
         localize(data,review,"hi")
+
+
+def test_numeric_upstream_line_ids_use_string_json_review_keys():
+    data,review=fixture()
+    data["script.json"]["takes"][0]["lines"][0]["id"]=1
+    data["script.json"]["takes"][0]["take"]="T01_main"
+    review["script_sha256"]=script_digest(data)
+    review["lines"]={"1":review["lines"]["L1"]}
+    localized=localize(data,review,"hi")
+    assert localized["script.json"]["takes"][0]["lines"][0]["id"]==1
+    assert localized["script.json"]["takes"][0]["take"]=="T01_main"
+    assert localized["facts.json"]==data["facts.json"]
