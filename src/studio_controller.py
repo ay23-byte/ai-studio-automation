@@ -258,11 +258,15 @@ def run(spec_path, *, approve_stills=False):
     # finish specifications after an earlier research step.
     stage = job["inputs"].get("stage") if mode == "docuframe" else None
     state = root / (f"studio_state.{stage}.json" if stage else "studio_state.json")
+    from filelock import FileLock, Timeout
+    # Kernel-backed file ownership is released when a process crashes. The
+    # lock file itself can remain; unlinking it risks two processes locking
+    # different inodes under the same name.
+    lock = FileLock(str(marker), timeout=0)
     try:
-        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError as exc:
-        raise RuntimeError("Project has a concurrent or interrupted job; inspect lock before recovery") from exc
-    os.close(fd)
+        lock.acquire(timeout=0)
+    except Timeout as exc:
+        raise RuntimeError("Project has another running build") from exc
     try:
         if state.is_file():
             previous = _object(json.loads(state.read_text(encoding="utf-8")))
@@ -291,7 +295,7 @@ def run(spec_path, *, approve_stills=False):
                            "status": result["editorial"], "result": result})
         return result
     finally:
-        marker.unlink(missing_ok=True)
+        lock.release()
 
 
 def main():
