@@ -19,10 +19,15 @@ def localize(data, review, language):
     result=copy.deepcopy(data)
     lines=[line for take in result["script.json"]["takes"] for line in take["lines"]]
     translations=review["lines"]
-    if len({line["id"] for line in lines})!=len(lines) or set(translations)!={line["id"] for line in lines}:
+    # Docuframe's real narration engine requires numeric line IDs; JSON review
+    # objects always serialize dictionary keys as strings. Bind approvals to
+    # the canonical string form without modifying the numeric source IDs.
+    line_keys=[str(line["id"]) for line in lines]
+    if (len(set(line_keys))!=len(lines) or not isinstance(translations,dict)
+            or set(translations)!=set(line_keys)):
         raise ValueError("Translation must cover each original line exactly")
     for line in lines:
-        row=translations[line["id"]]
+        row=translations[str(line["id"])]
         if set(row)!={"text","spoken"}:
             raise ValueError("Translation may only replace text and spoken fields")
         for field in ("text","spoken"):
