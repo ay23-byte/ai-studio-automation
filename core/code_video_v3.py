@@ -1,12 +1,13 @@
 """Declarative motion graphics renderer. No generated executable code."""
 import argparse
-import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+
+from core.ffmpeg_utils import ffmpeg_bin
 
 KINDS = {"wave", "bars", "timeline", "orbit"}
 VERSION = 1
@@ -79,7 +80,7 @@ def render(scene, output, vertical=False):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         target=Path(tmp)/"clip.mp4"
         env={k:os.environ[k] for k in ("PATH","SYSTEMROOT","WINDIR") if k in os.environ}
-        with subprocess.Popen(["ffmpeg","-nostdin","-v","error","-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{size[0]}x{size[1]}","-r",str(fps),"-i","-","-an","-c:v","libx264","-pix_fmt","yuv420p",str(target)],stdin=subprocess.PIPE,env=env) as proc:
+        with subprocess.Popen([ffmpeg_bin(),"-nostdin","-v","error","-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{size[0]}x{size[1]}","-r",str(fps),"-i","-","-an","-c:v","libx264","-pix_fmt","yuv420p",str(target)],stdin=subprocess.PIPE,env=env) as proc:
             try:
                 for i in range(round(scene["seconds"]*fps)):
                     proc.stdin.write(frame(scene,i/fps,size).tobytes())
