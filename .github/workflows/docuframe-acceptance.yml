@@ -22,14 +22,17 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ffmpeg libegl1 libgl1
-          python -m pip install "docuframe[voice] @ https://github.com/moiensaboohi/docuframe/archive/b984cd46c5d2c8f5e72e4395c2e106ddcab65952.zip"
-      - name: Render upstream sourced demo (test fixture only)
+          git clone https://github.com/moiensaboohi/docuframe.git "$RUNNER_TEMP/docuframe"
+          git -C "$RUNNER_TEMP/docuframe" checkout --detach b984cd46c5d2c8f5e72e4395c2e106ddcab65952
+          python -m pip install -e "$RUNNER_TEMP/docuframe[voice]"
+      - name: Render upstream history-short demo (test fixture only)
         env:
           PYTHONUTF8: '1'
           DOCUFRAME_TOOL_TIMEOUT: '180'
         run: |
           docuframe doctor
-          docuframe new acceptance-film --template suez-canal
+          cp -r "$RUNNER_TEMP/docuframe/skills/docuframe/templates/history-short" acceptance-film
+          python "$RUNNER_TEMP/docuframe/tools/placeholder_photos.py" acceptance-film
           docuframe make --project acceptance-film --yes --draft
           docuframe check --project acceptance-film
       - name: Verify actual media and package
@@ -49,7 +52,7 @@ jobs:
           assert (out/"youtube").is_dir()
           assert "✗" not in (out/"check.md").read_text(encoding="utf-8")
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: docuframe-acceptance-review
