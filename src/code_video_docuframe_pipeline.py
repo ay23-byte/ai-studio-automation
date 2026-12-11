@@ -9,7 +9,7 @@ from src.production_v2.script_engine import build_script, validate_script
 from src.code_video_docuframe_convert import convert
 from src import code_video_docuframe as adapter
 
-def build_preview(dossier, project, *, config=None, title=""):
+def build_preview(dossier, project, *, config=None, title="", language="en", localization=None):
     config=config or V2Config.from_env()
     config.assert_safe()
     if dossier.demo_mode or dossier.content_type not in ("documentary","news_short","physics_short"):
@@ -24,6 +24,9 @@ def build_preview(dossier, project, *, config=None, title=""):
         raise ValueError("Script rejected: "+"; ".join(assessment.issues))
     # Existing V2 script builder produces English, not translated Hindi.
     data=convert(dossier,script,lang="en",vertical=dossier.content_type!="documentary")
+    if language != "en":
+        from src.code_video_docuframe_language import localize
+        data=localize(data,localization or {},language)
     project=Path(project)
     prepared=adapter.prepare(project.parent,project.name,data["facts.json"],data["script.json"],data["film.json"])
     adapter.preview(prepared)
@@ -34,9 +37,11 @@ def main():
     parser.add_argument("--dossier",type=Path,required=True)
     parser.add_argument("--project",type=Path,required=True)
     parser.add_argument("--title",default="")
+    parser.add_argument("--language",choices=["en","hi","hinglish"],default="en")
+    parser.add_argument("--localization",type=Path)
     args=parser.parse_args()
     dossier=dossier_from_dict(json.loads(args.dossier.read_text(encoding="utf-8")))
-    print(build_preview(dossier,args.project,title=args.title))
+    print(build_preview(dossier,args.project,title=args.title,language=args.language,localization=json.loads(args.localization.read_text(encoding="utf-8")) if args.localization else None))
 
 if __name__=="__main__":
     main()
