@@ -97,8 +97,14 @@ does not replace V2's human-reviewed private release command.
   resolved symbolic links. Scripts and scene plans have size limits.
 - Only supported declarative scene kinds or the established engine interfaces
   are accepted; arbitrary generated executable Python is never run.
-- A per-workspace exclusive lock rejects concurrent runs. If interrupted,
-  inspect the process and existing outputs before removing the stale lock.
+- A per-workspace OS-backed exclusive file lock rejects concurrent
+  runs. Unlike a simple O_EXCL marker, its ownership is released after a
+  process exits or crashes. **Do not unlink the lock file**: a remaining
+  filename does not mean a running process owns it, and removing it while
+  another process holds the inode can cause split-brain rendering.
+- After interruption, inspect checkpoints and validate media integrity before
+  reusing any result. An in-progress state can only be resumed with identical
+  hashed inputs, and previously approved publishing gates stay unchanged.
 - Atomic checkpoint files record input-bound SHA-256 and review status. The
   input fingerprint includes narration, scene plan, script, dossier or review
   bytes, as applicable. Changing inputs invalidates the previous checkpoint.
