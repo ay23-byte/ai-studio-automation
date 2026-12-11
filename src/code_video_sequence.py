@@ -75,18 +75,21 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
             key = hashlib.sha256(json.dumps([version, vertical, scientific, svg, routed, scene],sort_keys=True).encode()).hexdigest()
             clip = cache / (key + ".mp4")
             if not _valid_clip(clip, scene["seconds"], vertical):
-                rendered = None
-                if routed:
-                    rendered = code_video_router.render_routed(scene, clip, vertical=vertical)
-                if rendered is None and scientific:
-                    rendered = backend.render_scientific(scene["title"], clip,
-                        seconds=scene["seconds"], vertical=vertical)
-                if rendered is None and svg and scene["kind"] in ("bars","timeline"):
-                    rendered = code_video_svg_render.render_svg(scene, clip, vertical=vertical)
-                if rendered is None:
-                    render(scene, clip, vertical=vertical)
-                if not _valid_clip(clip, scene["seconds"], vertical):
-                    raise RuntimeError("Scene failed media validation")
+                def produce(target):
+                    rendered = None
+                    if routed:
+                        rendered = code_video_router.render_routed(scene, target, vertical=vertical)
+                    if rendered is None and scientific:
+                        rendered = backend.render_scientific(scene["title"], target,
+                            seconds=scene["seconds"], vertical=vertical)
+                    if rendered is None and svg and scene["kind"] in ("bars","timeline"):
+                        rendered = code_video_svg_render.render_svg(scene, target, vertical=vertical)
+                    if rendered is None:
+                        render(scene, target, vertical=vertical)
+                    if not _valid_clip(target, scene["seconds"], vertical):
+                        raise RuntimeError("Scene failed media validation")
+                from src.code_video_recovery import recover_clip
+                recover_clip(clip, produce, lambda p: _valid_clip(p, scene["seconds"], vertical), index=index)
             # Safe generated relative names avoid concat-list injection.
             local = work / f"scene-{index:04d}.mp4"
             import shutil
@@ -97,7 +100,7 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
         target = work / "final.mp4"
         subprocess.run([ffmpeg_bin(),"-nostdin","-v","error","-f","concat","-safe","1",
                         "-i",str(listing),"-i",str(narration),"-map","0:v:0","-map","1:a:0",
-                        "-c:v","copy","-c:a","aac","-shortest","-movflags","+faststart",str(target)],
+                        "-c:v","libx264","-pix_fmt","yuv420p","-r","24","-c:a","aac","-shortest","-movflags","+faststart",str(target)],
                        check=True,timeout=600,env=env)
         if not _valid_clip(target,duration,vertical,audio=True):
             raise RuntimeError("Final sequence failed media validation")
