@@ -59,7 +59,8 @@ def load_job(spec_path):
             raise ValueError("Ambiguous production engine")
         mode = selected[0]
     if mode == "code_video":
-        if set(inputs) not in ({"audio", "scenes"}, {"audio", "script"}):
+        if set(inputs) not in ({"audio", "scenes"}, {"audio", "scenes", "transcript"},
+                               {"audio", "script"}):
             raise ValueError("Code video needs audio and exactly one scene plan or script")
         if not set(options) <= {"scientific", "svg", "routed"} or any(type(v) is not bool for v in options.values()):
             raise ValueError("Invalid renderer flags")
@@ -92,7 +93,7 @@ def load_job(spec_path):
     # the old checkpoint even if job.json itself is unchanged.
     fingerprint = hashlib.sha256(raw)
     for name in sorted(inputs):
-        if name in {"audio", "scenes", "script", "review", "dossier"}:
+        if name in {"audio", "scenes", "script", "transcript", "review", "dossier"}:
             path = _relative(root, inputs[name])
             fingerprint.update(name.encode("ascii"))
             with path.open("rb") as stream:
@@ -159,6 +160,14 @@ def _dispatch(root, job, mode, *, approve_stills=False):
                 raise ValueError("Script exceeds limit")
             build(script.read_text(encoding="utf-8"), audio, output, cache,
                   vertical=vertical, **job["options"])
+        if "script" in inputs or "transcript" in inputs:
+            from src.studio_captions import write_estimate
+            transcript = _relative(root, inputs.get("transcript", inputs.get("script")))
+            if transcript.stat().st_size > 100000:
+                raise ValueError("Narration transcript exceeds subtitle limit")
+            duration = probe_streams(audio)["duration_seconds"]
+            write_estimate(transcript.read_text(encoding="utf-8"), duration,
+                           root / "captions.srt")
         return _media_gate(output, kind)
     if mode == "docuframe":
         from src import code_video_docuframe_run as documentary
