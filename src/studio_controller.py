@@ -74,8 +74,11 @@ def load_job(spec_path):
         if stage not in STAGES:
             raise ValueError("Invalid documentary stage")
         if stage == "research":
-            if set(inputs) not in ({"stage", "topic"}, {"stage", "topic", "leads"}):
+            if set(inputs) not in ({"stage", "topic"}, {"stage", "topic", "leads"},
+                                   {"stage", "topic", "discover"}):
                 raise ValueError("Invalid documentary research inputs")
+            if "discover" in inputs and inputs["discover"] is not True:
+                raise ValueError("Discovery flag must be explicitly true")
             if "leads" in inputs and not _relative(root, inputs["leads"]).is_file():
                 raise ValueError("Reviewed source lead list missing")
         if stage == "preview":
@@ -186,6 +189,8 @@ def _dispatch(root, job, mode, *, approve_stills=False):
         stage = inputs["stage"]
         if stage == "research":
             options = {}
+            if inputs.get("discover") is True:
+                options["discover"] = True
             if "leads" in inputs:
                 path=_relative(root,inputs["leads"])
                 if path.stat().st_size>65536:
