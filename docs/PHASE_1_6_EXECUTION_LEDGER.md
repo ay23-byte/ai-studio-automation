@@ -1,16 +1,42 @@
-# Phase 1–6 execution ledger
+# AI Studio Automation — Phases 1–6 execution ledger
 
-Status requires evidence, not PR count. No automatic release without existing certification.
+**Scope:** `ay23-byte/ai-studio-automation`. This is a living engineering ledger, not a production certification. Update only from GitHub checks, actual media artifacts, and reproducible investigations. Keep the repository's existing publishing and editorial gates intact.
 
-| Phase | Work | Status | Acceptance gate |
-|---|---|---|---|
-| 1 | Atomic scene retry and final encoding | Implemented, CI pending | Real mixed-backend render and interrupted recovery |
-| 1 | Geographical renderer | PR #417 proposed | Source-bound map MP4 smoke and planner integration |
-| 1 | Native process isolation | Implemented on PR branch, CI pending | Real FFmpeg scene execution and clean timeout termination |\n| 1 | Workflow, dependencies, publishing audit | Pending | Real builds and approved private readback |
-| 2 | Unified controller and schema | Pending | Single entry point using existing engines |
-| 3 | Validated dynamic animation | Pending | Diverse accurate rendered scenes |
-| 4 | Research and multilingual storytelling | Pending | Reviewed evidence-backed scripts |
-| 5 | Media quality | Pending | Reviewed audio, timing, visuals and licensing |
-| 6 | Multimodal QA and repair | Pending | Failed scenes detected and release blocked |
+**Status vocabulary:** NOT STARTED · IN PROGRESS · IMPLEMENTED · INTEGRATED · TESTED · PRODUCTION VERIFIED · BLOCKED. A merged PR or green unit test does **not** imply production verification.
 
-Production verification requires actual Shorts and 5–30 minute documentary artifacts. Mock tests do not establish production readiness. Continue with existing code inspection and regression tests before each change.
+## Engineering tasks and evidence
+
+| Task ID | Phase | Existing implementation and identified gap | Root cause / proposed solution | Modified files and PR | Tests / observed evidence | Status and remaining limitations |
+|---|---|---|---|---|---|---|
+| P1-001 | 1 | V3 scene cache and interrupted recovery | Atomic retries were required; implement bounded recovery without discarding last known-good cache. | `src/code_video_recovery.py`, `src/code_video_sequence.py`, tests — [#416](https://github.com/ay23-byte/ai-studio-automation/pull/416) | GitHub PR checks passed and PR merged. | **IMPLEMENTED**; interrupted 5–30 minute mixed-backend jobs not acceptance-tested. |
+| P1-002 | 1 | Source-attributed map SVG lacked a video encoder; landscape and portrait labels could leave frame. | Reuse safe SVG encoder, correct layout, and test offline clip encoding. | `src/code_video_map.py`, `src/code_video_svg_render.py`, tests — [#417](https://github.com/ay23-byte/ai-studio-automation/pull/417) | GitHub PR checks passed and PR merged. | **INTEGRATED** as opt-in encoder; third-party map data, geographic licensing and narration-aware routing not implemented. |
+| P1-003 | 1 | Manim, Blender and native Python/FFmpeg renderers needed bounded subprocesses and explicit scientific numerical parameters. | Fixed-module subprocess isolation with timeouts, no arbitrary AI Python, explicit checked parameters. | `src/code_video_isolation.py`, `src/code_video_router.py`, tests — [#419](https://github.com/ay23-byte/ai-studio-automation/pull/419) | GitHub PR checks passed and PR merged. | **INTEGRATED**; real complex Blender/Manim workload certification, memory limits and multi-scene reliability outstanding. |
+| P1-004 | 1 | Cache reuses H.264 clips based on metadata rather than on exact file bytes. | A truncated or modified cached MP4 may still pass ffprobe. Add SHA-256/size receipts, atomic receipt writes and regenerate on mismatch. | `src/code_video_sequence.py`, `tests/test_code_video_sequence.py` — PR pending on `studio/phase1-cache-integrity`. | Real FFmpeg corruption/regeneration test and receipt unit tests added; fresh GitHub CI required. | **IMPLEMENTED** on branch only. Unsigned receipts detect accidental corruption; they do not provide tamper-proof authentication or semantic QA. |
+| P1-005 | 1 | Workflows, dependency conflicts and automatic private release | Audit each live pipeline and enforce reviewed, source-bound release gates. | Existing `.github/workflows/`, `core/review_contract.py`, `core/release_gate.py` | Historical general and daily-news builds generated review artifacts; private upload skipped on recent runs. | **IN PROGRESS**. Verify cause of every skipped release, without bypassing human approval. |
+| P2-001 | 2 | Original pipeline, V2, V3 and Docuframe remain only partly coordinated | Opt-in review-only controller, strict schema, immutable input fingerprint, per-stage checkpoints and technical quality inspection. | `src/studio_controller.py`, `src/studio_quality.py`, `src/studio_captions.py`, docs/tests — [#418](https://github.com/ay23-byte/ai-studio-automation/pull/418) | Integration and real FFmpeg controller tests proposed; full PR CI not yet confirmed at this ledger update. | **IN PROGRESS**. Original scheduled workflows and unified chapter-level queue not migrated. |
+| P3-001 | 3 | V3 supports fixed validated wave/bars/timeline/orbit scenes and opt-in Manim, Blender, SVG | Parameterize existing backends without unrestricted executable model output. | [#396–#405](https://github.com/ay23-byte/ai-studio-automation/pulls?q=is%3Apr+396+405), [#414](https://github.com/ay23-byte/ai-studio-automation/pull/414), [#419](https://github.com/ay23-byte/ai-studio-automation/pull/419) | Unit/offline smoke only; no full validated 15-minute scientific animation artifact. | **IN PROGRESS**. Narration-based physics meaning, dynamic scene composition, historical and character animation missing. |
+| P4-001 | 4 | Docuframe evidence packets and human-reviewed research | Reject duplicated claim assertions, unreviewed approval and numerical statements missing from exact quoted evidence. | `src/code_video_docuframe_dossier.py`, tests — [#420](https://github.com/ay23-byte/ai-studio-automation/pull/420) | CI initially failed on incorrect regex escaping; fix committed, full rerun not yet confirmed. | **IN PROGRESS**. Lexical/numeric checks are not semantic entailment or contradiction detection. |
+| P4-002 | 4 | Curated-source Docuframe research and Hindi/Hinglish review | Need arbitrary-topic independent providers, date cross-checks and verified translation. | [#406–#413](https://github.com/ay23-byte/ai-studio-automation/pulls?q=is%3Apr+docuframe) | Upstream pinned fixture produced a real roughly 30s render; not the actual dossier-to-Hindi documentary pipeline. | **IN PROGRESS**. Arbitrary-topic discovery and full research-to-film acceptance missing. |
+| P5-001 | 5 | Existing narration, metering, subtitle and rights modules | Reuse established voice/metering/sidecar services in common studio QA; do not falsely mark timing estimates as word aligned. | Existing `core/audio_quality.py`, `core/voice.py`, `core/subtitles_export.py`; [#418](https://github.com/ay23-byte/ai-studio-automation/pull/418) | Audio metering and estimated caption regression tests proposed. | **IN PROGRESS**. Real multilingual pronunciation, forced word alignment, music rights and cinematographic review not verified. |
+| P6-001 | 6 | Existing automated research/rights/technical review gates are separate | Consolidate verifiable output facts, make non-verifiable semantic items REVIEW, block release on failure. | Existing `core/review_contract.py`, `core/review_packaging.py`; [#418](https://github.com/ay23-byte/ai-studio-automation/pull/418) | Offline controller check proposed; actual sound/image semantic certification missing. | **IN PROGRESS**. Multimodal visual relevance and scientific verification, bounded automatic repair, and release audit needed. |
+
+## Production acceptance register
+
+| Required actual output | Evidence currently established | Result |
+|---|---|---|
+| General YouTube Short | Historical workflow artifact, review required | **IN PROGRESS** |
+| Daily news Short | Historical workflow artifact, release readback not recently verified | **IN PROGRESS** |
+| Scientific animation Short | Individual backend unit or offline rendering checks only | **IN PROGRESS** |
+| Animated storytelling | No evidence of complete acceptance artifact | **NOT STARTED** |
+| 5-minute English documentary | No current complete evidence-backed production artifact verified | **NOT STARTED** |
+| 10-minute Hindi documentary | No current complete source-to-release acceptance artifact verified | **NOT STARTED** |
+| 15-minute scientific documentary | No current complete scientifically reviewed artifact verified | **NOT STARTED** |
+| 20-minute historical documentary | No current complete evidence-backed artifact verified | **NOT STARTED** |
+| 30-minute documentary | No current complete evidence-backed artifact verified | **NOT STARTED** |
+| Interrupted-render recovery | Unit/regression checks only, not long-form kill/resume | **IN PROGRESS** |
+| Repeated production reliability | No verified ten consecutive representative builds | **NOT STARTED** |
+| Approved private publishing | Historical private upload examples; current workflows not certified end-to-end | **IN PROGRESS** |
+
+**Independent evidence:** [Docuframe pinned fixture GitHub Actions run](https://github.com/ay23-byte/ai-studio-automation/actions/runs/48841435964) passed using an upstream demo template; this does not certify source-backed research, Hindi voice, original visuals, or a 5–30 minute documentary. Separate Shorts/news workflow builds have review packages but not all current release gates passed.
+
+**Next execution:** Fix failing CI, confirm cached-clip integrity with real FFmpeg test, make PR #418 safe and merged, then test one representative integrated English/physics/Docuframe build and expand with truthful QA reports. Do not count fixture or mock results toward full production verification.
