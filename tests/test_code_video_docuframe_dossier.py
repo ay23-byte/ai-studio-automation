@@ -3,7 +3,7 @@ from src.code_video_docuframe_dossier import convert,digest
 
 def fixture():
     packet={"topic":"Waves","status":"REVIEW_REQUIRED","sources":[{"title":"Waves","publisher":f"Publisher {i}","url":f"https://example.org/{i}","passages":["Waves transfer energy."]} for i in range(3)]}
-    review={"packet_sha256":digest(packet),"approved":True,"reviewer":"editor","thesis":"Wave physics","claims":[{"source_index":i,"quote":"Waves transfer energy.","claim":f"Waves transfer energy according to report {i}.","published_at":"2020-01-01","reliability":"reputable"} for i in range(3)]}
+    review={"packet_sha256":digest(packet),"approved":True,"reviewer":"editor","thesis":"Wave physics","claims":[{"source_index":i,"quote":"Waves transfer energy.","claim":["Waves transfer energy.","Waves can carry energy.","Energy is transferred by waves."][i],"published_at":"2020-01-01","reliability":"reputable"} for i in range(3)]}
     return packet,review
 
 def test_reviewed_dossier():
