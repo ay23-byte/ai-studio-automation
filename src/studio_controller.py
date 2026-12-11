@@ -15,7 +15,7 @@ import tempfile
 from core.ffmpeg_utils import probe_streams
 from src.production_v2.config import ALLOWED_CONTENT_TYPES
 
-ALLOWED_MODES = {"auto", "code_video", "docuframe", "production_v2"}
+ALLOWED_MODES = {"auto", "code_video", "docuframe", "production_v2", "original_shorts"}
 STAGES = {"research", "preview", "finish"}
 
 
@@ -53,7 +53,8 @@ def load_job(spec_path):
     if mode == "auto":
         indicators = [("code_video", "audio" in inputs),
                       ("docuframe", "stage" in inputs),
-                      ("production_v2", "dossier" in inputs)]
+                      ("production_v2", "dossier" in inputs),
+                      ("original_shorts", "reviewed_script" in inputs)]
         selected = [name for name, present in indicators if present]
         if len(selected) != 1:
             raise ValueError("Ambiguous production engine")
@@ -67,6 +68,16 @@ def load_job(spec_path):
         for name in inputs.values():
             if not _relative(root, name).is_file():
                 raise ValueError("Missing code video input")
+    elif mode == "original_shorts":
+        if job["content_type"] not in ("physics_short", "news_short"):
+            raise ValueError("Original Shorts requires a vertical review profile")
+        if set(inputs) != {"reviewed_script"} or set(options) != {"language", "voice_gender"}:
+            raise ValueError("Original Shorts requires reviewed_script, language and voice_gender")
+        if options["language"] not in ("english", "hindi") or options["voice_gender"] not in ("male", "female"):
+            raise ValueError("Unsupported Shorts voice configuration")
+        script_path = _relative(root, inputs["reviewed_script"])
+        if not script_path.is_file() or script_path.stat().st_size > 100000:
+            raise ValueError("Missing or oversized reviewed Shorts script")
     elif mode == "docuframe":
         if job["content_type"] != "documentary" or options:
             raise ValueError("Docuframe supports documentary review only")
@@ -107,7 +118,7 @@ def load_job(spec_path):
     # the old checkpoint even if job.json itself is unchanged.
     fingerprint = hashlib.sha256(raw)
     for name in sorted(inputs):
-        if name in {"audio", "scenes", "script", "transcript", "review", "localization", "leads", "dossier"}:
+        if name in {"audio", "scenes", "script", "transcript", "reviewed_script", "review", "localization", "leads", "dossier"}:
             path = _relative(root, inputs[name])
             fingerprint.update(name.encode("ascii"))
             with path.open("rb") as stream:
@@ -183,6 +194,10 @@ def _dispatch(root, job, mode, *, approve_stills=False):
             write_estimate(transcript.read_text(encoding="utf-8"), duration,
                            root / "captions.srt")
         return _media_gate(output, kind)
+    if mode == "original_shorts":
+        from src.studio_original_shorts import build_review
+        script_path = _relative(root, inputs["reviewed_script"])
+        return build_review(script_path, root, content_type=kind, **job["options"])
     if mode == "docuframe":
         from src import code_video_docuframe_run as documentary
         workspace = root / "docuframe_job"
@@ -251,6 +266,9 @@ def run(spec_path, *, approve_stills=False):
                 raise ValueError("A different job specification already owns this workspace")
             if previous.get("status") in ("REVIEW_REQUIRED", "STILLS_REVIEW_REQUIRED") and mode == "docuframe":
                 return previous["result"]
+            if previous.get("status") == "REVIEW_REQUIRED" and mode == "original_shorts":
+                from src.studio_original_shorts import verify_review
+                return verify_review(root, job["content_type"], previous["result"])
             if previous.get("status") == "REVIEW_REQUIRED" and mode == "code_video":
                 final = root / "final.mp4"
                 if final.is_file():
