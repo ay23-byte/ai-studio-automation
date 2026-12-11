@@ -28,7 +28,7 @@ def start(workspace,topic):
             for i,row in enumerate(packet["sources"])]})
     return root/"research_packet.json"
 
-def preview(workspace,review_path):
+def preview(workspace,review_path,*,language="en",localization=None):
     root=Path(workspace)
     packet=read(root/"research_packet.json")
     approved=dossier.convert(packet,read(Path(review_path)))
@@ -39,7 +39,7 @@ def preview(workspace,review_path):
             raise ValueError("Existing dossier differs from approved review")
     else:
         save(checkpoint,data)
-    return pipeline.build_preview(approved,root/"film")
+    return pipeline.build_preview(approved,root/"film",language=language,localization=localization)
 
 def finish(workspace,*,approved=False):
     root=Path(workspace)
