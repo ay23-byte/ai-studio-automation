@@ -131,3 +131,28 @@ def test_docuframe_stages_use_independent_checkpoints(tmp_path):
         studio.run(preview)
     assert (tmp_path/"studio_state.research.json").is_file()
     assert (tmp_path/"studio_state.preview.json").is_file()
+
+def test_v2_quality_fail_blocks_controller(tmp_path):
+    (tmp_path/"dossier.json").write_text('{"content_type":"documentary"}',encoding="utf-8")
+    spec=job(mode="production_v2",content_type="documentary",
+             inputs={"dossier":"dossier.json"})
+    from src.production_v2.config import V2Config
+    with patch.object(V2Config,"from_env",return_value=V2Config()), \
+         patch("src.production_v2.pipeline.run_pipeline",return_value={
+             "video_ready":True,"quality":{"upload_eligibility":"FAIL"}}):
+        with pytest.raises(RuntimeError,match="quality gates"):
+            studio._dispatch(tmp_path,spec,"production_v2")
+
+
+def test_input_modified_during_render_fails_closed(tmp_path):
+    (tmp_path/"voice.wav").write_bytes(b"first")
+    (tmp_path/"scenes.json").write_text("[]",encoding="utf-8")
+    path=create(tmp_path,job())
+    def modify(*args, **kwargs):
+        (tmp_path/"voice.wav").write_bytes(b"second")
+        return {"editorial":"REVIEW_REQUIRED"}
+    with patch.object(studio,"_dispatch",side_effect=modify):
+        with pytest.raises(RuntimeError,match="changed during rendering"):
+            studio.run(path)
+    state=json.loads((tmp_path/"studio_state.json").read_text(encoding="utf-8"))
+    assert state["status"]=="FAILED"
