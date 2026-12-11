@@ -28,7 +28,24 @@ def build_preview(dossier, project, *, config=None, title="", language="en", loc
         from src.code_video_docuframe_language import localize
         data=localize(data,localization or {},language)
     project=Path(project)
-    prepared=adapter.prepare(project.parent,project.name,data["facts.json"],data["script.json"],data["film.json"])
+    if project.exists():
+        if not project.is_dir():
+            raise ValueError("Existing project path is not a directory")
+        # Resume only the exact generated input from the approved dossier and
+        # localization. Never silently reuse an unrelated or edited project.
+        for name in ("facts.json", "script.json", "film.json"):
+            candidate=project/name
+            if not candidate.is_file() or candidate.stat().st_size>2000000:
+                raise ValueError("Incomplete existing Docuframe project; manual recovery required")
+            try:
+                original=json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError,UnicodeError,ValueError) as exc:
+                raise ValueError("Invalid existing Docuframe project input") from exc
+            if original!=data[name]:
+                raise ValueError("Existing Docuframe project differs from approved research")
+        prepared=project
+    else:
+        prepared=adapter.prepare(project.parent,project.name,data["facts.json"],data["script.json"],data["film.json"])
     adapter.preview(prepared)
     return prepared
 

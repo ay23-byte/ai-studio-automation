@@ -1,0 +1,288 @@
+"""Review-only controller for existing production engines.
+
+No publishing path, provider installation, executable model output, or implicit
+editorial approval.  Inputs must reside inside the project workspace.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from core.ffmpeg_utils import probe_streams
+from src.production_v2.config import ALLOWED_CONTENT_TYPES
+
+ALLOWED_MODES = {"auto", "code_video", "docuframe", "production_v2"}
+STAGES = {"research", "preview", "finish"}
+
+
+def _object(data):
+    if not isinstance(data, dict):
+        raise ValueError("Expected JSON object")
+    return data
+
+
+def _relative(root, name):
+    if not isinstance(name, str) or not name or len(name) > 240:
+        raise ValueError("Invalid input path")
+    value = Path(name)
+    if value.is_absolute() or any(part in ("..", "") for part in value.parts):
+        raise ValueError("Inputs must be relative paths inside workspace")
+    target = (root / value).resolve()
+    if not target.is_relative_to(root.resolve()):
+        raise ValueError("Input escapes workspace")
+    return target
+
+
+def load_job(spec_path):
+    spec_path = Path(spec_path).resolve(strict=True)
+    root = spec_path.parent
+    if spec_path.stat().st_size > 65536:
+        raise ValueError("Job specification too large")
+    raw = spec_path.read_bytes()
+    job = _object(json.loads(raw))
+    if set(job) != {"version", "mode", "content_type", "inputs", "options"} or job["version"] != 1:
+        raise ValueError("Unsupported job schema")
+    if job["mode"] not in ALLOWED_MODES or job["content_type"] not in ALLOWED_CONTENT_TYPES:
+        raise ValueError("Unsupported mode or content type")
+    inputs, options = _object(job["inputs"]), _object(job["options"])
+    mode = job["mode"]
+    if mode == "auto":
+        indicators = [("code_video", "audio" in inputs),
+                      ("docuframe", "stage" in inputs),
+                      ("production_v2", "dossier" in inputs)]
+        selected = [name for name, present in indicators if present]
+        if len(selected) != 1:
+            raise ValueError("Ambiguous production engine")
+        mode = selected[0]
+    if mode == "code_video":
+        if set(inputs) not in ({"audio", "scenes"}, {"audio", "scenes", "transcript"},
+                               {"audio", "script"}):
+            raise ValueError("Code video needs audio and exactly one scene plan or script")
+        if not set(options) <= {"scientific", "svg", "routed"} or any(type(v) is not bool for v in options.values()):
+            raise ValueError("Invalid renderer flags")
+        for name in inputs.values():
+            if not _relative(root, name).is_file():
+                raise ValueError("Missing code video input")
+    elif mode == "docuframe":
+        if job["content_type"] != "documentary" or options:
+            raise ValueError("Docuframe supports documentary review only")
+        stage = inputs.get("stage")
+        if stage not in STAGES:
+            raise ValueError("Invalid documentary stage")
+        if stage == "research":
+            if set(inputs) not in ({"stage", "topic"}, {"stage", "topic", "leads"}):
+                raise ValueError("Invalid documentary research inputs")
+            if "leads" in inputs and not _relative(root, inputs["leads"]).is_file():
+                raise ValueError("Reviewed source lead list missing")
+        if stage == "preview":
+            if set(inputs) not in ({"stage", "review"},
+                                   {"stage", "review", "language", "localization"}):
+                raise ValueError("Invalid documentary preview inputs")
+            if "language" in inputs:
+                if inputs["language"] not in ("hi", "hinglish"):
+                    raise ValueError("Localized preview must use supported language")
+                if not _relative(root, inputs["localization"]).is_file():
+                    raise ValueError("Localization review missing")
+        if stage == "finish" and set(inputs) != {"stage"}:
+            raise ValueError("Invalid documentary finish inputs")
+        if stage == "research":
+            if not isinstance(inputs["topic"], str) or not 1 <= len(inputs["topic"].strip()) <= 500:
+                raise ValueError("Invalid documentary topic")
+        if stage == "preview" and not _relative(root, inputs["review"]).is_file():
+            raise ValueError("Missing editorial review")
+    else:
+        if set(inputs) != {"dossier"} or options:
+            raise ValueError("V2 requires one reviewed dossier")
+        if not _relative(root, inputs["dossier"]).is_file():
+            raise ValueError("Missing dossier")
+    # Bind retries and completed results to the exact input bytes, not merely
+    # the JSON filenames. A changed narration or approved review invalidates
+    # the old checkpoint even if job.json itself is unchanged.
+    fingerprint = hashlib.sha256(raw)
+    for name in sorted(inputs):
+        if name in {"audio", "scenes", "script", "transcript", "review", "localization", "leads", "dossier"}:
+            path = _relative(root, inputs[name])
+            fingerprint.update(name.encode("ascii"))
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    fingerprint.update(chunk)
+    return root, job, mode, fingerprint.hexdigest()
+
+
+def _save_json(path, data):
+    path = Path(path)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     prefix=".studio-state-", suffix=".json", delete=False) as handle:
+        target = Path(handle.name)
+        try:
+            json.dump(data, handle, ensure_ascii=False, allow_nan=False, indent=2)
+            handle.write("\n")
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+    os.replace(target, path)
+
+
+def _media_gate(path, content_type):
+    info = probe_streams(path)
+    dimensions = (1920, 1080) if content_type == "documentary" else (1080, 1920)
+    limit = 1800 if content_type == "documentary" else 60
+    if (not info["has_video"] or not info["has_audio"] or
+            info["video_codec"] != "h264" or
+            (info["width"], info["height"]) != dimensions or
+            not 1 <= info["duration_seconds"] <= limit):
+        raise RuntimeError("Rendered media failed technical review gate")
+    from src.studio_quality import inspect
+    captions = Path(path).parent / "captions.srt"
+    report_file = Path(path).parent / (Path(path).stem + ".studio_quality.json")
+    assessment = inspect(path, content_type,
+                         captions=captions if captions.is_file() else None,
+                         report_file=report_file)
+    if assessment["status"] == "FAIL":
+        raise RuntimeError("Studio quality gate rejected rendered media")
+    return {"path": str(path), "duration_seconds": info["duration_seconds"],
+            "size_bytes": info["size_bytes"], "technical": "PASS",
+            "quality_report": str(report_file), "release_eligible": False,
+            "editorial": "REVIEW_REQUIRED"}
+
+
+def _dispatch(root, job, mode, *, approve_stills=False):
+    inputs = job["inputs"]
+    kind = job["content_type"]
+    if mode == "code_video":
+        from src.code_video_sequence import assemble
+        from src.code_video_runner import build
+        audio = _relative(root, inputs["audio"])
+        output, cache = root / "final.mp4", root / "scene_cache"
+        vertical = kind != "documentary"
+        if "scenes" in inputs:
+            path = _relative(root, inputs["scenes"])
+            if path.stat().st_size > 1000000:
+                raise ValueError("Scene plan exceeds limit")
+            scenes = json.loads(path.read_text(encoding="utf-8"))
+            assemble(scenes, audio, output, cache, vertical=vertical, **job["options"])
+        else:
+            script = _relative(root, inputs["script"])
+            if script.stat().st_size > 400000:
+                raise ValueError("Script exceeds limit")
+            build(script.read_text(encoding="utf-8"), audio, output, cache,
+                  vertical=vertical, **job["options"])
+        if "script" in inputs or "transcript" in inputs:
+            from src.studio_captions import write_estimate
+            transcript = _relative(root, inputs.get("transcript", inputs.get("script")))
+            if transcript.stat().st_size > 100000:
+                raise ValueError("Narration transcript exceeds subtitle limit")
+            duration = probe_streams(audio)["duration_seconds"]
+            write_estimate(transcript.read_text(encoding="utf-8"), duration,
+                           root / "captions.srt")
+        return _media_gate(output, kind)
+    if mode == "docuframe":
+        from src import code_video_docuframe_run as documentary
+        workspace = root / "docuframe_job"
+        stage = inputs["stage"]
+        if stage == "research":
+            options = {}
+            if "leads" in inputs:
+                path=_relative(root,inputs["leads"])
+                if path.stat().st_size>65536:
+                    raise ValueError("Source lead list too large")
+                options["leads"]=json.loads(path.read_text(encoding="utf-8"))
+            result = documentary.start(workspace, inputs["topic"], **options)
+            return {"research_packet": str(result), "editorial": "REVIEW_REQUIRED"}
+        if stage == "preview":
+            options = {}
+            if "language" in inputs:
+                options = {"language": inputs["language"],
+                           "localization": json.loads(_relative(root, inputs["localization"]).read_text(encoding="utf-8"))}
+            result = documentary.preview(workspace, _relative(root, inputs["review"]), **options)
+            return {"preview_project": str(result), "editorial": "STILLS_REVIEW_REQUIRED"}
+        if not approve_stills:
+            raise ValueError("Explicit --approve-stills required")
+        videos = documentary.finish(workspace, approved=True)
+        return {"videos": [_media_gate(Path(v), kind) for v in videos],
+                "editorial": "REVIEW_REQUIRED", "upload": "DISABLED"}
+    from src.production_v2.config import V2Config
+    from src.production_v2.pipeline import dossier_from_dict, run_pipeline
+    cfg = V2Config.from_env()
+    cfg.assert_safe()
+    cfg.output_dir = root / "v2_runs"
+    if cfg.upload_enabled:
+        raise ValueError("Studio controller cannot run with PV2_UPLOAD enabled")
+    dossier = _object(json.loads(_relative(root, inputs["dossier"]).read_text(encoding="utf-8")))
+    data = dossier_from_dict(dossier)
+    if data.content_type != kind:
+        raise ValueError("Dossier content type mismatch")
+    report = run_pipeline(kind, data.topic, data, cfg)
+    decision = report.get("quality")
+    if report.get("video_ready") is not True:
+        raise RuntimeError("Production V2 did not produce a ready video")
+    if not isinstance(decision, dict) or decision.get("upload_eligibility") != "PASS":
+        raise RuntimeError("Production V2 failed one or more quality gates")
+    return {"run_dir": report.get("artifact_dir"), "quality": report.get("quality"),
+            "editorial": "REVIEW_REQUIRED", "upload": "DISABLED"}
+
+
+def run(spec_path, *, approve_stills=False):
+    root, job, mode, digest = load_job(spec_path)
+    marker = root / ".studio-run.lock"
+    # Distinct immutable Docuframe stages use separate checkpoints. A single
+    # SHA-bound state file would otherwise reject the necessary preview and
+    # finish specifications after an earlier research step.
+    stage = job["inputs"].get("stage") if mode == "docuframe" else None
+    state = root / (f"studio_state.{stage}.json" if stage else "studio_state.json")
+    try:
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError as exc:
+        raise RuntimeError("Project has a concurrent or interrupted job; inspect lock before recovery") from exc
+    os.close(fd)
+    try:
+        if state.is_file():
+            previous = _object(json.loads(state.read_text(encoding="utf-8")))
+            if previous.get("job_sha256") != digest:
+                raise ValueError("A different job specification already owns this workspace")
+            if previous.get("status") in ("REVIEW_REQUIRED", "STILLS_REVIEW_REQUIRED") and mode == "docuframe":
+                return previous["result"]
+            if previous.get("status") == "REVIEW_REQUIRED" and mode == "code_video":
+                final = root / "final.mp4"
+                if final.is_file():
+                    return _media_gate(final, job["content_type"])
+        _save_json(state, {"version": 1, "job_sha256": digest, "mode": mode,
+                           "status": "IN_PROGRESS"})
+        try:
+            result = _dispatch(root, job, mode, approve_stills=approve_stills)
+            if load_job(spec_path)[3] != digest:
+                raise RuntimeError("Production inputs changed during rendering")
+        except Exception as exc:
+            _save_json(state, {"version": 1, "job_sha256": digest, "mode": mode,
+                               "status": "FAILED", "error_type": type(exc).__name__})
+            raise
+        _save_json(state, {"version": 1, "job_sha256": digest, "mode": mode,
+                           "status": result["editorial"], "result": result})
+        return result
+    finally:
+        marker.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("check", "run", "status"))
+    parser.add_argument("spec", type=Path)
+    parser.add_argument("--approve-stills", action="store_true")
+    args = parser.parse_args()
+    root, job, mode, digest = load_job(args.spec)
+    if args.command == "check":
+        result = {"mode": mode, "content_type": job["content_type"], "valid": True}
+    elif args.command == "status":
+        states = sorted(root.glob("studio_state*.json"))
+        result = {p.name: json.loads(p.read_text(encoding="utf-8")) for p in states} if states else {"status": "NOT_STARTED"}
+    else:
+        result = run(args.spec, approve_stills=args.approve_stills)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

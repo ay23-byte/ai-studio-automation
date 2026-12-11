@@ -15,10 +15,11 @@ def save(path,data):
     with path.open("x",encoding="utf-8") as stream:
         json.dump(data,stream,ensure_ascii=False,indent=2,allow_nan=False)
 
-def start(workspace,topic):
+def start(workspace,topic,*,leads=None):
+    # Unavailable sources must not reserve a workspace and block a later retry.
+    packet=research.collect(topic) if leads is None else research.collect(topic,leads=leads)
     root=Path(workspace)
     root.mkdir(parents=True,exist_ok=False)
-    packet=research.collect(topic)
     save(root/"research_packet.json",packet)
     save(root/"editorial_review.template.json",{
         "packet_sha256":dossier.digest(packet),"approved":False,
@@ -28,7 +29,7 @@ def start(workspace,topic):
             for i,row in enumerate(packet["sources"])]})
     return root/"research_packet.json"
 
-def preview(workspace,review_path):
+def preview(workspace,review_path,*,language="en",localization=None):
     root=Path(workspace)
     packet=read(root/"research_packet.json")
     approved=dossier.convert(packet,read(Path(review_path)))
@@ -39,7 +40,7 @@ def preview(workspace,review_path):
             raise ValueError("Existing dossier differs from approved review")
     else:
         save(checkpoint,data)
-    return pipeline.build_preview(approved,root/"film")
+    return pipeline.build_preview(approved,root/"film",language=language,localization=localization)
 
 def finish(workspace,*,approved=False):
     root=Path(workspace)
@@ -55,13 +56,19 @@ def main():
         cmd.add_argument("--workspace",type=Path,required=True)
         if stage=="research":
             cmd.add_argument("--topic",required=True)
+            cmd.add_argument("--leads",type=Path,help="Vetted HTTPS source leads JSON")
         elif stage=="preview":
             cmd.add_argument("--review",type=Path,required=True)
         else:
             cmd.add_argument("--approve",action="store_true")
     a=p.parse_args()
     if a.stage=="research":
-        print(start(a.workspace,a.topic))
+        supplied=None
+        if a.leads:
+            if a.leads.stat().st_size>65536:
+                raise ValueError("Source lead list too large")
+            supplied=json.loads(a.leads.read_text(encoding="utf-8"))
+        print(start(a.workspace,a.topic,leads=supplied))
     elif a.stage=="preview":
         print(preview(a.workspace,a.review))
     else:

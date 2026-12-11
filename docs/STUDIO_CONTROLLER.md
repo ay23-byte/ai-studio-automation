@@ -1,0 +1,108 @@
+# Unified studio controller (review-only, opt-in)
+
+`python -m src.studio_controller check project/job.json`
+`python -m src.studio_controller run project/job.json`
+`python -m src.studio_controller status project/job.json`
+
+These commands reuse existing V3, Production V2 and Docuframe modules. They are
+**not** registered with scheduled workflows and **never publish a video**.
+
+## Reviewed Code Video V3
+
+Put narration audio and a previously reviewed V3 scene-array JSON next to
+`job.json`. Example job:
+
+```json
+{
+  "version": 1,
+  "mode": "auto",
+  "content_type": "physics_short",
+  "inputs": {"audio": "voice.wav", "scenes": "scenes.json"},
+  "options": {"svg": false, "scientific": false, "routed": false}
+}
+```
+
+To render a validated scene plan with review-only caption estimates, provide
+`inputs: {"audio":"voice.wav","scenes":"scenes.json","transcript":"narration.txt"}`.
+The alternative `inputs: {"audio":"voice.wav","script":"narration.txt"}`
+uses the existing configured model provider to propose validated scene data.
+This does **not** verify scientific factual accuracy. `documentary`
+produces 16:9; `news_short` and `physics_short` produce 9:16.
+Output is `final.mp4`, scene cache `scene_cache/` and checkpoint
+`studio_state.json`. A supplied transcript also produces `captions.srt`
+and `captions.timing.json`. This timing is proportional text estimation,
+**not forced alignment**; reviewers must verify its correspondence to
+the recorded speech. The quality inspector reuses existing FFmpeg audio
+loudness, silence and clipping metering and the shared review contract's
+complete decode check. Neither a passing scan nor SRT timing certifies release. A technical media gate checks H.264, audio,
+orientation, and duration. All outputs still require human editorial review.
+
+## Docuframe staged documentary
+
+Run each stage with a separate reviewed job specification in the **same**
+project directory. Research job:
+
+```json
+{"version":1,"mode":"docuframe","content_type":"documentary",
+ "inputs":{"stage":"research","topic":"Japan's post-war reconstruction"},
+ "options":{}}
+```
+
+For subjects missing from the curated topic catalogue, supply
+`"leads":"reviewed_leads.json"` in the research-stage inputs. This is a
+JSON array of 3–12 objects with exactly `publisher`, `title` and an HTTPS
+`url`, representing distinct publishers. The fetcher retains its
+public-network and redirect restrictions. These leads allow research on
+new subjects but **do not constitute automatically verified sources**;
+claim support and publisher independence still require editorial review.
+Research writes `docuframe_job/research_packet.json` and an editorial
+review template. Approval of the exact packet, corroboration, publication
+dates, factual claims, licensing and sources remains a human review step.
+
+Change `inputs` to `{"stage":"preview","review":"approved_review.json"}`
+in a new job file (or explicitly update the current job file), then run
+the preview stage. This calls the existing reviewed-dossier converter and
+Docuframe preview adapter. For a manually reviewed Hindi or Hinglish
+translation, include `"language":"hi"` or `"language":"hinglish"`
+and `"localization":"approved_translation.json"` in preview inputs.
+The existing localization service must accept the exact original script
+SHA-256 and every translated line; it cannot invent translations.
+Once the storyboard and stills are reviewed,
+run `{"stage":"finish"}` with the explicit flag:
+
+`python -m src.studio_controller run project/finish.json --approve-stills`
+
+The flag requests a local final render, **not** a YouTube upload or automatic
+editorial certification. Docuframe's own checks must still pass.
+
+Stage-specific state files `studio_state.research.json`,
+`studio_state.preview.json`, and `studio_state.finish.json` prevent
+one stage's job digest from invalidating a different reviewed stage.
+
+## Production V2
+
+```json
+{"version":1,"mode":"production_v2","content_type":"documentary",
+ "inputs":{"dossier":"reviewed_dossier.json"},"options":{}}
+```
+
+This reuses the existing V2 renderer and its quality checks, with its
+output rooted at `v2_runs/`. It **refuses** `PV2_UPLOAD=1` and fails
+if the result did not pass V2's upload-eligibility checks. This interface
+does not replace V2's human-reviewed private release command.
+
+## Trust boundaries and recovery
+
+- Paths must be relative and stay within the project workspace, including
+  resolved symbolic links. Scripts and scene plans have size limits.
+- Only supported declarative scene kinds or the established engine interfaces
+  are accepted; arbitrary generated executable Python is never run.
+- A per-workspace exclusive lock rejects concurrent runs. If interrupted,
+  inspect the process and existing outputs before removing the stale lock.
+- Atomic checkpoint files record input-bound SHA-256 and review status. The
+  input fingerprint includes narration, scene plan, script, dossier or review
+  bytes, as applicable. Changing inputs invalidates the previous checkpoint.
+- Media validation is technical only. It does not establish truthfulness,
+  copyright permissions, visual relevance, narration quality, or release approval.
+- `STILLS_REVIEW_REQUIRED` and `REVIEW_REQUIRED` are *not* production
+  certifications. This controller never invokes public or private publishing.

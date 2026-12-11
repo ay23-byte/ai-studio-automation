@@ -34,3 +34,12 @@ def test_finish_preserves_approval(tmp_path,monkeypatch):
     monkeypatch.setattr(run.adapter,"finish",finish)
     run.finish(tmp_path)
     finish.assert_called_once_with(tmp_path/"film",approved=False)
+
+def test_failed_research_does_not_reserve_workspace(tmp_path,monkeypatch):
+    def refused(topic):
+        raise ValueError("No source evidence")
+    monkeypatch.setattr(run.research,"collect",refused)
+    workspace=tmp_path/"later-retry"
+    with pytest.raises(ValueError,match="No source evidence"):
+        run.start(workspace,"Unknown history topic")
+    assert not workspace.exists()

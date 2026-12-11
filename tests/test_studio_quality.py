@@ -1,0 +1,67 @@
+import json
+from unittest.mock import patch
+
+import pytest
+from src import studio_quality as quality
+
+
+def test_caption_timing_and_text(tmp_path):
+    path=tmp_path/"subs.srt"
+    path.write_text("1\n00:00:00,000 --> 00:00:00,900\nHello world\n",encoding="utf-8")
+    assert quality.check_captions(path,1)["status"]=="PASS"
+    assert quality.check_captions(path,.5)["status"]=="FAIL"
+
+
+def test_reject_malformed_captions(tmp_path):
+    path=tmp_path/"subs.srt"
+    path.write_text("not an SRT file",encoding="utf-8")
+    assert quality.check_captions(path,2)["status"]=="FAIL"
+
+
+def test_quality_report_never_approves_upload(tmp_path):
+    clip=tmp_path/"final.mp4"
+    clip.write_bytes(b"synthetic sample")
+    with patch.object(quality.packaging,"technical_findings",
+                      return_value=("PASS",["fixture inspected"],[])), \
+         patch("core.audio_quality.inspect_audio",return_value={"status":"PASS"}):
+        report=quality.inspect(clip,"physics_short",report_file=tmp_path/"report.json")
+    assert report["checks"]["technical"]=="PASS"
+    assert report["status"]=="REVIEW_REQUIRED"
+    assert report["release_eligible"] is False
+    assert report["checks"]["factual"]=="REVIEW"
+    assert json.loads((tmp_path/"report.json").read_text())["video_sha256"]==quality._hash(clip)
+
+
+def test_quality_fails_when_decoding_fails(tmp_path):
+    clip=tmp_path/"broken.mp4"
+    clip.write_bytes(b"broken media")
+    with patch.object(quality.packaging,"technical_findings",
+                      return_value=("FAIL",["decode refused"],["decode refused"])):
+        report=quality.inspect(clip,"documentary")
+    assert report["status"]=="FAIL"
+    assert report["release_eligible"] is False
+    assert "decode refused" in report["issues"]
+
+def test_bad_audio_meter_blocks_review(tmp_path):
+    clip=tmp_path/"bad-audio.mp4"
+    clip.write_bytes(b"fake")
+    with patch.object(quality.packaging,"technical_findings",
+                      return_value=("PASS",["probe fixture"],[])), \
+         patch("core.audio_quality.inspect_audio",
+               return_value={"status":"FAIL","issues":["Clipping detected"]}):
+        report=quality.inspect(clip,"news_short")
+    assert report["checks"]["audio"]=="FAIL"
+    assert report["status"]=="FAIL"
+    assert "Clipping detected" in report["issues"]
+
+def test_audio_meter_timeout_blocks_review(tmp_path):
+    import subprocess
+    clip=tmp_path/"timeout.mp4"
+    clip.write_bytes(b"fake")
+    with patch.object(quality.packaging,"technical_findings",
+                      return_value=("PASS",["probe fixture"],[])), \
+         patch("core.audio_quality.inspect_audio",
+               side_effect=subprocess.TimeoutExpired("ffmpeg",1)):
+        report=quality.inspect(clip,"physics_short")
+    assert report["checks"]["audio"]=="FAIL"
+    assert report["release_eligible"] is False
