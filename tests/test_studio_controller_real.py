@@ -35,7 +35,7 @@ def test_real_review_only_physics_short(tmp_path):
     assert (info["width"],info["height"])==(1080,1920)
     quality=json.loads((tmp_path/"final.studio_quality.json").read_text(encoding="utf-8"))
     assert quality["checks"]["technical"]=="PASS"
-    assert quality["checks"]["captions"]=="PASS"
+    assert quality["checks"]["captions"]=="REVIEW"
     assert json.loads((tmp_path/"captions.timing.json").read_text())["word_aligned"] is False
     assert quality["checks"]["factual"]=="REVIEW"
     assert quality["release_eligible"] is False
