@@ -15,10 +15,18 @@ def test_landscape_legend():
 
 def test_map_video(tmp_path):
     pytest.importorskip("cairosvg")
-    if not tools_available():
+    if not all(tools_available().values()):
         pytest.skip("FFmpeg unavailable")
     output=render_map(spec(),tmp_path/"map.mp4")
     info=probe_streams(output)
     assert info["has_video"] and not info["has_audio"]
     assert (info["width"],info["height"])==(1920,1080)
     assert abs(info["duration_seconds"]-1)<.12
+
+def test_portrait_legend_stays_inside_frame():
+    from src.code_video_map import frame_svg
+    root=ET.fromstring(frame_svg(spec(),1,vertical=True))
+    texts=[node for node in root.findall("{http://www.w3.org/2000/svg}text")
+           if node.text and node.text[:2].strip(". ").isdigit()]
+    assert len(texts)==12
+    assert all(float(node.attrib["x"])==80 for node in texts)
