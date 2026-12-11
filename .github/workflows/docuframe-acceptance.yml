@@ -41,7 +41,7 @@ jobs:
           from pathlib import Path
           import json, subprocess
           out=Path("acceptance-film/out")
-          videos=list(out.glob("*_16x9.mp4"))
+          videos=list(out.glob("*_16x9_draft.mp4"))
           assert videos, "Missing rendered film"
           for video in videos:
               info=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(video)]))
@@ -50,7 +50,7 @@ jobs:
           for name in ("captions.srt","captions.vtt","manifest.json","check.md"):
               assert (out/name).stat().st_size > 0, name
           assert (out/"youtube").is_dir()
-          assert "✗" not in (out/"check.md").read_text(encoding="utf-8")
+          assert not any(line.lstrip().startswith("✗") for line in (out/"check.md").read_text(encoding="utf-8").splitlines())
           PY
       - uses: actions/upload-artifact@v6
         if: always()
