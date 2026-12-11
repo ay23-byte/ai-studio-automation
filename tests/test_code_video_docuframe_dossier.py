@@ -46,3 +46,13 @@ def test_exact_numeric_support_is_preserved():
     review["claims"][0]["claim"]="The survey counted 24 waves."
     result=convert(packet,review)
     assert result.claims[0].text.endswith("24 waves.")
+
+
+@pytest.mark.parametrize("text,expected",[
+    ("In 2024, waves transferred energy.", {"2024"}),
+    ("Growth was 12.5% and count was 1,200.", {"12.5%", "1,200"}),
+    ("Waves transfer energy.", set()),
+])
+def test_numeric_token_extraction(text,expected):
+    from src.code_video_docuframe_dossier import _numbers
+    assert _numbers(text)==expected
