@@ -45,7 +45,7 @@ def _valid_clip(path, seconds, vertical, audio=False):
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
-def assemble(scenes, narration, output, cache, *, vertical=False):
+def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
     if not audio["has_audio"]:
@@ -57,15 +57,24 @@ def assemble(scenes, narration, output, cache, *, vertical=False):
     # Include renderer source so a renderer change invalidates old clips.
     import core.code_video_v3 as renderer
     version = hashlib.sha256(Path(renderer.__file__).read_bytes()).hexdigest()
+    if scientific:
+        from src import code_video_scientific as backend
+        from core import animation_integration
+        version += hashlib.sha256(Path(backend.__file__).read_bytes() + Path(animation_integration.__file__).read_bytes()).hexdigest()
     env = {k: os.environ[k] for k in ("PATH","SYSTEMROOT","WINDIR") if k in os.environ}
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         work = Path(work)
         entries = []
         for index, scene in enumerate(planned):
-            key = hashlib.sha256(json.dumps([version, vertical, scene],sort_keys=True).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([version, vertical, scientific, scene],sort_keys=True).encode()).hexdigest()
             clip = cache / (key + ".mp4")
             if not _valid_clip(clip, scene["seconds"], vertical):
-                render(scene, clip, vertical=vertical)
+                rendered = None
+                if scientific:
+                    rendered = backend.render_scientific(scene["title"], clip,
+                        seconds=scene["seconds"], vertical=vertical)
+                if rendered is None:
+                    render(scene, clip, vertical=vertical)
                 if not _valid_clip(clip, scene["seconds"], vertical):
                     raise RuntimeError("Scene failed media validation")
             # Safe generated relative names avoid concat-list injection.
