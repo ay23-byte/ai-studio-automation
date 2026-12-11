@@ -1,0 +1,57 @@
+name: Docuframe acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/docuframe-acceptance.yml'
+      - 'src/code_video_docuframe*.py'
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install local rendering dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg libegl1 libgl1
+          python -m pip install "docuframe[voice] @ https://github.com/moiensaboohi/docuframe/archive/b984cd46c5d2c8f5e72e4395c2e106ddcab65952.zip"
+      - name: Render upstream sourced demo (test fixture only)
+        env:
+          PYTHONUTF8: '1'
+          DOCUFRAME_TOOL_TIMEOUT: '180'
+        run: |
+          docuframe doctor
+          docuframe new acceptance-film --template suez-canal
+          docuframe make --project acceptance-film --yes --draft
+          docuframe check --project acceptance-film
+      - name: Verify actual media and package
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import json, subprocess
+          out=Path("acceptance-film/out")
+          videos=list(out.glob("*_16x9.mp4"))
+          assert videos, "Missing rendered film"
+          for video in videos:
+              info=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(video)]))
+              assert {"video","audio"} <= {s["codec_type"] for s in info["streams"]}
+              assert 1 <= float(info["format"]["duration"]) <= 1800
+          for name in ("captions.srt","captions.vtt","manifest.json","check.md"):
+              assert (out/name).stat().st_size > 0, name
+          assert (out/"youtube").is_dir()
+          assert "✗" not in (out/"check.md").read_text(encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: docuframe-acceptance-review
+          path: acceptance-film/out/
+          retention-days: 7
