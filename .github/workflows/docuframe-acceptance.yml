@@ -35,6 +35,66 @@ jobs:
           python "$RUNNER_TEMP/docuframe/tools/placeholder_photos.py" acceptance-film
           docuframe make --project acceptance-film --yes --draft
           docuframe check --project acceptance-film
+      - name: Render V2-converted sourced dossier (test fixture only)
+        env:
+          PYTHONUTF8: '1'
+          DOCUFRAME_TOOL_TIMEOUT: '180'
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from src.production_v2.models import Source, Claim, ResearchDossier, Scene, VisualSpec, Script
+          from src.code_video_docuframe_convert import convert
+          from src import code_video_docuframe as adapter
+
+          # Use only the SAME pinned upstream demo's attributed fact sheet.
+          # No new historical claims, publication dates or URLs are invented.
+          fixture = Path(os.environ["RUNNER_TEMP"]) / "docuframe/skills/docuframe/templates/history-short/facts.json"
+          facts = json.loads(fixture.read_text(encoding="utf-8"))["facts"]
+          selected = [next(f for f in facts if f["id"] == fid) for fid in ("F1", "F2", "F4")]
+          sources, claims, scenes = [], [], []
+          for index, fact in enumerate(selected, 1):
+              original = fact["sources"][0]
+              source_id = f"S{index}"
+              claim_id = f"C{index}"
+              sources.append(Source(source_id, original["title"], original["publisher"],
+                                    original["url"], "", "reputable"))
+              claims.append(Claim(claim_id, fact["claim"], "established",
+                                  [source_id], fact["claim"]))
+              scenes.append(Scene(f"v2_scene_{index}", fact["claim"],
+                                  VisualSpec("Sourced conceptual typography", claim_ids=[claim_id])))
+          dossier = ResearchDossier("Boston molasses flood: pinned fixture", "documentary",
+                                    "Source-led historical examples", sources, claims,
+                                    demo_mode=False)
+          script = Script("documentary", "The Great Molasses Flood", "What happened in Boston?",
+                          "Historically verified test fixture only", scenes, "End of test fixture.")
+          converted = convert(dossier, script)
+          ids = [row["id"] for take in converted["script.json"]["takes"] for row in take["lines"]]
+          assert ids == [1, 2, 3]
+          assert converted["script.json"]["takes"][0]["take"] == "T01_main"
+          assert all(type(beat["line"]) is int for beat in converted["film.json"]["beats"])
+          adapter.prepare(Path.cwd(), "acceptance-converted",
+                          converted["facts.json"], converted["script.json"],
+                          converted["film.json"])
+          PY
+          docuframe make --project acceptance-converted --yes --draft
+          docuframe check --project acceptance-converted
+          python - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          out = Path("acceptance-converted/out")
+          clips = list(out.glob("*_16x9_draft.mp4"))
+          assert len(clips) == 1, "V2-converted dossier did not yield exactly one draft"
+          data = json.loads(subprocess.check_output([
+              "ffprobe", "-v", "error", "-show_streams", "-show_format",
+              "-of", "json", str(clips[0])]))
+          assert {"video", "audio"} <= {row["codec_type"] for row in data["streams"]}
+          assert 1 <= float(data["format"]["duration"]) <= 120
+          assert (out / "captions.srt").stat().st_size > 0
+          assert (out / "manifest.json").stat().st_size > 0
+          assert not any(line.lstrip().startswith("✗")
+                         for line in (out / "check.md").read_text(encoding="utf-8").splitlines())
+          PY
       - name: Verify actual media and package
         run: |
           python - <<'PY'
@@ -56,5 +116,7 @@ jobs:
         if: always()
         with:
           name: docuframe-acceptance-review
-          path: acceptance-film/out/
+          path: |
+            acceptance-film/out/
+            acceptance-converted/out/
           retention-days: 7
