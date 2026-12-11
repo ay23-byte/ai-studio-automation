@@ -157,5 +157,11 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
                        check=True,timeout=600,env=env)
         if not _valid_clip(target,duration,vertical,audio=True):
             raise RuntimeError("Final sequence failed media validation")
+        # ffprobe validates the container header, not the complete video/audio
+        # payload. Decode all streams before replacing an accepted output.
+        from core.review_contract import decode_check
+        decoded = decode_check(target, duration_seconds=duration)
+        if decoded.get("decoded") is not True:
+            raise RuntimeError("Final sequence failed full audio/video decode")
         os.replace(target,output)
     return output
