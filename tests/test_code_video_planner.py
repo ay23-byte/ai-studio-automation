@@ -27,3 +27,31 @@ def test_provider_failure_propagates():
         raise RuntimeError("provider unavailable")
     with pytest.raises(RuntimeError):
         generate_scenes("Science",5,complete)
+
+
+def test_scientific_parameter_prompt_matches_router_schema():
+    from src.code_video_router import select
+    from core.code_video_v3 import validate
+    prompts=[]
+    scene={"kind":"wave","title":"Wave phase example",
+           "labels":["amplitude","frequency","phase"],
+           "values":[1.0,2.0,5.78],"seconds":3}
+    def complete(prompt):
+        prompts.append(prompt)
+        return json.dumps([scene])
+    planned=generate_scenes("A shifted sine wave.",3,complete)
+    validate(planned[0])
+    name,parameters=select(planned[0])
+    assert name=="manim"
+    assert parameters["phase"]==5.78
+    assert "phase in the range 0..6.28" in prompts[0]
+    assert "-6.3..6.3" not in prompts[0]
+
+
+def test_negative_phase_is_rejected_by_strict_scene_schema():
+    from core.code_video_v3 import validate
+    scene={"kind":"wave","title":"Invalid negative phase",
+           "labels":["amplitude","frequency","phase"],
+           "values":[1.0,2.0,-0.5],"seconds":3}
+    with pytest.raises(ValueError,match="Invalid value"):
+        validate(scene)
