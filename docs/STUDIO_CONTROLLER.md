@@ -48,6 +48,13 @@ project directory. Research job:
  "options":{}}
 ```
 
+For subjects missing from the curated topic catalogue, supply
+`"leads":"reviewed_leads.json"` in the research-stage inputs. This is a
+JSON array of 3–12 objects with exactly `publisher`, `title` and an HTTPS
+`url`, representing distinct publishers. The fetcher retains its
+public-network and redirect restrictions. These leads allow research on
+new subjects but **do not constitute automatically verified sources**;
+claim support and publisher independence still require editorial review.
 Research writes `docuframe_job/research_packet.json` and an editorial
 review template. Approval of the exact packet, corroboration, publication
 dates, factual claims, licensing and sources remains a human review step.
