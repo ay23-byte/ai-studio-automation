@@ -1,0 +1,86 @@
+"""Opt-in code video sequence assembly; never uploads or calls AI providers."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from core.code_video_v3 import render, validate
+from core.ffmpeg_utils import ffmpeg_bin, probe_streams
+
+def plan(scenes, duration, fps=24):
+    """Allocate exact frame counts by scene weights, without cumulative drift."""
+    if not isinstance(scenes, list) or not 1 <= len(scenes) <= 1800:
+        raise ValueError("Invalid scene count")
+    if not math.isfinite(duration) or not 1 <= duration <= 1800:
+        raise ValueError("Invalid narration duration")
+    for scene in scenes:
+        validate(scene)
+    total = round(duration * fps)
+    weights = [s["seconds"] for s in scenes]
+    cumulative = 0
+    previous = 0
+    result = []
+    for scene, weight in zip(scenes, weights):
+        cumulative += weight
+        end = round(total * cumulative / sum(weights))
+        count = end - previous
+        if not fps <= count <= 60 * fps:
+            raise ValueError("Split or combine scenes to fit 1–60 second limits")
+        result.append(dict(scene, seconds=count / fps))
+        previous = end
+    return result
+
+def _valid_clip(path, seconds, vertical, audio=False):
+    try:
+        info = probe_streams(path)
+        return (info["has_video"] and info["has_audio"] == audio
+                and (info["width"], info["height"]) == ((1080,1920) if vertical else (1920,1080))
+                and abs(info["duration_seconds"] - seconds) <= .12
+                and info["video_codec"] == "h264")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+def assemble(scenes, narration, output, cache, *, vertical=False):
+    narration, output, cache = map(Path, (narration, output, cache))
+    audio = probe_streams(narration)
+    if not audio["has_audio"]:
+        raise ValueError("Narration has no audio")
+    duration = audio["duration_seconds"]
+    planned = plan(scenes, duration)
+    cache.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # Include renderer source so a renderer change invalidates old clips.
+    import core.code_video_v3 as renderer
+    version = hashlib.sha256(Path(renderer.__file__).read_bytes()).hexdigest()
+    env = {k: os.environ[k] for k in ("PATH","SYSTEMROOT","WINDIR") if k in os.environ}
+    with tempfile.TemporaryDirectory(dir=output.parent) as work:
+        work = Path(work)
+        entries = []
+        for index, scene in enumerate(planned):
+            key = hashlib.sha256(json.dumps([version, vertical, scene],sort_keys=True).encode()).hexdigest()
+            clip = cache / (key + ".mp4")
+            if not _valid_clip(clip, scene["seconds"], vertical):
+                render(scene, clip, vertical=vertical)
+                if not _valid_clip(clip, scene["seconds"], vertical):
+                    raise RuntimeError("Scene failed media validation")
+            # Safe generated relative names avoid concat-list injection.
+            local = work / f"scene-{index:04d}.mp4"
+            import shutil
+            shutil.copyfile(clip, local)
+            entries.append(f"file '{local.name}'")
+        listing = work / "clips.txt"
+        listing.write_text("\n".join(entries)+"\n",encoding="utf-8")
+        target = work / "final.mp4"
+        subprocess.run([ffmpeg_bin(),"-nostdin","-v","error","-f","concat","-safe","1",
+                        "-i",str(listing),"-i",str(narration),"-map","0:v:0","-map","1:a:0",
+                        "-c:v","copy","-c:a","aac","-shortest","-movflags","+faststart",str(target)],
+                       check=True,timeout=600,env=env)
+        if not _valid_clip(target,duration,vertical,audio=True):
+            raise RuntimeError("Final sequence failed media validation")
+        os.replace(target,output)
+    return output
