@@ -45,7 +45,7 @@ def _valid_clip(path, seconds, vertical, audio=False):
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
-def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False):
+def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
     if not audio["has_audio"]:
@@ -64,16 +64,21 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
     if svg:
         from src import code_video_svg, code_video_svg_render
         version += hashlib.sha256(Path(code_video_svg.__file__).read_bytes() + Path(code_video_svg_render.__file__).read_bytes()).hexdigest()
+    if routed:
+        from src import code_video_router, code_video_manim, code_video_blender, code_video_svg, code_video_svg_render
+        version += hashlib.sha256(b''.join(Path(m.__file__).read_bytes() for m in (code_video_router,code_video_manim,code_video_blender,code_video_svg,code_video_svg_render))).hexdigest()
     env = {k: os.environ[k] for k in ("PATH","SYSTEMROOT","WINDIR") if k in os.environ}
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         work = Path(work)
         entries = []
         for index, scene in enumerate(planned):
-            key = hashlib.sha256(json.dumps([version, vertical, scientific, svg, scene],sort_keys=True).encode()).hexdigest()
+            key = hashlib.sha256(json.dumps([version, vertical, scientific, svg, routed, scene],sort_keys=True).encode()).hexdigest()
             clip = cache / (key + ".mp4")
             if not _valid_clip(clip, scene["seconds"], vertical):
                 rendered = None
-                if scientific:
+                if routed:
+                    rendered = code_video_router.render_routed(scene, clip, vertical=vertical)
+                if rendered is None and scientific:
                     rendered = backend.render_scientific(scene["title"], clip,
                         seconds=scene["seconds"], vertical=vertical)
                 if rendered is None and svg and scene["kind"] in ("bars","timeline"):
