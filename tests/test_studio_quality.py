@@ -59,7 +59,7 @@ def test_audio_meter_timeout_blocks_review(tmp_path):
     clip=tmp_path/"timeout.mp4"
     clip.write_bytes(b"fake")
     with patch.object(quality.packaging,"technical_findings",
-                      return_value=("PASS",["probe fixture"],[])), \\
+                      return_value=("PASS",["probe fixture"],[])), \
          patch("core.audio_quality.inspect_audio",
                side_effect=subprocess.TimeoutExpired("ffmpeg",1)):
         report=quality.inspect(clip,"physics_short")
