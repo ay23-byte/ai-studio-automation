@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from core.code_video_v3 import validate, render
+from core.code_video_v3 import validate
 
 def select(scene):
     validate(scene)
@@ -21,7 +21,8 @@ def select(scene):
 def render_routed(scene,output,*,vertical=False):
     backend,spec=select(scene)
     if backend=="native":
-        return render(scene,output,vertical=vertical)
+        from src.code_video_isolation import run_native
+        return run_native(scene,output,vertical=vertical)
     if backend=="svg":
         from src.code_video_svg_render import render_svg
         return render_svg(spec,output,vertical=vertical)
@@ -30,7 +31,8 @@ def render_routed(scene,output,*,vertical=False):
     args=[sys.executable,"-m","src.code_video_router",backend,json.dumps(spec),str(Path(output).resolve())]
     if vertical:
         args.append("--vertical")
-    subprocess.run(args,check=True,timeout=900,env=env,cwd=Path(__file__).resolve().parents[1])
+    from src.code_video_isolation import run_bounded_command
+    run_bounded_command(args,timeout=900,env=env,cwd=Path(__file__).resolve().parents[1])
     return Path(output)
 
 def main():
