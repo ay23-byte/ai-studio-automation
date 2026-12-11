@@ -31,7 +31,7 @@ def prepare(root,name,facts,script,film):
     # converted project. The current converter uses code-drawn title beats;
     # licensed photos must be added through a separate reviewed asset step.
     (project/"photos.json").write_text(
-        json.dumps({"grade":"auto","photos":[]},indent=2)+"\\n",
+        json.dumps({"grade":"auto","photos":[]},indent=2)+"\n",
         encoding="utf-8")
     for filename,data in (("facts.json",facts),("script.json",script),("film.json",film)):
         (project/filename).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,indent=2),encoding="utf-8")
