@@ -73,11 +73,19 @@ def load_job(spec_path):
         stage = inputs.get("stage")
         if stage not in STAGES:
             raise ValueError("Invalid documentary stage")
-        required = {"research": {"stage", "topic"},
-                    "preview": {"stage", "review"},
-                    "finish": {"stage"}}[stage]
-        if set(inputs) != required:
-            raise ValueError("Invalid documentary stage inputs")
+        if stage == "research" and set(inputs) != {"stage", "topic"}:
+            raise ValueError("Invalid documentary research inputs")
+        if stage == "preview":
+            if set(inputs) not in ({"stage", "review"},
+                                   {"stage", "review", "language", "localization"}):
+                raise ValueError("Invalid documentary preview inputs")
+            if "language" in inputs:
+                if inputs["language"] not in ("hi", "hinglish"):
+                    raise ValueError("Localized preview must use supported language")
+                if not _relative(root, inputs["localization"]).is_file():
+                    raise ValueError("Localization review missing")
+        if stage == "finish" and set(inputs) != {"stage"}:
+            raise ValueError("Invalid documentary finish inputs")
         if stage == "research":
             if not isinstance(inputs["topic"], str) or not 1 <= len(inputs["topic"].strip()) <= 500:
                 raise ValueError("Invalid documentary topic")
@@ -93,7 +101,7 @@ def load_job(spec_path):
     # the old checkpoint even if job.json itself is unchanged.
     fingerprint = hashlib.sha256(raw)
     for name in sorted(inputs):
-        if name in {"audio", "scenes", "script", "transcript", "review", "dossier"}:
+        if name in {"audio", "scenes", "script", "transcript", "review", "localization", "dossier"}:
             path = _relative(root, inputs[name])
             fingerprint.update(name.encode("ascii"))
             with path.open("rb") as stream:
@@ -177,7 +185,11 @@ def _dispatch(root, job, mode, *, approve_stills=False):
             result = documentary.start(workspace, inputs["topic"])
             return {"research_packet": str(result), "editorial": "REVIEW_REQUIRED"}
         if stage == "preview":
-            result = documentary.preview(workspace, _relative(root, inputs["review"]))
+            options = {}
+            if "language" in inputs:
+                options = {"language": inputs["language"],
+                           "localization": json.loads(_relative(root, inputs["localization"]).read_text(encoding="utf-8"))}
+            result = documentary.preview(workspace, _relative(root, inputs["review"]), **options)
             return {"preview_project": str(result), "editorial": "STILLS_REVIEW_REQUIRED"}
         if not approve_stills:
             raise ValueError("Explicit --approve-stills required")
