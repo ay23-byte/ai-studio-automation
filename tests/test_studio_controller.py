@@ -182,3 +182,15 @@ def test_missing_docuframe_translation_is_rejected(tmp_path):
                      "language":"hinglish","localization":"missing.json"})
     with pytest.raises(ValueError,match="Localization review missing"):
         studio.load_job(create(tmp_path,spec))
+
+def test_controller_routes_manual_documentary_leads(tmp_path):
+    leads=[{"publisher":f"P{i}","title":"Wave physics",
+            "url":f"https://example.org/{i}"} for i in range(3)]
+    (tmp_path/"leads.json").write_text(json.dumps(leads),encoding="utf-8")
+    request=job(mode="docuframe",content_type="documentary",
+                inputs={"stage":"research","topic":"Wave physics","leads":"leads.json"})
+    path=create(tmp_path,request)
+    with patch("src.code_video_docuframe_run.start",return_value=tmp_path/"docuframe_job"/"research_packet.json") as start:
+        result=studio.run(path)
+    assert result["editorial"]=="REVIEW_REQUIRED"
+    assert start.call_args.kwargs["leads"]==leads
