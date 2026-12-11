@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 39,
+    "protected_workflow_count": 40,
     "protected_config_count": 3
   },
   "schedules": {
@@ -103,6 +103,7 @@
     "daily-news-candidates-${{ github.run_id }}",
     "daily-news-short-review-${{ github.run_id }}",
     "daily-news-voice-audition",
+    "docuframe-acceptance-review",
     "documentary-e2e-smoke-evidence",
     "first-documentary-production-trial",
     "footage-live-verification",
@@ -133,6 +134,9 @@
     "wan21-generated-clips"
   ],
   "immutable_files": {
+    ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
+    ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
+    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6",
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
     ".github/workflows/automatic-private-release.yml": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
@@ -143,6 +147,7 @@
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "c0c79bcd6a4e75d8210942f1df63719eabde875d17f0f2e12078de26f8a579fc",
     ".github/workflows/daily-news-shorts.yml": "c161926460b0a6586dadafd9ed24ba2401e5864f45d6ec17951cf949660b3fde",
+    ".github/workflows/docuframe-acceptance.yml": "42675faae41fb1dabaa34a13aa694beb154c248135ae9338a9740df447b05abd",
     ".github/workflows/documentary-audit.yml": "0aea996b844b5e411b186867eff56715b12c78dd0ffad41ab84d76ff89548334",
     ".github/workflows/documentary-e2e-smoke.yml": "32847c33716846f32eee9608b5e63a53c5cde804cb6cf14f1e2e571ea6204bc6",
     ".github/workflows/documentary-voice-audition.yml": "7e1e7caf30424021b3d2698282abbdfc0ca6df000cff5fd05e5a2ff1e06aae55",
@@ -171,10 +176,7 @@
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
     ".github/workflows/validate.yml": "791861b09fbafb2acb0bea2e9f1fb20cb3114292b86c942d6796da7829fd7440",
-    ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505",
-    ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
-    ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
-    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6"
+    ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505"
   },
   "monitored_files": {
     "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb",
@@ -914,6 +916,35 @@
       ],
       "timeout_minutes": [
         "15"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
+    "docuframe-acceptance.yml": {
+      "sha256": "42675faae41fb1dabaa34a13aa694beb154c248135ae9338a9740df447b05abd",
+      "display_name": "Docuframe acceptance",
+      "on_sha256": "d8e7d5270de7094cc8b03658af8371b6ddf785c5ae234f48ad7d731b5fab6da4",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "docuframe-acceptance-review"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v6"
+      ],
+      "runs_on": [
+        "ubuntu-latest"
+      ],
+      "timeout_minutes": [
+        "45"
       ],
       "privacy_lines": [],
       "upload_lines": []
