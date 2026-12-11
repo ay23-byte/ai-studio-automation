@@ -12,7 +12,7 @@ def digest(packet):
 
 def _numbers(text):
     """Conservative numeric evidence guard, not a semantic fact checker."""
-    return set(re.findall(r"(?<!\\w)\\d+(?:[.,]\\d+)?%?(?!\\w)", text))
+    return set(re.findall(r"(?<!\w)\d+(?:[.,]\d+)?%?(?!\w)", text))
 
 
 def convert(packet, review):
