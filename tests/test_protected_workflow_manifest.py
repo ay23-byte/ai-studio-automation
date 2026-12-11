@@ -148,7 +148,13 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(self.manifest["schedules"], EXPECTED_SCHEDULES)
         # The added unscheduled internal voice audition workflow is also protected and audited.
         # Includes the audited manifest-maintenance workflow; no scheduled workflow was added.
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 39)
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 40)
+        # Docuframe acceptance is an explicitly audited, unscheduled test workflow.
+        acceptance = self.manifest["workflows"]["docuframe-acceptance.yml"]
+        self.assertEqual(acceptance["schedules"], [])
+        self.assertEqual(set(acceptance["triggers"]), {"workflow_dispatch", "pull_request"})
+        self.assertEqual(acceptance["secrets"], [])
+        self.assertEqual(acceptance["upload_lines"], [])
         self.assertEqual(self.manifest["workflows"]["v2-animation-integration.yml"]["schedules"], [])
         self.assertEqual(set(self.manifest["workflows"]["v2-animation-integration.yml"]["triggers"]),
                          {"workflow_dispatch", "pull_request"})
