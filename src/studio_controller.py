@@ -46,7 +46,7 @@ def load_job(spec_path):
     job = _object(json.loads(raw))
     if set(job) != {"version", "mode", "content_type", "inputs", "options"} or job["version"] != 1:
         raise ValueError("Unsupported job schema")
-    if job["mode"] not in ALLOWED_MODES or job["content_type"] not in ALLOWED_CONTENT_TYPES:
+    if job["mode"] not in ALLOWED_MODES or job["content_type"] not in (*ALLOWED_CONTENT_TYPES, "general_short"):
         raise ValueError("Unsupported mode or content type")
     inputs, options = _object(job["inputs"]), _object(job["options"])
     mode = job["mode"]
@@ -60,6 +60,8 @@ def load_job(spec_path):
             raise ValueError("Ambiguous production engine")
         mode = selected[0]
     if mode == "code_video":
+        if job["content_type"] == "general_short":
+            raise ValueError("Code Video V3 is not the original Shorts review engine")
         if set(inputs) not in ({"audio", "scenes"}, {"audio", "scenes", "transcript"},
                                {"audio", "script"}):
             raise ValueError("Code video needs audio and exactly one scene plan or script")
@@ -69,8 +71,8 @@ def load_job(spec_path):
             if not _relative(root, name).is_file():
                 raise ValueError("Missing code video input")
     elif mode == "original_shorts":
-        if job["content_type"] not in ("physics_short", "news_short"):
-            raise ValueError("Original Shorts requires a vertical review profile")
+        if job["content_type"] != "general_short":
+            raise ValueError("Original Shorts requires general_short; news and science have separate review requirements")
         if set(inputs) != {"reviewed_script"} or set(options) != {"language", "voice_gender"}:
             raise ValueError("Original Shorts requires reviewed_script, language and voice_gender")
         if options["language"] not in ("english", "hindi") or options["voice_gender"] not in ("male", "female"):
@@ -109,6 +111,8 @@ def load_job(spec_path):
         if stage == "preview" and not _relative(root, inputs["review"]).is_file():
             raise ValueError("Missing editorial review")
     else:
+        if job["content_type"] == "general_short":
+            raise ValueError("General Shorts must use the original no-upload engine")
         if set(inputs) != {"dossier"} or options:
             raise ValueError("V2 requires one reviewed dossier")
         if not _relative(root, inputs["dossier"]).is_file():
