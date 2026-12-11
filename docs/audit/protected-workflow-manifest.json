@@ -147,7 +147,7 @@
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "c0c79bcd6a4e75d8210942f1df63719eabde875d17f0f2e12078de26f8a579fc",
     ".github/workflows/daily-news-shorts.yml": "c161926460b0a6586dadafd9ed24ba2401e5864f45d6ec17951cf949660b3fde",
-    ".github/workflows/docuframe-acceptance.yml": "e5fc3f23beb7f6153d37654f070cbfc073de65e814274d593fa1ce4a4b2ad2ae",
+    ".github/workflows/docuframe-acceptance.yml": "49149a9133599ebe1c16712934973c6965359bf4aa70ea52e7ba027843f7845b",
     ".github/workflows/documentary-audit.yml": "0aea996b844b5e411b186867eff56715b12c78dd0ffad41ab84d76ff89548334",
     ".github/workflows/documentary-e2e-smoke.yml": "32847c33716846f32eee9608b5e63a53c5cde804cb6cf14f1e2e571ea6204bc6",
     ".github/workflows/documentary-voice-audition.yml": "7e1e7caf30424021b3d2698282abbdfc0ca6df000cff5fd05e5a2ff1e06aae55",
@@ -921,7 +921,7 @@
       "upload_lines": []
     },
     "docuframe-acceptance.yml": {
-      "sha256": "e5fc3f23beb7f6153d37654f070cbfc073de65e814274d593fa1ce4a4b2ad2ae",
+      "sha256": "49149a9133599ebe1c16712934973c6965359bf4aa70ea52e7ba027843f7845b",
       "display_name": "Docuframe acceptance",
       "on_sha256": "d8e7d5270de7094cc8b03658af8371b6ddf785c5ae234f48ad7d731b5fab6da4",
       "triggers": [
