@@ -46,6 +46,16 @@ def test_real_narrated_sequence(tmp_path,vertical):
     assert corrupt.stat().st_mtime_ns!=after_damage
     assert all(_cache_trusted(clip, 1, vertical) for clip in clips)
     assert probe_streams(output)["has_audio"]
+    from core.review_contract import decode_check
+    assert decode_check(output, duration_seconds=2)["decoded"] is True
+    if vertical:
+        # The old accepted MP4 must survive if a candidate fails full decode.
+        from unittest.mock import patch
+        original=output.read_bytes()
+        with patch("core.review_contract.decode_check", return_value={"decoded": False}):
+            with pytest.raises(RuntimeError,match="full audio/video decode"):
+                assemble([scene(),scene("bars")],audio,output,cache,vertical=vertical)
+        assert output.read_bytes()==original
 
 
 def test_corrupt_cache_receipt_is_rejected(tmp_path, monkeypatch):
