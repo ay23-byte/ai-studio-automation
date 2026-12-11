@@ -114,7 +114,7 @@ def test_structurally_valid_estimated_captions_still_require_listening(tmp_path)
     video=tmp_path/"review.mp4"
     video.write_bytes(b"fixture")
     caption=tmp_path/"captions.srt"
-    caption.write_text("1\\n00:00:00,000 --> 00:00:00,800\\nHello world\\n",
+    caption.write_text("1\n00:00:00,000 --> 00:00:00,800\nHello world\n",
                        encoding="utf-8")
     with patch.object(quality.packaging,"technical_findings",
                       return_value=("PASS",["decoded"],[])), \
