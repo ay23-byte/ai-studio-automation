@@ -16,9 +16,10 @@ def save(path,data):
         json.dump(data,stream,ensure_ascii=False,indent=2,allow_nan=False)
 
 def start(workspace,topic,*,leads=None):
+    # Unavailable sources must not reserve a workspace and block a later retry.
+    packet=research.collect(topic) if leads is None else research.collect(topic,leads=leads)
     root=Path(workspace)
     root.mkdir(parents=True,exist_ok=False)
-    packet=research.collect(topic) if leads is None else research.collect(topic,leads=leads)
     save(root/"research_packet.json",packet)
     save(root/"editorial_review.template.json",{
         "packet_sha256":dossier.digest(packet),"approved":False,
