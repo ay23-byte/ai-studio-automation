@@ -122,7 +122,7 @@ def test_structurally_valid_estimated_captions_still_require_listening(tmp_path)
          patch("core.visual_consistency.media_picture_problem",return_value=None), \
          patch.object(quality.contract,"probe_video",
                       return_value={"duration_seconds":1.0}):
-        report=quality.inspect(video,"general_short",captions=caption)
+        report=quality.inspect(video,"physics_short",captions=caption)
     assert report["captions"]["status"]=="PASS"
     assert report["checks"]["captions"]=="REVIEW"
     assert report["captions"]["timing_alignment"]=="UNVERIFIED"
