@@ -151,3 +151,44 @@ controller and CLI reject unknown discovery providers and unsafe URLs. No
 discovery call is made unless explicitly requested. This feature does not
 give the agent authority to write executable code, approve sources, waive
 licensing requirements, or upload videos.
+
+
+## Existing general Shorts engine (review-only)
+
+The canonical original Shorts renderer is now accessible through the same
+controller, without duplicating its script engine, asset providers, editor or
+source/rights QA. A reviewed scene script is supplied explicitly. For example:
+
+```json
+{
+  "version": 1,
+  "mode": "auto",
+  "content_type": "general_short",
+  "inputs": {"reviewed_script": "reviewed.json"},
+  "options": {"language": "english", "voice_gender": "male"}
+}
+```
+
+The command `python -m src.studio_controller run project/job.json`
+delegates to the existing
+`python -m scripts.render_standard_short_review` command in a bounded
+subprocess. That script uses the canonical `core.pipeline.build_shorts`
+and builds a shared review package. The controller verifies the package is
+`REVIEW_REQUIRED`, validates technical/video/audio quality, records the
+exact MP4 SHA-256 and saves a workspace checkpoint. A changed MP4 cannot
+be silently reused, even if its container still probes successfully.
+
+The mode is **only for `general_short`**. News and scientific Shorts have
+separate research, scientific and editorial requirements and must not be
+relabeled as a standard Short to evade a gate. This mode explicitly refuses
+a YouTube upload and does not provide upload credentials or an upload flag.
+No human approval is generated automatically.
+
+Caution: the underlying original build stores working job files in its
+existing repository database and `build/job_*` directories. The Studio
+Controller places its review bundle under the workspace. Full project
+storage isolation, real provider-dependent end-to-end rendering, and
+integration of the original daily-news and long-form workflows are
+separate Phase 2 acceptance tasks. Only English and Hindi are exposed
+through this reviewed Shorts entry point; Hinglish requires separate
+real-voice acceptance.

@@ -14,6 +14,7 @@ from core import review_packaging as packaging
 from src.production_v2.subtitles import parse_srt
 
 CONTENT_MODES = {"documentary": "longform",
+                 "general_short": "shortform",
                  "news_short": "daily_news",
                  "physics_short": "shortform"}
 

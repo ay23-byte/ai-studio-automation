@@ -1,0 +1,110 @@
+"""Review-only bridge from Studio Controller to the existing Shorts editor.
+
+Delegates to the already established scripts/render_standard_short_review.py
+pipeline. Never generates a new script, bypasses editorial checks, or uploads.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+
+def _hash(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _validated_script(path):
+    path = Path(path)
+    if not path.is_file() or path.stat().st_size > 100000:
+        raise ValueError("Reviewed script is missing or exceeds 100 KB")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("scenes"), list) or not data["scenes"]:
+        raise ValueError("Original Shorts requires a non-empty reviewed scene script")
+    if len(data["scenes"]) > 40:
+        raise ValueError("Original Shorts has too many scene records")
+    for row in data["scenes"]:
+        if not isinstance(row, dict) or not isinstance(row.get("say"), str) or not row["say"].strip():
+            raise ValueError("Original Shorts requires narration for every scene")
+    return data
+
+
+def _rooted(root, file):
+    root = Path(root).resolve(strict=True)
+    file = Path(file).resolve(strict=True)
+    if not file.is_relative_to(root):
+        raise ValueError("Review package file escapes project workspace")
+    return file
+
+
+def _report(root, content_type, video, shared_package):
+    from src.studio_controller import _media_gate
+    from core import review_contract
+    video = _rooted(root, video)
+    shared_package = _rooted(root, shared_package)
+    if not shared_package.is_dir():
+        raise RuntimeError("Original Shorts review package missing")
+    required = ("production_manifest.json", "review_decisions_template.json",
+                "package_summary.json")
+    for name in required:
+        if not (shared_package / name).is_file():
+            raise RuntimeError("Original Shorts review package lacks " + name)
+    summary = json.loads((shared_package / "package_summary.json").read_text(encoding="utf-8"))
+    if not isinstance(summary, dict) or summary.get("status") not in ("REVIEW_REQUIRED", "REVIEW"):
+        raise RuntimeError("Original Shorts package failed a required review or QA gate")
+    media = _media_gate(video, content_type)
+    return {"editorial": "REVIEW_REQUIRED", "release_eligible": False,
+            "upload": "DISABLED",
+            "path": str(video), "video_sha256": _hash(video),
+            "shared_package": str(shared_package),
+            "quality_report": media["quality_report"],
+            "technical": media["technical"]}
+
+
+def verify_review(root, content_type, record):
+    if not isinstance(record, dict) or record.get("release_eligible") is not False:
+        raise ValueError("Only review-held artifacts can be reused")
+    path = _rooted(root, record["path"])
+    if _hash(path) != record.get("video_sha256"):
+        raise RuntimeError("Original Shorts review MP4 changed after approval-bound checkpoint")
+    return _report(root, content_type, path, record["shared_package"])
+
+
+def build_review(script_path, workspace, *, content_type, language, voice_gender):
+    if content_type != "general_short":
+        raise ValueError("Unsupported original Shorts output profile")
+    if language not in ("english", "hindi") or voice_gender not in ("male", "female"):
+        raise ValueError("Unsupported original Shorts narration voice")
+    root = Path(workspace).resolve(strict=True)
+    script_path = _rooted(root, script_path)
+    _validated_script(script_path)
+    output = root / "original_shorts_review"
+    output.mkdir(parents=True, exist_ok=True)
+    # The review CLI explicitly has no YouTube upload branch. Original
+    # scripts remain subject to the existing editorial and source gates.
+    args = [sys.executable, "-m", "scripts.render_standard_short_review",
+            "--script", str(script_path), "--language", language,
+            "--voice-gender", voice_gender, "--output-dir", str(output)]
+    from src.code_video_isolation import run_bounded_command
+    import os
+    restricted = {name: os.environ[name] for name in
+                  ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR",
+                   "LANG", "TMPDIR", "TEMP", "FFMPEG_BINARY", "FFPROBE_BINARY",
+                   "GEMINI_API_KEY", "PIXABAY_API_KEY", "PEXELS_API_KEY")
+                  if name in os.environ}
+    # Avoid silently inventing a successful package: inspect the real output.
+    before = set(output.glob("shorts_*/video.mp4"))
+    run_bounded_command(args, timeout=900, env=restricted,
+                        cwd=Path(__file__).resolve().parents[1])
+    after = set(output.glob("shorts_*/video.mp4")) - before
+    if len(after) != 1:
+        raise RuntimeError("Original Shorts did not create exactly one new reviewed MP4")
+    video = after.pop()
+    return _report(root, content_type, video, video.parent / "shared_review_package")
