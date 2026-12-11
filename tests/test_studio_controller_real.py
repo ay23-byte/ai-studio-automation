@@ -20,9 +20,10 @@ def test_real_review_only_physics_short(tmp_path):
             {"kind":"bars","title":"Illustrative plot","labels":["sample"],
              "values":[3],"seconds":2}]
     (tmp_path/"scenes.json").write_text(json.dumps(scenes),encoding="utf-8")
+    (tmp_path/"transcript.txt").write_text("Wave demonstration with illustrative plot.",encoding="utf-8")
     (tmp_path/"job.json").write_text(json.dumps({
         "version":1,"mode":"auto","content_type":"physics_short",
-        "inputs":{"audio":"voice.wav","scenes":"scenes.json"},
+        "inputs":{"audio":"voice.wav","scenes":"scenes.json","transcript":"transcript.txt"},
         "options":{}
     }),encoding="utf-8")
     report=run(tmp_path/"job.json")
@@ -34,5 +35,7 @@ def test_real_review_only_physics_short(tmp_path):
     assert (info["width"],info["height"])==(1080,1920)
     quality=json.loads((tmp_path/"final.studio_quality.json").read_text(encoding="utf-8"))
     assert quality["checks"]["technical"]=="PASS"
+    assert quality["checks"]["captions"]=="PASS"
+    assert json.loads((tmp_path/"captions.timing.json").read_text())["word_aligned"] is False
     assert quality["checks"]["factual"]=="REVIEW"
     assert quality["release_eligible"] is False
