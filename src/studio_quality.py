@@ -95,6 +95,13 @@ def inspect(video, content_type, *, captions=None, report_file=None):
         else:
             caption_result = {"status": "FAIL", "issues": ["Media failed technical gate"], "cues": 0}
         checks["captions"] = caption_result["status"]
+        # Valid SRT timestamps do not establish speech-to-word alignment.
+        # The existing Studio captions adapter explicitly estimates from
+        # transcript length, and must remain REVIEW even with perfect syntax.
+        if caption_result["status"] == "PASS":
+            checks["captions"] = "REVIEW"
+            caption_result["timing_alignment"] = "UNVERIFIED"
+            caption_result["alignment_evidence"] = "SRT structure only; listen and align against the final recording"
     issues = list(failures)
     if checks["captions"] == "FAIL":
         issues.extend(caption_result["issues"])
