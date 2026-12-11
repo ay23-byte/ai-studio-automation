@@ -15,7 +15,7 @@ _DISCOVERY_ENDPOINTS = {
     "crossref": "https://api.crossref.org/works",
     "openalex": "https://api.openalex.org/works",
 }
-_DOI_PATTERN = re.compile(r"^10\\.\\d{4,9}/[-._;()/:a-z0-9]+$", re.IGNORECASE)
+_DOI_PATTERN = re.compile(r"^10\.\d{4,9}/[-._;()/:a-z0-9]+$", re.IGNORECASE)
 
 
 class _NoDiscoveryRedirect(HTTPRedirectHandler):
