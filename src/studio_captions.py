@@ -4,6 +4,8 @@ This is a review-only fallback, not speech forced alignment. Never label
 these cues word-synchronized or publish-ready.
 """
 import math
+import os
+import tempfile
 from pathlib import Path
 from src.production_v2.subtitles import _caption_cues, timestamp
 
@@ -36,8 +38,18 @@ def write_estimate(text, seconds, output):
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     content = estimate(text, seconds)
-    # This output belongs to an unapproved project workspace.
-    output.write_text(content, encoding="utf-8")
+    # A failed write must not damage an existing caption file.
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=output.parent,
+                                     prefix=".captions-", suffix=".srt", delete=False) as stream:
+        staging=Path(stream.name)
+        try:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            staging.unlink(missing_ok=True)
+            raise
+    os.replace(staging, output)
     evidence = {"method": "proportional_text_estimate", "word_aligned": False,
                 "narration_text_matches_recording": "UNVERIFIED",
                 "review_status": "REVIEW_REQUIRED", "seconds": seconds}
