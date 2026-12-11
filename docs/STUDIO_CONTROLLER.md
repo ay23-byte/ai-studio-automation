@@ -22,12 +22,19 @@ Put narration audio and a previously reviewed V3 scene-array JSON next to
 }
 ```
 
+To render a validated scene plan with review-only caption estimates, provide
+`inputs: {"audio":"voice.wav","scenes":"scenes.json","transcript":"narration.txt"}`.
 The alternative `inputs: {"audio":"voice.wav","script":"narration.txt"}`
 uses the existing configured model provider to propose validated scene data.
 This does **not** verify scientific factual accuracy. `documentary`
 produces 16:9; `news_short` and `physics_short` produce 9:16.
 Output is `final.mp4`, scene cache `scene_cache/` and checkpoint
-`studio_state.json`. A technical media gate checks H.264, audio,
+`studio_state.json`. A supplied transcript also produces `captions.srt`
+and `captions.timing.json`. This timing is proportional text estimation,
+**not forced alignment**; reviewers must verify its correspondence to
+the recorded speech. The quality inspector reuses existing FFmpeg audio
+loudness, silence and clipping metering and the shared review contract's
+complete decode check. Neither a passing scan nor SRT timing certifies release. A technical media gate checks H.264, audio,
 orientation, and duration. All outputs still require human editorial review.
 
 ## Docuframe staged documentary
