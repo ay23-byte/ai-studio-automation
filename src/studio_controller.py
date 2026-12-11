@@ -178,8 +178,11 @@ def _dispatch(root, job, mode, *, approve_stills=False):
     if data.content_type != kind:
         raise ValueError("Dossier content type mismatch")
     report = run_pipeline(kind, data.topic, data, cfg)
+    decision = report.get("quality")
     if report.get("video_ready") is not True:
         raise RuntimeError("Production V2 did not produce a ready video")
+    if not isinstance(decision, dict) or decision.get("upload_eligibility") != "PASS":
+        raise RuntimeError("Production V2 failed one or more quality gates")
     return {"run_dir": report.get("artifact_dir"), "quality": report.get("quality"),
             "editorial": "REVIEW_REQUIRED", "upload": "DISABLED"}
 
@@ -212,6 +215,8 @@ def run(spec_path, *, approve_stills=False):
                            "status": "IN_PROGRESS"})
         try:
             result = _dispatch(root, job, mode, approve_stills=approve_stills)
+            if load_job(spec_path)[3] != digest:
+                raise RuntimeError("Production inputs changed during rendering")
         except Exception as exc:
             _save_json(state, {"version": 1, "job_sha256": digest, "mode": mode,
                                "status": "FAILED", "error_type": type(exc).__name__})
