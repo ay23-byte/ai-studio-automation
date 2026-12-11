@@ -21,9 +21,9 @@ def test_isolation_strips_secrets_and_cleans_scene(tmp_path,monkeypatch):
             calls.append((args,kwargs))
         def __enter__(self): return self
         def __exit__(self,*args): return False
-        def communicate(self,timeout=None):
+        def wait(self,timeout=None):
             Path(self.args[4]).write_bytes(b"X"*1500)
-            return b"",b""
+            return 0
     with patch.object(isolated.subprocess,"Popen",FakePopen):
         result=isolated.run_native(scene(),tmp_path/"clip.mp4",vertical=True)
     assert result.is_file()
@@ -55,9 +55,31 @@ def test_child_failure_is_reported_without_secret_stderr(tmp_path):
         def __init__(self,*args,**kwargs): pass
         def __enter__(self): return self
         def __exit__(self,*args): return False
-        def communicate(self,timeout=None): return b"",b"secret/provider-token"
+        def wait(self,timeout=None): return 8
     with patch.object(isolated.subprocess,"Popen",FakePopen):
         with pytest.raises(RuntimeError,match="code 8") as caught:
             isolated.run_native(scene(),tmp_path/"clip.mp4")
     assert "secret/provider-token" not in str(caught.value)
+    assert not (tmp_path/"clip.scene.json").exists()
+
+def test_timeout_kills_process_tree(tmp_path):
+    class FakePopen:
+        pid=999999
+        returncode=None
+        def __init__(self,*args,**kwargs): self.calls=0
+        def __enter__(self): return self
+        def __exit__(self,*args): return False
+        def wait(self,timeout=None):
+            self.calls+=1
+            if self.calls==1:
+                raise subprocess.TimeoutExpired("renderer",timeout)
+            return -9
+        def poll(self): return None
+        def kill(self): self.returncode=-9
+    with patch.object(isolated.subprocess,"Popen",FakePopen), \
+         patch.object(isolated.os,"killpg") as group:
+        with pytest.raises(RuntimeError,match="time budget"):
+            isolated.run_native(scene(),tmp_path/"clip.mp4",timeout=1)
+    if isolated.os.name=="posix":
+        group.assert_called_once()
     assert not (tmp_path/"clip.scene.json").exists()
