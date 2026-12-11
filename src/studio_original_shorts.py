@@ -11,8 +11,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-from core.review_contract import read_json
-from src.production_v2.config import ALLOWED_CONTENT_TYPES
 
 
 def _hash(path):
@@ -53,10 +51,14 @@ def _report(root, content_type, video, shared_package):
     shared_package = _rooted(root, shared_package)
     if not shared_package.is_dir():
         raise RuntimeError("Original Shorts review package missing")
-    required = ("production_manifest.json", "review_decisions_template.json")
+    required = ("production_manifest.json", "review_decisions_template.json",
+                "package_summary.json")
     for name in required:
         if not (shared_package / name).is_file():
             raise RuntimeError("Original Shorts review package lacks " + name)
+    summary = json.loads((shared_package / "package_summary.json").read_text(encoding="utf-8"))
+    if not isinstance(summary, dict) or summary.get("status") not in ("REVIEW_REQUIRED", "REVIEW"):
+        raise RuntimeError("Original Shorts package failed a required review or QA gate")
     media = _media_gate(video, content_type)
     return {"editorial": "REVIEW_REQUIRED", "release_eligible": False,
             "upload": "DISABLED",
@@ -76,7 +78,7 @@ def verify_review(root, content_type, record):
 
 
 def build_review(script_path, workspace, *, content_type, language, voice_gender):
-    if content_type not in ("physics_short", "news_short") or content_type not in ALLOWED_CONTENT_TYPES:
+    if content_type != "general_short":
         raise ValueError("Unsupported original Shorts output profile")
     if language not in ("english", "hindi") or voice_gender not in ("male", "female"):
         raise ValueError("Unsupported original Shorts narration voice")
