@@ -10,10 +10,18 @@ from core.code_video_v3 import validate
 def select(scene):
     validate(scene)
     seconds=scene["seconds"]
-    if scene["kind"]=="wave" and 2<=seconds<=30:
-        return "manim",{"function":"sine","amplitude":1,"frequency":1,"phase":0,"seconds":seconds}
-    if scene["kind"]=="orbit" and 2<=seconds<=30:
-        return "blender",{"radius":3,"cycles":1,"inclination":20,"seconds":seconds}
+    # Only explicit semantic labels may become physical parameters.
+    # Generic titles/values must not silently become an invented orbit or wave.
+    if scene["kind"]=="wave" and scene["labels"]==["amplitude","frequency","phase"]:
+        from src.code_video_manim import validate_parameters
+        a,f,p=scene["values"]
+        spec={"function":"sine","amplitude":a,"frequency":f,"phase":p,"seconds":seconds}
+        return "manim",validate_parameters(spec)
+    if scene["kind"]=="orbit" and scene["labels"]==["radius","cycles","inclination"]:
+        from src.code_video_blender import validate_parameters
+        radius,cycles,tilt=scene["values"]
+        spec={"radius":radius,"cycles":cycles,"inclination":tilt,"seconds":seconds}
+        return "blender",validate_parameters(spec)
     if scene["kind"] in ("bars","timeline"):
         return "svg",scene
     return "native",scene
