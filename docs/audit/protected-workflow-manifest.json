@@ -370,7 +370,7 @@
     "src/production_v2/__init__.py": "4c5fad6fe492aa5735aef15dfd4fcdf3cd87df3f9d6da8c72bc1c327bd9297b2",
     "src/production_v2/archive.py": "38c65e254e6a7beb246db03b28e92754379f97955818cb2e519360b253e8fdf0",
     "src/production_v2/artifacts.py": "80582ed530732b06521c1aa0f83834c3bf40d22047f0d750b28a6d7e366f5cf8",
-    "src/production_v2/audio.py": "97ec67925d97b8f8acde9e71bf1ae01fb891e8a4c6478720f855b7fee6ef8e76",
+    "src/production_v2/audio.py": "e3afda0ec0958551caef1a7e2459c9bed9b75f4b1eb9f6bda80a5a5b8c47078b",
     "src/production_v2/blender_orbit.py": "44f7553ae440b1d33a244b9c282517240863d41b3df25ec42ed2733e0fea8df1",
     "src/production_v2/checkpoints.py": "c273685a6d92d2475dc4307bcec75972de738a06360f548548a2e868f85549d1",
     "src/production_v2/cli.py": "96933a5718f8ad263f58b8e938c9e7d4a96e46d06b9892db154f9e5c3a6e4d48",

@@ -61,7 +61,11 @@ def concat_segments(segments: list[NarrationSegment], output: Path,
             index = start + offset
             if index >= length:
                 break
-            timeline[index] = max(timeline[index], sample)
+            # Audio is signed PCM. Taking max(existing, sample) rectifies
+            # negative half-cycles and badly distorts speech. Mix linearly
+            # and saturate at the legal 16-bit PCM range instead.
+            mixed = timeline[index] + sample
+            timeline[index] = min(32767, max(-32768, mixed))
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(output), "wb") as handle:

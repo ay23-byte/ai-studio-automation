@@ -52,6 +52,52 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(info["duration_seconds"], 4.0)
         self.assertEqual(analyze_wav(out)["status"], "PASS")
 
+    def test_negative_speech_samples_are_not_rectified(self):
+        negative = self.root / "negative.wav"
+        with wave.open(str(negative), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(16000)
+            handle.writeframes(struct.pack("<h", -12000) * 1600)
+        mixed = self.root / "signed_mix.wav"
+        concat_segments([NarrationSegment("negative", "speech", 0, 0.1,
+                                         str(negative), "mock")], mixed)
+        with wave.open(str(mixed), "rb") as handle:
+            first = struct.unpack("<h", handle.readframes(1))[0]
+        # At sample zero the optional quiet bed is exactly zero. A max()
+        # mixer used to throw away the entire negative waveform here.
+        self.assertEqual(first, -12000)
+
+    def test_overlapping_pcm_adds_signed_samples_and_saturates(self):
+        def constant(name, value):
+            path = self.root / (name + ".wav")
+            with wave.open(str(path), "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(16000)
+                handle.writeframes(struct.pack("<h", value) * 1600)
+            return path
+
+        a = constant("negative_voice", -8000)
+        b = constant("positive_voice", 3000)
+        clips = [NarrationSegment("a", "a", 0, 0.1, str(a), "mock"),
+                 NarrationSegment("b", "b", 0, 0.1, str(b), "mock")]
+        output = self.root / "overlay.wav"
+        concat_segments(clips, output)
+        with wave.open(str(output), "rb") as handle:
+            first = struct.unpack("<h", handle.readframes(1))[0]
+        self.assertEqual(first, -5000)
+
+        loud_a = constant("loud_a", 25000)
+        loud_b = constant("loud_b", 25000)
+        clips = [NarrationSegment("loud_a", "a", 0, 0.1, str(loud_a), "mock"),
+                 NarrationSegment("loud_b", "b", 0, 0.1, str(loud_b), "mock")]
+        concat_segments(clips, output)
+        with wave.open(str(output), "rb") as handle:
+            first = struct.unpack("<h", handle.readframes(1))[0]
+        self.assertEqual(first, 32767)
+        self.assertEqual(analyze_wav(output)["status"], "FAIL")
+
     def test_long_silence_and_clipping_are_detected(self):
         silent = self.root / "silent.wav"
         clipped = self.root / "clipped.wav"
