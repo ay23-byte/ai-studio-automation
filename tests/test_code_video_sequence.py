@@ -91,3 +91,27 @@ def test_preflight_disk_space_passes_when_enough(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "disk_usage", lambda path: Usage())
     free = seq._preflight_disk_space(tmp_path, min_free_gb=2)
     assert free == 10.0
+
+def test_missing_cached_clip_is_regenerated_and_others_reused(tmp_path):
+    pytest.importorskip("PIL")
+    if not all(tools_available().values()):
+        pytest.skip("FFmpeg required")
+    audio=tmp_path/"narration.wav"
+    subprocess.run([ffmpeg_bin(),"-v","error","-f","lavfi","-i","sine=frequency=440:duration=2",str(audio)],check=True,timeout=30)
+    cache=tmp_path/"cache"
+    output=tmp_path/"final.mp4"
+    assemble([scene(),scene("bars")],audio,output,cache)
+    clips=sorted(cache.glob("*.mp4"))
+    assert len(clips)==2
+    victim=clips[0]
+    survivor=clips[1]
+    survivor_mtime=survivor.stat().st_mtime_ns
+    victim.unlink()
+    receipt=Path(str(victim) + ".receipt.json")
+    if receipt.exists():
+        receipt.unlink()
+    assemble([scene(),scene("bars")],audio,output,cache)
+    assert victim.exists()
+    assert survivor.stat().st_mtime_ns == survivor_mtime
+    from core.review_contract import decode_check
+    assert decode_check(output, duration_seconds=2)["decoded"] is True
