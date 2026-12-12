@@ -83,3 +83,30 @@ def test_timeout_kills_process_tree(tmp_path):
     if isolated.os.name=="posix":
         group.assert_called_once()
     assert not (tmp_path/"clip.scene.json").exists()
+
+
+@pytest.mark.skipif(isolated.os.name != "posix", reason="POSIX process group regression")
+def test_real_renderer_timeout_stops_descendant(tmp_path):
+    import sys
+    import time
+    marker = tmp_path / "descendant-survived"
+    ready = tmp_path / "descendant-started"
+    child = (
+        "import pathlib,sys,time; "
+        "pathlib.Path(sys.argv[1]).touch(); time.sleep(4); "
+        "pathlib.Path(sys.argv[2]).touch()"
+    )
+    parent = (
+        "import subprocess,sys,time; "
+        "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3]]); "
+        "time.sleep(30)"
+    )
+    start = time.monotonic()
+    with pytest.raises(RuntimeError, match="time budget"):
+        isolated.run_bounded_command(
+            [sys.executable, "-c", parent, child, str(ready), str(marker)],
+            timeout=2, env={}, cwd=tmp_path)
+    assert time.monotonic() - start < 10
+    assert ready.exists(), "Descendant must actually have started"
+    time.sleep(4)
+    assert not marker.exists(), "Timed-out renderer left a running descendant"
