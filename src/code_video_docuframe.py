@@ -9,6 +9,8 @@ from core.ffmpeg_utils import probe_streams
 
 def command(*args, timeout=120):
     env={k:os.environ[k] for k in ("PATH","HOME","USERPROFILE","SYSTEMROOT","WINDIR","LANG","TMPDIR","TEMP") if k in os.environ}
+    # Bounded timeout (Phase 1): prevent runaway/stalled docuframe jobs.
+    timeout = min(21600, max(60, int(timeout)))
     subprocess.run(["docuframe",*map(str,args)],check=True,timeout=timeout,env=env)
 
 def prepare(root,name,facts,script,film):
