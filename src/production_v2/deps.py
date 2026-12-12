@@ -35,6 +35,37 @@ def _module(name: str, *, required: bool = False) -> dict:
             "detail": "installed" if present else "not installed (optional)"}
 
 
+def _disk_space(path: Path, *, warn_gb: float = 5.0, fail_gb: float = 1.0) -> dict:
+    probe = Path(path)
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        usage = shutil.disk_usage(str(probe))
+        free_gb = usage.free / (1024 ** 3)
+    except OSError as exc:
+        return {"name": "disk_space", "status": "WARN",
+                "detail": f"could not determine free disk space: {exc}"}
+    if free_gb < fail_gb:
+        status = "FAIL"
+    elif free_gb < warn_gb:
+        status = "WARN"
+    else:
+        status = "PASS"
+    return {"name": "disk_space", "status": status,
+            "detail": f"{free_gb:.1f} GB free (warn<{warn_gb:g}GB, fail<{fail_gb:g}GB)"}
+
+
+def _renderer_availability() -> list[dict]:
+    checks = []
+    # Optional renderers: reported as WARN when unavailable (graceful degradation),
+    # PASS when installed. They are not hard-required by the V2 pipeline.
+    for mod, label in (("manim", "renderer:manim"), ("bpy", "renderer:blender"), ("cairosvg", "renderer:cairosvg")):
+        present = importlib.util.find_spec(mod) is not None
+        checks.append({"name": label, "status": "PASS" if present else "WARN",
+                       "detail": "installed" if present else "not installed (optional renderer)"})
+    return checks
+
+
 def check_dependencies(config: V2Config) -> DependencyReport:
     checks = [_binary(config.ffmpeg_binary)]
     ffprobe = shutil.which(config.ffprobe_binary)
@@ -49,6 +80,9 @@ def check_dependencies(config: V2Config) -> DependencyReport:
     font = ROOT / "assets" / "fonts" / "NotoSans-Regular.ttf"
     checks.append({"name": "font:NotoSans", "status": "PASS" if font.is_file() else "WARN",
                    "detail": str(font.relative_to(ROOT)) if font.is_file() else "falling back to PIL default font"})
+    # Resource / renderer preflight (Phase 1: dependency reliability + resource management).
+    checks.append(_disk_space(Path(config.output_dir)))
+    checks.extend(_renderer_availability())
     failed = [c for c in checks if c["status"] == "FAIL"]
     return DependencyReport("FAIL" if failed else "PASS", checks)
 
