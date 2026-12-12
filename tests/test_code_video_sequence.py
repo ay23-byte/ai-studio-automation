@@ -91,3 +91,71 @@ def test_preflight_disk_space_passes_when_enough(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "disk_usage", lambda path: Usage())
     free = seq._preflight_disk_space(tmp_path, min_free_gb=2)
     assert free == 10.0
+
+def test_missing_cached_clip_is_regenerated_and_others_reused(tmp_path):
+    pytest.importorskip("PIL")
+    if not all(tools_available().values()):
+        pytest.skip("FFmpeg required")
+    audio=tmp_path/"narration.wav"
+    subprocess.run([ffmpeg_bin(),"-v","error","-f","lavfi","-i","sine=frequency=440:duration=2",str(audio)],check=True,timeout=30)
+    cache=tmp_path/"cache"
+    output=tmp_path/"final.mp4"
+    assemble([scene(),scene("bars")],audio,output,cache)
+    clips=sorted(cache.glob("*.mp4"))
+    assert len(clips)==2
+    victim=clips[0]
+    survivor=clips[1]
+    survivor_mtime=survivor.stat().st_mtime_ns
+    victim.unlink()
+    receipt=victim.with_name(victim.name + ".receipt.json")
+    if receipt.exists():
+        receipt.unlink()
+    assemble([scene(),scene("bars")],audio,output,cache)
+    assert victim.exists()
+    assert survivor.stat().st_mtime_ns == survivor_mtime
+    from core.review_contract import decode_check
+    assert decode_check(output, duration_seconds=2)["decoded"] is True
+
+def test_three_consecutive_runs_succeed(tmp_path):
+    pytest.importorskip("PIL")
+    if not all(tools_available().values()):
+        pytest.skip("FFmpeg required")
+    audio=tmp_path/"narration.wav"
+    subprocess.run([ffmpeg_bin(),"-v","error","-f","lavfi","-i","sine=frequency=440:duration=2",str(audio)],check=True,timeout=30)
+    cache=tmp_path/"cache"
+    for i in range(3):
+        output=tmp_path/f"final-{i}.mp4"
+        assemble([scene(),scene("bars")],audio,output,cache)
+        info=probe_streams(output)
+        assert info["has_audio"] and info["has_video"]
+        assert abs(info["duration_seconds"]-2)<.12
+        from core.review_contract import decode_check
+        assert decode_check(output, duration_seconds=2)["decoded"] is True
+
+
+def test_concurrent_assembly_shared_cache_produces_valid_outputs(tmp_path):
+    pytest.importorskip("PIL")
+    if not all(tools_available().values()):
+        pytest.skip("FFmpeg required")
+    import concurrent.futures
+    audio=tmp_path/"narration.wav"
+    subprocess.run([ffmpeg_bin(),"-v","error","-f","lavfi","-i","sine=frequency=440:duration=2",str(audio)],check=True,timeout=30)
+    cache=tmp_path/"cache"
+    scenes=[scene(),scene("bars")]
+    def run(i):
+        out=tmp_path/f"final-{i}.mp4"
+        assemble(scenes,audio,out,cache)
+        return out
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        outputs=list(pool.map(run, range(2)))
+    for output in outputs:
+        info=probe_streams(output)
+        assert info["has_audio"] and info["has_video"]
+        assert abs(info["duration_seconds"]-2)<.12
+        from core.review_contract import decode_check
+        assert decode_check(output, duration_seconds=2)["decoded"] is True
+    # shared cache should contain valid receipts for both scene clips
+    clips=sorted(cache.glob("*.mp4"))
+    assert len(clips)==2
+    from src.code_video_sequence import _cache_trusted
+    assert all(_cache_trusted(p, 1, False) for p in clips)
