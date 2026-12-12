@@ -205,7 +205,55 @@ def _preflight_disk_space(path, *, min_free_gb=None):
     return free_gb
 
 
+def _write_assemble_failure_report(output, exc, *, stage="assemble", scene_index=None, cache_dir=None):
+    """Persist structured failure diagnostics (mission §4.6) without secrets."""
+    report = {
+        "status": "FAILED",
+        "stage": stage,
+        "scene_index": scene_index,
+        "error_type": type(exc).__name__,
+        "error_category": (
+            "timeout" if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)) else
+            "dependency" if isinstance(exc, (FileNotFoundError, ImportError, ModuleNotFoundError)) else
+            "validation" if isinstance(exc, (ValueError,)) else
+            "runtime"
+        ),
+        "recoverable": isinstance(exc, (OSError, subprocess.SubprocessError, RuntimeError, TimeoutError)),
+        "retry_count": 0,
+        "last_valid_checkpoint": None,
+        "suggested_action": "Inspect logs and retry; verify ffmpeg/dependencies/disk space and rerun from cache.",
+        "cache_dir": str(cache_dir) if cache_dir else None,
+    }
+    # Discover last valid checkpoint from cache if possible.
+    try:
+        if cache_dir:
+            cache_path = Path(cache_dir)
+            if cache_path.is_dir():
+                receipts = sorted(cache_path.glob("*.mp4.receipt.json"))
+                report["last_valid_checkpoint"] = receipts[-1].name if receipts else None
+                report["cached_clip_count"] = len(list(cache_path.glob("*.mp4")))
+    except Exception:
+        pass
+    try:
+        out = Path(output)
+        report_path = out.with_name(out.stem + ".failure.json")
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        report["report_path"] = str(report_path)
+    except Exception:
+        pass
+    return report
+
+
 def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
+    try:
+        return _assemble_impl(scenes, narration, output, cache, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
+    except Exception as exc:
+        _write_assemble_failure_report(output, exc, cache_dir=cache)
+        raise
+
+
+def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
     if not audio["has_audio"]:
