@@ -207,3 +207,78 @@ def finalise(row: dict) -> None:
                     break
         except Exception as exc:
             print(f"WARNING: could not update the topic queue: {exc}")
+
+def write_failure_report(job_id, exc, *, build_dir=None, pipeline=None, stage=None, attempt=None) -> dict | None:
+    """Persist a sanitized failure report next to build artifacts (Phase 1 section 4.6)."""
+    try:
+        import json
+        from pathlib import Path
+        from core import config as cfg
+        from core.jobs import load_checkpoint_summary
+        build = Path(build_dir) if build_dir else cfg.BUILD_DIR / f"job_{job_id}"
+        build.mkdir(parents=True, exist_ok=True)
+        stages = load_checkpoint_summary(build) or []
+        done = [s for s in stages if str(s.get("status") or "").lower() in {"done", "completed", "passed", "ok", "skipped"}]
+        failed = [s for s in stages if str(s.get("status") or "").lower() in {"failed", "error"}]
+        running = [s for s in stages if str(s.get("status") or "").lower() in {"running", "in_progress"}]
+        failed_stage = stage
+        if not failed_stage:
+            if failed:
+                failed_stage = failed[-1].get("stage")
+            elif running:
+                failed_stage = running[-1].get("stage")
+        last_checkpoint = done[-1].get("stage") if done else None
+        retry_count = 0
+        for s in stages:
+            try:
+                a = int(s.get("attempt") or 0)
+            except (TypeError, ValueError):
+                a = 0
+            if a > 1:
+                retry_count = max(retry_count, a - 1)
+        if attempt is not None:
+            try:
+                retry_count = max(retry_count, int(attempt))
+            except (TypeError, ValueError):
+                pass
+        raw = f"{type(exc).__name__}: {exc}" if exc is not None else "unknown failure"
+        raw = str(raw)[:2000]
+        try:
+            from core.llm import redact
+            raw = redact(raw)
+        except Exception:
+            # Minimal fallback if full redactor is unavailable.
+            raw = re.sub(r'(AIza[0-9A-Za-z_\-]{20,})', '[REDACTED]', raw)
+            raw = re.sub(r'(sk-[0-9A-Za-z]{20,})', '[REDACTED]', raw)
+            raw = re.sub(r'(ghp_[0-9A-Za-z]{20,})', '[REDACTED]', raw)
+            raw = re.sub(r'(ya29\.[0-9A-Za-z_\-]+)', '[REDACTED]', raw)
+            raw = re.sub(r'((?:Bearer|token|key|secret|password)=?\s*)[^\s,;]{8,}', r'\\1[REDACTED]', raw, flags=re.I)
+        raw = str(raw)[:1000]
+        retryable, _reason = classify_error(raw)
+        try:
+            from core.failure_category import classify_failure
+            cat = classify_failure(raw)
+        except Exception:
+            cat = {"category": "unknown", "label": "Unclassified", "action": "Inspect logs."}
+        report = {
+            "status": "FAILED",
+            "job_id": job_id,
+            "pipeline": pipeline,
+            "failed_stage": failed_stage,
+            "error_category": cat.get("category", "unknown"),
+            "probable_cause": raw,
+            "retry_count": retry_count,
+            "recoverable": bool(retryable),
+            "last_valid_checkpoint": last_checkpoint,
+            "suggested_action": cat.get("action"),
+            "error_type": type(exc).__name__ if exc is not None else None,
+        }
+        target = build / "failure_report.json"
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, target)
+        return report
+    except Exception as report_exc:
+        print(f"WARNING: could not write failure report for job {job_id}: {report_exc}")
+        return None
+

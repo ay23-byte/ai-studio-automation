@@ -57,7 +57,13 @@ def _redact(value) -> str:
         from core.llm import redact
         text = redact(text)
     except Exception:
-        pass
+        # Minimal fallback if full redactor is unavailable.
+        import re as _re
+        text = _re.sub(r'(AIza[0-9A-Za-z_\-]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'(ya29\.[0-9A-Za-z_\-]+)', '[REDACTED]', text)
+        text = _re.sub(r'(sk-[0-9A-Za-z]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'(ghp_[0-9A-Za-z]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'((?:Bearer|token|key|secret|password)=?\s*)[^\s,;]{8,}', r'\\1[REDACTED]', text, flags=_re.I)
     return text
 
 
