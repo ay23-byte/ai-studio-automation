@@ -72,3 +72,22 @@ def test_corrupt_cache_receipt_is_rejected(tmp_path, monkeypatch):
     assert not sequence._cache_trusted(clip, 2, False)
     receipt.unlink()
     assert not sequence._cache_trusted(clip, 2, False)
+
+def test_preflight_disk_space_rejects_low_disk(tmp_path, monkeypatch):
+    import shutil
+    from src import code_video_sequence as seq
+    class Usage:
+        free = 100 * 1024 * 1024  # 100 MB
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: Usage())
+    with pytest.raises(RuntimeError, match="Insufficient disk space"):
+        seq._preflight_disk_space(tmp_path, min_free_gb=2)
+
+
+def test_preflight_disk_space_passes_when_enough(tmp_path, monkeypatch):
+    import shutil
+    from src import code_video_sequence as seq
+    class Usage:
+        free = 10 * 1024 ** 3  # 10 GB
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: Usage())
+    free = seq._preflight_disk_space(tmp_path, min_free_gb=2)
+    assert free == 10.0

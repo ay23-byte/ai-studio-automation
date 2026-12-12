@@ -100,6 +100,24 @@ def _assembly_timeout(duration):
     return min(5400, max(600, math.ceil(duration * 4 + 120)))
 
 
+def _preflight_disk_space(path, *, min_free_gb=None):
+    import shutil as _shutil
+    if min_free_gb is None:
+        raw = os.environ.get("STUDIO_MIN_FREE_GB", "2").strip() or "2"
+        min_free_gb = float(raw)
+    if min_free_gb <= 0:
+        return None
+    probe = Path(path)
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    usage = _shutil.disk_usage(str(probe))
+    free_gb = usage.free / (1024 ** 3)
+    if free_gb < min_free_gb:
+        raise RuntimeError(
+            f"Insufficient disk space: {free_gb:.1f} GB free at {probe}; need >= {min_free_gb:g} GB")
+    return free_gb
+
+
 def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
@@ -109,6 +127,7 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
     planned = plan(scenes, duration)
     cache.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
+    _preflight_disk_space(output.parent)
     # Include renderer source so a renderer change invalidates old clips.
     import core.code_video_v3 as renderer
     from src import code_video_isolation
