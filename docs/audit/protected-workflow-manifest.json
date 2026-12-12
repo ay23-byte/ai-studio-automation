@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 41,
+    "protected_workflow_count": 42,
     "protected_config_count": 3
   },
   "schedules": {
@@ -131,6 +131,7 @@
     "private-release-${{ github.run_id }}",
     "shorts-review-${{ github.run_id }}",
     "standard-shorts-review-${{ github.run_id }}",
+    "v3-consecutive-reliability-${{ inputs.runs || '3' }}runs-${{ github.run_id }}",
     "wan21-documentary-review",
     "wan21-generated-clips"
   ],
@@ -174,6 +175,7 @@
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
+    ".github/workflows/v3-reliability-acceptance.yml": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
     ".github/workflows/validate.yml": "791861b09fbafb2acb0bea2e9f1fb20cb3114292b86c942d6796da7829fd7440",
     ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505",
     ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
@@ -355,6 +357,7 @@
     "scripts/verify_footage_providers.py": "3d2a3566f56132db0a2bc2f95ef9379c4b628822cff731624deaeb0c6086c83d",
     "scripts/verify_rendered_media.py": "ca93b241851360300559db729dbaefb3d6fc95fd9f2533a3c561260530c39b92",
     "scripts/verify_source_run.py": "e4eaf8afddb969b8bb22dcf3f1c2d0f07b6dfe1ba1744fc63b9c7b4e3bef1f21",
+    "scripts/verify_v3_consecutive_runs.py": "64f52e3a8e74d8b01ed59f81f202265213baeeab21d5fb15e7d4bdb998d27050",
     "scripts/write_job_summary.py": "789d0d2409bb4f458aef11ccfba4ff9c0c5d8d217959fbae3df6a0b2e0f559eb",
     "tests/footage_fake_web.py": "dcd9233bf777284ef66dde26f0150ed613603386b5cec531832749d442504480",
     "tests/footage_fixture.py": "81e51a90378745c9ead0f5ce8474ff1dbe23b31b437f9e3d5daab7aa8dbebdab",
@@ -2393,6 +2396,48 @@
         "25",
         "30",
         "40"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
+    "v3-reliability-acceptance.yml": {
+      "sha256": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
+      "display_name": "V3 consecutive reliability acceptance",
+      "on_sha256": "0d7d22afd6d89e3259741056a9007bf1941d412e89077ca613fb3193a329b435",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {
+        "runs": {
+          "default": "3",
+          "description": "Number of consecutive representative runs (minimum 3)",
+          "required": "true",
+          "type": "choice"
+        },
+        "duration_seconds": {
+          "default": "60",
+          "description": "Representative render duration per run",
+          "required": "true",
+          "type": "choice"
+        }
+      },
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "v3-consecutive-reliability-${{ inputs.runs || '3' }}runs-${{ github.run_id }}"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v6"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "120"
       ],
       "privacy_lines": [],
       "upload_lines": []

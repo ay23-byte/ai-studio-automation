@@ -148,9 +148,9 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(self.manifest["schedules"], EXPECTED_SCHEDULES)
         # The added unscheduled internal voice audition workflow is also protected and audited.
         # Includes the audited manifest-maintenance workflow; no scheduled workflow was added.
-        # longform-acceptance.yml is an explicitly audited Phase 1 acceptance workflow (unscheduled,
-        # no secrets, no upload) added by the arena production-completion mission.
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 41)
+        # longform-acceptance.yml and v3-reliability-acceptance.yml are explicitly audited
+        # Phase 1 acceptance workflows (unscheduled, no secrets, no upload).
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 42)
         # Docuframe acceptance is an explicitly audited, unscheduled test workflow.
         acceptance = self.manifest["workflows"]["docuframe-acceptance.yml"]
         self.assertEqual(acceptance["schedules"], [])
@@ -165,6 +165,11 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(set(longform["triggers"]), {"workflow_dispatch", "pull_request"})
         self.assertEqual(longform["secrets"], [])
         self.assertEqual(longform["upload_lines"], [])
+        reliability = self.manifest["workflows"]["v3-reliability-acceptance.yml"]
+        self.assertEqual(reliability["schedules"], [])
+        self.assertEqual(set(reliability["triggers"]), {"workflow_dispatch", "pull_request"})
+        self.assertEqual(reliability["secrets"], [])
+        self.assertEqual(reliability["upload_lines"], [])
 
     def test_secret_and_variable_names_are_unchanged(self):
         self.assertEqual(set(self.manifest["secrets"]), EXPECTED_SECRETS)
