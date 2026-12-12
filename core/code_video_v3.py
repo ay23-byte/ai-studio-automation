@@ -85,12 +85,16 @@ def render(scene, output, vertical=False):
                 for i in range(round(scene["seconds"]*fps)):
                     proc.stdin.write(frame(scene,i/fps,size).tobytes())
                 proc.stdin.close()
-                if proc.wait(timeout=120):
+                timeout = min(300, max(60, int(scene["seconds"] * 5)))
+                if proc.wait(timeout=timeout):
                     raise RuntimeError("FFmpeg failed")
             finally:
                 if proc.poll() is None:
                     proc.kill()
-                    proc.wait()
+                    try:
+                        proc.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        pass
         os.replace(target,output)
     return output
 

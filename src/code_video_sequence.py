@@ -100,7 +100,7 @@ def _assembly_timeout(duration):
     return min(5400, max(600, math.ceil(duration * 4 + 120)))
 
 
-def prune_scene_cache(cache_dir, *, max_bytes=5 * 1024**3, max_age_days=14, keep=None):
+def prune_scene_cache(cache_dir, *, max_bytes=5 * 1024**3, max_age_days=14, keep=None, dry_run=False):
     """Evict stale/orphaned scene-cache files. Never delete paths in `keep`.
 
     Safety rules:
@@ -153,7 +153,8 @@ def prune_scene_cache(cache_dir, *, max_bytes=5 * 1024**3, max_age_days=14, keep
         age = now - e["mtime"]
         if e["is_temp"] and age > 3600:
             try:
-                p.unlink()
+                if not dry_run:
+                    p.unlink()
                 deleted += 1
                 freed += e["size"]
             except OSError:
@@ -161,7 +162,8 @@ def prune_scene_cache(cache_dir, *, max_bytes=5 * 1024**3, max_age_days=14, keep
             continue
         if max_age_seconds is not None and age > max_age_seconds:
             try:
-                p.unlink()
+                if not dry_run:
+                    p.unlink()
                 deleted += 1
                 freed += e["size"]
             except OSError:
@@ -178,7 +180,8 @@ def prune_scene_cache(cache_dir, *, max_bytes=5 * 1024**3, max_age_days=14, keep
             if rp in keep_resolved:
                 continue
             try:
-                e["path"].unlink()
+                if not dry_run:
+                    e["path"].unlink()
                 deleted += 1
                 freed += e["size"]
                 total -= e["size"]

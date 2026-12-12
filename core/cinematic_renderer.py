@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -189,6 +190,26 @@ def render_cinematic_video(scenes: list[dict[str, Any]], durations: list[float],
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     elapsed_total = 0.0
     frame_count = 0
+    stderr_chunks: list[bytes] = []
+
+    def _drain_stderr() -> None:
+        try:
+            assert process.stderr is not None
+            while True:
+                chunk = process.stderr.read(65536)
+                if not chunk:
+                    break
+                stderr_chunks.append(chunk)
+                # Cap buffered stderr to avoid unbounded memory.
+                total_bytes = sum(len(c) for c in stderr_chunks)
+                if total_bytes > 256000:
+                    tail = b"".join(stderr_chunks)[-128000:]
+                    stderr_chunks[:] = [tail]
+        except Exception:
+            return
+
+    drainer = threading.Thread(target=_drain_stderr, daemon=True)
+    drainer.start()
     try:
         assert process.stdin is not None
         for index, (scene, duration) in enumerate(zip(scenes, durations)):
@@ -207,21 +228,36 @@ def render_cinematic_video(scenes: list[dict[str, Any]], durations: list[float],
             process.stdin.write(last.tobytes())
             frame_count += 1
         process.stdin.close()
-        stderr = process.stderr.read() if process.stderr else b""
         from core.ffmpeg_utils import render_timeout
         code = process.wait(timeout=render_timeout())
+        drainer.join(timeout=5)
+        stderr = b"".join(stderr_chunks)
         if code:
             raise RuntimeError(f"FFmpeg cinematic render failed: {stderr.decode(errors='replace')[-2000:]}")
     except BrokenPipeError as exc:
         # FFmpeg exited while frames were still being written: its own message is the cause.
-        process.kill()
-        process.wait()
-        detail = (process.stderr.read() if process.stderr else b"").decode(errors="replace")[-2000:]
+        try:
+            process.kill()
+        except Exception:
+            pass
+        try:
+            process.wait(timeout=20)
+        except Exception:
+            pass
+        drainer.join(timeout=5)
+        detail = b"".join(stderr_chunks).decode(errors="replace")[-2000:]
         raise RuntimeError(f"FFmpeg cinematic render stopped early: {detail or exc}") from exc
     except Exception:
         if process.poll() is None:
-            process.kill()
-            process.wait()
+            try:
+                process.kill()
+            except Exception:
+                pass
+        try:
+            process.wait(timeout=20)
+        except Exception:
+            pass
+        drainer.join(timeout=5)
         raise
     if not out.is_file() or out.stat().st_size == 0:
         raise RuntimeError("Cinematic renderer did not create a non-empty video.")

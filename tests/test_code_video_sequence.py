@@ -272,3 +272,28 @@ def test_assemble_writes_failure_report_on_error(tmp_path, monkeypatch):
     assert report["error_category"] == "validation"
     assert report["recoverable"] is False
     assert "suggested_action" in report
+
+def test_prune_scene_cache_dry_run_does_not_delete(tmp_path):
+    from src import code_video_sequence as seq
+    old = tmp_path / "old.mp4"
+    old.write_bytes(b"0123456789")
+    os.utime(old, (0, 0))
+    report = seq.prune_scene_cache(tmp_path, max_age_days=1, max_bytes=1, dry_run=True)
+    assert report["deleted"] == 1
+    assert old.exists()
+
+
+def test_prune_scene_cache_script_runs(tmp_path):
+    from pathlib import Path as _Path
+    import sys as _sys
+    old = tmp_path / "old.mp4"
+    old.write_bytes(b"0123456789")
+    os.utime(old, (0, 0))
+    root = _Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    proc = subprocess.run([_sys.executable, str(root / "scripts/prune_scene_cache.py"), "--cache-dir", str(tmp_path), "--max-age-days", "0", "--max-gb", "0.000001"], capture_output=True, text=True, env=env, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(proc.stdout)
+    assert report["cache_dir"] == str(tmp_path)
+    assert report["dry_run"] is False
+    assert not old.exists()

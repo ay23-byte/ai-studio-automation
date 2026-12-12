@@ -127,3 +127,28 @@ def test_v2_failure_report_contains_checkpoint_and_action(tmp_path):
     assert report["recoverable"] is True
     assert "checkpoint" in report["suggested_action"].lower()
     assert report["error_type"] == "RenderError"
+
+def test_v2_pipeline_records_checkpoint_failure_on_dependency_error(tmp_path, monkeypatch):
+    from src.production_v2.pipeline import run_pipeline, dossier_from_dict
+    from src.production_v2.cli import DEMO_DOSSIERS
+    from src.production_v2.config import V2Config
+    from src.production_v2 import deps
+    import json
+
+    def boom(*a, **k):
+        from src.production_v2.errors import DependencyError
+        raise DependencyError("ffmpeg missing")
+    monkeypatch.setattr(deps, "require_dependencies", boom)
+    env = {"PV2_OUTPUT_DIR": str(tmp_path), "PV2_DEMO_MODE": "1", "PV2_UPLOAD": "0"}
+    config = V2Config.from_env(env)
+    data = DEMO_DOSSIERS["documentary"]
+    result = run_pipeline("documentary", data["topic"], dossier_from_dict(data), config)
+    assert result["state"] == "FAILED"
+    assert result["error_code"] == "DEPENDENCY_MISSING"
+    fr = result["failure_report"]
+    assert fr["failed_stage"] == "research"
+    assert fr["error_category"] == "dependency"
+    assert fr["last_valid_checkpoint"] is None
+    cp = json.loads((tmp_path / result["run_id"] / "checkpoints.json").read_text(encoding="utf-8"))
+    assert "research" in cp.get("failed", {})
+    assert cp["failed"]["research"] == "DEPENDENCY_MISSING"
