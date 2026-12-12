@@ -61,5 +61,37 @@ class RecoveryFailureReportTests(unittest.TestCase):
             self.assertLessEqual(len(report["probable_cause"]), 1000)
 
 
+
+class PipelineFailureReportCoverageTests(unittest.TestCase):
+    def test_record_failures_wrapper_writes_failure_report(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            build = root / "build" / "job_99"
+            build.mkdir(parents=True)
+            (build / "checkpoint.json").write_text(json.dumps({
+                "stages": {"script": {"status": "done", "attempt": 1}, "render": {"status": "running", "attempt": 1}}
+            }), encoding="utf-8")
+
+            from core.pipeline import _record_failures
+
+            @_record_failures
+            def build_longform(script, job_id, build_dir=None, **kwargs):
+                raise RuntimeError("synthetic render failure")
+
+            with patch.object(config, "BUILD_DIR", root / "build"):
+                with patch("core.pipeline.update_video") as update_video:
+                    with self.assertRaises(RuntimeError):
+                        build_longform({}, 99, build_dir=build)
+            update_video.assert_called_once()
+            report_path = build / "failure_report.json"
+            self.assertTrue(report_path.is_file())
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["job_id"], 99)
+            self.assertEqual(report["pipeline"], "longform")
+            self.assertEqual(report["failed_stage"], "render")
+            self.assertEqual(report["last_valid_checkpoint"], "script")
+            self.assertEqual(report["error_type"], "RuntimeError")
+
+
 if __name__ == "__main__":
     unittest.main()
