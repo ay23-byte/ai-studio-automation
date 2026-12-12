@@ -50,6 +50,48 @@ def _run_id(content_type: str, title: str) -> str:
     return f"{content_type}-{slug}-{stamp}"
 
 
+def _failure_report(exc, *, checkpoints, content_type, run_id):
+    stage = checkpoints.resume_stage() or "complete"
+    last_ok = [s for s in ("research", "script", "narration", "visuals", "render", "qa", "publish")
+               if checkpoints.is_done(s)]
+    recoverable = not isinstance(exc, (ResearchRejected, QualityRejected, ValidationError))
+    code = getattr(exc, "code", "")
+    if isinstance(exc, (TimeoutError,)):
+        category = "timeout"
+    elif code == "DEPENDENCY_MISSING":
+        category = "dependency"
+    elif isinstance(exc, (ResearchRejected, QualityRejected, ValidationError)):
+        category = "validation"
+    elif isinstance(exc, RenderError):
+        category = "render"
+    elif code in {"PROVIDER_FAILURE", "PUBLICATION_FAILED", "UPLOAD_BLOCKED"}:
+        category = "provider"
+    else:
+        category = "runtime"
+    suggestions = {
+        "timeout": "Retry from last checkpoint; reduce duration/complexity or increase bounded timeout.",
+        "dependency": "Install missing dependency and retry from last checkpoint.",
+        "validation": "Fix the input/research/script/quality issue; do not bypass gates.",
+        "render": "Inspect render logs/artifacts; retry from last checkpoint.",
+        "provider": "Check provider credentials/availability; retry from last checkpoint.",
+        "runtime": "Inspect sanitized logs and last checkpoint; retry.",
+    }
+    return {
+        "failed_stage": stage,
+        "error_category": category,
+        "component": "production_v2",
+        "content_type": content_type,
+        "run_id": run_id,
+        "retry_count": 0,
+        "recoverable": recoverable,
+        "last_valid_checkpoint": last_ok[-1] if last_ok else None,
+        "completed_stages": last_ok,
+        "suggested_action": suggestions.get(category, suggestions["runtime"]),
+        "error_code": getattr(exc, "code", "UNEXPECTED_ERROR"),
+        "error_type": type(exc).__name__,
+    }
+
+
 def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config: V2Config, *,
                  narrator: Narrator | None = None, uploader=None,
                  run_id: str | None = None) -> dict:
@@ -183,15 +225,22 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
                            else "FAILED")
         result["error"] = exc.message
         result["error_code"] = exc.code
-        store.write_json("failure.json", exc.as_dict())
+        failure_report = _failure_report(exc, checkpoints=checkpoints, content_type=content_type, run_id=run_id)
+        result["failure_report"] = failure_report
+        failure = exc.as_dict()
+        failure["failure_report"] = failure_report
+        store.write_json("failure.json", failure)
         logger.error("pipeline_failed", code=exc.code, error=exc.message)
         send_failure_notification(result["state"], result, config)
     except Exception as exc:  # noqa: BLE001 - unexpected failures must be visible, never green
         result["state"] = "FAILED"
-        result["error"] = str(exc)[:1000]
+        # Do not persist raw exception text; it may contain secrets/tokens.
+        result["error"] = type(exc).__name__
         result["error_code"] = "UNEXPECTED_ERROR"
-        store.write_json("failure.json", {"code": result["error_code"], "error": result["error"]})
-        logger.error("pipeline_failed_unexpected", error=result["error"])
+        failure_report = _failure_report(exc, checkpoints=checkpoints, content_type=content_type, run_id=run_id)
+        result["failure_report"] = failure_report
+        store.write_json("failure.json", {"code": result["error_code"], "error": result["error"], "failure_report": failure_report})
+        logger.error("pipeline_failed_unexpected", error_type=type(exc).__name__)
         send_failure_notification(result["state"], result, config)
 
     store.write_json("run_report.json", result)

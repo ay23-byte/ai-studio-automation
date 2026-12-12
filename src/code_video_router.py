@@ -40,7 +40,9 @@ def render_routed(scene,output,*,vertical=False):
     if vertical:
         args.append("--vertical")
     from src.code_video_isolation import run_bounded_command
-    run_bounded_command(args,timeout=900,env=env,cwd=Path(__file__).resolve().parents[1])
+    scene_seconds = spec.get("seconds", scene.get("seconds", 60)) if isinstance(spec, dict) else scene.get("seconds", 60)
+    timeout = min(900, max(120, int(scene_seconds * 15)))
+    run_bounded_command(args,timeout=timeout,env=env,cwd=Path(__file__).resolve().parents[1])
     return Path(output)
 
 def main():
