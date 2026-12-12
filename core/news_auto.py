@@ -563,12 +563,25 @@ def run(language: str | None = None, upload: bool = False, candidates: list[dict
                         topic_key=dedupe.topic_key(story["headline"]),
                         source_ref=",".join(story["source_refs"][:20]))
     build_dir = cfg.BUILD_DIR / f"job_{job_id}"
-    build_dir.mkdir(parents=True, exist_ok=True)
-    (build_dir / "verification.json").write_text(json.dumps({
-        "status": "PASS", "method": "deterministic source-tier and independence gate",
-        "gate": story["gate"], "sources": story["sources"], "checked_at": _now().isoformat(),
-        "notice": "Automated source-tier corroboration only; the dedicated private-release gate independently checks script, render QA, MP4 geometry/duration, channel identity, and YouTube privacy read-back.",
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        build_dir.mkdir(parents=True, exist_ok=True)
+        (build_dir / "verification.json").write_text(json.dumps({
+            "status": "PASS", "method": "deterministic source-tier and independence gate",
+            "gate": story["gate"], "sources": story["sources"], "checked_at": _now().isoformat(),
+            "notice": "Automated source-tier corroboration only; the dedicated private-release gate independently checks script, render QA, MP4 geometry/duration, channel identity, and YouTube privacy read-back.",
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+    except BaseException as exc:
+        try:
+            from core.db import update_video
+            update_video(job_id, status="failed", error=f"{type(exc).__name__}: {exc}"[:1000])
+        except Exception:
+            pass
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(job_id, exc, build_dir=build_dir, pipeline="daily_news_auto")
+        except Exception:
+            pass
+        raise
     video = build_shorts(script, job_id, language=language)
     _record_region(region_path, story["region"], story["headline"])
     # Record immediately so a later failure cannot cause the same story to be rebuilt.

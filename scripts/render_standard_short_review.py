@@ -41,19 +41,32 @@ def main() -> int:
     title = str(script.get("title") or "Untitled Shorts review").strip()
     job_id = save_video(title, "shorts", args.language, script.get("category", "general"), script)
     build_dir = Path("build") / f"job_{job_id}"
-    build_dir.mkdir(parents=True, exist_ok=True)
-    (build_dir / "script.json").write_text(
-        json.dumps(script, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    (build_dir / "review_status.json").write_text(json.dumps({
-        "status": "REVIEW_REQUIRED",
-        "job_id": job_id,
-        "title": title,
-        "human_review_required": True,
-        "youtube_upload_attempted": False,
-        "publication_eligible": False,
-        "notice": "This is a review render only. Inspect the complete MP4, captions, narration, factual claims, visual relevance, and all asset rights before any publication."
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    try:
+        build_dir.mkdir(parents=True, exist_ok=True)
+        (build_dir / "script.json").write_text(
+            json.dumps(script, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        (build_dir / "review_status.json").write_text(json.dumps({
+            "status": "REVIEW_REQUIRED",
+            "job_id": job_id,
+            "title": title,
+            "human_review_required": True,
+            "youtube_upload_attempted": False,
+            "publication_eligible": False,
+            "notice": "This is a review render only. Inspect the complete MP4, captions, narration, factual claims, visual relevance, and all asset rights before any publication."
+        }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except BaseException as exc:
+        try:
+            from core.db import update_video
+            update_video(job_id, status="failed", error=f"{type(exc).__name__}: {exc}"[:1000])
+        except Exception:
+            pass
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(job_id, exc, build_dir=build_dir, pipeline="shorts_review")
+        except Exception:
+            pass
+        raise
 
     video = build_shorts(
         script, job_id, build_dir=build_dir,
