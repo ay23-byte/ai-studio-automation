@@ -85,6 +85,21 @@ def test_timeout_kills_process_tree(tmp_path):
     assert not (tmp_path/"clip.scene.json").exists()
 
 
+def test_dangling_scene_symlink_cannot_create_external_input(tmp_path):
+    target=tmp_path/"missing-target.json"
+    link=tmp_path/"clip.scene.json"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks unavailable")
+    with patch.object(isolated.subprocess,"Popen") as process:
+        with pytest.raises(FileExistsError):
+            isolated.run_native(scene(),tmp_path/"clip.mp4")
+        process.assert_not_called()
+    assert link.is_symlink()
+    assert not target.exists()
+
+
 @pytest.mark.skipif(isolated.os.name != "posix", reason="POSIX process group regression")
 def test_real_renderer_timeout_stops_descendant(tmp_path):
     import sys
