@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-12T17:50:29+00:00",
+  "updated_at": "2026-12-12T19:14:37+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1115,6 +1115,16 @@
         "ada92da28acc4f9f7006",
         "f84c0558bb4c24992eb5"
       ],
+      "job_id": 1
+    },
+    {
+      "kind": "shorts",
+      "key": "01008715b14d8117347484a7",
+      "created_at": "2026-12-12T19:14:37+00:00",
+      "title": "Induction Cooktop सिर्फ Pan को Heat क्यों करता है?",
+      "status": "built",
+      "updated_at": "2026-12-12T19:14:37+00:00",
+      "topic": "Why Does an Induction Cooktop Heat the Pan but Not Your Hand?",
       "job_id": 1
     }
   ]
