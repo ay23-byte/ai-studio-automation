@@ -226,6 +226,10 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
         result["error"] = exc.message
         result["error_code"] = exc.code
         failure_report = _failure_report(exc, checkpoints=checkpoints, content_type=content_type, run_id=run_id)
+        try:
+            checkpoints.failed(failure_report.get("failed_stage", "unknown"), exc.code)
+        except Exception:
+            pass
         result["failure_report"] = failure_report
         failure = exc.as_dict()
         failure["failure_report"] = failure_report
@@ -238,6 +242,10 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
         result["error"] = type(exc).__name__
         result["error_code"] = "UNEXPECTED_ERROR"
         failure_report = _failure_report(exc, checkpoints=checkpoints, content_type=content_type, run_id=run_id)
+        try:
+            checkpoints.failed(failure_report.get("failed_stage", "unknown"), type(exc).__name__)
+        except Exception:
+            pass
         result["failure_report"] = failure_report
         store.write_json("failure.json", {"code": result["error_code"], "error": result["error"], "failure_report": failure_report})
         logger.error("pipeline_failed_unexpected", error_type=type(exc).__name__)
