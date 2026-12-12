@@ -152,3 +152,204 @@ def test_v2_pipeline_records_checkpoint_failure_on_dependency_error(tmp_path, mo
     cp = json.loads((tmp_path / result["run_id"] / "checkpoints.json").read_text(encoding="utf-8"))
     assert "research" in cp.get("failed", {})
     assert cp["failed"]["research"] == "DEPENDENCY_MISSING"
+
+def test_v2_pipeline_resumes_narration_from_checkpoint(tmp_path, monkeypatch):
+    from src.production_v2.pipeline import run_pipeline, dossier_from_dict
+    from src.production_v2.cli import DEMO_DOSSIERS
+    from src.production_v2.config import V2Config
+    from src.production_v2 import pipeline as pl
+    from src.production_v2.checkpoints import CheckpointStore
+    import json, wave
+
+    def make_wav(path, seconds=1.0):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(path), 'wb') as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(16000)
+            wf.writeframes(b'\x00\x00' * int(16000 * seconds))
+
+    env = {"PV2_OUTPUT_DIR": str(tmp_path), "PV2_DEMO_MODE": "1", "PV2_UPLOAD": "0"}
+    config = V2Config.from_env(env)
+    data = DEMO_DOSSIERS["documentary"]
+    dossier = dossier_from_dict(data)
+    run_id = "resume-test-run"
+    run_dir = tmp_path / run_id
+    (run_dir / "audio").mkdir(parents=True)
+    seg_path = run_dir / "audio" / "seg1.wav"
+    make_wav(seg_path)
+    make_wav(run_dir / "narration_mix.wav")
+    make_wav(run_dir / "narration_master.wav")
+    (run_dir / "narration_segments.json").write_text(json.dumps([
+        {"id": "s1", "text": "hello world", "start": 0.0, "end": 1.0, "audio_path": str(seg_path), "voice": "realvoice"}
+    ]))
+    (run_dir / "audio_processing.json").write_text(json.dumps({"ok": True}))
+    cp = CheckpointStore(run_dir / "checkpoints.json")
+    cp.done("narration", {"narrator": "realvoice"})
+
+    class FakeDeps:
+        status = "ok"
+        def as_dict(self): return {"status": "ok"}
+    import src.production_v2.deps as deps_mod
+    monkeypatch.setattr(deps_mod, "require_dependencies", lambda config: FakeDeps())
+    monkeypatch.setattr(pl, "send_failure_notification", lambda *a, **k: None)
+    monkeypatch.setattr(pl, "select_narrator", lambda config: (_ for _ in ()).throw(AssertionError("select_narrator should not be called on resume")))
+
+    class FakeRecord:
+        license = "demo"; sha256 = "abc"
+        def as_dict(self): return {"license": "demo", "sha256": "abc"}
+    class FakeAsset:
+        scene_id = "s1"; kind = "diagram"; description = "d"; record = FakeRecord()
+    class FakeLibrary:
+        def write_licenses_csv(self, p): Path(p).write_text("a,b\n")
+        def write_credits(self, p): Path(p).write_text("credits\n")
+    monkeypatch.setattr(pl, "AssetLibrary", FakeLibrary)
+    monkeypatch.setattr(pl, "plan_visuals", lambda *a, **k: [FakeAsset()])
+    monkeypatch.setattr(pl, "build_subtitles", lambda *a, **k: "1\n00:00:00,000 --> 00:00:01,000\nhello\n")
+    monkeypatch.setattr(pl, "build_ass", lambda *a, **k: "[Script Info]\n")
+    monkeypatch.setattr(pl.qa, "subtitles", lambda *a, **k: {"status": "PASS", "issues": []})
+
+    class FakeEditor:
+        def render(self, **kw):
+            out = kw["store"].path("final.mp4")
+            out.write_bytes(b"fakevideo")
+            return {"video": str(out), "warnings": []}
+    monkeypatch.setattr(pl, "Editor", FakeEditor)
+    monkeypatch.setattr(pl.qa, "technical", lambda *a, **k: {"status": "PASS", "issues": [], "evidence": {"probe": {"format": {"duration": "1.0"}}}})
+    monkeypatch.setattr(pl.qa, "visual", lambda *a, **k: {"status": "PASS", "issues": []})
+    monkeypatch.setattr(pl.qa, "audio", lambda *a, **k: {"status": "PASS", "issues": []})
+    monkeypatch.setattr(pl.qa, "research", lambda *a, **k: {"status": "PASS", "issues": []})
+    monkeypatch.setattr(pl.qa, "content", lambda *a, **k: {"status": "PASS", "issues": []})
+    monkeypatch.setattr(pl.qa, "copyright", lambda *a, **k: {"status": "PASS", "issues": []})
+    class FakeReport:
+        issues = []; warnings = []; upload_eligibility = "FAIL"
+        def decision(self): return {"technical_quality": "PASS"}
+    monkeypatch.setattr(pl.qa, "build_report", lambda *a, **k: FakeReport())
+    class FakeUpload:
+        state = "SKIPPED"
+        def __init__(self):
+            self.__dict__ = {"state": "SKIPPED", "video_id": "", "privacy": "", "uploaded_at": "", "marker": "", "content_hash": "", "version": "", "reused_existing_upload": False, "error": "", "evidence": {}}
+    class FakePublisher:
+        def __init__(self, *a, **k): pass
+        def publish(self, **kw): return FakeUpload()
+    monkeypatch.setattr(pl, "PrivatePublisher", FakePublisher)
+
+    result = run_pipeline("documentary", data["topic"], dossier, config, run_id=run_id)
+    assert result["state"] == "SKIPPED"
+    # narration checkpoint preserved, render/qa completed by this run
+    cp2 = CheckpointStore(run_dir / "checkpoints.json")
+    assert cp2.is_done("narration")
+    assert cp2.is_done("render")
+    assert cp2.is_done("qa")
+
+def test_v2_pipeline_clears_invalid_narration_checkpoint(tmp_path, monkeypatch):
+    from src.production_v2.pipeline import run_pipeline, dossier_from_dict
+    from src.production_v2.cli import DEMO_DOSSIERS
+    from src.production_v2.config import V2Config
+    from src.production_v2 import pipeline as pl
+    from src.production_v2.checkpoints import CheckpointStore
+    import json
+
+    env = {"PV2_OUTPUT_DIR": str(tmp_path), "PV2_DEMO_MODE": "1", "PV2_UPLOAD": "0"}
+    config = V2Config.from_env(env)
+    data = DEMO_DOSSIERS["documentary"]
+    dossier = dossier_from_dict(data)
+    run_id = "resume-bad-run"
+    run_dir = tmp_path / run_id
+    run_dir.mkdir(parents=True)
+    # checkpoint says narration done, but artifacts are missing
+    cp = CheckpointStore(run_dir / "checkpoints.json")
+    cp.done("narration", {"narrator": "realvoice"})
+
+    class FakeDeps:
+        status = "ok"
+        def as_dict(self): return {"status": "ok"}
+    import src.production_v2.deps as deps_mod
+    monkeypatch.setattr(deps_mod, "require_dependencies", lambda config: FakeDeps())
+    monkeypatch.setattr(pl, "send_failure_notification", lambda *a, **k: None)
+
+    called = {"synth": 0}
+    class FakeNarrator:
+        backend = "realvoice"
+        def synthesize(self, script, out, config):
+            called["synth"] += 1
+            # write minimal artifacts so the pipeline can continue
+            out.mkdir(parents=True, exist_ok=True)
+            import wave
+            seg = out / "seg1.wav"
+            with wave.open(str(seg), 'wb') as wf:
+                wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(16000)
+                wf.writeframes(b'\x00\x00'*16000)
+            from src.production_v2.models import NarrationSegment
+            return [NarrationSegment(id="s1", text="hello", start=0.0, end=1.0, audio_path=str(seg), voice="realvoice")]
+    monkeypatch.setattr(pl, "select_narrator", lambda config: [FakeNarrator()])
+
+    def fake_concat(segments, mixed, min_duration=0.0):
+        import wave
+        mixed.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(mixed), 'wb') as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(16000)
+            wf.writeframes(b'\x00\x00'*16000)
+    def fake_loudnorm(src, dst, config):
+        import wave, shutil
+        shutil.copyfile(src, dst)
+        return {"ok": True}
+    monkeypatch.setattr(pl, "concat_segments", fake_concat)
+    monkeypatch.setattr(pl, "loudness_normalize", fake_loudnorm)
+    monkeypatch.setattr(pl, "analyze_wav", lambda *a, **k: {})
+
+    class FakeRecord:
+        license = "demo"; sha256 = "abc"
+        def as_dict(self): return {"license": "demo", "sha256": "abc"}
+    class FakeAsset:
+        scene_id = "s1"; kind = "diagram"; description = "d"; record = FakeRecord()
+    class FakeLibrary:
+        def write_licenses_csv(self, p): Path(p).write_text("a,b\n")
+        def write_credits(self, p): Path(p).write_text("credits\n")
+    monkeypatch.setattr(pl, "AssetLibrary", FakeLibrary)
+    monkeypatch.setattr(pl, "plan_visuals", lambda *a, **k: [FakeAsset()])
+    monkeypatch.setattr(pl, "build_subtitles", lambda *a, **k: "1\n00:00:00,000 --> 00:00:01,000\nhello\n")
+    monkeypatch.setattr(pl, "build_ass", lambda *a, **k: "[Script Info]\n")
+    monkeypatch.setattr(pl.qa, "subtitles", lambda *a, **k: {"status": "PASS", "issues": []})
+    class FakeEditor:
+        def render(self, **kw):
+            out = kw["store"].path("final.mp4")
+            out.write_bytes(b"fakevideo")
+            return {"video": str(out), "warnings": []}
+    monkeypatch.setattr(pl, "Editor", FakeEditor)
+    monkeypatch.setattr(pl.qa, "technical", lambda *a, **k: {"status": "PASS", "issues": [], "evidence": {"probe": {"format": {"duration": "1.0"}}}})
+    monkeypatch.setattr(pl.qa, "visual", lambda *a, **k: {"status": "PASS", "issues": []})
+    monkeypatch.setattr(pl.qa, "audio", lambda *a, **k: {"status": "PASS", "issues": []})
+    monkeypatch.setattr(pl.qa, "research", lambda *a, **k: {"status": "PASS", "issues": []})
+    monkeypatch.setattr(pl.qa, "content", lambda *a, **k: {"status": "PASS", "issues": []})
+    monkeypatch.setattr(pl.qa, "copyright", lambda *a, **k: {"status": "PASS", "issues": []})
+    class FakeReport:
+        issues = []; warnings = []; upload_eligibility = "FAIL"
+        def decision(self): return {"technical_quality": "PASS"}
+    monkeypatch.setattr(pl.qa, "build_report", lambda *a, **k: FakeReport())
+    class FakeUpload:
+        state = "SKIPPED"
+        def __init__(self):
+            self.__dict__ = {"state": "SKIPPED", "video_id": "", "privacy": "", "uploaded_at": "", "marker": "", "content_hash": "", "version": "", "reused_existing_upload": False, "error": "", "evidence": {}}
+    class FakePublisher:
+        def __init__(self, *a, **k): pass
+        def publish(self, **kw): return FakeUpload()
+    monkeypatch.setattr(pl, "PrivatePublisher", FakePublisher)
+
+    result = run_pipeline("documentary", data["topic"], dossier, config, run_id=run_id)
+    assert called["synth"] == 1  # fell back to real synthesis
+    assert result["state"] == "SKIPPED"
+    cp2 = CheckpointStore(run_dir / "checkpoints.json")
+    assert cp2.is_done("narration")
+
+def test_v2_checkpoint_clear_and_payload(tmp_path):
+    from src.production_v2.checkpoints import CheckpointStore
+    cp = CheckpointStore(tmp_path / "cp.json")
+    cp.done("research", {"k": "v"})
+    assert cp.is_done("research")
+    assert cp.payload("research") == {"k": "v"}
+    cp.failed("script", "boom")
+    assert cp.data["failed"]["script"] == "boom"
+    cp.clear("research")
+    assert not cp.is_done("research")
+    assert cp.payload("research") == {}
+    cp.clear("script")
+    assert "script" not in cp.data.get("failed", {})

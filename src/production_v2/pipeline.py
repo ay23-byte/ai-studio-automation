@@ -15,7 +15,7 @@ from .errors import (QualityRejected, RenderError, ResearchRejected, ValidationE
                      V2Error)
 from .licenses import AssetLibrary
 from .logging import JsonLogger
-from .models import Claim, Disagreement, ResearchDossier, Source, to_dict
+from .models import Claim, Disagreement, NarrationSegment, ResearchDossier, Scene, Script, Source, UploadResult, VisualSpec, to_dict
 from .narration import Narrator, select_narrator
 from .notify import send_failure_notification
 from .publishing import PrivatePublisher
@@ -42,6 +42,59 @@ def dossier_from_dict(data: dict) -> ResearchDossier:
         rejected_reason=str(data.get("rejected_reason", "")),
         demo_mode=bool(data.get("demo_mode", True)),
     )
+
+
+def _visual_from_dict(data: dict) -> VisualSpec:
+    return VisualSpec(
+        description=str(data.get("description", "")),
+        kind=str(data.get("kind", "generated")),
+        source_url=str(data.get("source_url", "")),
+        rights=str(data.get("rights", "synthetic demonstration graphic")),
+        duration=float(data.get("duration", 6.0)),
+        transition=str(data.get("transition", "fade")),
+        camera_movement=str(data.get("camera_movement", "slow push-in")),
+        on_screen_text=str(data.get("on_screen_text", "")),
+        asset_requirements=str(data.get("asset_requirements", "")),
+        claim_ids=[str(x) for x in (data.get("claim_ids") or [])],
+    )
+
+
+def _scene_from_dict(data: dict) -> Scene:
+    return Scene(
+        id=str(data.get("id", "")),
+        narration=str(data.get("narration", "")),
+        visual=_visual_from_dict(data.get("visual") or {}),
+        start=float(data.get("start", 0.0)),
+        end=float(data.get("end", 0.0)),
+        subtitle=str(data.get("subtitle", "")),
+        motion=str(data.get("motion", "")),
+        transition=str(data.get("transition", "")),
+        audio=str(data.get("audio", "narration + quiet bed")),
+    )
+
+
+def script_from_dict(data: dict) -> Script:
+    return Script(
+        content_type=str(data.get("content_type", "")),
+        title=str(data.get("title", "")),
+        central_question=str(data.get("central_question", "")),
+        hook=str(data.get("hook", "")),
+        scenes=[_scene_from_dict(s) for s in (data.get("scenes") or [])],
+        takeaway=str(data.get("takeaway", "")),
+        claim_ids=[str(x) for x in (data.get("claim_ids") or [])],
+        metadata=dict(data.get("metadata") or {}),
+    )
+
+
+def _segments_from_dict(items: list[dict]) -> list[NarrationSegment]:
+    return [NarrationSegment(
+        id=str(d.get("id", "")),
+        text=str(d.get("text", "")),
+        start=float(d.get("start", 0.0)),
+        end=float(d.get("end", 0.0)),
+        audio_path=str(d.get("audio_path", "")),
+        voice=str(d.get("voice", "")),
+    ) for d in (items or [])]
 
 
 def _run_id(content_type: str, title: str) -> str:
@@ -126,7 +179,8 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
         checkpoints.done("research")
 
         history = TopicHistory(config.output_dir / "topic_history.json")
-        if history.is_duplicate(title, content_type):
+        is_resume = any(checkpoints.is_done(s) for s in ("research", "script", "narration", "visuals", "render", "qa", "publish"))
+        if not is_resume and history.is_duplicate(title, content_type):
             raise ValidationError("topic is a near-duplicate of a previous production")
 
         script = build_script(dossier, config, title=title)
@@ -139,16 +193,44 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
         # Refuse unsupported automatic scene selections before narration or rendering.
         store.write_json("visual_selection.json", choose_visuals(script.scenes, config))
 
-        backend = narrator or select_narrator(config)[0]
-        segments = backend.synthesize(script, store.path("audio"), config)
-        store.write_json("narration_segments.json", to_dict(segments))
         planned_duration = sum(s.visual.duration for s in script.scenes)
         mixed = store.path("narration_mix.wav")
-        concat_segments(segments, mixed, min_duration=planned_duration)
         master = store.path("narration_master.wav")
-        normalization = loudness_normalize(mixed, master, config)
-        store.write_json("audio_processing.json", normalization)
-        checkpoints.done("narration")
+        segments = None
+        normalization = None
+        backend = narrator
+        if checkpoints.is_done("narration"):
+            try:
+                seg_data = store.load_json("narration_segments.json", None)
+                normalization = store.load_json("audio_processing.json", None)
+                if isinstance(seg_data, list) and seg_data and isinstance(normalization, dict):
+                    cand_segments = _segments_from_dict(seg_data)
+                    if (mixed.is_file() and mixed.stat().st_size > 0
+                            and master.is_file() and master.stat().st_size > 0
+                            and all(Path(s.audio_path).is_file() for s in cand_segments)):
+                        segments = cand_segments
+                        narrator_name_resumed = str(
+                            checkpoints.payload("narration").get("narrator")
+                            or (cand_segments[0].voice if cand_segments else ""))
+                        if backend is None:
+                            # lightweight shim for QA/publish metadata on resume
+                            class _NarratorShim:
+                                backend = narrator_name_resumed
+                            backend = _NarratorShim()
+                        logger.info("resume_narration", segments=len(segments))
+            except Exception:
+                segments = None
+                normalization = None
+            if segments is None:
+                checkpoints.clear("narration")
+        if segments is None:
+            backend = narrator or select_narrator(config)[0]
+            segments = backend.synthesize(script, store.path("audio"), config)
+            store.write_json("narration_segments.json", to_dict(segments))
+            concat_segments(segments, mixed, min_duration=planned_duration)
+            normalization = loudness_normalize(mixed, master, config)
+            store.write_json("audio_processing.json", normalization)
+            checkpoints.done("narration", {"narrator": str(getattr(backend, "backend", "") or "")})
 
         srt_text = build_subtitles(segments, config)
         srt_path = store.write_text("subs.srt", srt_text)
@@ -167,12 +249,26 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
             "rights": v.record.license, "sha256": v.record.sha256} for v in visuals]))
         checkpoints.done("visuals")
 
-        rendered = Editor().render(scenes=script.scenes, assets=visuals, segments=segments,
-                                   mixed_audio=master, subtitles=srt_path, store=store,
-                                   config=config, content_type=content_type)
+        rendered = None
+        if checkpoints.is_done("render"):
+            try:
+                cand = store.load_json("render.json", None)
+                if isinstance(cand, dict) and cand.get("video"):
+                    cand_video = Path(cand["video"])
+                    if cand_video.is_file() and cand_video.stat().st_size > 0:
+                        rendered = cand
+                        logger.info("resume_render", video=str(cand_video))
+            except Exception:
+                rendered = None
+            if rendered is None:
+                checkpoints.clear("render")
+        if rendered is None:
+            rendered = Editor().render(scenes=script.scenes, assets=visuals, segments=segments,
+                                       mixed_audio=master, subtitles=srt_path, store=store,
+                                       config=config, content_type=content_type)
+            checkpoints.done("render")
         video = Path(rendered["video"])
         result["video_ready"] = video.is_file()
-        checkpoints.done("render")
         logger.info("render", video=str(video), warnings=rendered.get("warnings", []))
 
         media = qa.technical(video, config, content_type, expected_duration=planned_duration,
@@ -197,7 +293,8 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
         report = qa.build_report(parts, store, content_type=content_type, run_id=run_id)
         checkpoints.done("qa")
         logger.info("qa", decision=report.decision())
-        history.record(title, content_type, "PLANNED")
+        if not history.is_duplicate(title, content_type):
+            history.record(title, content_type, "PLANNED")
 
         metadata = {"title": script.title, "description": script.central_question + "\n\n" + script.takeaway,
                     "tags": ["engineering", "physics", content_type], "category_id": "27",
@@ -208,12 +305,35 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
                 store.root, content_type=content_type, script=script, dossier=dossier,
                 visuals=visuals, quality=report, metadata=metadata, narrator=narrator_name)
         publisher = PrivatePublisher(config.output_dir / "publish_ledger.json", config)
-        upload = publisher.publish(video=video, metadata=metadata, quality=report, version="v1", uploader=uploader,
-                                   content_hash=sha256_file(video), expected_mode={
-                                       "documentary": "longform", "news_short": "daily_news",
-                                       "physics_short": "shortform"}[content_type])
-        if upload.state == "UPLOADED_PRIVATE":
-            checkpoints.done("publish")
+        upload = None
+        if checkpoints.is_done("publish"):
+            try:
+                prev = store.load_json("upload_result.json", None)
+                if isinstance(prev, dict) and prev.get("state") == "UPLOADED_PRIVATE":
+                    upload = UploadResult(
+                        state=str(prev.get("state", "")),
+                        video_id=str(prev.get("video_id", "")),
+                        privacy=str(prev.get("privacy", "")),
+                        uploaded_at=str(prev.get("uploaded_at", "")),
+                        marker=str(prev.get("marker", "")),
+                        content_hash=str(prev.get("content_hash", "")),
+                        version=str(prev.get("version", "")),
+                        reused_existing_upload=bool(prev.get("reused_existing_upload", False)),
+                        error=str(prev.get("error", "")),
+                        evidence=dict(prev.get("evidence") or {}),
+                    )
+                    logger.info("resume_publish", state=upload.state)
+            except Exception:
+                upload = None
+            if upload is None:
+                checkpoints.clear("publish")
+        if upload is None:
+            upload = publisher.publish(video=video, metadata=metadata, quality=report, version="v1", uploader=uploader,
+                                       content_hash=sha256_file(video), expected_mode={
+                                           "documentary": "longform", "news_short": "daily_news",
+                                           "physics_short": "shortform"}[content_type])
+            if upload.state == "UPLOADED_PRIVATE":
+                checkpoints.done("publish")
         store.write_json("upload_result.json", upload.__dict__)
         result["state"] = upload.state
         result["upload"] = upload.__dict__

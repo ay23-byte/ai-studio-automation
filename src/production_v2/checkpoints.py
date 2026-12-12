@@ -24,6 +24,14 @@ class CheckpointStore:
     def is_done(self, stage: str) -> bool:
         return stage in self.data.get("completed", {})
 
+    def clear(self, stage: str) -> None:
+        self.data.setdefault("completed", {}).pop(stage, None)
+        self.data.setdefault("failed", {}).pop(stage, None)
+        self._save()
+
+    def payload(self, stage: str) -> dict:
+        return dict((self.data.get("completed", {}) or {}).get(stage) or {})
+
     def resume_stage(self) -> str | None:
         for stage in ("research", "script", "narration", "visuals", "render", "qa", "publish"):
             if not self.is_done(stage):
