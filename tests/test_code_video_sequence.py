@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import pytest
@@ -258,3 +259,16 @@ def test_prune_scene_cache_noop_for_missing_dir(tmp_path):
     from src.code_video_sequence import prune_scene_cache
     report = prune_scene_cache(tmp_path / "missing")
     assert report == {"deleted": 0, "freed_bytes": 0, "kept": 0}
+
+def test_assemble_writes_failure_report_on_error(tmp_path, monkeypatch):
+    from src import code_video_sequence as seq
+    monkeypatch.setattr(seq, "probe_streams", lambda p: {"has_audio": False, "duration_seconds": 0})
+    out = tmp_path / "out.mp4"
+    with pytest.raises(ValueError, match="no audio"):
+        seq.assemble([scene()], tmp_path/"n.wav", out, tmp_path/"cache")
+    report = json.loads(out.with_name("out.failure.json").read_text(encoding="utf-8"))
+    assert report["status"] == "FAILED"
+    assert report["error_type"] == "ValueError"
+    assert report["error_category"] == "validation"
+    assert report["recoverable"] is False
+    assert "suggested_action" in report
