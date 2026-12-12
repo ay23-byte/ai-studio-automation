@@ -170,7 +170,7 @@
     ".github/workflows/news-story-review.yml": "2b503ce86ca447152113cf4bda2207131a427ad525b8e09e926f2f60d2d0231d",
     ".github/workflows/news-visual-asset-review.yml": "0d41cfd3f26f0bf000b268720dbe86d342df3c5db4af5c142df3d217d6f25a31",
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
-    ".github/workflows/phase1-reliability-evidence.yml": "a847f80a110c56a7b40bc33aaedde0bc6f6ba9ca959db43ef9e2d55c4acabb4f",
+    ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
     ".github/workflows/regenerate-protected-manifest.yml": "f9f91ce505c2ebe4edb383f1304e3417185f3dad9a2a969a1b30a5f9a368bbc6",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
@@ -2088,7 +2088,7 @@
       "upload_lines": []
     },
     "phase1-reliability-evidence.yml": {
-      "sha256": "a847f80a110c56a7b40bc33aaedde0bc6f6ba9ca959db43ef9e2d55c4acabb4f",
+      "sha256": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
       "display_name": "Phase 1 reliability evidence",
       "on_sha256": "ec48962c322ec7ad3d498626ca9cad87243ad40b393830da1d5d73588e4c5b87",
       "triggers": [
@@ -2105,7 +2105,7 @@
       "actions": [
         "actions/checkout@v7",
         "actions/setup-python@v7",
-        "actions/upload-artifact@v4"
+        "actions/upload-artifact@v6"
       ],
       "runs_on": [
         "ubuntu-24.04"

@@ -75,7 +75,7 @@ jobs:
 
       - name: Upload Phase 1 evidence artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: phase1-reliability-evidence-${{ github.run_id }}
           path: ${{ env.STUDIO_PHASE1_EVIDENCE_DIR }}
