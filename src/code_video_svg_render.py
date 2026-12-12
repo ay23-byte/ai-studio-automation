@@ -31,9 +31,10 @@ def _encode_frames(scene, output, draw_frame, *, vertical=False):
             svg=draw_frame(scene,i/max(1,count-1),vertical=vertical)
             cairosvg.svg2png(bytestring=svg.encode("utf-8"),write_to=str(work/f"frame-{i:05d}.png"),unsafe=False)
         target=work/"clip.mp4"
+        encode_timeout = min(900, max(300, int(scene["seconds"] * 12)))
         subprocess.run([ffmpeg_bin(),"-nostdin","-v","error","-framerate","24",
             "-i",str(work/"frame-%05d.png"),"-an","-c:v","libx264","-pix_fmt","yuv420p",
-            "-movflags","+faststart",str(target)],check=True,timeout=300,env=env)
+            "-movflags","+faststart",str(target)],check=True,timeout=encode_timeout,env=env)
         info=probe_streams(target)
         if (not info["has_video"] or info["has_audio"] or info["video_codec"]!="h264"
             or (info["width"],info["height"])!=((1080,1920) if vertical else (1920,1080))
