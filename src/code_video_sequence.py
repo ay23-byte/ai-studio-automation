@@ -92,6 +92,13 @@ def _seal_cache(clip):
     os.replace(staged, receipt)
 
 
+def _assembly_timeout(duration):
+    """Bound final encoding while allowing slower-than-realtime long films."""
+    if not math.isfinite(duration) or not 1 <= duration <= 1800:
+        raise ValueError("Invalid assembly duration")
+    return max(600, math.ceil(duration * 4 + 120))
+
+
 def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
@@ -154,7 +161,7 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
         subprocess.run([ffmpeg_bin(),"-nostdin","-v","error","-f","concat","-safe","1",
                         "-i",str(listing),"-i",str(narration),"-map","0:v:0","-map","1:a:0",
                         "-c:v","libx264","-pix_fmt","yuv420p","-r","24","-c:a","aac","-shortest","-movflags","+faststart",str(target)],
-                       check=True,timeout=600,env=env)
+                       check=True,timeout=_assembly_timeout(duration),env=env)
         if not _valid_clip(target,duration,vertical,audio=True):
             raise RuntimeError("Final sequence failed media validation")
         # ffprobe validates the container header, not the complete video/audio
