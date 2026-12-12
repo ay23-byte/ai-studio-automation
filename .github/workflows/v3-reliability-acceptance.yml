@@ -1,0 +1,97 @@
+name: V3 consecutive reliability acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Number of consecutive representative runs (minimum 3)"
+        required: true
+        default: "3"
+        type: choice
+        options:
+          - "3"
+          - "5"
+      duration_seconds:
+        description: "Representative render duration per run"
+        required: true
+        default: "60"
+        type: choice
+        options:
+          - "60"
+          - "120"
+          - "300"
+  pull_request:
+    paths:
+      - '.github/workflows/v3-reliability-acceptance.yml'
+      - 'scripts/verify_v3_consecutive_runs.py'
+      - 'src/code_video_sequence.py'
+      - 'src/code_video_recovery.py'
+      - 'core/ffmpeg_utils.py'
+      - 'core/review_contract.py'
+
+permissions:
+  contents: read
+
+jobs:
+  consecutive-reliability:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      STUDIO_CONSECUTIVE_RUNS: ${{ inputs.runs || '3' }}
+      STUDIO_RELIABILITY_DURATION_SECONDS: ${{ inputs.duration_seconds || '60' }}
+      STUDIO_ACCEPTANCE_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/v3-reliability
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          timeout 180s sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+      - name: Run consecutive V3 reliability acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$STUDIO_ACCEPTANCE_ARTIFACT_DIR"
+          python scripts/verify_v3_consecutive_runs.py --out "$STUDIO_ACCEPTANCE_ARTIFACT_DIR" 2>&1 | tee "$STUDIO_ACCEPTANCE_ARTIFACT_DIR/reliability.log"
+      - name: Verify reliability report
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, pathlib, sys
+          report = json.loads((pathlib.Path(os.environ['STUDIO_ACCEPTANCE_ARTIFACT_DIR']) / 'consecutive_reliability_report.json').read_text(encoding='utf-8'))
+          print(json.dumps(report, indent=2, ensure_ascii=False))
+          if report.get('status') != 'PASS':
+              print('ERROR: reliability report did not PASS', file=sys.stderr)
+              sys.exit(1)
+          if int(report.get('runs_completed', 0)) < 3:
+              print('ERROR: fewer than 3 consecutive runs completed', file=sys.stderr)
+              sys.exit(1)
+          if not report.get('all_passed'):
+              print('ERROR: not all runs passed', file=sys.stderr)
+              sys.exit(1)
+          print('Consecutive reliability acceptance PASSED.')
+          PY
+      - name: Upload reliability artifacts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v3-consecutive-reliability-${{ inputs.runs || '3' }}runs-${{ github.run_id }}
+          path: artifacts/v3-reliability/
+          if-no-files-found: warn
+          retention-days: 14
