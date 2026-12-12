@@ -39,10 +39,11 @@ def render_scientific(narration, output, *, seconds, vertical=False, attempts=2)
                     raise RuntimeError("Invalid source clip")
                 target=Path(tmp)/"normalized.mp4"
                 # Retiming preserves the animation sequence rather than looping it.
+                retime_timeout = min(600, max(180, int(seconds * 10)))
                 subprocess.run([ffmpeg_bin(),"-nostdin","-v","error","-i",str(source),
                     "-map","0:v:0","-an","-vf",f"setpts={seconds/duration:.9f}*PTS,fps=24",
                     "-t",str(seconds),"-c:v","libx264","-pix_fmt","yuv420p",str(target)],
-                    check=True,timeout=180,env=env)
+                    check=True,timeout=retime_timeout,env=env)
                 result=probe_streams(target)
                 if (not result["has_video"] or result["has_audio"]
                     or (result["width"],result["height"])!=((1080,1920) if vertical else (1920,1080))

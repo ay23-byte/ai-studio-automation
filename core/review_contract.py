@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -267,7 +268,8 @@ def decode_check(path, duration_seconds: float | None = None) -> dict:
     Returns ``{"decoded": bool, "detail": str}``; never raises for a bad file.
     """
     ffmpeg, _ = _tools()
-    budget = int(min(1800, max(120, (duration_seconds or 60) * 2)))
+    raw_duration = duration_seconds if isinstance(duration_seconds, (int, float)) and math.isfinite(duration_seconds) and duration_seconds > 0 else 60
+    budget = int(min(3600, max(300, raw_duration * 3)))
     try:
         result = subprocess.run(
             [ffmpeg, "-v", "error", "-xerror", "-nostdin", "-i", str(path),
