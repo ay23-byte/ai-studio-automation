@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -42,6 +44,15 @@ def _delay() -> float:
         return 30.0
 
 
+def _command_timeout() -> float | None:
+    raw = os.getenv("BUILD_RECOVERY_COMMAND_TIMEOUT_SECONDS", "14400")
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        value = 14400.0
+    return value if value > 0 else None
+
+
 def _note(message: str, level: str = "notice") -> None:
     print(f"::{level} title=Build recovery::{message}" if os.getenv("GITHUB_ACTIONS") else f"[recovery] {message}",
           flush=True)
@@ -50,16 +61,73 @@ def _note(message: str, level: str = "notice") -> None:
 def _run(command: list[str]) -> tuple[int, str]:
     """Run ``command`` with live output; return the exit code and the output tail."""
     tail: list[str] = []
-    process = subprocess.Popen(command, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               text=True, errors="replace", bufsize=1)
+    process = subprocess.Popen(
+        command,
+        cwd=str(ROOT),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        bufsize=1,
+        start_new_session=True,
+    )
     assert process.stdout is not None
-    for line in process.stdout:
-        sys.stdout.write(line)
-        sys.stdout.flush()
-        tail.append(line)
-        if len(tail) > 60:
-            del tail[0]
-    return process.wait(), "".join(tail)
+
+    def _drain_stdout() -> None:
+        try:
+            for line in process.stdout:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                tail.append(line)
+                if len(tail) > 60:
+                    del tail[0]
+        except Exception:
+            return
+
+    drainer = threading.Thread(target=_drain_stdout, daemon=True)
+    drainer.start()
+    timeout = _command_timeout()
+    timed_out = False
+    try:
+        return_code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _note(
+            f"Build command exceeded BUILD_RECOVERY_COMMAND_TIMEOUT_SECONDS={int(timeout or 0)}s; terminating it.",
+            "error",
+        )
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except Exception:
+            try:
+                process.terminate()
+            except Exception:
+                pass
+        try:
+            process.wait(timeout=30)
+        except Exception:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except Exception:
+                try:
+                    process.kill()
+                except Exception:
+                    pass
+            try:
+                process.wait(timeout=10)
+            except Exception:
+                pass
+        return_code = 124
+    finally:
+        drainer.join(timeout=10)
+        try:
+            if process.stdout and not process.stdout.closed:
+                process.stdout.close()
+        except Exception:
+            pass
+    if timed_out:
+        tail.append("[recovery] command timed out\n")
+    return return_code, "".join(tail)
 
 
 def main(argv=None) -> int:
@@ -93,6 +161,10 @@ def main(argv=None) -> int:
                 out = recovery.resume(failed)
             except BaseException as exc:  # the resumed build records its own error
                 _note(f"Resume of job #{failed['id']} failed: {type(exc).__name__}: {str(exc)[:300]}", "error")
+                try:
+                    recovery.write_failure_report(int(failed["id"]), exc, pipeline=failed.get("format"))
+                except Exception:
+                    pass
                 if isinstance(exc, KeyboardInterrupt):
                     raise
                 continue

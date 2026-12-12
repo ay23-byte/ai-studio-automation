@@ -1240,6 +1240,11 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             update_video(job_id, status="failed", error=f"{type(exc).__name__}: {exc}"[:1000])
         except Exception:
             pass
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(job_id, exc, build_dir=bd, pipeline="shorts")
+        except Exception:
+            pass
         raise
 
 
@@ -2240,6 +2245,15 @@ def _record_failures(function):
         except BaseException as exc:
             try:
                 update_video(job_id, status="failed", error=f"{type(exc).__name__}: {exc}"[:1000])
+            except Exception:
+                pass
+            try:
+                from core.recovery import write_failure_report
+                build_dir = kwargs.get("build_dir")
+                if build_dir is None and len(args) >= 1:
+                    build_dir = args[0]
+                pipeline = "longform" if "longform" in str(getattr(function, "__name__", "")) else "shorts"
+                write_failure_report(job_id, exc, build_dir=build_dir, pipeline=pipeline)
             except Exception:
                 pass
             raise
