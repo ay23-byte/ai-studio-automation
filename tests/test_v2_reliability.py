@@ -65,6 +65,17 @@ class ReliabilityTests(unittest.TestCase):
         self.assertIn("python:PIL", names)
         self.assertIn("python:edge_tts", names)
 
+    def test_dependency_report_includes_disk_space_and_renderer_availability(self):
+        report = check_dependencies(self.config)
+        names = {c["name"] for c in report.checks}
+        self.assertIn("disk_space", names)
+        self.assertIn("renderer:manim", names)
+        self.assertIn("renderer:blender", names)
+        self.assertIn("renderer:cairosvg", names)
+        disk = next(c for c in report.checks if c["name"] == "disk_space")
+        self.assertIn(disk["status"], {"PASS", "WARN", "FAIL"})
+        self.assertIn("GB free", disk["detail"])
+
     def test_checkpoint_resume_stage(self):
         store = CheckpointStore(self.root / "checkpoint.json")
         self.assertEqual(store.resume_stage(), "research")
