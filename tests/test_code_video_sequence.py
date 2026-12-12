@@ -159,3 +159,34 @@ def test_concurrent_assembly_shared_cache_produces_valid_outputs(tmp_path):
     assert len(clips)==2
     from src.code_video_sequence import _cache_trusted
     assert all(_cache_trusted(p, 1, False) for p in clips)
+
+def test_changed_scene_config_does_not_reuse_stale_cache(tmp_path):
+    pytest.importorskip("PIL")
+    if not all(tools_available().values()):
+        pytest.skip("FFmpeg required")
+    audio=tmp_path/"narration.wav"
+    subprocess.run([ffmpeg_bin(),"-v","error","-f","lavfi","-i","sine=frequency=440:duration=2",str(audio)],check=True,timeout=30)
+    cache=tmp_path/"cache"
+    out1=tmp_path/"final-1.mp4"
+    out2=tmp_path/"final-2.mp4"
+    assemble([scene(),scene("bars")],audio,out1,cache)
+    before=sorted(cache.glob("*.mp4"))
+    assert len(before)==2
+    # changed scene config must produce new clips, not reuse stale ones
+    changed=[dict(scene(), values=[9]), dict(scene("bars"), values=[7])]
+    assemble(changed,audio,out2,cache)
+    after=sorted(cache.glob("*.mp4"))
+    assert len(after) == 4
+    from core.review_contract import decode_check
+    assert decode_check(out2, duration_seconds=2)["decoded"] is True
+
+def test_assemble_rejects_low_disk_before_render(tmp_path, monkeypatch):
+    import shutil
+    from src import code_video_sequence as seq
+    class Usage:
+        free = 100 * 1024 * 1024  # 100 MB
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: Usage())
+    # fake a valid audio probe so we get past narration validation
+    monkeypatch.setattr(seq, "probe_streams", lambda p: {"has_audio": True, "duration_seconds": 2.0})
+    with pytest.raises(RuntimeError, match="Insufficient disk space"):
+        seq.assemble([scene()], tmp_path/"n.wav", tmp_path/"out.mp4", tmp_path/"cache")
