@@ -111,3 +111,19 @@ class ReliabilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_v2_failure_report_contains_checkpoint_and_action(tmp_path):
+    from src.production_v2.pipeline import _failure_report
+    from src.production_v2.errors import RenderError
+    from src.production_v2.checkpoints import CheckpointStore
+    store = CheckpointStore(tmp_path / "cp.json")
+    store.done("research")
+    store.done("script")
+    report = _failure_report(RenderError("boom"), checkpoints=store, content_type="documentary", run_id="r1")
+    assert report["failed_stage"] == "narration"
+    assert report["last_valid_checkpoint"] == "script"
+    assert report["completed_stages"] == ["research", "script"]
+    assert report["error_category"] == "render"
+    assert report["recoverable"] is True
+    assert "checkpoint" in report["suggested_action"].lower()
+    assert report["error_type"] == "RenderError"
