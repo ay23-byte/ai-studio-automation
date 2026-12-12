@@ -67,8 +67,6 @@ def run_native(scene, output, *, vertical=False, timeout=None):
     if type(timeout) not in (int, float) or not 1 <= timeout <= 900:
         raise ValueError("Invalid renderer timeout")
     scene_file = output.with_name(output.stem + ".scene.json")
-    if scene_file.exists():
-        raise FileExistsError("Isolated scene input must not overwrite existing data")
     data = json.dumps(scene, ensure_ascii=False, allow_nan=False)
     if len(data.encode("utf-8")) > 16384:
         raise ValueError("Scene specification exceeds limit")
@@ -76,7 +74,14 @@ def run_native(scene, output, *, vertical=False, timeout=None):
     if vertical:
         args.append("--vertical")
     env = {key: os.environ[key] for key in _ALLOWED_ENV if key in os.environ}
-    scene_file.write_text(data, encoding="utf-8")
+    # Exclusive creation prevents concurrent renderers from overwriting or
+    # unlinking another invocation’s input, including dangling symlinks.
+    with scene_file.open("x", encoding="utf-8") as handle:
+        try:
+            handle.write(data)
+        except BaseException:
+            scene_file.unlink(missing_ok=True)
+            raise
     try:
         run_bounded_command(args, timeout=timeout, env=env, cwd=ROOT)
     finally:
