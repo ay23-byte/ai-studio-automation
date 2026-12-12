@@ -452,6 +452,7 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
             "upload": {"status": "not attempted"},
         })
         _categorise(report)
+        report["failure_report"] = _structured_failure_report(report, stages=[], row=None)
         return report
 
     build_dir = build_root / f"job_{row.get('id')}"
@@ -531,6 +532,7 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
         "skip_reason": None,
     })
     _categorise(report)
+    report["failure_report"] = _structured_failure_report(report, stages=stages, row=row)
     return report
 
 
@@ -546,6 +548,51 @@ def _categorise(report: dict) -> None:
     report["failure_category"] = found["category"]
     report["failure_category_label"] = found["label"]
     report["failure_action"] = found["action"]
+
+def _structured_failure_report(report: dict, *, stages: list[dict] | None = None, row: dict | None = None) -> dict | None:
+    """Mission §4.6: structured failure diagnostics for run reports (sanitized)."""
+    outcome = report.get("outcome")
+    if outcome not in {FAILED, UPLOAD_BLOCKED}:
+        return None
+    stages = list(stages or [])
+    done_statuses = {"done", "completed", "passed", "ok", "skipped"}
+    failed_statuses = {"failed", "error"}
+    running_statuses = {"running", "in_progress"}
+    done = [s for s in stages if str(s.get("status") or "").lower() in done_statuses]
+    failed = [s for s in stages if str(s.get("status") or "").lower() in failed_statuses]
+    running = [s for s in stages if str(s.get("status") or "").lower() in running_statuses]
+    failed_stage = None
+    if failed:
+        failed_stage = failed[-1].get("stage")
+    elif running:
+        failed_stage = running[-1].get("stage")
+    elif row and str(row.get("status") or "") in {"failed", "building"}:
+        failed_stage = "unknown"
+    last_checkpoint = done[-1].get("stage") if done else None
+    retry_count = 0
+    for s in stages:
+        try:
+            attempt = int(s.get("attempt") or 0)
+        except (TypeError, ValueError):
+            attempt = 0
+        if attempt > 1:
+            retry_count = max(retry_count, attempt - 1)
+    category = report.get("failure_category") or "unknown"
+    non_recoverable = {"editorial_rejection", "licensing", "configuration", "authentication"}
+    recoverable = category not in non_recoverable
+    return {
+        "status": "FAILED",
+        "failed_stage": failed_stage,
+        "error_category": category,
+        "probable_cause": (report.get("failure_reason") or "")[:500] or None,
+        "retry_count": retry_count,
+        "recoverable": recoverable,
+        "last_valid_checkpoint": last_checkpoint,
+        "suggested_action": report.get("failure_action"),
+        "job_id": report.get("job_id"),
+        "pipeline": report.get("pipeline"),
+        "outcome": outcome,
+    }
 
 
 def _fmt_duration(seconds) -> str:
