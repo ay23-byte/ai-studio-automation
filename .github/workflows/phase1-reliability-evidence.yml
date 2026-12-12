@@ -1,0 +1,83 @@
+name: Phase 1 reliability evidence
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/phase1-reliability-evidence.yml'
+      - 'scripts/verify_phase1_reliability.py'
+      - 'tests/test_code_video_sequence.py'
+      - 'src/code_video_sequence.py'
+      - 'src/code_video_recovery.py'
+      - 'src/production_v2/deps.py'
+      - 'core/ffmpeg_utils.py'
+
+permissions:
+  contents: read
+
+jobs:
+  phase1-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      STUDIO_PHASE1_EVIDENCE_DIR: ${{ github.workspace }}/artifacts/phase1-evidence
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          timeout 180s sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
+      - name: Install Python test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+
+      - name: Prepare artifact directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$STUDIO_PHASE1_EVIDENCE_DIR"
+
+      - name: Run Phase 1 resource/cleanup smoke (no real production acceptance)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/verify_phase1_reliability.py --out "$STUDIO_PHASE1_EVIDENCE_DIR" | tee "$STUDIO_PHASE1_EVIDENCE_DIR/smoke.log"
+
+      - name: Run ffmpeg-backed recovery/concurrency/cache-miss evidence tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pytest -v \
+            tests/test_code_video_sequence.py \
+            -k "missing_cached_clip_is_regenerated or changed_config_does_not_reuse_stale_cache or shared_cache_concurrent_assembly_no_collision or v3_sequence_resume_after_interruption" \
+            2>&1 | tee "$STUDIO_PHASE1_EVIDENCE_DIR/ffmpeg_evidence_tests.log"
+          grep -E "[1-9][0-9]* passed" "$STUDIO_PHASE1_EVIDENCE_DIR/ffmpeg_evidence_tests.log"
+          if grep -qE "(^|[[:space:]])[0-9]+ skipped" "$STUDIO_PHASE1_EVIDENCE_DIR/ffmpeg_evidence_tests.log"; then
+            echo "ERROR: ffmpeg evidence tests must not skip in this workflow"
+            exit 1
+          fi
+
+      - name: Upload Phase 1 evidence artifacts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: phase1-reliability-evidence-${{ github.run_id }}
+          path: ${{ env.STUDIO_PHASE1_EVIDENCE_DIR }}
+          if-no-files-found: error
+          retention-days: 30

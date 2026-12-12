@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 42,
+    "protected_workflow_count": 43,
     "protected_config_count": 3
   },
   "schedules": {
@@ -128,6 +128,7 @@
     "no-cosmos-pipeline-fallback-${{ github.run_id }}",
     "offline-presenter-render-${{ matrix.gender }}",
     "openvino-ltx-ai-video-review",
+    "phase1-reliability-evidence-${{ github.run_id }}",
     "private-release-${{ github.run_id }}",
     "shorts-review-${{ github.run_id }}",
     "standard-shorts-review-${{ github.run_id }}",
@@ -169,6 +170,7 @@
     ".github/workflows/news-story-review.yml": "2b503ce86ca447152113cf4bda2207131a427ad525b8e09e926f2f60d2d0231d",
     ".github/workflows/news-visual-asset-review.yml": "0d41cfd3f26f0bf000b268720dbe86d342df3c5db4af5c142df3d217d6f25a31",
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
+    ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
     ".github/workflows/regenerate-protected-manifest.yml": "f9f91ce505c2ebe4edb383f1304e3417185f3dad9a2a969a1b30a5f9a368bbc6",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
@@ -356,6 +358,7 @@
     "scripts/validate_archival_video_e2e.py": "51c001398818ac341bfbcac7e95e4c1945931e88ec4109d11db3b5f0fceecfb5",
     "scripts/validate_review_package.py": "9c4d7076a3d004a8c9e5595b5d9370dcff3640c23e7913e6cc57faa319389f56",
     "scripts/verify_footage_providers.py": "3d2a3566f56132db0a2bc2f95ef9379c4b628822cff731624deaeb0c6086c83d",
+    "scripts/verify_phase1_reliability.py": "3172241bf69308aae0fc55f2943f4994e69d48d4ebdfdf146a323d3270ecc830",
     "scripts/verify_rendered_media.py": "ca93b241851360300559db729dbaefb3d6fc95fd9f2533a3c561260530c39b92",
     "scripts/verify_source_run.py": "e4eaf8afddb969b8bb22dcf3f1c2d0f07b6dfe1ba1744fc63b9c7b4e3bef1f21",
     "scripts/verify_v3_consecutive_runs.py": "64f52e3a8e74d8b01ed59f81f202265213baeeab21d5fb15e7d4bdb998d27050",
@@ -2080,6 +2083,35 @@
       "timeout_minutes": [
         "300",
         "360"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
+    "phase1-reliability-evidence.yml": {
+      "sha256": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
+      "display_name": "Phase 1 reliability evidence",
+      "on_sha256": "ec48962c322ec7ad3d498626ca9cad87243ad40b393830da1d5d73588e4c5b87",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "phase1-reliability-evidence-${{ github.run_id }}"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v6"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "60"
       ],
       "privacy_lines": [],
       "upload_lines": []
