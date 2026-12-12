@@ -148,9 +148,10 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(self.manifest["schedules"], EXPECTED_SCHEDULES)
         # The added unscheduled internal voice audition workflow is also protected and audited.
         # Includes the audited manifest-maintenance workflow; no scheduled workflow was added.
-        # longform-acceptance.yml and v3-reliability-acceptance.yml are explicitly audited
-        # Phase 1 acceptance workflows (unscheduled, no secrets, no upload).
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 42)
+        # longform-acceptance.yml, v3-reliability-acceptance.yml, and
+        # phase1-reliability-evidence.yml are explicitly audited Phase 1 acceptance/evidence
+        # workflows (unscheduled, no secrets, no upload).
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 43)
         # Docuframe acceptance is an explicitly audited, unscheduled test workflow.
         acceptance = self.manifest["workflows"]["docuframe-acceptance.yml"]
         self.assertEqual(acceptance["schedules"], [])
@@ -168,6 +169,11 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         reliability = self.manifest["workflows"]["v3-reliability-acceptance.yml"]
         self.assertEqual(reliability["schedules"], [])
         self.assertEqual(set(reliability["triggers"]), {"workflow_dispatch", "pull_request"})
+        phase1_evidence = self.manifest["workflows"]["phase1-reliability-evidence.yml"]
+        self.assertEqual(phase1_evidence["schedules"], [])
+        self.assertEqual(set(phase1_evidence["triggers"]), {"workflow_dispatch", "pull_request"})
+        self.assertEqual(phase1_evidence["secrets"], [])
+        self.assertEqual(phase1_evidence["upload_lines"], [])
         self.assertEqual(reliability["secrets"], [])
         self.assertEqual(reliability["upload_lines"], [])
 
