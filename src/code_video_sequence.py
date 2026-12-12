@@ -96,7 +96,8 @@ def _assembly_timeout(duration):
     """Bound final encoding while allowing slower-than-realtime long films."""
     if not math.isfinite(duration) or not 1 <= duration <= 1800:
         raise ValueError("Invalid assembly duration")
-    return max(600, math.ceil(duration * 4 + 120))
+    # 4x realtime + 120s headroom, bounded to avoid runaway jobs.
+    return min(5400, max(600, math.ceil(duration * 4 + 120)))
 
 
 def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):

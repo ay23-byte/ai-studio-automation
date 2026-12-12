@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 40,
+    "protected_workflow_count": 41,
     "protected_config_count": 3
   },
   "schedules": {
@@ -110,6 +110,7 @@
     "footage-provider-api-health",
     "live-documentary-production-evidence",
     "live-documentary-validation-${{ github.run_id }}",
+    "longform-acceptance-${{ inputs.duration_minutes || '5' }}min-${{ github.run_id }}",
     "longform-mp4-${{ github.run_id }}",
     "longform-qa-diagnostics-${{ github.run_id }}",
     "longform-review-${{ github.run_id }}",
@@ -134,9 +135,6 @@
     "wan21-generated-clips"
   ],
   "immutable_files": {
-    ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
-    ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
-    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6",
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
     ".github/workflows/automatic-private-release.yml": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
@@ -158,6 +156,7 @@
     ".github/workflows/footage-source-validation.yml": "0aa559c6052b7df8971dc3d0357255ee43e576c1a065051ca62b8c3b799817bf",
     ".github/workflows/kaggle-wan-video-worker.yml": "47ba1d1aba10392de7d3a124615b926ef4f8d2b67378a96622af1071fdf93215",
     ".github/workflows/live-documentary-production-validation.yml": "d406844413a466028d8801fc3edc0f0fdacb0cbb2c960a92a57df2ec3d63d616",
+    ".github/workflows/longform-acceptance.yml": "e56885b3d224357301cced0fde1e2d544122b67cad83b527fca6f44b43b5dd51",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
     ".github/workflows/make_longform.yml": "90c6783b18fd40f83cd28f8bbd905cc084cd230804a3b0afa2a6c8dda5b9b268",
     ".github/workflows/make_shorts.yml": "75abaa5e1569e99b8f16f7dbe54be6dbef49952999eaaf1d7f104035c0e1d792",
@@ -176,11 +175,12 @@
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
     ".github/workflows/validate.yml": "791861b09fbafb2acb0bea2e9f1fb20cb3114292b86c942d6796da7829fd7440",
-    ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505"
+    ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505",
+    ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
+    ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
+    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6"
   },
   "monitored_files": {
-    "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb",
-    "config/trusted_sources.json": "23118e018716f2b74bd9200a6d3a2d1d8e180bfdcf16026b73c02ff8835e820d",
     "core/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "core/analytics.py": "06e8129a0c004c87ef2ac6b9f002434b90a03ad652cd0185058d02f9a95b3d9d",
     "core/animation_integration.py": "15be3093727b6e95f28db9de0d573bcb59104299e5a00eef458326c760a30120",
@@ -277,7 +277,7 @@
     "core/render_join.py": "eb813a11cc367ef62566e86dd18ff0a8b64a203465a54198e0ad4b13f72702b8",
     "core/rendered_release_review.py": "a985cf04c9105d2da8eba744ffbee23d729c81a4032ef0122ede9cf5022b76ea",
     "core/research_verification.py": "84e3983ea03481f943fa8bca39775c53a28197fb1bac5f9859b83b5aba079d76",
-    "core/review_contract.py": "e31564278cb98f741e003f31f37956b971880066f3f4ebe7e6bc97e99352c5dd",
+    "core/review_contract.py": "d3c3fd7a55d4cb000edd4e6374cdc7fda6f6f16f002a512621e2389d8d72f1ce",
     "core/review_dashboard.py": "37db82da8d278b819c93f6e9461b53b0b61d6b24a64414bffc4b355c05653b53",
     "core/review_packaging.py": "2e5830b1f438589e69f80d5b9f0f2631e4fd0da8c09ed8332ff13c14f1a57a9b",
     "core/run_report.py": "71e153efe66648cb4e6c23ffe6818e18ca7680c797277bd1ff4ab6fcf7efe755",
@@ -306,16 +306,6 @@
     "core/wikimedia_images.py": "42efe28f812e572acbe1ca56e251cee39024acb842f9b24418fec054257eae39",
     "core/workflow_audit.py": "67e95cc953555624b25ef763e1728bd28504ffab9a3681b480d009b7b84671ce",
     "core/workspace.py": "242c4db2722be8e88bc96de6557730f3e8943a1210704a074970e18ed4ae4cdb",
-    "dashboard.py": "c2567ff7d0ac9e4c76f2ba53ad7900708cc1ea0a0d882a01011b606af06e3f9a",
-    "get_refresh_tokens.py": "e261ca10c940d44b7c9e0cf2e2f0bd252c5df5ff22469c3eb44decce569ad88a",
-    "requirements-ci.txt": "5b221aaf63eb039a3602a2c6be065c8288c3c3c0d6ff3c5f63bb1172cce79871",
-    "requirements-dev.txt": "db5ae369054303d4aebca2f342bd27e53dd6293176309c13556eedac856b6f57",
-    "requirements.txt": "47ea11bcb3a3a2cfbcac987b42dc7e8cc2e07a9f86112fdefc2add59eb5f9e5d",
-    "run.py": "66300a0c92bd257dff4226a3f1a4e0233933adac8411d35267cc1988fc87fcf5",
-    "run_daily.py": "7827aab6ee0897a93763c6d58fef6b3098ec4b3019b4a64f35f6b6c755105599",
-    "schemas/production-manifest-v1.schema.json": "21bcb26a4f6d6fee7c51d103d95b8ef710864dc77608ffed7df806b645556490",
-    "schemas/production-manifest-v2.schema.json": "591e3649a700207a612688614dcb976419f09e475d52819b0f38ef95759dd097",
-    "schemas/review-decisions-v2.schema.json": "44416d9c51ea8887ad62976814dc69f3089e8395780a3b8961f7343268a23c08",
     "scripts/alert_on_failure.py": "020c54750fb6e10f6e56314e73f07bd09d0b992bbcc5bdfc96838ae06147ca59",
     "scripts/annotate_build_evidence.py": "de0025c66f49f8fd0ca5ff3b5db88b348ab74399726d59e7316f609393ff7706",
     "scripts/annotate_generation_diagnostics.py": "f365dbfdaee211f50eb562d51a62c7cbd816072a7e714e8100a17bbcf459d06e",
@@ -366,6 +356,8 @@
     "scripts/verify_rendered_media.py": "ca93b241851360300559db729dbaefb3d6fc95fd9f2533a3c561260530c39b92",
     "scripts/verify_source_run.py": "e4eaf8afddb969b8bb22dcf3f1c2d0f07b6dfe1ba1744fc63b9c7b4e3bef1f21",
     "scripts/write_job_summary.py": "789d0d2409bb4f458aef11ccfba4ff9c0c5d8d217959fbae3df6a0b2e0f559eb",
+    "tests/footage_fake_web.py": "dcd9233bf777284ef66dde26f0150ed613603386b5cec531832749d442504480",
+    "tests/footage_fixture.py": "81e51a90378745c9ead0f5ce8474ff1dbe23b31b437f9e3d5daab7aa8dbebdab",
     "src/__init__.py": "cada6f619d324bd286ea5aa3dc9bca53a33420d6d8e4a8296f5c7ede2ce8fb55",
     "src/production_v2/__init__.py": "4c5fad6fe492aa5735aef15dfd4fcdf3cd87df3f9d6da8c72bc1c327bd9297b2",
     "src/production_v2/archive.py": "38c65e254e6a7beb246db03b28e92754379f97955818cb2e519360b253e8fdf0",
@@ -395,8 +387,18 @@
     "src/production_v2/subtitles.py": "ff5bbab565c3ee0309be807ae99e69aec768383ef177f37540a7fd79a6410bd9",
     "src/production_v2/topics.py": "0a9283bc02f432d6541b91a0e017c2ccd8178bccab31f457ac6723e68e0792f6",
     "src/production_v2/visuals.py": "2971a0e8ff924975c0bd19b0746c6e08c83c527753702f4e24e484aa3cefd58d",
-    "tests/footage_fake_web.py": "dcd9233bf777284ef66dde26f0150ed613603386b5cec531832749d442504480",
-    "tests/footage_fixture.py": "81e51a90378745c9ead0f5ce8474ff1dbe23b31b437f9e3d5daab7aa8dbebdab"
+    "run.py": "66300a0c92bd257dff4226a3f1a4e0233933adac8411d35267cc1988fc87fcf5",
+    "run_daily.py": "7827aab6ee0897a93763c6d58fef6b3098ec4b3019b4a64f35f6b6c755105599",
+    "get_refresh_tokens.py": "e261ca10c940d44b7c9e0cf2e2f0bd252c5df5ff22469c3eb44decce569ad88a",
+    "dashboard.py": "c2567ff7d0ac9e4c76f2ba53ad7900708cc1ea0a0d882a01011b606af06e3f9a",
+    "requirements.txt": "47ea11bcb3a3a2cfbcac987b42dc7e8cc2e07a9f86112fdefc2add59eb5f9e5d",
+    "requirements-ci.txt": "5b221aaf63eb039a3602a2c6be065c8288c3c3c0d6ff3c5f63bb1172cce79871",
+    "requirements-dev.txt": "db5ae369054303d4aebca2f342bd27e53dd6293176309c13556eedac856b6f57",
+    "schemas/production-manifest-v1.schema.json": "21bcb26a4f6d6fee7c51d103d95b8ef710864dc77608ffed7df806b645556490",
+    "schemas/production-manifest-v2.schema.json": "591e3649a700207a612688614dcb976419f09e475d52819b0f38ef95759dd097",
+    "schemas/review-decisions-v2.schema.json": "44416d9c51ea8887ad62976814dc69f3089e8395780a3b8961f7343268a23c08",
+    "config/trusted_sources.json": "23118e018716f2b74bd9200a6d3a2d1d8e180bfdcf16026b73c02ff8835e820d",
+    "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
@@ -1370,6 +1372,48 @@
       "privacy_lines": [
         "PRIVACY: \"private\""
       ],
+      "upload_lines": []
+    },
+    "longform-acceptance.yml": {
+      "sha256": "e56885b3d224357301cced0fde1e2d544122b67cad83b527fca6f44b43b5dd51",
+      "display_name": "Long-form acceptance",
+      "on_sha256": "1a3bc09869c0f01014832ea3fc4ed1df67802c43900a4f2e320403f7578f1a3d",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {
+        "duration_minutes": {
+          "default": "5",
+          "description": "Narration/render duration in minutes (5, 10, 15, 20, or 30)",
+          "required": "true",
+          "type": "choice"
+        },
+        "run_interruption_recovery": {
+          "default": "true",
+          "description": "Run the interrupted-render recovery acceptance for the selected duration",
+          "required": "true",
+          "type": "boolean"
+        }
+      },
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "longform-acceptance-${{ inputs.duration_minutes || '5' }}min-${{ github.run_id }}"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v6"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "300"
+      ],
+      "privacy_lines": [],
       "upload_lines": []
     },
     "longform-voice-audition.yml": {

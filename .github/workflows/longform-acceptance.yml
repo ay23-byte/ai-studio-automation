@@ -1,0 +1,173 @@
+name: Long-form acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: "Narration/render duration in minutes (5, 10, 15, 20, or 30)"
+        required: true
+        default: "5"
+        type: choice
+        options:
+          - "5"
+          - "10"
+          - "15"
+          - "20"
+          - "30"
+      run_interruption_recovery:
+        description: "Run the interrupted-render recovery acceptance for the selected duration"
+        required: true
+        default: true
+        type: boolean
+  pull_request:
+    paths:
+      - '.github/workflows/longform-acceptance.yml'
+      - 'tests/test_code_video_longform_acceptance.py'
+      - 'src/code_video_sequence.py'
+      - 'src/code_video_recovery.py'
+      - 'src/code_video_isolation.py'
+      - 'src/code_video_runner.py'
+      - 'core/ffmpeg_utils.py'
+      - 'core/review_contract.py'
+
+permissions:
+  contents: read
+
+jobs:
+  longform-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      STUDIO_LONGFORM_ACCEPTANCE: "1"
+      STUDIO_LONGFORM_MINUTES: ${{ inputs.duration_minutes || '5' }}
+      STUDIO_ACCEPTANCE_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/longform-acceptance
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          timeout 180s sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
+      - name: Install Python test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+
+      - name: Prepare artifact directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$STUDIO_ACCEPTANCE_ARTIFACT_DIR"
+
+      - name: Run long-form interrupted-render acceptance
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_interruption_recovery }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pytest tests/test_code_video_longform_acceptance.py -q -rs 2>&1 | tee "$STUDIO_ACCEPTANCE_ARTIFACT_DIR/pytest-longform.log"
+
+      - name: Verify acceptance report exists (no silent skip)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, pathlib, sys
+          artifact_dir = pathlib.Path(os.environ["STUDIO_ACCEPTANCE_ARTIFACT_DIR"])
+          report = artifact_dir / "longform_acceptance_report.json"
+          if not report.is_file():
+              print("ERROR: long-form acceptance report was not produced; the test may have been skipped.", file=sys.stderr)
+              sys.exit(2)
+          data = json.loads(report.read_text(encoding="utf-8"))
+          print(json.dumps(data, indent=2, ensure_ascii=False))
+          if data.get("status") != "PASS":
+              print(f"ERROR: acceptance status is {data.get('status')!r}", file=sys.stderr)
+              sys.exit(1)
+          if not data.get("interrupted_resume_passed"):
+              print("ERROR: interrupted resume was not verified.", file=sys.stderr)
+              sys.exit(1)
+          if not data.get("decode_passed"):
+              print("ERROR: full decode verification did not pass.", file=sys.stderr)
+              sys.exit(1)
+          minutes = int(os.environ.get("STUDIO_LONGFORM_MINUTES", "5"))
+          if int(data.get("duration_seconds", 0)) != minutes * 60:
+              print(f"ERROR: expected {minutes*60}s duration, got {data.get('duration_seconds')!r}", file=sys.stderr)
+              sys.exit(1)
+          # Cache reuse: first clip must be preserved across resume.
+          if data.get("cache_reused_first_clip") is not True:
+              print("ERROR: cache reuse of first interrupted clip was not proven.", file=sys.stderr)
+              sys.exit(1)
+          print("Long-form acceptance verification PASSED.")
+          PY
+
+      - name: Verify produced media with ffprobe and full decode
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, pathlib, subprocess, sys
+          artifact_dir = pathlib.Path(os.environ["STUDIO_ACCEPTANCE_ARTIFACT_DIR"])
+          report = json.loads((artifact_dir / "longform_acceptance_report.json").read_text(encoding="utf-8"))
+          video = pathlib.Path(report["output_path"])
+          if not video.is_file():
+              print(f"ERROR: output video missing: {video}", file=sys.stderr)
+              sys.exit(1)
+          probe = subprocess.check_output([
+              "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(video)
+          ], text=True, timeout=120)
+          probe_data = json.loads(probe)
+          (artifact_dir / "ffprobe.json").write_text(json.dumps(probe_data, indent=2), encoding="utf-8")
+          streams = probe_data.get("streams", [])
+          has_video = any(s.get("codec_type") == "video" for s in streams)
+          has_audio = any(s.get("codec_type") == "audio" for s in streams)
+          duration = float((probe_data.get("format") or {}).get("duration") or 0)
+          print(f"ffprobe: has_video={has_video} has_audio={has_audio} duration={duration}")
+          if not (has_video and has_audio):
+              print("ERROR: missing video or audio stream", file=sys.stderr)
+              sys.exit(1)
+          expected = int(report["duration_seconds"])
+          if abs(duration - expected) > 1.0:
+              print(f"ERROR: duration {duration} too far from expected {expected}", file=sys.stderr)
+              sys.exit(1)
+          # Full decode (audio+video) - bounded.
+          budget = min(3600, max(300, int(expected * 3)))
+          decode = subprocess.run([
+              "ffmpeg", "-v", "error", "-xerror", "-nostdin", "-i", str(video),
+              "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"
+          ], capture_output=True, text=True, timeout=budget)
+          decode_report = {
+              "returncode": decode.returncode,
+              "stderr_tail": (decode.stderr or "")[-2000:],
+              "budget_seconds": budget,
+              "decoded": decode.returncode == 0 and not (decode.stderr or "").strip(),
+          }
+          (artifact_dir / "decode_check.json").write_text(json.dumps(decode_report, indent=2), encoding="utf-8")
+          print(json.dumps(decode_report, indent=2))
+          if not decode_report["decoded"]:
+              print("ERROR: full decode failed", file=sys.stderr)
+              sys.exit(1)
+          print("ffprobe + full decode verification PASSED.")
+          PY
+
+      - name: Upload long-form acceptance artifacts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: longform-acceptance-${{ inputs.duration_minutes || '5' }}min-${{ github.run_id }}
+          path: |
+            artifacts/longform-acceptance/
+          if-no-files-found: warn
+          retention-days: 14
