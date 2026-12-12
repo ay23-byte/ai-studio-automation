@@ -250,6 +250,50 @@ def _dispatch(root, job, mode, *, approve_stills=False):
             "editorial": "REVIEW_REQUIRED", "upload": "DISABLED"}
 
 
+def _failure_record(exc, *, mode, content_type, root, state):
+    # Structured failure diagnostics (mission §4.6). No secrets/tracebacks.
+    import subprocess as _subprocess
+    # Never persist raw exception text: it may contain secrets/tokens/PII.
+    msg = type(exc).__name__
+    is_timeout = isinstance(exc, (TimeoutError, getattr(_subprocess, "TimeoutExpired", TimeoutError)))
+    is_dep = isinstance(exc, (FileNotFoundError, ImportError, ModuleNotFoundError))
+    is_validation = isinstance(exc, (ValueError,))
+    if is_timeout:
+        category = "timeout"
+    elif is_dep:
+        category = "dependency"
+    elif is_validation:
+        category = "validation"
+    else:
+        category = "runtime"
+    recoverable = isinstance(exc, (OSError, _subprocess.SubprocessError, RuntimeError, TimeoutError))
+    suggestion = {
+        "timeout": "Increase bounded timeout or split work into smaller scenes/steps; retry from last checkpoint.",
+        "dependency": "Install missing dependency/renderer and re-run; check environment diagnostics.",
+        "validation": "Fix the input specification or source artifact and re-run.",
+        "runtime": "Inspect sanitized logs and last checkpoint; re-run to retry recoverable steps.",
+    }.get(category, "Inspect logs and retry.")
+    checkpoint = None
+    state_path = Path(state)
+    if state_path.is_file():
+        try:
+            prev = json.loads(state_path.read_text(encoding="utf-8"))
+            checkpoint = prev.get("status")
+        except Exception:
+            checkpoint = "unreadable"
+    return {
+        "stage": mode,
+        "error_category": category,
+        "component": mode,
+        "content_type": content_type,
+        "message": msg,
+        "retry_count": 0,
+        "recoverable": bool(recoverable),
+        "last_checkpoint_state": checkpoint,
+        "suggested_action": suggestion,
+    }
+
+
 def run(spec_path, *, approve_stills=False):
     root, job, mode, digest = load_job(spec_path)
     marker = root / ".studio-run.lock"
@@ -288,8 +332,11 @@ def run(spec_path, *, approve_stills=False):
             if load_job(spec_path)[3] != digest:
                 raise RuntimeError("Production inputs changed during rendering")
         except Exception as exc:
-            _save_json(state, {"version": 1, "job_sha256": digest, "mode": mode,
-                               "status": "FAILED", "error_type": type(exc).__name__})
+            _save_json(state, {
+                "version": 1, "job_sha256": digest, "mode": mode,
+                "status": "FAILED", "error_type": type(exc).__name__,
+                "failure": _failure_record(exc, mode=mode, content_type=job["content_type"], root=root, state=state),
+            })
             raise
         _save_json(state, {"version": 1, "job_sha256": digest, "mode": mode,
                            "status": result["editorial"], "result": result})
