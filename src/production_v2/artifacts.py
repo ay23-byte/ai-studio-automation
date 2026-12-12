@@ -67,6 +67,9 @@ class ArtifactStore:
         write_json(target, payload)
         return target
 
+    def load_json(self, name: str, default: Any = None) -> Any:
+        return read_json(self.path(name), default)
+
     def write_text(self, name: str, text: str) -> Path:
         target = self.path(name)
         atomic_write_text(target, text)
