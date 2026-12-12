@@ -100,6 +100,93 @@ def _assembly_timeout(duration):
     return min(5400, max(600, math.ceil(duration * 4 + 120)))
 
 
+def prune_scene_cache(cache_dir, *, max_bytes=5 * 1024**3, max_age_days=14, keep=None):
+    """Evict stale/orphaned scene-cache files. Never delete paths in `keep`.
+
+    Safety rules:
+    - only operates inside cache_dir
+    - only touches known cache patterns (*.mp4, *.mp4.receipt.json, .cache-receipt-*.json)
+    - never deletes any path in keep (resolved)
+    - keeps a receipt when its mp4 is kept, and keeps an mp4 when its receipt is kept
+    - removes stale temp receipt files older than 1 hour
+    """
+    cache_dir = Path(cache_dir)
+    if not cache_dir.is_dir():
+        return {"deleted": 0, "freed_bytes": 0, "kept": 0}
+    keep_resolved = set()
+    for p in (keep or []):
+        p = Path(p).resolve()
+        keep_resolved.add(p)
+        # keep paired receipt/mp4 together
+        if p.name.endswith(".mp4.receipt.json"):
+            keep_resolved.add(Path(str(p)[:-len(".receipt.json")]).resolve())
+        elif p.name.endswith(".mp4"):
+            keep_resolved.add(Path(str(p) + ".receipt.json").resolve())
+    now = __import__("time").time()
+    max_age_seconds = max_age_days * 86400 if max_age_days is not None else None
+    entries = []
+    for p in cache_dir.iterdir():
+        if not p.is_file():
+            continue
+        name = p.name
+        is_cache = name.endswith(".mp4") or name.endswith(".mp4.receipt.json")
+        is_temp = name.startswith(".cache-receipt-") and name.endswith(".json")
+        if not (is_cache or is_temp):
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        entries.append({"path": p, "mtime": st.st_mtime, "size": st.st_size, "is_temp": is_temp})
+    deleted = 0
+    freed = 0
+    kept = 0
+    remaining = []
+    # First pass: remove stale temp files and age-expired entries (unless kept).
+    for e in entries:
+        p = e["path"]
+        rp = p.resolve()
+        if rp in keep_resolved:
+            kept += 1
+            remaining.append(e)
+            continue
+        age = now - e["mtime"]
+        if e["is_temp"] and age > 3600:
+            try:
+                p.unlink()
+                deleted += 1
+                freed += e["size"]
+            except OSError:
+                remaining.append(e)
+            continue
+        if max_age_seconds is not None and age > max_age_seconds:
+            try:
+                p.unlink()
+                deleted += 1
+                freed += e["size"]
+            except OSError:
+                remaining.append(e)
+            continue
+        remaining.append(e)
+    # Second pass: enforce max_bytes by evicting oldest non-kept first.
+    if max_bytes is not None:
+        total = sum(e["size"] for e in remaining)
+        for e in sorted(remaining, key=lambda x: x["mtime"]):
+            if total <= max_bytes:
+                break
+            rp = e["path"].resolve()
+            if rp in keep_resolved:
+                continue
+            try:
+                e["path"].unlink()
+                deleted += 1
+                freed += e["size"]
+                total -= e["size"]
+            except OSError:
+                pass
+    return {"deleted": deleted, "freed_bytes": freed, "kept": kept}
+
+
 def _preflight_disk_space(path, *, min_free_gb=None):
     import shutil as _shutil
     if min_free_gb is None:

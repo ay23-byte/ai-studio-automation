@@ -1,3 +1,4 @@
+import os
 import subprocess
 import pytest
 from core.ffmpeg_utils import ffmpeg_bin, tools_available, probe_streams
@@ -190,3 +191,70 @@ def test_assemble_rejects_low_disk_before_render(tmp_path, monkeypatch):
     monkeypatch.setattr(seq, "probe_streams", lambda p: {"has_audio": True, "duration_seconds": 2.0})
     with pytest.raises(RuntimeError, match="Insufficient disk space"):
         seq.assemble([scene()], tmp_path/"n.wav", tmp_path/"out.mp4", tmp_path/"cache")
+
+def test_prune_scene_cache_removes_stale_temp_and_keeps_active(tmp_path):
+    from src.code_video_sequence import prune_scene_cache
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    old_tmp = cache / ".cache-receipt-abc.json"
+    old_tmp.write_text("{}", encoding="utf-8")
+    os.utime(old_tmp, (1, 1))  # very old
+    fresh_tmp = cache / ".cache-receipt-fresh.json"
+    fresh_tmp.write_text("{}", encoding="utf-8")
+    keep_mp4 = cache / "keep.mp4"
+    keep_mp4.write_bytes(b"video")
+    keep_receipt = cache / "keep.mp4.receipt.json"
+    keep_receipt.write_text("{}", encoding="utf-8")
+    # make them old - but they are kept
+    os.utime(keep_mp4, (1, 1))
+    os.utime(keep_receipt, (1, 1))
+    old_mp4 = cache / "old.mp4"
+    old_mp4.write_bytes(b"old")
+    old_receipt = cache / "old.mp4.receipt.json"
+    old_receipt.write_text("{}", encoding="utf-8")
+    os.utime(old_mp4, (1, 1))
+    os.utime(old_receipt, (1, 1))
+    unrelated = cache / "notes.txt"
+    unrelated.write_text("keep me", encoding="utf-8")
+
+    report = prune_scene_cache(cache, max_bytes=10**9, max_age_days=7, keep=[keep_mp4])
+
+    assert not old_tmp.exists()
+    assert fresh_tmp.exists()
+    assert keep_mp4.exists()
+    assert keep_receipt.exists()  # paired with kept mp4
+    assert not old_mp4.exists()
+    assert not old_receipt.exists()
+    assert unrelated.exists()
+    assert report["deleted"] >= 3
+    assert report["kept"] >= 2
+
+
+def test_prune_scene_cache_enforces_max_bytes_oldest_first(tmp_path):
+    from src.code_video_sequence import prune_scene_cache
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    a = cache / "a.mp4"
+    b = cache / "b.mp4"
+    c = cache / "c.mp4"
+    a.write_bytes(b"a" * 100)
+    b.write_bytes(b"b" * 100)
+    c.write_bytes(b"c" * 100)
+    # ages: a oldest, c newest
+    os.utime(a, (10, 10))
+    os.utime(b, (20, 20))
+    os.utime(c, (30, 30))
+    report = prune_scene_cache(cache, max_bytes=150, max_age_days=None, keep=[])
+    # should evict oldest until <= 150 bytes remain
+    assert not a.exists()
+    assert c.exists()
+    remaining = list(cache.glob("*.mp4"))
+    total = sum(p.stat().st_size for p in remaining)
+    assert total <= 150
+    assert report["deleted"] >= 1
+
+
+def test_prune_scene_cache_noop_for_missing_dir(tmp_path):
+    from src.code_video_sequence import prune_scene_cache
+    report = prune_scene_cache(tmp_path / "missing")
+    assert report == {"deleted": 0, "freed_bytes": 0, "kept": 0}
