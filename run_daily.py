@@ -108,8 +108,16 @@ def _build(script, fmt, language, category, topic_text):
     kind = _kind(fmt)
     vid_id = save_video(script.get("title", "") or topic_text, kind, language, category, script,
                         pipeline=f"daily_{kind}", topic_key=dedupe.topic_key(topic_text or script.get("title", "")))
-    out = (build_shorts(script, vid_id, language=language) if kind == "shorts"
-           else build_longform(script, vid_id, language=language))
+    try:
+        out = (build_shorts(script, vid_id, language=language) if kind == "shorts"
+               else build_longform(script, vid_id, language=language))
+    except Exception as exc:
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(vid_id, exc, pipeline=f"daily_{kind}")
+        except Exception:
+            pass
+        raise
     dedupe.Ledger().record(kind, script.get("title", "") or topic_text, topic=topic_text,
                            job_id=vid_id, status="built")
     return vid_id, out

@@ -133,6 +133,11 @@ def cmd_shorts(args):
     try:
         out = build_shorts(script, vid_id, language=args.language, voice_gender=args.voice_gender)
     except Exception as exc:
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(vid_id, exc, pipeline="shorts")
+        except Exception:
+            pass
         send(f"❌ Shorts build failed (job #{vid_id}): {str(exc)[:300]}\nResume with: python run.py resume --id {vid_id}")
         raise
     if not args.demo:
@@ -164,6 +169,11 @@ def cmd_long(args):
         out = build_longform(script, vid_id, language=args.language, voice_gender=args.voice_gender,
                              subtitle_language=getattr(args, "subtitle_language", None))
     except Exception as exc:
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(vid_id, exc, pipeline="longform")
+        except Exception:
+            pass
         send(f"❌ Long-form build failed (job #{vid_id}): {str(exc)[:300]}\nResume with: python run.py resume --id {vid_id}")
         raise
     if not args.demo:
@@ -199,12 +209,23 @@ def cmd_resume(args):
             gender = args.voice_gender or script.get("voice_gender") or "male"
             update_video(args.id, attempts=int(row.get("attempts") or 0) + 1)
             print(f"Resuming job #{args.id} ({fmt}): {row.get('title')}")
-            if fmt in {"shorts", "news_short"}:
-                out = build_shorts(script, args.id, language=language, voice_gender=gender)
-            else:
-                out = build_longform(script, args.id, language=language, voice_gender=gender,
-                                     subtitle_language=script.get("subtitle_language"))
-            finalise(get_video(args.id))
+            try:
+                if fmt in {"shorts", "news_short"}:
+                    out = build_shorts(script, args.id, language=language, voice_gender=gender)
+                else:
+                    out = build_longform(script, args.id, language=language, voice_gender=gender,
+                                         subtitle_language=script.get("subtitle_language"))
+                finalise(get_video(args.id))
+            except (Timeout, ReviewPackageBusy):
+                raise
+            except Exception as exc:
+                try:
+                    from core.recovery import write_failure_report
+                    write_failure_report(args.id, exc, pipeline=fmt)
+                except Exception:
+                    pass
+                send(f"❌ Resume failed (job #{args.id}): {str(exc)[:300]}")
+                raise
     except (Timeout, ReviewPackageBusy) as exc:
         raise SystemExit(f"Job #{args.id} is busy with another local release or resume.") from exc
     print(f"Done: {out}")
