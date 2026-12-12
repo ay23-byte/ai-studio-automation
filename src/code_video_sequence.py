@@ -329,4 +329,15 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
         if decoded.get("decoded") is not True:
             raise RuntimeError("Final sequence failed full audio/video decode")
         os.replace(target,output)
+    # Opt-in post-run cache maintenance (off by default). Never fails the render.
+    if os.environ.get("STUDIO_SCENE_CACHE_AUTO_PRUNE", "").strip() == "1":
+        try:
+            keep = set()
+            for s in scenes:
+                key = _cache_key(s, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
+                keep.add((cache / f"{key}.mp4").resolve())
+                keep.add((cache / f"{key}.mp4.receipt.json").resolve())
+            prune_scene_cache(cache, keep=keep)
+        except Exception:
+            pass
     return output
