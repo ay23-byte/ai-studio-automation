@@ -9,7 +9,7 @@ from src.code_video_svg import frame_svg
 
 def render_svg(scene, output, *, vertical=False):
     validate(scene)
-    if scene["kind"] not in ("bars","timeline"):
+    if scene["kind"] not in ("bars","timeline","line","chart","text","diagram"):
         raise ValueError("Unsupported SVG scene")
     return _encode_frames(scene, output, frame_svg, vertical=vertical)
 
