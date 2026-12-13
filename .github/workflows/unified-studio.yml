@@ -446,12 +446,12 @@ jobs:
           (root / "request.json").write_text(json.dumps(request, indent=2), encoding="utf-8")
           PY
           python scripts/studio.py plan build/unified_docuframe/request.json
-          python scripts/studio.py run build/unified_docuframe/request.json
+          python scripts/studio.py run build/unified_docuframe/request.json 2>&1 | tee build/unified_docuframe/run.log
       - name: Verify research packet
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
+          python - <<'PY' 2>&1 | tee build/unified_docuframe/verify.log
           import json, pathlib
           root = pathlib.Path("build/unified_docuframe")
           state = json.loads((root / "studio_state.json").read_text(encoding="utf-8"))
@@ -464,6 +464,16 @@ jobs:
           assert stages["upload"] == "DISABLED"
           print("docuframe research verified:", packet)
           PY
+      - name: Surface failure detail as annotation
+        if: failure()
+        shell: bash
+        run: |
+          for f in run.log verify.log; do
+            p="build/unified_docuframe/$f"
+            if [ -f "$p" ]; then
+              echo "::error::docuframe $f: $(tail -c 600 "$p" | tr '\n' ' ')"
+            fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -471,5 +481,6 @@ jobs:
           path: |
             build/unified_docuframe/studio_state.json
             build/unified_docuframe/studio_stages.json
+            build/unified_docuframe/run.log
             build/unified_docuframe/*.json
           if-no-files-found: warn
