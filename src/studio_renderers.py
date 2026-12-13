@@ -98,8 +98,11 @@ RENDERERS: dict[str, RendererSpec] = {
     "character": RendererSpec(
         "character", "Character animation renderer",
         ("character",),
-        implemented=False,
-        notes="Not implemented (Phase 3 dependency)."),
+        binaries=("ffmpeg",),
+        modules=("PIL",),
+        min_disk_mb=400,
+        notes="Deterministic vector characters drawn from validated "
+              "appearance specs; origins must be original or attributed."),
 }
 
 # Scene kinds routed by the existing validated router.

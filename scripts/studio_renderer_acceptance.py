@@ -63,12 +63,85 @@ def _blender(out: Path) -> Path:
     return render_parameters(spec, out / "blender.mp4")
 
 
+def _character_story(title="The Lighthouse Keeper", language="english",
+                     dialogue_text="What a night for a lantern."):
+    return {
+        "title": title,
+        "language": language,
+        "age_band": "family",
+        "characters": [
+            {"id": "mira", "name": "Mira",
+             "appearance": {"shape": "tall", "body": "#2f6fb0",
+                            "accent": "#f4c542", "eyes": "dot",
+                            "accessory": "cap"},
+             "origin": "original"},
+            {"id": "beacon", "name": "Beacon",
+             "appearance": {"shape": "round", "body": "#d97706",
+                            "accent": "#7c2d12", "eyes": "line",
+                            "accessory": "glasses"},
+             "origin": "original"},
+        ],
+        "environments": [
+            {"id": "shore", "style": "day",
+             "palette": {"sky": "#7ec8f2", "ground": "#c2b280"},
+             "origin": "original"},
+        ],
+        "scenes": [
+            {"id": "s1", "environment_id": "shore",
+             "character_ids": ["mira", "beacon"],
+             "action": "Mira arrives at the shore", "duration": 3,
+             "camera": {"zoom": 1.0}, "beat": "setup",
+             "dialogue": {"speaker_id": "mira", "text": dialogue_text}},
+            {"id": "s2", "environment_id": "shore",
+             "character_ids": ["mira", "beacon"],
+             "action": "The beam sweeps the sea", "duration": 3,
+             "beat": "resolution"},
+        ],
+    }
+
+
+def _narration_wav(target: Path, seconds: float = 3.0, hz: float = 220.0):
+    import math
+    import struct
+    import wave
+    rate = 24000
+    with wave.open(str(target), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        frames = bytearray()
+        for i in range(int(seconds * rate)):
+            value = int(11000 * math.sin(2 * math.pi * hz * i / rate))
+            frames += struct.pack("<h", value)
+        handle.writeframes(bytes(frames))
+    return target
+
+
+def _character(out: Path) -> Path:
+    from src.code_video_character import render_story
+    audio = _narration_wav(out / "character_narration.wav")
+    return render_story(_character_story(), audio, out / "character.mp4",
+                        vertical=True)
+
+
+def _character_hi(out: Path) -> Path:
+    # Devanagari rendering (A04 language path) needs a covering font.
+    from src.code_video_character import render_story
+    audio = _narration_wav(out / "character_hi_narration.wav", hz=330.0)
+    return render_story(
+        _character_story(title="प्रकाश का रास्ता", language="hindi",
+                         dialogue_text="आज रात बहुत अंधेरा है।"),
+        audio, out / "character_hi.mp4", vertical=True)
+
+
 BACKENDS = [
     ("native", _native, (1080, 1920), 1.8),
     ("svg", _svg, (1080, 1920), 1.8),
     ("map", _map, (1920, 1080), 1.8),
     ("manim", _manim, (1080, 1920), 2.8),
     ("blender", _blender, (1920, 1080), 2.8),
+    ("character", _character, (1080, 1920), 2.8),
+    ("character_hi", _character_hi, (1080, 1920), 2.8),
 ]
 
 

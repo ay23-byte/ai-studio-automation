@@ -14,11 +14,16 @@ import pytest
 from scripts.studio_renderer_acceptance import BACKENDS, run_acceptance
 
 
-REQUIRED_BACKENDS = {"native", "svg", "map", "manim", "blender"}
+# §6.9 required renderers plus the Phase 3 character backend (§6.7);
+# character_hi additionally proves the Devanagari (Hindi) text path.
+REQUIRED_BACKENDS = {"native", "svg", "map", "manim", "blender", "character"}
+OPTIONAL_BACKENDS = {"character_hi"}
 
 
 def test_backends_cover_every_required_renderer():
-    assert {name for name, *_ in BACKENDS} == REQUIRED_BACKENDS
+    names = {name for name, *_ in BACKENDS}
+    assert REQUIRED_BACKENDS <= names
+    assert names <= REQUIRED_BACKENDS | OPTIONAL_BACKENDS
 
 
 def test_scene_specs_pass_production_validators():
