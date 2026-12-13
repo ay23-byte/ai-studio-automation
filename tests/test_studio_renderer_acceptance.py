@@ -73,8 +73,8 @@ def test_run_acceptance_aggregates_failures(tmp_path, monkeypatch):
         raise RuntimeError("renderer exploded")
 
     monkeypatch.setattr(acc, "BACKENDS", [
-        ("native", good, (1080, 1920), 1.0),
-        ("manim", bad, (1080, 1920), 1.0),
+        ("native", good, (1080, 1920), 1.0, False),
+        ("manim", bad, (1080, 1920), 1.0, False),
     ])
     monkeypatch.setattr(acc, "probe_streams", lambda path: {
         "has_video": True, "has_audio": False,
@@ -100,7 +100,7 @@ def test_run_acceptance_flags_media_gate_problems(tmp_path, monkeypatch):
     target = tmp_path / "clip.mp4"
     target.write_bytes(b"x" * 16)
     monkeypatch.setattr(acc, "BACKENDS",
-                        [("svg", lambda out: target, (1080, 1920), 1.0)])
+                        [("svg", lambda out: target, (1080, 1920), 1.0, False)])
     monkeypatch.setattr(acc, "probe_streams", lambda path: {
         "has_video": True, "has_audio": True,
         "width": 720, "height": 1280, "duration_seconds": 0.2})
@@ -110,3 +110,26 @@ def test_run_acceptance_flags_media_gate_problems(tmp_path, monkeypatch):
     assert any("unexpected audio" in p for p in problems)
     assert any("size" in p for p in problems)
     assert any("duration" in p for p in problems)
+
+
+def test_audio_expectation_is_per_backend(tmp_path, monkeypatch):
+    # Regression: the character backend muxes narration audio; a silent
+    # renderer must not.  Each backend gates its own expectation.
+    from scripts import studio_renderer_acceptance as acc
+
+    target = tmp_path / "clip.mp4"
+    target.write_bytes(b"x" * 16)
+    monkeypatch.setattr(acc, "probe_streams", lambda path: {
+        "has_video": True, "has_audio": True,
+        "width": 1080, "height": 1920, "duration_seconds": 3.0})
+
+    monkeypatch.setattr(acc, "BACKENDS",
+                        [("character", lambda out: target, (1080, 1920), 2.8, True)])
+    report = run_acceptance(tmp_path / "out3")
+    assert report["status"] == "PASS", report["results"][0]
+
+    monkeypatch.setattr(acc, "BACKENDS",
+                        [("native", lambda out: target, (1080, 1920), 1.8, False)])
+    report = run_acceptance(tmp_path / "out4")
+    assert report["status"] == "FAIL"
+    assert any("unexpected audio" in p for p in report["results"][0]["problems"])

@@ -59,7 +59,8 @@ def _manim(out: Path) -> Path:
 
 def _blender(out: Path) -> Path:
     from src.code_video_blender import render_parameters
-    spec = {"radius": 3, "cycles": 1, "inclination": 20, "seconds": 3}
+    # 2 s keeps the software-GL render well inside the job budget.
+    spec = {"radius": 3, "cycles": 1, "inclination": 20, "seconds": 2}
     return render_parameters(spec, out / "blender.mp4")
 
 
@@ -134,23 +135,27 @@ def _character_hi(out: Path) -> Path:
         audio, out / "character_hi.mp4", vertical=True)
 
 
+# (name, renderer, expected size, min duration, expects narration audio).
+# The character backend muxes the narration track, so it must have audio;
+# the silent clip renderers must not.
 BACKENDS = [
-    ("native", _native, (1080, 1920), 1.8),
-    ("svg", _svg, (1080, 1920), 1.8),
-    ("map", _map, (1920, 1080), 1.8),
-    ("manim", _manim, (1080, 1920), 2.8),
-    ("blender", _blender, (1920, 1080), 2.8),
-    ("character", _character, (1080, 1920), 2.8),
-    ("character_hi", _character_hi, (1080, 1920), 2.8),
+    ("native", _native, (1080, 1920), 1.8, False),
+    ("svg", _svg, (1080, 1920), 1.8, False),
+    ("map", _map, (1920, 1080), 1.8, False),
+    ("manim", _manim, (1080, 1920), 2.8, False),
+    ("blender", _blender, (1920, 1080), 1.8, False),
+    ("character", _character, (1080, 1920), 2.8, True),
+    ("character_hi", _character_hi, (1080, 1920), 2.8, True),
 ]
 
 
 def run_acceptance(out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     results = []
-    for name, render, expected_size, min_duration in BACKENDS:
+    for name, render, expected_size, min_duration, expects_audio in BACKENDS:
         started = time.monotonic()
-        entry = {"renderer": name, "expected_size": list(expected_size)}
+        entry = {"renderer": name, "expected_size": list(expected_size),
+                 "expects_audio": expects_audio}
         try:
             target = render(out)
             if not Path(target).is_file():
@@ -168,7 +173,9 @@ def run_acceptance(out: Path) -> dict:
             problems = []
             if not info.get("has_video"):
                 problems.append("no video stream")
-            if info.get("has_audio"):
+            if expects_audio and not info.get("has_audio"):
+                problems.append("missing narration audio stream")
+            if not expects_audio and info.get("has_audio"):
                 problems.append("unexpected audio stream")
             if (info.get("width"), info.get("height")) != expected_size:
                 problems.append(
