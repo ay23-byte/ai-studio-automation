@@ -34,14 +34,28 @@ def test_probe_results_match_environment_without_executing():
             assert check["name"] and check["status"] in ("PASS", "FAIL")
 
 
-def test_probe_reports_missing_binary_honestly():
+def test_probe_reports_missing_renderer_dependency_honestly():
+    # The Blender backend imports the bpy module (it never shells out to a
+    # blender binary); the probe must check what the implementation uses.
     spec = get_renderer("blender")
     result = probe_renderer(spec)
-    blender_checks = [c for c in result["checks"] if c["name"] == "binary:blender"]
-    assert len(blender_checks) == 1
-    # Either blender is genuinely on PATH or the renderer is reported unavailable.
-    if not blender_checks[0]["status"] == "PASS":
+    bpy_checks = [c for c in result["checks"] if c["name"] == "python:bpy"]
+    assert len(bpy_checks) == 1
+    # Either bpy is genuinely importable or the renderer is unavailable.
+    if bpy_checks[0]["status"] != "PASS":
         assert result["available"] is False
+    # The binary list must not claim a blender executable the code never runs.
+    assert not [c for c in result["checks"] if c["name"] == "binary:blender"]
+
+
+def test_svg_and_map_probes_declare_cairosvg_dependency():
+    for renderer_id in ("svg", "map"):
+        result = probe_renderer(get_renderer(renderer_id))
+        module_checks = [c for c in result["checks"]
+                         if c["name"] == "python:cairosvg"]
+        assert len(module_checks) == 1, renderer_id
+        if module_checks[0]["status"] != "PASS":
+            assert result["available"] is False, renderer_id
 
 
 def test_scene_kind_routing():

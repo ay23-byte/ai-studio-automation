@@ -52,18 +52,22 @@ RENDERERS: dict[str, RendererSpec] = {
     "blender": RendererSpec(
         "blender", "Blender 3D orbit renderer",
         ("orbit",),
-        binaries=("blender", "ffmpeg"),
+        binaries=("ffmpeg",),
+        modules=("bpy",),
         min_disk_mb=1000,
-        notes="Only validated orbit parameters (radius/cycles/inclination)."),
+        notes="Only validated orbit parameters (radius/cycles/inclination); "
+              "renders through the bpy Python module."),
     "svg": RendererSpec(
         "svg", "SVG chart/diagram renderer",
         ("bars", "timeline", "chart", "diagram"),
         binaries=("ffmpeg",),
+        modules=("cairosvg",),
         notes="Deterministic vector charts and timelines encoded to MP4."),
     "map": RendererSpec(
         "map", "Schematic map renderer",
         ("map",),
         binaries=("ffmpeg",),
+        modules=("cairosvg",),
         notes="Schematic source-attributed maps; no licensed basemap data."),
     "docuframe": RendererSpec(
         "docuframe", "Docuframe documentary renderer",

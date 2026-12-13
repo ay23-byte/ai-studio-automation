@@ -13,8 +13,15 @@ def test_landscape_legend():
     for node in root.findall("{http://www.w3.org/2000/svg}text"):
         assert 0<=float(node.attrib["y"])<1080
 
+def _require_cairosvg():
+    # cairocffi raises OSError (not ImportError) when libcairo is absent.
+    try:
+        import cairosvg  # noqa: F401
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"cairosvg unavailable: {exc}")
+
 def test_map_video(tmp_path):
-    pytest.importorskip("cairosvg")
+    _require_cairosvg()
     if not all(tools_available().values()):
         pytest.skip("FFmpeg unavailable")
     output=render_map(spec(),tmp_path/"map.mp4")

@@ -11,3 +11,6 @@ Pillow>=10.0
 pandas>=2.0
 numpy>=1.24
 filelock>=3.13,<4
+# SVG/map frame rasterisation (code_video_svg_render). Pure-Python package;
+# needs the runner's libcairo2 runtime at import time.
+cairosvg>=2.7,<3
