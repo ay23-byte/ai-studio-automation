@@ -515,7 +515,7 @@ jobs:
   renderer-acceptance:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -553,6 +553,9 @@ jobs:
         shell: bash
         run: |
           echo "::error::renderer-acceptance failed: $(tail -c 700 build/renderer_acceptance.log 2>/dev/null | tr '\n' ' ')"
+          if [ -f build/renderer_acceptance/renderer_acceptance_report.json ]; then
+            echo "::error::report: $(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(json.dumps([{k: row.get(k) for k in ("renderer","status","problems","error","width","height","duration_seconds","has_audio","bytes")} for row in r["results"] if row["status"] != "PASS"]))' build/renderer_acceptance/renderer_acceptance_report.json)"
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:

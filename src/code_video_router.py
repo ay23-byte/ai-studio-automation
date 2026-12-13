@@ -22,7 +22,7 @@ def select(scene):
         radius,cycles,tilt=scene["values"]
         spec={"radius":radius,"cycles":cycles,"inclination":tilt,"seconds":seconds}
         return "blender",validate_parameters(spec)
-    if scene["kind"] in ("bars","timeline"):
+    if scene["kind"] in ("bars","timeline","line","chart","diagram","text"):
         return "svg",scene
     return "native",scene
 

@@ -36,11 +36,31 @@ jobs:
       - name: Compile all Python modules
         run: python -m compileall -q core run.py run_daily.py get_refresh_tokens.py dashboard.py pages scripts tests
       - name: Run automated unit tests
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee unittest.log
+      - name: Annotate unittest failures
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^(FAIL|ERROR):" unittest.log | head -40 | while read -r line; do
+            echo "::error::unittest $line"
+          done
       # 22 pytest-style tests were never collected by unittest and silently
       # never ran in CI; pytest runs both styles.
       - name: Run the complete test suite (pytest collects function-style tests too)
-        run: python -m pytest tests -q
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest tests -q 2>&1 | tee pytest-full.log
+      - name: Annotate pytest failures
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^FAILED|^ERROR" pytest-full.log | head -40 | while read -r line; do
+            echo "::error::pytest $line"
+          done
       - name: Verify the runtime database stays untracked
         run: test -z "$(git ls-files -- db/studio.sqlite)"
 

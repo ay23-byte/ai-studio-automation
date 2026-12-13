@@ -9,7 +9,7 @@ import tempfile
 
 from core.ffmpeg_utils import ffmpeg_bin
 
-KINDS = {"wave", "bars", "timeline", "orbit"}
+KINDS = {"wave", "bars", "timeline", "orbit", "line", "chart", "text", "diagram"}
 VERSION = 1
 
 def validate(scene):
@@ -61,6 +61,44 @@ def frame(scene, t, size):
             y=y0+i*hh/len(vals)
             d.rectangle((x0,y,x0+ww*.8*v/max(1,max(vals))*p,y+hh/len(vals)*.5),fill="#56d9ee")
             d.text((x0,y+hh/len(vals)*.5),label+" "+str(v),font=small,fill="white")
+    elif kind in ("line", "chart"):
+        maximum=max(max(vals),1)
+        points=[]
+        for i,v in enumerate(vals):
+            x=x0+ww*i/max(1,len(vals)-1)
+            if x>x0+ww*p:
+                break
+            y=y0+hh-(hh*.85*v/maximum)
+            points.append((x,y))
+        if len(points)>1:
+            d.line(points,fill="#56d9ee",width=max(3,w//160))
+        for i,(x,y) in enumerate(points):
+            d.ellipse((x-6,y-6,x+6,y+6),fill="white")
+            d.text((x,y-16),labels[i],font=small,fill="white",anchor="ms")
+    elif kind == "text":
+        shown=math.ceil(p*len(labels))
+        for i,label in enumerate(labels[:shown]):
+            y=y0+i*(hh/max(1,len(labels)))
+            d.ellipse((x0,y+10,x0+14,y+24),fill="#56d9ee")
+            d.text((x0+30,y),label,font=small,fill="white")
+    elif kind == "diagram":
+        count=len(labels)
+        box_w=ww/max(1,count)*.82
+        gap=ww/max(1,count)*.18
+        shown=math.ceil(p*count)
+        for i,label in enumerate(labels[:shown]):
+            x=x0+i*(box_w+gap)
+            d.rectangle((x,y0,x+box_w,y0+hh*.55),outline="#56d9ee",
+                        width=max(2,w//300),fill="#1c2c47")
+            for line_no,line in enumerate(str(label).split("|")[:3]):
+                d.text((x+box_w/2,y0+hh*.12+line_no*26),line,font=small,
+                       fill="white",anchor="mt")
+            if i<count-1 and i+1<shown:
+                d.line((x+box_w,y0+hh*.275,x+box_w+gap*.8,y0+hh*.275),
+                       fill="#93c5fd",width=max(2,w//320))
+                d.polygon([(x+box_w+gap*.8,y0+hh*.275),
+                           (x+box_w+gap*.5,y0+hh*.275-gap*.14),
+                           (x+box_w+gap*.5,y0+hh*.275+gap*.14)],fill="#93c5fd")
     else:
         d.line((x0,y0+hh/2,x0+ww*p,y0+hh/2),fill="#56d9ee",width=4)
         for i,label in enumerate(labels):

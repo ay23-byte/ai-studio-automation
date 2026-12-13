@@ -59,10 +59,11 @@ RENDERERS: dict[str, RendererSpec] = {
               "renders through the bpy Python module."),
     "svg": RendererSpec(
         "svg", "SVG chart/diagram renderer",
-        ("bars", "timeline", "chart", "diagram"),
+        ("bars", "timeline", "line", "chart", "text", "diagram"),
         binaries=("ffmpeg",),
         modules=("cairosvg",),
-        notes="Deterministic vector charts and timelines encoded to MP4."),
+        notes="Deterministic vector charts, timelines, line charts, text "
+              "panels and diagrams encoded to MP4."),
     "map": RendererSpec(
         "map", "Schematic map renderer",
         ("map",),
@@ -107,7 +108,8 @@ RENDERERS: dict[str, RendererSpec] = {
 
 # Scene kinds routed by the existing validated router.
 _ROUTED_KINDS = {"wave": "manim", "orbit": "blender", "bars": "svg",
-                 "timeline": "svg"}
+                 "timeline": "svg", "line": "svg", "chart": "svg",
+                 "text": "svg", "diagram": "svg"}
 
 
 def get_renderer(renderer_id: str) -> RendererSpec:
