@@ -16,13 +16,14 @@ from .errors import (QualityRejected, RenderError, ResearchRejected, ValidationE
 from .licenses import AssetLibrary
 from .logging import JsonLogger
 from .models import Claim, Disagreement, NarrationSegment, ResearchDossier, Scene, Script, Source, UploadResult, VisualSpec, to_dict
-from .narration import Narrator, select_narrator
+from .narration import Narrator, retime_scenes_from_segments, select_narrator
 from .notify import send_failure_notification
 from .publishing import PrivatePublisher
 from .research import validate_dossier
 from .script_engine import build_script, validate_script
 from .subtitles import build_ass, build_subtitles
 from .topics import TopicHistory
+from .packaging import build_publishing_metadata, write_production_packaging
 from .visuals import choose_visuals, plan_visuals
 
 
@@ -231,10 +232,21 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
                 normalization = None
             if segments is None:
                 checkpoints.clear("narration")
-        if segments is None:
+        fresh_narration = segments is None
+        if fresh_narration:
             backend = narrator or select_narrator(config)[0]
             segments = backend.synthesize(script, store.path("audio"), config)
             store.write_json("narration_segments.json", to_dict(segments))
+        # (8.2) Actual narration drives scene timing before mixing, subtitle
+        # validation and rendering — never the script's estimated length.
+        planned_duration = retime_scenes_from_segments(script, segments)
+        duration_rules = config.rules_for(content_type)
+        if not duration_rules.min_duration <= planned_duration <= duration_rules.max_duration:
+            raise ValidationError(
+                f"actual narration duration {planned_duration:.1f}s outside the "
+                f"allowed range {duration_rules.min_duration:.0f}-"
+                f"{duration_rules.max_duration:.0f}s")
+        if fresh_narration:
             concat_segments(segments, mixed, min_duration=planned_duration)
             normalization = loudness_normalize(mixed, master, config)
             store.write_json("audio_processing.json", normalization)
@@ -304,9 +316,23 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
         if not history.is_duplicate(title, content_type):
             history.record(title, content_type, "PLANNED")
 
-        metadata = {"title": script.title, "description": script.central_question + "\n\n" + script.takeaway,
-                    "tags": ["engineering", "physics", content_type], "category_id": "27",
-                    "contains_synthetic": None}
+        # (8.7/8.8) packaging: timeline, chapters, config, thumbnail and
+        # platform-validated metadata — all derived from this run's data.
+        packaging_summary = write_production_packaging(
+            store, script=script, segments=segments, visuals=visuals,
+            config=config, content_type=content_type, run_id=run_id,
+            narrator=narrator_name, topic=dossier.topic)
+        result["packaging"] = packaging_summary
+        if not packaging_summary["metadata_within_limits"]:
+            raise ValidationError(
+                "publishing metadata exceeds platform limits: "
+                + "; ".join(packaging_summary["metadata_issues"]))
+        publishing = build_publishing_metadata(
+            script, topic=dossier.topic, content_type=content_type)
+        metadata = {"title": publishing["title"],
+                    "description": publishing["description"],
+                    "tags": publishing["tags"],
+                    "category_id": "27", "contains_synthetic": None}
         if report.upload_eligibility == "PASS":
             from .review import create_review_package
             result["review_package"] = create_review_package(

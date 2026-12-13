@@ -147,6 +147,20 @@ def validate_subtitles(srt: str, segments: list[NarrationSegment], config: V2Con
             issues.append(f"cue {index}: non-English text in English subtitle track")
         if len(text) > 130:
             issues.append(f"cue {index}: text exceeds readable length")
+        # Narration correspondence: every cue must come from spoken narration.
+        normalized_cue = " ".join(text.split())
+        if normalized_cue and not any(
+                normalized_cue in " ".join(segment.text.split())
+                for segment in segments):
+            issues.append(f"cue {index}: text does not appear in the narration")
+    # Readability: raw SRT lines (parse_srt joins them with spaces).
+    for block_index, block in enumerate(
+            re.split(r"\n\s*\n", srt.strip()), start=1):
+        body = [line for line in block.splitlines()
+                if line.strip() and "-->" not in line
+                and not line.strip().isdigit()]
+        if any(len(line) > 60 for line in body):
+            issues.append(f"cue {block_index}: line exceeds 60 characters")
     if video_duration and cues and cues[-1][1] > video_duration + 2.0:
         issues.append("last subtitle cue ends after the video")
     return SubtitleAssessment(not issues, issues, len(cues))
