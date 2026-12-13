@@ -306,6 +306,13 @@ jobs:
               echo "::error::original-shorts $f: $(tail -c 600 "$p" | tr '\n' ' ')"
             fi
           done
+          # The isolated renderer discards child output by design; the
+          # pipeline's sanitized failure report carries the actual cause.
+          for fr in build/job_*/failure_report.json; do
+            if [ -f "$fr" ]; then
+              echo "::error::failure_report $fr: $(head -c 700 "$fr" | tr '\n' ' ')"
+            fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -464,7 +471,10 @@ jobs:
           python - <<'PY' 2>&1 | tee build/unified_docuframe/verify.log
           import json, pathlib
           root = pathlib.Path("build/unified_docuframe")
-          state = json.loads((root / "studio_state.json").read_text(encoding="utf-8"))
+          # Docuframe checkpoints are stage-suffixed (studio_state.<stage>.json).
+          state_file = root / "studio_state.research.json"
+          assert state_file.is_file(), sorted(p.name for p in root.glob("studio_state*.json"))
+          state = json.loads(state_file.read_text(encoding="utf-8"))
           result = state["result"]
           packet = pathlib.Path(result["research_packet"])
           assert packet.is_file(), packet
