@@ -19,6 +19,7 @@ from .models import Claim, Disagreement, NarrationSegment, ResearchDossier, Scen
 from .narration import Narrator, retime_scenes_from_segments, select_narrator
 from .notify import send_failure_notification
 from .publishing import PrivatePublisher
+from .repair import make_revalidator, run_repair_loop
 from .research import validate_dossier
 from .script_engine import build_script, validate_script
 from .subtitles import build_ass, build_subtitles
@@ -310,6 +311,24 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
             parts["audio"]["status"] = "FAIL"
             parts["audio"].setdefault("issues", []).append(
                 "mock, tone, silence or robotic fallback narration is not publication-ready")
+
+        # (§9.7) Bounded autonomous repair: regenerate only the affected
+        # artifact, revalidate with the same QA check, record every attempt,
+        # stop at config.repair_attempts, escalate anything unresolved.
+        repair_outcome = run_repair_loop(
+            parts,
+            revalidate=make_revalidator(
+                video=video, config=config, content_type=content_type,
+                expected_duration=planned_duration, subtitles=srt_path,
+                master=master, segments=segments, srt_path=srt_path),
+            context={"config": config, "mixed": mixed, "master": master,
+                     "segments": segments, "srt_path": srt_path},
+            max_attempts=config.repair_attempts,
+        )
+        if repair_outcome.attempted or repair_outcome.escalated:
+            store.write_json("repair_history.json", repair_outcome.as_dict())
+            result["repair"] = repair_outcome.as_dict()
+
         report = qa.build_report(parts, store, content_type=content_type, run_id=run_id)
         checkpoints.done("qa")
         logger.info("qa", decision=report.decision())

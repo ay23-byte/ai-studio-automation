@@ -44,6 +44,15 @@ CONTENT_RULES: dict[str, ContentRules] = {
 }
 
 
+def _bounded_int(raw: str | None, *, default: int, low: int = 0, high: int = 5) -> int:
+    """Parse an integer knob inside hard bounds (repair attempts are capped)."""
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(value, high))
+
+
 @dataclass
 class V2Config:
     enabled: bool = False
@@ -67,6 +76,7 @@ class V2Config:
     failure_webhook: str = ""
     request_timeout_seconds: float = 20.0
     ffmpeg_timeout_seconds: float = 300.0
+    repair_attempts: int = 2
     rules: dict[str, ContentRules] = field(default_factory=lambda: dict(CONTENT_RULES))
 
     @classmethod
@@ -95,6 +105,7 @@ class V2Config:
             visual_manifest=e.get("PV2_VISUAL_MANIFEST", ""),
             animation_mode=e.get("PV2_ANIMATION_MODE", "off").strip().lower(),
             failure_webhook=e.get("PV2_FAILURE_WEBHOOK", ""),
+            repair_attempts=_bounded_int(e.get("PV2_REPAIR_ATTEMPTS", "2"), default=2),
         )
 
     def assert_safe(self) -> None:
@@ -107,6 +118,8 @@ class V2Config:
             raise ValueError(f"provider {self.provider!r} is not in the free/mock allow-list")
         if self.subtitle_language not in {"english", "hindi", "hinglish"}:
             raise ValueError("v2 subtitles must be english, hindi or hinglish")
+        if not 0 <= self.repair_attempts <= 5:
+            raise ValueError("repair_attempts must be between 0 and 5 (never unlimited)")
         if self.language not in {"english", "hinglish", "hindi"}:
             raise ValueError(f"unsupported narration language {self.language!r}")
         for content_type in ALLOWED_CONTENT_TYPES:

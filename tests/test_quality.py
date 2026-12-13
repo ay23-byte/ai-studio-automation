@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -57,3 +58,59 @@ class QualityInspectorUnitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FrameRateAndFreezeTests(unittest.TestCase):
+    """§9.1 frame-rate/container/decode evidence, §9.2 frozen-frame scan."""
+
+    def test_parse_rate_handles_probe_notation(self):
+        from core.quality import _parse_rate
+        self.assertEqual(_parse_rate("30/1"), 30.0)
+        self.assertAlmostEqual(_parse_rate("30000/1001"), 29.97, places=2)
+        self.assertEqual(_parse_rate("25"), 25.0)
+        self.assertEqual(_parse_rate("0/0"), 0.0)
+        self.assertEqual(_parse_rate(None), 0.0)
+        self.assertEqual(_parse_rate("nonsense"), 0.0)
+
+    def _render(self, directory, name, source, fps):
+        import shutil
+        import subprocess
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self.skipTest("ffmpeg not installed")
+        video = Path(directory) / name
+        result = subprocess.run(
+            [ffmpeg, "-y", "-loglevel", "error",
+             "-f", "lavfi", "-i", source,
+             "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p",
+             "-r", str(fps), "-c:a", "aac", "-shortest", str(video)],
+            capture_output=True, text=True, timeout=120)
+        if result.returncode != 0 or not video.is_file():
+            self.skipTest(f"could not render probe fixture: {result.stderr[-200:]}")
+        return video
+
+    def test_moving_video_reports_frame_rate_container_and_decode_scans(self):
+        from core.quality import inspect_video
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            video = self._render(tmp, "moving.mp4",
+                                 "testsrc=duration=4:size=320x240:rate=30", 30)
+            report = inspect_video(video, profile="longform", sample_count=3)
+            metrics = report["metrics"]
+            self.assertAlmostEqual(metrics["frame_rate"], 30.0, places=1)
+            self.assertTrue(metrics["decode_scans"]["video"])
+            self.assertTrue(metrics["decode_scans"]["audio"])
+            self.assertIn("mp4", metrics["container_format"])
+            self.assertLess(metrics["frozen_ratio"], 0.5)
+
+    def test_static_video_flags_the_frozen_renderer_output(self):
+        from core.quality import inspect_video
+        with tempfile.TemporaryDirectory() as tmp:
+            video = self._render(tmp, "static.mp4",
+                                 "color=blue:duration=4:size=320x240:rate=30", 30)
+            report = inspect_video(video, profile="longform", sample_count=3)
+            metrics = report["metrics"]
+            self.assertGreater(metrics["frozen_ratio"], 0.5)
+            self.assertTrue(any("frozen frame" in warning
+                                for warning in report["warnings"]), report["warnings"])
