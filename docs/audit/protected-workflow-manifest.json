@@ -182,7 +182,7 @@
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
-    ".github/workflows/research-acceptance.yml": "a99345ea13abfb965158cae9ccad4b4668d8c448dc902508e85427c8b08d9ba1",
+    ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
     ".github/workflows/unified-studio.yml": "1354cec1304374b5060a3faf55136412a80ac134bf81a88e4adacf63bbfb5818",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
@@ -2341,7 +2341,7 @@
       ]
     },
     "research-acceptance.yml": {
-      "sha256": "a99345ea13abfb965158cae9ccad4b4668d8c448dc902508e85427c8b08d9ba1",
+      "sha256": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
       "display_name": "Research acceptance",
       "on_sha256": "f7fd7243ce3e7270587aa6627fb3c060905ca21abb60e701ca13b3a538b0462a",
       "triggers": [
