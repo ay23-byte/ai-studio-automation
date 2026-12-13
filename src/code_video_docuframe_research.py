@@ -197,10 +197,21 @@ def collect(topic, *, fetcher=fetch_source_page, leads=None, discover=False,
             raise ValueError("No curated research leads for this topic; supply reviewed HTTPS source leads or enable discovery")
     else:
         leads=validate_leads(leads)
-    packet=documentary_source_packet(leads,fetcher,topic=topic)
+    fetch_errors=[]
+    def tracking_fetch(url):
+        try:
+            return fetcher(url)
+        except ValueError as exc:
+            fetch_errors.append(f"{urlsplit(url).hostname}: {exc}")
+            raise
+    packet=documentary_source_packet(leads,tracking_fetch,topic=topic)
     publishers={row["publisher"].casefold() for row in packet}
     if len(publishers)<3:
-        raise ValueError("Fewer than three distinct publishers yielded relevant passages")
+        raise ValueError(
+            "Fewer than three distinct publishers yielded relevant passages "
+            f"({len(leads)} leads -> {len(packet)} with passages; "
+            f"relevance misses: {max(0, len(leads)-len(fetch_errors)-len(packet))}; "
+            f"fetch failures: {fetch_errors or 'none'})")
     limitations=["Retrieved passages are not semantic fact verification",
                  "Publication dates and claim support require editorial review"]
     if discovery is not None:

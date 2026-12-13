@@ -273,12 +273,12 @@ jobs:
           (root / "request.json").write_text(json.dumps(request, indent=2), encoding="utf-8")
           PY
           python scripts/studio.py plan build/unified_shorts/request.json
-          python scripts/studio.py run build/unified_shorts/request.json
+          python scripts/studio.py run build/unified_shorts/request.json 2>&1 | tee build/unified_shorts/run.log
       - name: Verify Short artifacts and release boundary
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
+          python - <<'PY' 2>&1 | tee build/unified_shorts/verify.log
           import json, pathlib, glob
           root = pathlib.Path("build/unified_shorts")
           stages = json.loads((root / "studio_stages.json").read_text(encoding="utf-8"))
@@ -296,6 +296,16 @@ jobs:
           assert summary["status"] in ("REVIEW_REQUIRED", "REVIEW"), summary["status"]
           print("original_shorts production verified:", video, summary["status"])
           PY
+      - name: Surface failure detail as annotation
+        if: failure()
+        shell: bash
+        run: |
+          for f in run.log verify.log; do
+            p="build/unified_shorts/$f"
+            if [ -f "$p" ]; then
+              echo "::error::original-shorts $f: $(tail -c 600 "$p" | tr '\n' ' ')"
+            fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
