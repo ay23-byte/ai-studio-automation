@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/audio-track-v1.schema.json",
+  "title": "Audio track (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "id", "kind", "path"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["narration", "music", "ambience", "mix"]},
+    "path": {"type": "string", "minLength": 1},
+    "language": {"enum": ["english", "hindi", "hinglish"]},
+    "loudness_lufs": {"type": "number"},
+    "true_peak_dbfs": {"type": "number"},
+    "rights": {"type": "string"}
+  },
+  "additionalProperties": false
+}

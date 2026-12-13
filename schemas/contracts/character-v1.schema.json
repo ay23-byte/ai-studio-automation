@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/character-v1.schema.json",
+  "title": "Storytelling character (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "id", "name"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "name": {"type": "string", "minLength": 1},
+    "role": {"type": "string"},
+    "appearance": {"type": "string"},
+    "voice_profile": {"type": "string"}
+  },
+  "additionalProperties": false
+}

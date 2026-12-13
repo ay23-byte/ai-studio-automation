@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/publishing-package-v1.schema.json",
+  "title": "Publishing package (schema v1)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "video_path",
+    "privacy",
+    "approval"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "video_path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "privacy": {
+      "enum": [
+        "private",
+        "unlisted",
+        "public"
+      ]
+    },
+    "approval": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "REVIEW_REQUIRED",
+            "APPROVED",
+            "REJECTED"
+          ]
+        },
+        "reviewer": {
+          "type": "string"
+        },
+        "decided_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "review_package": {
+      "type": "string",
+      "description": "Path to the shared review package directory containing production_manifest.json; required for approval verification."
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "captions_path": {
+      "type": "string"
+    },
+    "quality_report_path": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

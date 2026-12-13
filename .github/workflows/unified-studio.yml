@@ -1,0 +1,475 @@
+name: Unified Studio production
+
+# Phase 2 unified controller acceptance (mission 5.6/5.7): one entry point,
+# structured production requests, automatic mode selection and real
+# production runs per engine.  Heavy production jobs are dispatch-only so
+# regular pull requests only pay for the plan matrix.
+
+on:
+  workflow_dispatch:
+    inputs:
+      narration_voice:
+        description: "Edge voice used for narration in production jobs"
+        required: true
+        default: "en-US-GuyNeural"
+        type: choice
+        options:
+          - "en-US-GuyNeural"
+          - "en-IN-PrabhatNeural"
+          - "en-GB-RyanNeural"
+  pull_request:
+    paths:
+      - '.github/workflows/unified-studio.yml'
+      - 'src/studio_request.py'
+      - 'src/studio_modes.py'
+      - 'src/studio_renderers.py'
+      - 'src/studio_contracts.py'
+      - 'src/studio_controller.py'
+      - 'src/studio_original_shorts.py'
+      - 'scripts/studio.py'
+      - 'schemas/contracts/**'
+      - 'tests/test_studio_*.py'
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  TTS_ENGINE: edge
+  TTS_REQUIRE_ENGINE: edge
+  TTS_VOICE: ${{ inputs.narration_voice || 'en-US-GuyNeural' }}
+
+jobs:
+  plan-matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=3 update
+          timeout 180s sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+      - name: Unified controller test suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pytest tests/test_studio_request.py tests/test_studio_modes.py \
+            tests/test_studio_renderers.py tests/test_studio_contracts.py \
+            tests/test_studio_integration.py tests/test_studio_controller.py \
+            tests/test_studio_controller_real.py tests/test_studio_quality.py \
+            tests/test_studio_captions.py tests/test_studio_original_shorts.py -q
+      - name: Diagnostics through the unified CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/artifacts/unified-studio"
+          python scripts/studio.py diagnostics > "$GITHUB_WORKSPACE/artifacts/unified-studio/diagnostics.json"
+          python - <<'PY'
+          import json, os, pathlib
+          report = json.load(open(pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "artifacts/unified-studio/diagnostics.json"))
+          assert len(report["production_modes"]) == 13, sorted(report["production_modes"])
+          assert report["contract_versions"]["production_request"] == 2
+          assert any(c["name"] == "ffmpeg" and c["status"] == "PASS" for c in report["checks"])
+          print("modes:", ", ".join(sorted(report["production_modes"])))
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unified-studio-diagnostics
+          path: artifacts/unified-studio/
+          if-no-files-found: error
+
+  code-video-production:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=3 update
+          timeout 180s sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+      - name: Produce a scientific Short through the unified controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/unified_cv
+          python - <<'PY'
+          import json, shutil, os
+          from pathlib import Path
+          root = Path("build/unified_cv")
+          from core.voice import synthesise
+          text = ("Wave behavior is one of the most important ideas in physics. "
+                  "When a wave moves through a medium, energy travels while the "
+                  "material itself stays in place. The amplitude tells us the "
+                  "energy carried by the wave, and the frequency tells us how "
+                  "many cycles pass every second. In this short, we plot a "
+                  "simple wave, compare two amplitudes, and read a timeline of "
+                  "the signal. Everything you see here is illustrative and "
+                  "verified frame by frame before packaging.")
+          voice, timings = synthesise(text, root, language="english", gender="male")
+          target = root / "voice.wav"
+          if Path(voice).resolve() != target.resolve():
+              shutil.copy(voice, target)
+          scenes = [
+              {"kind": "wave", "title": "A travelling wave",
+               "labels": ["amplitude", "wavelength"], "values": [1.0, 2.0], "seconds": 10},
+              {"kind": "bars", "title": "Amplitude comparison",
+               "labels": ["low energy", "high energy"], "values": [1.0, 3.0], "seconds": 10},
+              {"kind": "timeline", "title": "Signal timeline",
+               "labels": ["t=0", "t=5", "t=10"], "values": [0, 5, 10], "seconds": 10},
+          ]
+          (root / "scenes.json").write_text(json.dumps(scenes), encoding="utf-8")
+          (root / "transcript.txt").write_text(text, encoding="utf-8")
+          request = {
+              "schema_version": 2,
+              "topic": "Wave behavior fundamentals",
+              "production_mode": "scientific_short",
+              "content_type": "physics_short",
+              "language": "english",
+              "target_duration_seconds": 30,
+              "audience": "high school physics students",
+              "visual_style": "clean scientific plots",
+              "aspect_ratio": "9:16",
+              "narration": {"voice_gender": "male", "provider": "edge"},
+              "quality": {"require_captions": True, "min_quality": "PASS"},
+              "output_destination": "build/unified_cv",
+              "publishing_policy": "review_only",
+              "inputs": {"audio": "voice.wav", "scenes": "scenes.json",
+                         "transcript": "transcript.txt"},
+              "options": {},
+          }
+          (root / "request.json").write_text(json.dumps(request, indent=2), encoding="utf-8")
+          print("request written; narration engine:", os.environ.get("TTS_ENGINE"))
+          PY
+          python scripts/studio.py plan build/unified_cv/request.json
+          python scripts/studio.py run build/unified_cv/request.json
+      - name: Verify production artifacts and release boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, pathlib
+          from core.ffmpeg_utils import probe_streams
+          root = pathlib.Path("build/unified_cv")
+          stages = json.loads((root / "studio_stages.json").read_text(encoding="utf-8"))
+          assert stages["upload"] == "DISABLED"
+          assert stages["engine"] == "code_video"
+          assert stages["stages"]["publishing"]["status"] == "disabled"
+          assert stages["stages"]["approval"]["status"] == "review_required"
+          info = probe_streams(root / "final.mp4")
+          assert info["has_video"] and info["has_audio"], info
+          assert info["video_codec"] == "h264"
+          assert (info["width"], info["height"]) == (1080, 1920), info
+          assert 10 <= info["duration_seconds"] <= 60, info
+          state = json.loads((root / "studio_state.json").read_text(encoding="utf-8"))
+          assert state["result"]["editorial"] == "REVIEW_REQUIRED"
+          print("code_video production verified:", info["duration_seconds"], "s")
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unified-studio-code-video
+          path: |
+            build/unified_cv/final.mp4
+            build/unified_cv/final.studio_quality.json
+            build/unified_cv/studio_stages.json
+            build/unified_cv/studio_state.json
+            build/unified_cv/captions.srt
+          if-no-files-found: error
+
+  original-shorts-production:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=3 update
+          timeout 180s sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+      - name: Produce a general educational Short through the unified controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/unified_shorts
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/unified_shorts")
+          script = {
+              "title": "How a transformer changes voltage",
+              "hook": "Two coils, one field",
+              "category": "physics",
+              "scenes": [
+                  {"say": "A transformer has two separate coils of copper wire wrapped around one shared iron core.",
+                   "caption": "Two coils share one iron core.", "label": "Two coils",
+                   "image": "copper coils on an iron core", "keywords": ["transformer", "coil"]},
+                  {"say": "Alternating current in the first coil creates a magnetic field that keeps changing direction every cycle.",
+                   "caption": "Changing current makes a changing field.", "label": "Magnetic field",
+                   "image": "magnetic field lines around a coil", "keywords": ["magnetic field"]},
+                  {"say": "That changing field induces a voltage in the second coil, set by its number of turns.",
+                   "caption": "The field induces voltage in coil two.", "label": "Induction",
+                   "image": "a glowing second coil", "keywords": ["induction"]},
+              ],
+          }
+          (root / "reviewed_script.json").write_text(json.dumps(script, indent=2), encoding="utf-8")
+          request = {
+              "schema_version": 2,
+              "topic": "How a transformer changes voltage",
+              "production_mode": "general_educational_short",
+              "content_type": "general_short",
+              "language": "english",
+              "target_duration_seconds": 45,
+              "audience": "electronics beginners",
+              "visual_style": "clean educational",
+              "aspect_ratio": "9:16",
+              "narration": {"voice_gender": "male", "provider": "edge"},
+              "quality": {"require_captions": True, "min_quality": "PASS"},
+              "output_destination": "build/unified_shorts",
+              "publishing_policy": "review_only",
+              "inputs": {"reviewed_script": "reviewed_script.json"},
+          }
+          (root / "request.json").write_text(json.dumps(request, indent=2), encoding="utf-8")
+          PY
+          python scripts/studio.py plan build/unified_shorts/request.json
+          python scripts/studio.py run build/unified_shorts/request.json
+      - name: Verify Short artifacts and release boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, pathlib, glob
+          root = pathlib.Path("build/unified_shorts")
+          stages = json.loads((root / "studio_stages.json").read_text(encoding="utf-8"))
+          assert stages["upload"] == "DISABLED"
+          assert stages["engine"] == "original_shorts"
+          state = json.loads((root / "studio_state.json").read_text(encoding="utf-8"))
+          result = state["result"]
+          assert result["editorial"] == "REVIEW_REQUIRED", result
+          assert result["release_eligible"] is False
+          video = pathlib.Path(result["path"])
+          assert video.is_file(), video
+          packages = list(video.parent.glob("shared_review_package/package_summary.json"))
+          assert packages, "shared review package missing"
+          summary = json.loads(packages[0].read_text(encoding="utf-8"))
+          assert summary["status"] in ("REVIEW_REQUIRED", "REVIEW"), summary["status"]
+          print("original_shorts production verified:", video, summary["status"])
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unified-studio-original-shorts
+          path: |
+            build/unified_shorts/studio_stages.json
+            build/unified_shorts/studio_state.json
+            build/unified_shorts/original_shorts_review/**/video.mp4
+            build/unified_shorts/original_shorts_review/**/shared_review_package/*.json
+          if-no-files-found: error
+
+  production-v2-smoke:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=3 update
+          timeout 180s sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+      - name: Run Production V2 through the unified controller (integration smoke)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/unified_v2
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from src.production_v2.cli import DEMO_DOSSIERS
+          root = Path("build/unified_v2")
+          # Integration smoke only: a labelled demo dossier proves the
+          # controller invokes the V2 pipeline and generates every stage
+          # artifact.  It is NOT research acceptance; real-dossier
+          # documentary acceptance runs via make_longform (A05-A09).
+          (root / "dossier.json").write_text(
+              json.dumps(DEMO_DOSSIERS["news_short"], indent=2), encoding="utf-8")
+          request = {
+              "schema_version": 2,
+              "topic": DEMO_DOSSIERS["news_short"]["topic"],
+              "production_mode": "daily_news_short",
+              "content_type": "news_short",
+              "language": "english",
+              "target_duration_seconds": 45,
+              "aspect_ratio": "9:16",
+              "output_destination": "build/unified_v2",
+              "publishing_policy": "review_only",
+              "inputs": {"dossier": "dossier.json"},
+              "options": {},
+          }
+          (root / "request.json").write_text(json.dumps(request, indent=2), encoding="utf-8")
+          PY
+          python scripts/studio.py plan build/unified_v2/request.json
+          set +e
+          python scripts/studio.py run build/unified_v2/request.json > build/unified_v2/verdict.json 2> build/unified_v2/verdict.err
+          code=$?
+          set -e
+          echo "controller exit code: $code"
+          cat build/unified_v2/verdict.json || true
+          cat build/unified_v2/verdict.err || true
+          python - "$code" <<'PY'
+          import json, pathlib, sys
+          code = int(sys.argv[1])
+          root = pathlib.Path("build/unified_v2")
+          runs = list(root.glob("v2_runs/*/"))
+          assert runs, "V2 produced no run directory"
+          run = runs[0]
+          required = ["research_dossier.json", "script.json", "narration_segments.json",
+                      "visual_selection.json", "quality_report.json"]
+          missing = [name for name in required if not (run / name).is_file()]
+          assert not missing, f"missing V2 stage artifacts: {missing}"
+          assert list((run / "segments").glob("*.mp4")), "V2 produced no rendered segments"
+          verdict = json.loads((root / "verdict.json").read_text(encoding="utf-8")) if (root / "verdict.json").stat().st_size else {}
+          if code == 0:
+              assert verdict.get("editorial") == "REVIEW_REQUIRED", verdict
+              outcome = "completed review-held"
+          else:
+              # The demo dossier is labelled non-publication evidence, so a
+              # fail-closed quality refusal is the correct verdict.
+              assert verdict.get("status") == "ERROR", verdict
+              assert "quality gate" in verdict.get("error", ""), verdict
+              outcome = "fail-closed on quality gates (expected for demo dossier)"
+          print("production_v2 smoke:", outcome)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unified-studio-v2-smoke
+          path: |
+            build/unified_v2/verdict.json
+            build/unified_v2/studio_stages.json
+            build/unified_v2/v2_runs/*/quality_report.json
+            build/unified_v2/v2_runs/*/events.jsonl
+          if-no-files-found: warn
+
+  docuframe-research:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+      - name: Run Docuframe research through the unified controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/unified_docuframe
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("build/unified_docuframe")
+          request = {
+              "schema_version": 2,
+              "topic": "The detection of gravitational waves",
+              "production_mode": "research_documentary",
+              "content_type": "documentary",
+              "language": "english",
+              "target_duration_seconds": 600,
+              "aspect_ratio": "16:9",
+              "output_destination": "build/unified_docuframe",
+              "publishing_policy": "review_only",
+              "inputs": {"stage": "research", "topic": "The detection of gravitational waves",
+                         "discover": True},
+          }
+          (root / "request.json").write_text(json.dumps(request, indent=2), encoding="utf-8")
+          PY
+          python scripts/studio.py plan build/unified_docuframe/request.json
+          python scripts/studio.py run build/unified_docuframe/request.json
+      - name: Verify research packet
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, pathlib
+          root = pathlib.Path("build/unified_docuframe")
+          state = json.loads((root / "studio_state.json").read_text(encoding="utf-8"))
+          result = state["result"]
+          packet = pathlib.Path(result["research_packet"])
+          assert packet.is_file(), packet
+          assert packet.stat().st_size > 0
+          stages = json.loads((root / "studio_stages.json").read_text(encoding="utf-8"))
+          assert stages["stages"]["research"]["status"] == "done"
+          assert stages["upload"] == "DISABLED"
+          print("docuframe research verified:", packet)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unified-studio-docuframe-research
+          path: |
+            build/unified_docuframe/studio_state.json
+            build/unified_docuframe/studio_stages.json
+            build/unified_docuframe/*.json
+          if-no-files-found: warn

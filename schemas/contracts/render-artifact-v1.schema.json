@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/render-artifact-v1.schema.json",
+  "title": "Render artifact (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "path", "renderer", "width", "height", "duration_seconds"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "path": {"type": "string", "minLength": 1},
+    "renderer": {"type": "string", "minLength": 1},
+    "width": {"type": "integer", "minimum": 1},
+    "height": {"type": "integer", "minimum": 1},
+    "duration_seconds": {"type": "number", "exclusiveMinimum": 0},
+    "video_codec": {"type": "string"},
+    "has_audio": {"type": "boolean"},
+    "sha256": {"type": "string"}
+  },
+  "additionalProperties": false
+}

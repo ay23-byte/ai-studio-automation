@@ -111,8 +111,8 @@ def load_job(spec_path):
         if stage == "preview" and not _relative(root, inputs["review"]).is_file():
             raise ValueError("Missing editorial review")
     else:
-        if job["content_type"] == "general_short":
-            raise ValueError("General Shorts must use the original no-upload engine")
+        if job["content_type"] not in ALLOWED_CONTENT_TYPES:
+            raise ValueError("Production V2 does not support this content type")
         if set(inputs) != {"dossier"} or options:
             raise ValueError("V2 requires one reviewed dossier")
         if not _relative(root, inputs["dossier"]).is_file():
@@ -345,12 +345,339 @@ def run(spec_path, *, approve_stills=False):
         lock.release()
 
 
-def main():
+# ---------------------------------------------------------------------------
+# Unified production request path (schema v2, mission §5.1-§5.6)
+# ---------------------------------------------------------------------------
+
+def _read_spec_json(spec_path):
+    spec_path = Path(spec_path).resolve(strict=True)
+    if spec_path.stat().st_size > 65536:
+        raise ValueError("Specification too large")
+    return spec_path, _object(json.loads(spec_path.read_bytes()))
+
+
+def is_v2_request(data) -> bool:
+    return isinstance(data, dict) and data.get("schema_version") == 2
+
+
+def load_production_request(spec_path):
+    """Load a v2 production request (or migrate a v1 job spec) and plan it.
+
+    Returns ``(root, request, plan)``.  Never executes a pipeline.
+    """
+    from src.studio_modes import resolve_plan
+    from src.studio_request import migrate_v1_job, validate_request
+    spec_path, data = _read_spec_json(spec_path)
+    root = spec_path.parent
+    if is_v2_request(data):
+        request = validate_request(data)
+    elif data.get("version") == 1:
+        request = migrate_v1_job(data)
+    else:
+        raise ValueError("Unsupported specification schema; expected v1 job or v2 production request")
+    return root, request, resolve_plan(request)
+
+
+def request_to_job(request, plan) -> dict:
+    """Convert a planned v2 request into the v1 job spec the engines accept."""
+    if plan["engine"] == "original_shorts":
+        # The Shorts engine accepts exactly these two options; narration
+        # preferences come from the request, never from free-form options.
+        options = {"language": request.language,
+                   "voice_gender": request.narration.get("voice_gender", "male")}
+    else:
+        options = dict(request.options)
+    return {"version": 1, "mode": plan["engine"], "content_type": plan["content_type"],
+            "inputs": dict(request.inputs), "options": options}
+
+
+def run_request(spec_path, *, approve_stills=False):
+    """Execute a v2 production request through the existing safe machinery.
+
+    The request is planned first; a non-invocable plan is refused.  The
+    derived v1 job spec is written next to the request and executed with
+    :func:`run`, so locks, input fingerprints, checkpoints and media gates
+    behave exactly as for v1 specs.  A stage manifest is written afterwards.
+    """
+    root, request, plan = load_production_request(spec_path)
+    if not plan["invocable"]:
+        raise ValueError("Production plan is not invocable: " + "; ".join(plan["issues"]))
+    if request.publishing_policy not in ("review_only", "private_after_review"):
+        raise ValueError("Publishing policy is not permitted by the controller")
+    job = request_to_job(request, plan)
+    derived = root / "studio_job.json"
+    _save_json(derived, job)
+    request_digest = hashlib.sha256(Path(spec_path).read_bytes()).hexdigest()
+    result = run(derived, approve_stills=approve_stills)
+    if hashlib.sha256(Path(spec_path).read_bytes()).hexdigest() != request_digest:
+        raise RuntimeError("Production request changed during rendering")
+    _write_stage_manifest(root, request, plan, result,
+                          [str(spec_path), str(derived)])
+    return result
+
+
+def _stage_manifest(request, plan, result, intake_artifacts=None) -> dict:
+    """Unified per-stage artifact manifest (mission §5.4).
+
+    Stages an engine does not implement are reported honestly as delegated
+    or not_applicable instead of being silently marked done.
+    """
+    from src.studio_modes import STAGES
+    engine = plan["engine"]
+    done = {"intake"}
+    delegated: set[str] = set()
+    not_applicable: set[str] = set()
+    artifacts: dict[str, list[str]] = {"intake": list(intake_artifacts or [])}
+
+    if engine == "code_video":
+        done.update({"narration", "scene_generation", "scene_verification",
+                     "editing", "quality_assurance", "packaging"})
+        delegated.update({"research", "evidence_verification", "editorial_planning",
+                          "scriptwriting", "storyboarding", "visual_planning",
+                          "renderer_selection", "timing_alignment", "audio_mixing"})
+        video = Path(result["path"]) if result.get("path") else None
+        build_dir = video.parent if video else Path()
+        artifacts["scene_generation"] = [str(video)] if video else []
+        if build_dir.joinpath("scene_cache").is_dir():
+            artifacts["scene_generation"].append(str(build_dir / "scene_cache"))
+        artifacts["quality_assurance"] = [result.get("quality_report", "")]
+        if video and build_dir.joinpath("captions.srt").is_file():
+            done.add("subtitles")
+            artifacts["subtitles"] = [str(build_dir / "captions.srt")]
+        else:
+            not_applicable.add("subtitles")
+    elif engine == "production_v2":
+        run_dir = result.get("run_dir", "")
+        done.update({"research", "scriptwriting", "narration", "visual_planning",
+                     "scene_generation", "editing", "audio_mixing", "subtitles",
+                     "quality_assurance", "packaging"})
+        delegated.update({"evidence_verification", "editorial_planning",
+                          "storyboarding", "timing_alignment", "renderer_selection",
+                          "scene_verification"})
+        artifacts["packaging"] = [run_dir] if run_dir else []
+    elif engine == "docuframe":
+        done.update({"research", "packaging"})
+        delegated.update({"evidence_verification", "editorial_planning",
+                          "scriptwriting", "storyboarding", "narration",
+                          "timing_alignment", "visual_planning", "renderer_selection",
+                          "scene_generation", "scene_verification", "editing",
+                          "audio_mixing", "subtitles", "quality_assurance"})
+        artifacts["research"] = [result.get("research_packet", "")]
+    elif engine == "original_shorts":
+        done.update({"packaging"})
+        delegated.update({"research", "evidence_verification", "editorial_planning",
+                          "scriptwriting", "storyboarding", "narration",
+                          "timing_alignment", "visual_planning", "renderer_selection",
+                          "scene_generation", "scene_verification", "editing",
+                          "audio_mixing", "subtitles", "quality_assurance"})
+        artifacts["packaging"] = [result.get("path", "")]
+    else:
+        delegated.update(STAGES)
+
+    stages = {}
+    for stage in STAGES:
+        if stage in done:
+            status = "done"
+        elif stage in delegated:
+            status = "delegated"
+        elif stage in not_applicable:
+            status = "not_applicable"
+        elif stage == "repair":
+            status = "not_required"
+        elif stage == "approval":
+            status = "review_required"
+        elif stage == "publishing":
+            status = "disabled"
+        else:
+            status = "not_applicable"
+        stages[stage] = {"status": status, "artifacts": artifacts.get(stage, [])}
+    return {
+        "schema_version": 1,
+        "topic": request.topic,
+        "production_mode": plan["production_mode"],
+        "engine": engine,
+        "content_type": plan["content_type"],
+        "language": request.language,
+        "aspect_ratio": request.aspect_ratio,
+        "target_duration_seconds": request.target_duration_seconds,
+        "stages": stages,
+        "publishing_policy": request.publishing_policy,
+        "upload": "DISABLED",
+    }
+
+
+def _write_stage_manifest(root, request, plan, result, intake_artifacts=None):
+    manifest = _stage_manifest(request, plan, result, intake_artifacts)
+    _save_json(Path(root) / "studio_stages.json", manifest)
+    return manifest
+
+
+def diagnostics() -> dict:
+    """Environment, renderer and contract diagnostics (mission §5.6)."""
+    import shutil
+    import sys
+    from src.studio_contracts import contract_versions
+    from src.studio_modes import PRODUCTION_MODES
+    from src.studio_renderers import probe_renderers
+    checks = [
+        {"name": "python", "status": "PASS", "detail": sys.version.split()[0]},
+        {"name": "ffmpeg", "status": "PASS" if shutil.which("ffmpeg") else "FAIL",
+         "detail": shutil.which("ffmpeg") or "ffmpeg not found on PATH"},
+        {"name": "ffprobe", "status": "PASS" if shutil.which("ffprobe") else "FAIL",
+         "detail": shutil.which("ffprobe") or "ffprobe not found on PATH"},
+    ]
+    renderers = probe_renderers()
+    return {
+        "checks": checks,
+        "renderers": renderers,
+        "renderer_summary": {r["renderer"]: r["available"] for r in renderers},
+        "production_modes": {mode_id: mode.as_dict() for mode_id, mode in PRODUCTION_MODES.items()},
+        "contract_versions": contract_versions(),
+        "controller_engines": sorted(ALLOWED_MODES - {"auto"}),
+    }
+
+
+def _find_review_package(directory: Path) -> Path | None:
+    """Locate the shared review package (production_manifest.json) for a build."""
+    candidates = [directory, directory / "shared_review_package"]
+    candidates.extend(sorted(directory.glob("*/shared_review_package")))
+    candidates.extend(sorted(directory.glob("*")))
+    for candidate in candidates:
+        if candidate.is_dir() and (candidate / "production_manifest.json").is_file():
+            return candidate
+    return None
+
+
+def build_package(directory) -> dict:
+    """Assemble a review publishing package manifest from a build directory.
+
+    The package records the shared review package when one exists so
+    :func:`verify_approval` can bind approval to the established human
+    review contract instead of trusting a status field.
+    """
+    from src.studio_contracts import validate_contract
+    directory = Path(directory)
+    video = directory / "final.mp4"
+    if not video.is_file():
+        raise ValueError("Package directory must contain final.mp4")
+    review = _find_review_package(directory)
+    package = {
+        "schema_version": 1,
+        "video_path": str(video),
+        "privacy": "private",
+        "approval": {"status": "REVIEW_REQUIRED"},
+        "review_package": str(review) if review else "",
+        "captions_path": str(directory / "captions.srt") if (directory / "captions.srt").is_file() else "",
+        "quality_report_path": str(directory / (video.stem + ".studio_quality.json"))
+        if (directory / (video.stem + ".studio_quality.json")).is_file() else "",
+    }
+    violations = validate_contract("publishing_package", package)
+    if violations:
+        raise ValueError("Publishing package failed contract validation: " + "; ".join(violations))
+    return package
+
+
+def verify_approval(package_path) -> dict:
+    """Verify a publishing package against the established review contract.
+
+    Never uploads.  A bare ``approval.status`` field is never sufficient:
+    approval must be re-evaluated with ``core.review_contract`` against the
+    bound shared review package (manifest, human decisions, QA, video hash).
+    """
+    from src.studio_contracts import validate_contract
+    from core import review_contract
+    package_path = Path(package_path)
+    package = json.loads(package_path.read_text(encoding="utf-8"))
+    violations = validate_contract("publishing_package", package)
+    if violations:
+        raise ValueError("Publishing package failed contract validation: " + "; ".join(violations))
+    if package["privacy"] not in ("private", "unlisted"):
+        raise ValueError("Publishing package must be private or unlisted")
+    review_dir = package.get("review_package") or ""
+    if not review_dir:
+        raise ValueError(
+            "Publishing package has no bound review package; approval cannot be verified")
+    report = review_contract.evaluate_release(review_dir)
+    if not report.get("allowed"):
+        blocking = "; ".join(report.get("blocking", [])[:4]) or "review incomplete"
+        raise ValueError(f"Publishing package is not approved: {blocking}")
+    if package["approval"]["status"] != "APPROVED":
+        raise ValueError("Publishing package is not marked approved")
+    if not Path(package["video_path"]).is_file():
+        raise ValueError("Packaged video is missing")
+    return {"approved": True, "privacy": package["privacy"],
+            "video_path": package["video_path"],
+            "reviewer": report.get("reviewer"),
+            "job_id": report.get("job_id"),
+            "video_sha256": report.get("video_sha256"),
+            "upload": "DISABLED"}
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "run", "status"))
-    parser.add_argument("spec", type=Path)
+    parser.add_argument("command", choices=("check", "run", "resume", "status", "diagnostics",
+                                            "plan", "validate", "quality", "package",
+                                            "approval-verify"))
+    parser.add_argument("spec", nargs="?", type=Path)
     parser.add_argument("--approve-stills", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.command == "diagnostics":
+        print(json.dumps(diagnostics(), ensure_ascii=False, indent=2))
+        return
+    if args.spec is None:
+        parser.error("a specification path is required for this command")
+    if args.command == "quality":
+        from src.studio_quality import inspect
+        media = Path(args.spec)
+        if not media.is_file():
+            raise ValueError("Media file missing")
+        info = probe_streams(media)
+        content_type = "documentary" if info["width"] > info["height"] else "physics_short"
+        report_file = media.parent / (media.stem + ".studio_quality.json")
+        result = inspect(media, content_type, report_file=report_file)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    if args.command == "package":
+        print(json.dumps(build_package(args.spec), ensure_ascii=False, indent=2))
+        return
+    if args.command == "approval-verify":
+        print(json.dumps(verify_approval(args.spec), ensure_ascii=False, indent=2))
+        return
+    if args.command == "validate":
+        from src.studio_contracts import validate_contract
+        _path, data = _read_spec_json(args.spec)
+        if is_v2_request(data):
+            violations = validate_contract("production_request", data)
+            if not violations:
+                from src.studio_request import validate_request
+                validate_request(data)
+        elif data.get("version") == 1:
+            violations = []
+            load_job(args.spec)
+        else:
+            raise ValueError("Unsupported specification schema")
+        print(json.dumps({"valid": not violations, "violations": violations},
+                         ensure_ascii=False, indent=2))
+        return
+    if args.command == "plan":
+        _root, request, plan = load_production_request(args.spec)
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        return
+    _spec_path, data = _read_spec_json(args.spec)
+    if is_v2_request(data):
+        if args.command == "check":
+            _root, request, plan = load_production_request(args.spec)
+            result = {"mode": plan["engine"], "content_type": plan["content_type"],
+                      "production_mode": plan["production_mode"], "valid": plan["invocable"],
+                      "issues": plan["issues"]}
+        elif args.command == "status":
+            root = Path(args.spec).resolve().parent
+            states = sorted(root.glob("studio_state*.json"))
+            result = {p.name: json.loads(p.read_text(encoding="utf-8")) for p in states} if states else {"status": "NOT_STARTED"}
+        else:  # run / resume share the checkpointed execution path
+            result = run_request(args.spec, approve_stills=args.approve_stills)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     root, job, mode, digest = load_job(args.spec)
     if args.command == "check":
         result = {"mode": mode, "content_type": job["content_type"], "valid": True}

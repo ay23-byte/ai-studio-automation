@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/animation-spec-v1.schema.json",
+  "title": "Animation specification (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "renderer", "scene_kind"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "renderer": {"enum": ["native", "manim", "blender", "svg", "map", "docuframe", "archival", "generated", "html", "character"]},
+    "scene_kind": {"type": "string", "minLength": 1},
+    "parameters": {"type": "object"},
+    "seconds": {"type": "number", "exclusiveMinimum": 0},
+    "vertical": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

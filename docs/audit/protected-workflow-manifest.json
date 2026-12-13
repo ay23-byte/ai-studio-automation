@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 43,
+    "protected_workflow_count": 44,
     "protected_config_count": 3
   },
   "schedules": {
@@ -132,6 +132,11 @@
     "private-release-${{ github.run_id }}",
     "shorts-review-${{ github.run_id }}",
     "standard-shorts-review-${{ github.run_id }}",
+    "unified-studio-code-video",
+    "unified-studio-diagnostics",
+    "unified-studio-docuframe-research",
+    "unified-studio-original-shorts",
+    "unified-studio-v2-smoke",
     "v3-consecutive-reliability-${{ inputs.runs || '3' }}runs-${{ github.run_id }}",
     "wan21-documentary-review",
     "wan21-generated-clips"
@@ -176,6 +181,7 @@
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
+    ".github/workflows/unified-studio.yml": "1b25e2160e15f84bd14e12069e4fd84181b338a6e549c1fcbb74132c0bd31130",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
     ".github/workflows/v3-reliability-acceptance.yml": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
     ".github/workflows/validate.yml": "791861b09fbafb2acb0bea2e9f1fb20cb3114292b86c942d6796da7829fd7440",
@@ -348,10 +354,11 @@
     "scripts/release_review_package.py": "c3163712bfc60ca3e1b34cf507a4af318ccd9a90f921f8d04fd984a213958442",
     "scripts/render_longform_script.py": "9019fe5e260911d1859bff079ce0b126a086335723d27698241baa6caf7d50a6",
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
-    "scripts/render_standard_short_review.py": "f011c014d782861aaf4b1355894bfc2747993dd8413fc61fa1576b1b345ae460",
+    "scripts/render_standard_short_review.py": "d92a657de96bda13faa6796377b2ed189875eb78108305d3a893ca6fea961b7f",
     "scripts/resolve_documentary_request.py": "a72903f98a715f4c33bcda1be725e8bd0a68162dfe2849ca7a9d443d908f46a5",
     "scripts/restore_drill.py": "de83d4512199907c77b03aba3c835276e8cb4f55af44ed49ab6c0278e922dc89",
     "scripts/run_daily_news_short.py": "4befb1a386eb7fa0aa2b542e7c468590440b0bbd0f9d43f9e73f8c48751ba2bb",
+    "scripts/studio.py": "d1e38d165963719dda64fbf7ccd8cba4637b449a8ae742f2c88d0f6fd8d26bc8",
     "scripts/studio_backup.py": "e6f4b3a1cd897f6601e949fdf962efc48273e4d328b950661fca2ce3250d16b6",
     "scripts/upload_approved_news_short.py": "8bd467cafc87d6238e2f87a54f544b859452d817dfa537ddcfdbdf0637d4c48a",
     "scripts/upload_documentary_artifact.py": "d74145d1e07602fa4b3c5305710fbebf54d948350c61541c8e206ea5990f043e",
@@ -2375,6 +2382,48 @@
       ],
       "timeout_minutes": [
         "90"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
+    "unified-studio.yml": {
+      "sha256": "1b25e2160e15f84bd14e12069e4fd84181b338a6e549c1fcbb74132c0bd31130",
+      "display_name": "Unified Studio production",
+      "on_sha256": "9938ce6f0b42ef755901651752f1411772c0e711d9e39da36625cc9f85ecf6ab",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {
+        "narration_voice": {
+          "default": "en-US-GuyNeural",
+          "description": "Edge voice used for narration in production jobs",
+          "required": "true",
+          "type": "choice"
+        }
+      },
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "unified-studio-code-video",
+        "unified-studio-diagnostics",
+        "unified-studio-docuframe-research",
+        "unified-studio-original-shorts",
+        "unified-studio-v2-smoke"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v7"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "30",
+        "45",
+        "60"
       ],
       "privacy_lines": [],
       "upload_lines": []
