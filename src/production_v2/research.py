@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -29,9 +31,21 @@ def _valid_url(url: str, *, demo_mode: bool) -> bool:
         return False
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return False
-    if parsed.hostname and parsed.hostname.endswith(".invalid"):
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+    if host.endswith(".invalid"):
         return demo_mode
-    return True
+    # (7.5) never cite loopback/private/link-local or intranet targets.
+    if host == "localhost" or host.endswith((".localhost", ".local")):
+        return False
+    if "." not in host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return True  # public DNS name
+    return address.is_global
 
 
 def _parse_date(value: str) -> dt.date | None:
@@ -57,6 +71,22 @@ def validate_source(source: Source, *, demo_mode: bool, today: dt.date) -> list[
         issues.append(f"{source.id}: unknown reliability tier {source.reliability!r}")
     if source.reliability == DEMO_TIER and not demo_mode:
         issues.append(f"{source.id}: demonstration sources cannot support a production dossier")
+    status = str(source.retrieval_status or "").strip().lower()
+    if status not in {"ok", "partial", "failed"}:
+        issues.append(f"{source.id}: invalid retrieval status {source.retrieval_status!r}")
+    elif status == "failed":
+        issues.append(f"{source.id}: retrieval failed; the source cannot support claims")
+    if source.reliability != DEMO_TIER:
+        # Production provenance (7.2): retained, never fabricated.
+        retrieved = _parse_date(source.retrieved_at)
+        if retrieved is None:
+            issues.append(f"{source.id}: missing retrieval date (retrieved_at, ISO-8601)")
+        elif retrieved > today:
+            issues.append(f"{source.id}: retrieval date is in the future")
+        if not str(source.licensing or "").strip():
+            issues.append(f"{source.id}: missing licensing metadata")
+        if not str(source.evidence_passage or "").strip():
+            issues.append(f"{source.id}: missing a relevant evidence passage")
     return issues
 
 
@@ -106,6 +136,21 @@ def validate_dossier(dossier: ResearchDossier, *, min_sources: int = 2,
             warnings.append(f"{claim.id}: {claim.status} must not be narrated as confirmed fact")
         if not claim.evidence.strip() and not claim.demonstration_only:
             warnings.append(f"{claim.id}: no excerpt/evidence recorded")
+        # (7.3) deterministic date consistency: claims cannot assert dates that
+        # postdate their own cited sources or sit in the future.
+        years = [int(y) for y in re.findall(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)", claim.text)]
+        if years and max(years) > today.year:
+            issues.append(f"{claim.id}: claim references the future year {max(years)}")
+        elif years and claim.status == "established":
+            cited_years = [
+                int(y)
+                for source in dossier.sources if source.id in claim.source_ids
+                for y in re.findall(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)", source.published_at)
+            ]
+            if cited_years and max(years) > max(cited_years):
+                issues.append(
+                    f"{claim.id}: claim mentions {max(years)} but its newest cited source "
+                    f"was published in {max(cited_years)}")
 
     for disagreement in dossier.disagreements:
         if disagreement.claim_id not in claim_ids:
@@ -122,8 +167,13 @@ def build_bibliography(dossier: ResearchDossier) -> list[str]:
     for index, source in enumerate(dossier.sources, start=1):
         published = _parse_date(source.published_at)
         date_text = published.isoformat() if published else source.published_at
+        author_text = f"{source.author}. " if str(source.author or "").strip() else ""
+        retrieved = _parse_date(source.retrieved_at)
+        retrieved_text = f", retrieved {retrieved.isoformat()}" if retrieved else ""
         suffix = " [DEMO SOURCE — NOT PUBLICATION EVIDENCE]" if source.reliability == DEMO_TIER else ""
-        lines.append(f"[{index}] {source.publisher}. \"{source.title}\". {date_text}. {source.url}{suffix}")
+        lines.append(
+            f"[{index}] {source.publisher}. {author_text}\"{source.title}\". "
+            f"{date_text}. {source.url}{retrieved_text}{suffix}")
     return lines
 
 

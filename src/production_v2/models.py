@@ -17,6 +17,9 @@ def to_dict(value: Any) -> Any:
 
 @dataclass
 class Source:
+    """Cited source with mandatory provenance outside demo mode (7.2):
+    author when available, retrieval date, licensing, retrieval status and a
+    relevant evidence passage are retained -- never fabricated."""
     id: str
     title: str
     publisher: str
@@ -24,6 +27,11 @@ class Source:
     published_at: str
     reliability: str = "unverified"  # primary|official|reputable|independent|demo|unverified
     notes: str = ""
+    author: str = ""
+    retrieved_at: str = ""
+    licensing: str = ""
+    retrieval_status: str = "ok"  # ok|partial|failed
+    evidence_passage: str = ""
 
 
 @dataclass

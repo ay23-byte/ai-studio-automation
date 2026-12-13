@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 44,
+    "protected_workflow_count": 45,
     "protected_config_count": 3
   },
   "schedules": {
@@ -131,6 +131,7 @@
     "phase1-reliability-evidence-${{ github.run_id }}",
     "private-release-${{ github.run_id }}",
     "renderer-acceptance-${{ github.run_id }}",
+    "research-acceptance-${{ github.run_id }}",
     "shorts-review-${{ github.run_id }}",
     "standard-shorts-review-${{ github.run_id }}",
     "unified-studio-code-video",
@@ -181,6 +182,7 @@
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
+    ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
     ".github/workflows/unified-studio.yml": "1354cec1304374b5060a3faf55136412a80ac134bf81a88e4adacf63bbfb5818",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
@@ -223,7 +225,7 @@
     "core/documentary_edl.py": "5c3ef0fdc729425a860d920d194294bccfea1981aa5f9d98abf3c875e39fcb4d",
     "core/documentary_finishing.py": "ae500aad5346bfc51c52ac6d9ebe44efea57a4a09ef299dd9c024cde7c4d6a1f",
     "core/documentary_release_qa.py": "1e589deb652aa27f6dad5ca143e59c84d7389151c44b98f8cbeebeec8761b224",
-    "core/documentary_research_engine.py": "276584d595084ccf13007c405cddbc016f0e401712757f214a13c92f373af17e",
+    "core/documentary_research_engine.py": "2bd446dfb3e04b6605f8e974dc4bc9b395c07efe74fc4aaf3ea41ac1600322b4",
     "core/documentary_source_repair.py": "58f44e2a8c4f0828fb6ff30a7002f2066421ce4ea47241c83ee7f5bd8eb79e79",
     "core/documentary_stage_gates.py": "84d7af3b53920a1b3888ea81ec6755a77c990bda9680ecac0a20de5f8e60a41a",
     "core/documentary_storyboard.py": "c9482d077fc7d42cb8bb853666cc012298d4f7e9f8428e11bc0575193b6efc25",
@@ -356,6 +358,7 @@
     "scripts/render_longform_script.py": "9019fe5e260911d1859bff079ce0b126a086335723d27698241baa6caf7d50a6",
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
     "scripts/render_standard_short_review.py": "d92a657de96bda13faa6796377b2ed189875eb78108305d3a893ca6fea961b7f",
+    "scripts/research_acceptance.py": "49c27a6a5c877b526b2b346f596571304f12938b42dd5b3feab9de8500da028c",
     "scripts/resolve_documentary_request.py": "a72903f98a715f4c33bcda1be725e8bd0a68162dfe2849ca7a9d443d908f46a5",
     "scripts/restore_drill.py": "de83d4512199907c77b03aba3c835276e8cb4f55af44ed49ab6c0278e922dc89",
     "scripts/run_daily_news_short.py": "4befb1a386eb7fa0aa2b542e7c468590440b0bbd0f9d43f9e73f8c48751ba2bb",
@@ -390,16 +393,16 @@
     "src/production_v2/licenses.py": "746d327be17473ced0a895fb6767206c91a2ef4721e0ed8cf1b0fd12282ee913",
     "src/production_v2/logging.py": "a928cb834d8cd489c3d027beb0b082a643d2e046670f2f99529e7c0a5d014d34",
     "src/production_v2/manim_wave.py": "3eca8ad03135556fc59456945e9b82101d4571ff0748858b6c4288c742354722",
-    "src/production_v2/models.py": "56563f55d546ad49b7b93b32cb9ba166d8a75800ece8878d1c717703c1e5ebab",
+    "src/production_v2/models.py": "2f17d1ea7f26581efe6ffd7e1d0bbc792d7616de84e1511d26fb4c8708920246",
     "src/production_v2/narration.py": "6c1fc538fd46529c681c3ce315aea2aa9f28868d8220f344e0218648d4ea071c",
     "src/production_v2/notify.py": "a31fb0e7c35cc182dfccda7fefe42d47134c0085712ee2ab209037670963f2d9",
-    "src/production_v2/pipeline.py": "3245064790ba4df279f7cd0bda17fe15ced7276de5d7f8a9220e07b2b03b454f",
+    "src/production_v2/pipeline.py": "b8761add70049ff536b85ef1fb894dd62ee37ad2fb6ed1d146564455f1369e80",
     "src/production_v2/publishing.py": "77dd460ed5283d1894071f91f50234ac7d8ba3f545520b534b7aa3fd3ddae1fb",
     "src/production_v2/qa.py": "f9563bfb960a50b81cbf15aa487c1582a8ca8e6134cd1779e7da9b4fe22a3bcf",
-    "src/production_v2/research.py": "e81887add5532773474632d262c279fcce8f2b68eead4c57555f75dcc8a3fdd2",
+    "src/production_v2/research.py": "fa1fdb355a6235bfbe36756f6d56018b23a5ca482ab9f5eaf9ba031ecda8c31f",
     "src/production_v2/retry.py": "ba5f9a7ebcfa3b513c33b336e323f234d515409dcc7c3447ef5bbe4fe8071dc7",
     "src/production_v2/review.py": "a245f65405894e919b2cbd59515d4904c46bcb02a86988ff07e6daa6320f50fb",
-    "src/production_v2/script_engine.py": "67dcf76ce034a87afd4443526bedb18cd02f7c7d6701e73649aca71a03123a07",
+    "src/production_v2/script_engine.py": "34d0d647af0f5f7b48baf44d59137f937ca867c9ccbb412ba33696eff908a3d9",
     "src/production_v2/subtitles.py": "ff5bbab565c3ee0309be807ae99e69aec768383ef177f37540a7fd79a6410bd9",
     "src/production_v2/topics.py": "0a9283bc02f432d6541b91a0e017c2ccd8178bccab31f457ac6723e68e0792f6",
     "src/production_v2/visuals.py": "2971a0e8ff924975c0bd19b0746c6e08c83c527753702f4e24e484aa3cefd58d",
@@ -2336,6 +2339,35 @@
       "upload_lines": [
         "python scripts/release_review_package.py \\"
       ]
+    },
+    "research-acceptance.yml": {
+      "sha256": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
+      "display_name": "Research acceptance",
+      "on_sha256": "f7fd7243ce3e7270587aa6627fb3c060905ca21abb60e701ca13b3a538b0462a",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "research-acceptance-${{ github.run_id }}"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v7"
+      ],
+      "runs_on": [
+        "ubuntu-latest"
+      ],
+      "timeout_minutes": [
+        "30"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
     },
     "standard-shorts-review.yml": {
       "sha256": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",

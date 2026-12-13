@@ -12,6 +12,7 @@ import json
 import re
 import socket
 import time
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
@@ -363,7 +364,11 @@ def documentary_source_packet(leads: list[dict[str, str]],
         relevant = [part for part in ranked[:6] if terms.intersection(_tokens(part))]
         if not relevant:
             return None
-        return {**lead, "passages": relevant}
+        return {**lead, "passages": relevant,
+                # Provenance (7.2): retrieval is stamped when it happens; the
+                # provider license is retained when the page exposes one.
+                "retrieved_at": datetime.now(timezone.utc).date().isoformat(),
+                "license": str(page.get("license") or "").strip()}
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         return [entry for entry in executor.map(retrieve, leads[:12]) if entry is not None]

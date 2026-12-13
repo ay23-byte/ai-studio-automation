@@ -153,7 +153,9 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         # workflows (unscheduled, no secrets, no upload).
         # unified-studio.yml is the Phase 2 unified controller acceptance
         # workflow (unscheduled, no secrets, artifact upload only).
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 44)
+        # research-acceptance.yml is the Phase 4 §7.9 research/claim acceptance
+        # workflow (unscheduled, no secrets, artifact upload only).
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 45)
         # Docuframe acceptance is an explicitly audited, unscheduled test workflow.
         acceptance = self.manifest["workflows"]["docuframe-acceptance.yml"]
         self.assertEqual(acceptance["schedules"], [])

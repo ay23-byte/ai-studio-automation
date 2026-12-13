@@ -1,0 +1,94 @@
+name: Research acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/research-acceptance.yml'
+      - 'scripts/research_acceptance.py'
+      - 'src/production_v2/research.py'
+      - 'src/production_v2/script_engine.py'
+      - 'src/production_v2/models.py'
+      - 'src/production_v2/pipeline.py'
+      - 'src/code_video_docuframe_research.py'
+      - 'src/code_video_docuframe_dossier.py'
+      - 'core/documentary_research_engine.py'
+      - 'core/research_verification.py'
+      - 'core/claim_integrity.py'
+      - 'schemas/contracts/source-v1.schema.json'
+      - 'schemas/contracts/research-dossier-v1.schema.json'
+permissions:
+  contents: read
+jobs:
+  research-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt
+      - name: Run research acceptance (real discovery, provenance, rejections)
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          mkdir -p build/research_acceptance
+          python scripts/research_acceptance.py --output build/research_acceptance | tee build/research_acceptance/console.log
+      - name: Annotate acceptance failures
+        if: failure()
+        run: |
+          python - <<'PY' || true
+          import json, pathlib
+          report = pathlib.Path("build/research_acceptance/research_acceptance.json")
+          if not report.is_file():
+              print("::error::research acceptance produced no report")
+              raise SystemExit(0)
+          data = json.loads(report.read_text(encoding="utf-8"))
+          for failure in data.get("failures", []):
+              print(f"::error::research acceptance: {failure.get('topic')}: {failure.get('error')}")
+          for entry in data.get("rejections", []):
+              if not entry.get("rejected"):
+                  print(f"::error::material was not rejected: {entry.get('name')}: {entry.get('reason')}")
+          PY
+      - name: Publish step summary
+        if: always()
+        run: |
+          python - <<'PY' || true
+          import json, os, pathlib
+          report = pathlib.Path("build/research_acceptance/research_acceptance.json")
+          lines = ["## Research acceptance", ""]
+          if report.is_file():
+              data = json.loads(report.read_text(encoding="utf-8"))
+              lines.append(f"- **passed:** {data.get('passed')}")
+              for entry in data.get("topics", []):
+                  lines.append(
+                      f"- topic `{entry.get('topic')}`: {entry.get('status')}"
+                      + (f" — publishers {len(entry.get('publishers', []))},"
+                         f" claims {entry.get('claims')},"
+                         f" providers {entry.get('discovery_providers')}"
+                         if entry.get("status") == "accepted" else ""))
+              rejected = sum(1 for r in data.get("rejections", [])
+                             if r.get("rejected"))
+              lines.append(f"- rejections verified: {rejected}/{len(data.get('rejections', []))}")
+              for failure in data.get("failures", []):
+                  lines.append(f"- FAILURE {failure.get('topic')}: {failure.get('error')}")
+          else:
+              lines.append("- report missing (script crashed before writing)")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+      - name: Upload acceptance report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: research-acceptance-${{ github.run_id }}
+          path: build/research_acceptance/
+          if-no-files-found: warn

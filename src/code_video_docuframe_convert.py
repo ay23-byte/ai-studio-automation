@@ -43,7 +43,9 @@ def convert(dossier: ResearchDossier, script: Script, *, lang="en", vertical=Fal
                 url=urlsplit(s.url)
                 if url.scheme!="https" or not url.hostname or url.username or url.password or not s.publisher.strip() or not s.title.strip():
                     raise ValueError("Invalid source metadata")
-                refs.append(dict(publisher=s.publisher,title=s.title,url=s.url))
+                refs.append(dict(publisher=s.publisher,title=s.title,url=s.url,
+                                 author=s.author,retrieved_at=s.retrieved_at,
+                                 licensing=s.licensing))
                 publishers.append(s.publisher)
             if not refs:
                 raise ValueError("Missing sources: "+cid)
