@@ -194,7 +194,11 @@ class VisualConsistencyTests(unittest.TestCase):
     def test_same_grade_is_applied_to_stills_and_video_segments(self):
         source = self.root / "source.mp4"
         source.write_bytes(b"placeholder")
-        with patch("core.editor_longform._run") as run:
+        # The placeholder is not a probe-able clip; this test asserts filter
+        # strings, so the black-leader sanitizer passes it through untouched.
+        with patch("core.source_sanitizer.sanitize_clip",
+                   side_effect=lambda path, work_dir, name=None: Path(path)), \
+                patch("core.editor_longform._run") as run:
             _seg(source, 0, 2.0, True, self.root)
             still_filter = run.call_args.args[0][run.call_args.args[0].index("-vf") + 1]
             _seg(source, 1, 2.0, False, self.root)

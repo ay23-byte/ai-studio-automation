@@ -84,6 +84,10 @@ def _seg(src, idx, dur, is_image, bd, shot=None):
               "-t",f"{dur:.3f}","-i",str(src),"-vf",vf,"-an",*ENC,str(out)])
     else:
         from core.visual_consistency import color_grade_filter
+        from core.source_sanitizer import sanitize_clip
+        # (§9.2/§9.7) Strip black leaders/tails before looping so stock
+        # footage cannot inject a black scene into the programme.
+        src = sanitize_clip(src, bd, name=f"lseg{idx}_clean")
         grade = color_grade_filter()
         # Give moving B-roll a restrained, slow camera drift. The 6.7% overscan
         # prevents empty edges while the crop travels gently across the frame.

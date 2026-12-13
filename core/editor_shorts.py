@@ -57,6 +57,10 @@ def _img_seg(src, idx, dur, bd, settings=None):
     return out
 
 def _clip_seg(src, idx, dur, bd, settings=None):
+    from core.source_sanitizer import sanitize_clip
+    # (§9.2/§9.7) Strip black leaders/tails before looping; a fully black
+    # source fails here instead of wasting a full render for QA to reject.
+    src = sanitize_clip(src, bd, name=f"seg{idx}_clean")
     out = bd / f"seg{idx}.mp4"
     sw = int(W*1.12)//2*2; sh = int(H*1.12)//2*2
     from core.cinematic_motion import video_crop_expressions
