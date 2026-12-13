@@ -84,12 +84,18 @@ def test_plan_records_duration_violation():
     assert any("target_duration_seconds" in issue for issue in plan["issues"])
 
 
-def test_plan_refuses_character_storytelling_backend_gap():
-    for mode_id in ("animated_storytelling_short", "character_storytelling"):
-        plan = resolve_plan(request(production_mode=mode_id, topic="A tale of two cities",
-                                    target_duration_seconds=60 if mode_id.endswith("short") else 300))
-        assert plan["invocable"] is False, mode_id
-        assert any("Character animation backend" in issue for issue in plan["issues"]), mode_id
+def test_plan_accepts_character_storytelling_with_backend():
+    # Phase 3 delivered src/code_video_character.py; both storytelling
+    # modes must plan invocable with their own content types.
+    for mode_id, duration, content_type in (
+            ("animated_storytelling_short", 60, "storytelling_short"),
+            ("character_storytelling", 300, "storytelling_long")):
+        plan = resolve_plan(request(production_mode=mode_id,
+                                    topic="A tale of two cities",
+                                    target_duration_seconds=duration))
+        assert plan["invocable"] is True, (mode_id, plan["issues"])
+        assert plan["content_type"] == content_type
+        assert plan["engine"] == "code_video"
 
 
 def test_plan_refuses_1_1_until_renderer_support_exists():

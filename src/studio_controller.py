@@ -17,6 +17,17 @@ from src.production_v2.config import ALLOWED_CONTENT_TYPES
 
 ALLOWED_MODES = {"auto", "code_video", "docuframe", "production_v2", "original_shorts"}
 STAGES = {"research", "preview", "finish"}
+# Content types the unified controller accepts on a v1 job spec.  The V2
+# trio plus the review-queue Shorts type and the studio-owned types
+# (historical shorts, character storytelling) that the mode registry maps
+# onto engines.  Registered modes must never point at a content type this
+# whitelist rejects, or the planner would promise invocable runs the
+# controller then refuses.
+CONTROLLER_CONTENT_TYPES = (*ALLOWED_CONTENT_TYPES, "general_short",
+                            "historical_short", "storytelling_short",
+                            "storytelling_long")
+# Content types rendered in landscape with the long-form duration budget.
+LANDSCAPE_CONTENT_TYPES = ("documentary", "storytelling_long")
 
 
 def _object(data):
@@ -46,7 +57,7 @@ def load_job(spec_path):
     job = _object(json.loads(raw))
     if set(job) != {"version", "mode", "content_type", "inputs", "options"} or job["version"] != 1:
         raise ValueError("Unsupported job schema")
-    if job["mode"] not in ALLOWED_MODES or job["content_type"] not in (*ALLOWED_CONTENT_TYPES, "general_short"):
+    if job["mode"] not in ALLOWED_MODES or job["content_type"] not in CONTROLLER_CONTENT_TYPES:
         raise ValueError("Unsupported mode or content type")
     inputs, options = _object(job["inputs"]), _object(job["options"])
     mode = job["mode"]
@@ -62,8 +73,17 @@ def load_job(spec_path):
     if mode == "code_video":
         if job["content_type"] == "general_short":
             raise ValueError("Code Video V3 is not the original Shorts review engine")
-        if set(inputs) not in ({"audio", "scenes"}, {"audio", "scenes", "transcript"},
-                               {"audio", "script"}):
+        storytelling = job["content_type"] in ("storytelling_short", "storytelling_long")
+        if storytelling:
+            if set(inputs) not in ({"audio", "story"}, {"audio", "story", "transcript"}):
+                raise ValueError("Character storytelling needs audio and one story specification")
+            if options:
+                raise ValueError("Character storytelling takes no renderer flags")
+            story_path = _relative(root, inputs["story"])
+            if story_path.stat().st_size > 512000:
+                raise ValueError("Story specification exceeds limit")
+        elif set(inputs) not in ({"audio", "scenes"}, {"audio", "scenes", "transcript"},
+                                 {"audio", "script"}):
             raise ValueError("Code video needs audio and exactly one scene plan or script")
         if not set(options) <= {"scientific", "svg", "routed"} or any(type(v) is not bool for v in options.values()):
             raise ValueError("Invalid renderer flags")
@@ -122,7 +142,8 @@ def load_job(spec_path):
     # the old checkpoint even if job.json itself is unchanged.
     fingerprint = hashlib.sha256(raw)
     for name in sorted(inputs):
-        if name in {"audio", "scenes", "script", "transcript", "reviewed_script", "review", "localization", "leads", "dossier"}:
+        if name in {"audio", "scenes", "script", "transcript", "story",
+                    "reviewed_script", "review", "localization", "leads", "dossier"}:
             path = _relative(root, inputs[name])
             fingerprint.update(name.encode("ascii"))
             with path.open("rb") as stream:
@@ -147,8 +168,9 @@ def _save_json(path, data):
 
 def _media_gate(path, content_type):
     info = probe_streams(path)
-    dimensions = (1920, 1080) if content_type == "documentary" else (1080, 1920)
-    limit = 1800 if content_type == "documentary" else 60
+    landscape = content_type in LANDSCAPE_CONTENT_TYPES
+    dimensions = (1920, 1080) if landscape else (1080, 1920)
+    limit = 1800 if landscape else 60
     if (not info["has_video"] or not info["has_audio"] or
             info["video_codec"] != "h264" or
             (info["width"], info["height"]) != dimensions or
@@ -176,7 +198,23 @@ def _dispatch(root, job, mode, *, approve_stills=False):
         from src.code_video_runner import build
         audio = _relative(root, inputs["audio"])
         output, cache = root / "final.mp4", root / "scene_cache"
-        vertical = kind != "documentary"
+        vertical = kind not in LANDSCAPE_CONTENT_TYPES
+        if kind in ("storytelling_short", "storytelling_long"):
+            from src.code_video_character import MAX_STORY_BYTES, render_story
+            story_path = _relative(root, inputs["story"])
+            if story_path.stat().st_size > MAX_STORY_BYTES:
+                raise ValueError("Story specification exceeds limit")
+            render_story(json.loads(story_path.read_text(encoding="utf-8")),
+                         audio, output, vertical=vertical)
+            if "transcript" in inputs:
+                from src.studio_captions import write_estimate
+                transcript = _relative(root, inputs["transcript"])
+                if transcript.stat().st_size > 100000:
+                    raise ValueError("Narration transcript exceeds subtitle limit")
+                duration = probe_streams(audio)["duration_seconds"]
+                write_estimate(transcript.read_text(encoding="utf-8"), duration,
+                               root / "captions.srt")
+            return _media_gate(output, kind)
         if "scenes" in inputs:
             path = _relative(root, inputs["scenes"])
             if path.stat().st_size > 1000000:

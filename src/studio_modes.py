@@ -59,10 +59,7 @@ PRODUCTION_MODES: dict[str, ProductionMode] = {
         ENGINE_CODE_VIDEO, "historical_short", "9:16", 25, 60),
     "animated_storytelling_short": ProductionMode(
         "animated_storytelling_short", "Animated storytelling Short",
-        ENGINE_CODE_VIDEO, "storytelling_short", "9:16", 25, 60,
-        invocable=False,
-        gap="Character animation backend is not implemented (Phase 3 dependency); "
-            "native scene rendering cannot produce character storytelling."),
+        ENGINE_CODE_VIDEO, "storytelling_short", "9:16", 25, 60),
     "educational_longform": ProductionMode(
         "educational_longform", "Educational long-form video",
         ENGINE_PRODUCTION_V2, "documentary", "16:9", 120, 1800),
@@ -83,9 +80,7 @@ PRODUCTION_MODES: dict[str, ProductionMode] = {
         ENGINE_PRODUCTION_V2, "documentary", "16:9", 120, 1800),
     "character_storytelling": ProductionMode(
         "character_storytelling", "Character-based animated storytelling",
-        ENGINE_CODE_VIDEO, "storytelling_short", "16:9", 120, 1800,
-        invocable=False,
-        gap="Character animation backend is not implemented (Phase 3 dependency)."),
+        ENGINE_CODE_VIDEO, "storytelling_long", "16:9", 120, 1800),
 }
 
 # Topic keyword hints used only for automatic mode selection.  An explicit
@@ -112,7 +107,7 @@ def _engine_aspects(engine: str, capabilities: dict) -> tuple:
     """Aspect ratios renderable by the renderers behind an engine."""
     by_id = {r["id"]: r for r in capabilities["renderers"]}
     if engine == ENGINE_CODE_VIDEO:
-        ids = ("native", "manim", "blender", "svg", "map")
+        ids = ("native", "manim", "blender", "svg", "map", "character")
     elif engine == ENGINE_DOCUFRAME:
         ids = ("docuframe",)
     elif engine == ENGINE_PRODUCTION_V2:

@@ -313,6 +313,14 @@ jobs:
               echo "::error::failure_report $fr: $(head -c 700 "$fr" | tr '\n' ' ')"
             fi
           done
+          # Quality report names the exact black/silence intervals behind
+          # render-gate refusals (§6.8 visual repair diagnosis).
+          for qr in build/job_*/quality_report.json; do
+            if [ -f "$qr" ]; then
+              summary=$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); m=r.get("metrics",{}); print(r.get("status"), "black:", m.get("black_intervals"), "seconds:", m.get("black_seconds"), "score:", r.get("score"))' "$qr" 2>/dev/null | tr "\n" " ")
+              echo "::error::quality_report $qr: $summary"
+            fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -504,3 +512,53 @@ jobs:
             build/unified_docuframe/run.log
             build/unified_docuframe/*.json
           if-no-files-found: warn
+  renderer-acceptance:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install renderer system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update
+          timeout 180s sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 install -y --no-install-recommends \
+            ffmpeg libcairo2 libcairo2-dev libpango1.0-dev pkg-config \
+            fonts-dejavu-core fonts-noto-core libegl1 libgl1 libgl1-mesa-dri \
+            libxrender1 libxi6 libxkbcommon0
+          command -v ffmpeg
+          command -v ffprobe
+      - name: Install Python renderer dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt
+          python -m pip install --retries 5 --timeout 60 -r requirements-animation.txt
+      - name: Render every studio backend for real
+        shell: bash
+        env:
+          EGL_PLATFORM: surfaceless
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          mkdir -p build
+          python scripts/studio_renderer_acceptance.py build/renderer_acceptance 2>&1 | tee build/renderer_acceptance.log
+      - name: Surface failure detail as annotation
+        if: failure()
+        shell: bash
+        run: |
+          echo "::error::renderer-acceptance failed: $(tail -c 700 build/renderer_acceptance.log 2>/dev/null | tr '\n' ' ')"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: renderer-acceptance-${{ github.run_id }}
+          path: |
+            build/renderer_acceptance/
+            build/renderer_acceptance.log
+          if-no-files-found: warn
+          retention-days: 7

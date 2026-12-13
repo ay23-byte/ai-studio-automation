@@ -74,20 +74,21 @@ def test_every_mission_mode_plans_to_its_engine(tmp_path):
             assert plan["invocable"] is True, (mode_id, plan["issues"])
         else:
             assert plan["invocable"] is False, mode_id
-            assert any("Character animation backend" in i for i in plan["issues"])
+            assert plan["issues"], mode_id
 
 
 def test_registry_and_plan_agree_on_non_invocable_modes():
+    # Phase 3 added the character storytelling backend; every registered
+    # mode must now be invocable and plans must agree with the registry.
     refused = [m.id for m in PRODUCTION_MODES.values() if not m.invocable]
-    assert refused == ["animated_storytelling_short", "character_storytelling"]
+    assert refused == []
 
 
 def test_non_invocable_request_is_refused_before_execution(tmp_path):
-    request = _write_request(tmp_path, production_mode="character_storytelling",
-                             topic="A tale of two cities",
-                             target_duration_seconds=300,
-                             aspect_ratio="16:9",
-                             inputs={"reviewed_script": "script.json"})
+    # The refusal path itself must stay intact for plans with real gaps
+    # (here: the explicit 1:1 renderer gap) and must leave no state behind.
+    request = _write_request(tmp_path, production_mode="scientific_short",
+                             topic="Wave optics", aspect_ratio="1:1")
     with pytest.raises(ValueError, match="not invocable"):
         controller.run_request(request)
     # Nothing executed: no checkpoint state, no derived job.

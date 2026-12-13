@@ -2,8 +2,15 @@ import pytest
 from core.ffmpeg_utils import probe_streams,tools_available
 from src.code_video_svg_render import render_svg
 
+def _require_cairosvg():
+    # cairocffi raises OSError (not ImportError) when libcairo is absent.
+    try:
+        import cairosvg  # noqa: F401
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"cairosvg unavailable: {exc}")
+
 def test_svg_video(tmp_path):
-    pytest.importorskip("cairosvg")
+    _require_cairosvg()
     if not all(tools_available().values()):
         pytest.skip("FFmpeg required")
     scene=dict(kind="bars",title="Illustration",labels=["A"],values=[2],seconds=1)
