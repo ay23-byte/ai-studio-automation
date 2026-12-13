@@ -198,19 +198,26 @@ def collect(topic, *, fetcher=fetch_source_page, leads=None, discover=False,
     else:
         leads=validate_leads(leads)
     fetch_errors=[]
+    fetched_ok=[]
     def tracking_fetch(url):
+        host=urlsplit(url).hostname or "?"
         try:
-            return fetcher(url)
+            page=fetcher(url)
         except ValueError as exc:
-            fetch_errors.append(f"{urlsplit(url).hostname}: {exc}")
+            fetch_errors.append(f"{host}: {exc}")
             raise
+        fetched_ok.append(host)
+        return page
     packet=documentary_source_packet(leads,tracking_fetch,topic=topic)
     publishers={row["publisher"].casefold() for row in packet}
     if len(publishers)<3:
+        packet_hosts={urlsplit(row["url"]).hostname for row in packet}
+        no_passage=[host for host in dict.fromkeys(fetched_ok)
+                    if host not in packet_hosts]
         raise ValueError(
             "Fewer than three distinct publishers yielded relevant passages "
             f"({len(leads)} leads -> {len(packet)} with passages; "
-            f"relevance misses: {max(0, len(leads)-len(fetch_errors)-len(packet))}; "
+            f"relevance misses: {no_passage or 'none'}; "
             f"fetch failures: {fetch_errors or 'none'})")
     limitations=["Retrieved passages are not semantic fact verification",
                  "Publication dates and claim support require editorial review"]
