@@ -27,6 +27,67 @@ def _wav_duration(path: Path) -> float:
         return handle.getnframes() / float(handle.getframerate())
 
 
+def _decode_to_wav_16k(source: Path, config: V2Config) -> Path:
+    """Normalize narration audio to the mixer's 16 kHz mono PCM timeline.
+
+    espeak-ng writes 22.05 kHz WAVs and edge-tts writes MP3, while
+    ``concat_segments`` requires 16 kHz mono PCM — every real backend
+    decodes through FFmpeg so actual decoded duration drives timing (8.1).
+    """
+    source = Path(source)
+    if source.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(source), "rb") as handle:
+                if handle.getframerate() == 16_000 and handle.getnchannels() == 1:
+                    return source
+        except (wave.Error, OSError):
+            pass
+    from .ffmpeg_io import resolve_ffmpeg, run
+    ffmpeg = resolve_ffmpeg(config)
+    if not ffmpeg:
+        raise ProviderError("FFmpeg is required to normalize narration audio")
+    target = source.with_name(source.stem + "_16k.wav")
+    run([ffmpeg, "-y", "-hide_banner", "-loglevel", "warning",
+         "-i", str(source), "-ar", "16000", "-ac", "1",
+         "-c:a", "pcm_s16le", str(target)],
+        timeout=config.ffmpeg_timeout_seconds)
+    if not target.is_file() or target.stat().st_size <= 44:
+        raise ProviderError(f"narration decode produced no audio: {source.name}")
+    return target
+
+
+def retime_scenes_from_segments(script: Script,
+                                segments: list[NarrationSegment]) -> float:
+    """Align scene timing to actual narration (8.2).
+
+    Each scene slot becomes ``max(planned, actual speech + 0.2 s breath)`` so
+    slow speech is never clipped while short narration keeps its breathing
+    room. Segment timestamps are re-anchored to the scene slots, keeping
+    audio, video and subtitles on one timeline. Returns the new total.
+    """
+    actual_by_id = {
+        segment.id: max(0.05, float(segment.end) - float(segment.start))
+        for segment in segments
+    }
+    cursor = 0.0
+    for scene in script.scenes:
+        actual = actual_by_id.get(scene.id)
+        if actual is not None:
+            scene.visual.duration = round(
+                max(float(scene.visual.duration), actual + 0.2), 3)
+        scene.start = round(cursor, 3)
+        scene.end = round(cursor + float(scene.visual.duration), 3)
+        cursor = scene.end
+    scenes_by_id = {scene.id: scene for scene in script.scenes}
+    for segment in segments:
+        scene = scenes_by_id.get(segment.id)
+        if scene is None:
+            continue
+        segment.start = float(scene.start)
+        segment.end = round(segment.start + actual_by_id[segment.id], 3)
+    return round(cursor, 3)
+
+
 class Narrator(Protocol):
     backend: str
 
@@ -88,6 +149,7 @@ class EspeakNarrator:
                                     capture_output=True, text=True, timeout=60)
             if result.returncode or not path.is_file():
                 raise ProviderError(f"espeak failed for {scene.id}: {result.stderr[:300]}")
+            path = _decode_to_wav_16k(path, config)
             duration = _wav_duration(path)
             segments.append(NarrationSegment(id=scene.id, text=text, start=round(cursor, 3),
                                              end=round(cursor + duration, 3),
@@ -116,11 +178,13 @@ class EdgeFreeNarrator:
                 text = apply_pronunciation(scene.narration, config.pronunciation_map)
                 path = output_dir / f"narration_{index:02d}.mp3"
                 await edge_tts.Communicate(text, config.tts_voice).save(str(path))
-                # MP3 duration is read from the script's planned timing; the editor pads audio.
-                duration = scene.visual.duration
+                # Actual decoded duration drives segment timing — never the
+                # script's planned scene length (8.1/8.2).
+                wav = _decode_to_wav_16k(path, config)
+                duration = _wav_duration(wav)
                 segments.append(NarrationSegment(id=scene.id, text=text, start=round(cursor, 3),
                                                  end=round(cursor + duration, 3),
-                                                 audio_path=str(path), voice=self.backend))
+                                                 audio_path=str(wav), voice=self.backend))
                 cursor += duration
 
         try:
