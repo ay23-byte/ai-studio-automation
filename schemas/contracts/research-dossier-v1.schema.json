@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/research-dossier-v1.schema.json",
+  "title": "Research dossier (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "topic", "content_type", "sources", "claims"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "topic": {"type": "string", "minLength": 1},
+    "content_type": {"type": "string", "minLength": 1},
+    "thesis": {"type": "string"},
+    "sources": {"type": "array", "items": {"$ref": "source-v1.schema.json"}},
+    "claims": {"type": "array", "items": {"$ref": "claim-v1.schema.json"}},
+    "disagreements": {"type": "array", "items": {"type": "object"}},
+    "demo_mode": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

@@ -97,7 +97,17 @@ def build_review(script_path, workspace, *, content_type, language, voice_gender
     restricted = {name: os.environ[name] for name in
                   ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR",
                    "LANG", "TMPDIR", "TEMP", "FFMPEG_BINARY", "FFPROBE_BINARY",
-                   "GEMINI_API_KEY", "PIXABAY_API_KEY", "PEXELS_API_KEY")
+                   "GEMINI_API_KEY", "PIXABAY_API_KEY", "PEXELS_API_KEY",
+                   # Narration engine selection is operator configuration, not
+                   # a secret: without these the child process always demands
+                   # chatterbox and environments without it cannot narrate.
+                   "TTS_ENGINE", "TTS_REQUIRE_ENGINE", "TTS_VOICE",
+                   "TTS_RATE", "TTS_PITCH", "ALLOW_CHATTERBOX_ON_CI",
+                   "TTS_REJECT_ROBOTIC_FALLBACK",
+                   "EDGE_TTS_TIMEOUT_SECONDS", "EDGE_TTS_VOICE_PASSES",
+                   "EDGE_TTS_VOICE_RETRY_SECONDS",
+                   # Keep the CI chatterbox guard active inside the child.
+                   "CI", "GITHUB_ACTIONS")
                   if name in os.environ}
     # Avoid silently inventing a successful package: inspect the real output.
     before = set(output.glob("shorts_*/video.mp4"))

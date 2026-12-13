@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/chapter-v1.schema.json",
+  "title": "Documentary chapter (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "id", "title", "start_seconds", "end_seconds"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "title": {"type": "string", "minLength": 1},
+    "start_seconds": {"type": "number", "minimum": 0},
+    "end_seconds": {"type": "number", "exclusiveMinimum": 0},
+    "claim_ids": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": false
+}

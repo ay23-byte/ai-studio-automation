@@ -15,6 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
+from core.config import BUILD_DIR
 from core.db import save_video
 from core.pipeline import build_shorts
 
@@ -40,7 +41,10 @@ def main() -> int:
 
     title = str(script.get("title") or "Untitled Shorts review").strip()
     job_id = save_video(title, "shorts", args.language, script.get("category", "general"), script)
-    build_dir = Path("build") / f"job_{job_id}"
+    # Must be absolute: the checkpoint resolves recorded output names against
+    # this directory, and a CWD-relative "build/job_N" doubles the path
+    # (build/job_N/build/job_N/...) when the render stage is committed.
+    build_dir = BUILD_DIR / f"job_{job_id}"
     try:
         build_dir.mkdir(parents=True, exist_ok=True)
         (build_dir / "script.json").write_text(

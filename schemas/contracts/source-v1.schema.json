@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/source-v1.schema.json",
+  "title": "Research source (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "id", "title", "publisher", "url", "published_at"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "title": {"type": "string", "minLength": 1},
+    "publisher": {"type": "string"},
+    "url": {"type": "string", "minLength": 1},
+    "published_at": {"type": "string"},
+    "reliability": {"enum": ["primary", "official", "reputable", "independent", "demo", "unverified"]},
+    "notes": {"type": "string"}
+  },
+  "additionalProperties": false
+}

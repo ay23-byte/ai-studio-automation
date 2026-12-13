@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/production-request-v2.schema.json",
+  "title": "AI Studio production request (schema v2)",
+  "description": "Structured production request accepted by the unified studio controller (mission 5.1). Validated by src/studio_request.py; this schema documents the contract.",
+  "type": "object",
+  "required": ["schema_version", "topic"],
+  "properties": {
+    "schema_version": {"const": 2},
+    "topic": {"type": "string", "minLength": 1, "maxLength": 500},
+    "production_mode": {"type": "string", "maxLength": 80},
+    "content_type": {"type": "string", "maxLength": 80},
+    "language": {"enum": ["english", "hindi", "hinglish", "en", "hi"]},
+    "target_duration_seconds": {"type": "number", "minimum": 5, "maximum": 1800},
+    "audience": {"type": "string", "maxLength": 200},
+    "visual_style": {"type": "string", "maxLength": 200},
+    "aspect_ratio": {"enum": ["9:16", "16:9", "1:1"]},
+    "narration": {
+      "type": "object",
+      "properties": {
+        "voice_gender": {"enum": ["male", "female"]},
+        "provider": {"enum": ["auto", "edge", "chatterbox"]}
+      }
+    },
+    "research": {
+      "type": "object",
+      "properties": {
+        "min_sources": {"type": "integer", "minimum": 0, "maximum": 50},
+        "require_primary": {"type": "boolean"},
+        "allow_discovery": {"type": "boolean"}
+      }
+    },
+    "quality": {
+      "type": "object",
+      "properties": {
+        "require_captions": {"type": "boolean"},
+        "min_quality": {"enum": ["PASS", "REVIEW"]}
+      }
+    },
+    "output_destination": {"type": "string", "maxLength": 240},
+    "resource_budget": {
+      "type": "object",
+      "properties": {
+        "max_wall_clock_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "max_disk_mb": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "publishing_policy": {"enum": ["review_only", "private_after_review"]},
+    "inputs": {"type": "object"},
+    "options": {"type": "object"},
+    "migrated_from": {"type": "string"}
+  },
+  "additionalProperties": false
+}
