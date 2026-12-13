@@ -432,7 +432,7 @@ jobs:
           root = Path("build/unified_docuframe")
           request = {
               "schema_version": 2,
-              "topic": "The detection of gravitational waves",
+              "topic": "Japan's postwar reconstruction and economic miracle",
               "production_mode": "research_documentary",
               "content_type": "documentary",
               "language": "english",
@@ -440,7 +440,7 @@ jobs:
               "aspect_ratio": "16:9",
               "output_destination": "build/unified_docuframe",
               "publishing_policy": "review_only",
-              "inputs": {"stage": "research", "topic": "The detection of gravitational waves",
+              "inputs": {"stage": "research", "topic": "Japan's postwar reconstruction and economic miracle",
                          "discover": True},
           }
           (root / "request.json").write_text(json.dumps(request, indent=2), encoding="utf-8")
