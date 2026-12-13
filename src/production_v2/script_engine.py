@@ -55,6 +55,16 @@ def _narration_for(claim: Claim, dossier: ResearchDossier, style: str) -> str:
     return text
 
 
+def _fit_duration(narration: str, base: float) -> float:
+    """Size a scene to its narration (~170 wpm plus a breath margin).
+
+    Base durations stay for short narrations; longer narration extends the
+    scene instead of spilling audio past the visual (§7.6).
+    """
+    estimated = max(1, len(narration.split())) * 0.35
+    return round(max(base, estimated + 1.0), 1)
+
+
 def _visual(claim: Claim, style: str, index: int) -> VisualSpec:
     if style == "news":
         return VisualSpec(
@@ -86,6 +96,7 @@ def _build_script(dossier: ResearchDossier, rules: ContentRules, style: str,
     for index, claim in enumerate(claims):
         narration = _narration_for(claim, dossier, style)
         visual = _visual(claim, style, index)
+        visual.duration = _fit_duration(narration, visual.duration)
         scenes.append(Scene(
             id=f"scene_{index + 1:02d}", narration=narration, visual=visual,
             subtitle=narration, motion=visual.camera_movement, transition=visual.transition))
@@ -116,6 +127,8 @@ def _build_script(dossier: ResearchDossier, rules: ContentRules, style: str,
                           camera_movement="slow pull-back", on_screen_text="TAKEAWAY",
                           asset_requirements="source list in credits"),
         subtitle=takeaway, motion="slow pull-back", transition="fade out")
+    intro.visual.duration = _fit_duration(hook, intro.visual.duration)
+    outro.visual.duration = _fit_duration(takeaway, outro.visual.duration)
     scenes = [intro, *scenes, outro]
     return Script(
         content_type=dossier.content_type, title=title_override or dossier.topic,
@@ -165,6 +178,15 @@ def validate_script(script: Script, dossier: ResearchDossier, rules: ContentRule
         if scene.visual.kind in {"generated", "illustrative"} and not scene.visual.on_screen_text:
             warnings.append(f"{scene.id}: generated visual should be labelled on screen")
 
+    # (7.6) Validate expected narration duration before production: estimated
+    # speech (~170 wpm) must fit each planned scene or audio and visuals desync.
+    for scene in script.scenes:
+        words = max(1, len(scene.narration.split()))
+        estimated = words * 0.35
+        if estimated > scene.visual.duration * 1.15:
+            issues.append(
+                f"{scene.id}: {words} words of narration (~{estimated:.1f}s) exceed the "
+                f"planned scene duration ({scene.visual.duration:.1f}s)")
     if script.content_type == "news_short" and not any(
         marker in " ".join(s.narration.lower() for s in script.scenes) for marker in ATTRIBUTION
     ):

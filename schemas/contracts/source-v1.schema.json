@@ -12,7 +12,12 @@
     "url": {"type": "string", "minLength": 1},
     "published_at": {"type": "string"},
     "reliability": {"enum": ["primary", "official", "reputable", "independent", "demo", "unverified"]},
-    "notes": {"type": "string"}
+    "notes": {"type": "string"},
+    "author": {"type": "string"},
+    "retrieved_at": {"type": "string"},
+    "licensing": {"type": "string"},
+    "retrieval_status": {"enum": ["ok", "partial", "failed"]},
+    "evidence_passage": {"type": "string"}
   },
   "additionalProperties": false
 }

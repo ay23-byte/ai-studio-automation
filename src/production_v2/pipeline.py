@@ -30,8 +30,16 @@ def dossier_from_dict(data: dict) -> ResearchDossier:
     return ResearchDossier(
         topic=str(data.get("topic", "")), content_type=str(data.get("content_type", "")),
         thesis=str(data.get("thesis", "")),
-        sources=[Source(**{k: s.get(k, "") for k in
-                          ("id", "title", "publisher", "url", "published_at", "reliability", "notes")})
+        sources=[Source(
+            id=str(s.get("id", "")), title=str(s.get("title", "")),
+            publisher=str(s.get("publisher", "")), url=str(s.get("url", "")),
+            published_at=str(s.get("published_at", "")),
+            reliability=str(s.get("reliability", "")),
+            notes=str(s.get("notes", "")), author=str(s.get("author", "")),
+            retrieved_at=str(s.get("retrieved_at", "")),
+            licensing=str(s.get("licensing", "")),
+            retrieval_status=str(s.get("retrieval_status", "") or "ok"),
+            evidence_passage=str(s.get("evidence_passage", "")))
                  for s in data.get("sources", [])],
         claims=[Claim(**{k: c.get(k, []) if k == "source_ids" else c.get(k, "")
                          for k in ("id", "text", "status", "source_ids", "evidence", "demonstration_only")})

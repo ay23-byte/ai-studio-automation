@@ -156,8 +156,14 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
                 raise ValueError("HTTP 403")
             return {"text": "Menu items\n" + passage}
 
-        self.assertEqual(documentary_source_packet(leads, fetch),
-                         [{**leads[0], "passages": [passage]}])
+        packet = documentary_source_packet(leads, fetch)
+        self.assertEqual(len(packet), 1)
+        self.assertEqual(packet[0]["title"], leads[0]["title"])
+        self.assertEqual(packet[0]["passages"], [passage])
+        # Provenance (7.2): retrieval is stamped when it happens; the license
+        # key is retained (empty when the page does not expose one).
+        self.assertRegex(packet[0]["retrieved_at"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertEqual(packet[0]["license"], "")
 
 
 if __name__ == "__main__":

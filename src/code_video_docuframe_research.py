@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -24,19 +25,34 @@ class _NoDiscoveryRedirect(HTTPRedirectHandler):
 
 
 def _api_json(url):
-    """Bounded JSON GET to a fixed public scholarly index, never to model input."""
+    """Bounded JSON GET to a fixed public scholarly index, never to model input.
+
+    Transient rate limits (429) and server errors retry with exponential
+    backoff (7.1); other failures surface immediately to provider isolation.
+    """
     host = urlsplit(url).hostname
     if host not in {"api.crossref.org", "api.openalex.org"} or not url.startswith("https://"):
         raise ValueError("Unsupported scholarly metadata endpoint")
     request = Request(url, headers={"Accept": "application/json",
                                   "User-Agent": "AIStudioEvidenceResearch/1.0"})
-    try:
-        with build_opener(_NoDiscoveryRedirect()).open(request, timeout=12) as response:
-            if response.headers.get_content_type() != "application/json":
-                raise ValueError("Metadata endpoint did not return JSON")
-            payload = response.read(1_200_001)
-    except (HTTPError, URLError, TimeoutError, OSError) as exc:
-        raise ValueError("Scholarly metadata retrieval failed") from exc
+    payload = None
+    for attempt in range(3):
+        try:
+            with build_opener(_NoDiscoveryRedirect()).open(request, timeout=12) as response:
+                if response.headers.get_content_type() != "application/json":
+                    raise ValueError("Metadata endpoint did not return JSON")
+                payload = response.read(1_200_001)
+            break
+        except HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504} or attempt == 2:
+                raise ValueError("Scholarly metadata retrieval failed") from exc
+            time.sleep(0.5 * (2 ** attempt))
+        except (URLError, TimeoutError, OSError) as exc:
+            if attempt == 2:
+                raise ValueError("Scholarly metadata retrieval failed") from exc
+            time.sleep(0.5 * (2 ** attempt))
+    if payload is None:
+        raise ValueError("Scholarly metadata retrieval failed")
     if len(payload) > 1_200_000:
         raise ValueError("Metadata response exceeded size limit")
     result = json.loads(payload)
@@ -61,6 +77,15 @@ def _doi_url(doi):
     return "https://doi.org/" + quote(doi, safe="/")
 
 
+def _provider_date(*candidates) -> str:
+    """First usable provider publication date (ISO-8601), never invented."""
+    for value in candidates:
+        text = str(value or "").strip()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return text
+    return ""
+
+
 def _crossref_rows(payload):
     message = payload.get("message")
     if not isinstance(message, dict) or not isinstance(message.get("items"), list):
@@ -74,8 +99,20 @@ def _crossref_rows(payload):
         publisher = _text(row.get("publisher"), 120)
         name = _text(title[0], 240)
         url = _doi_url(row.get("DOI"))
+        issued = row.get("issued") if isinstance(row.get("issued"), dict) else {}
+        parts = issued.get("date-parts")
+        published = ""
+        if isinstance(parts, list) and parts and isinstance(parts[0], list):
+            nums = [n for n in parts[0][:3] if isinstance(n, int) and n > 0]
+            if nums:
+                published = "{:04d}-{:02d}-{:02d}".format(
+                    nums[0], nums[1] if len(nums) > 1 else 1,
+                    nums[2] if len(nums) > 2 else 1)
         if publisher and name and url:
-            yield {"publisher": publisher, "title": name, "url": url}
+            entry = {"publisher": publisher, "title": name, "url": url}
+            if published:
+                entry["published_at"] = published
+            yield entry
 
 
 def _openalex_rows(payload):
@@ -98,7 +135,11 @@ def _openalex_rows(payload):
             if isinstance(candidate, str) and candidate.startswith("https://"):
                 url = candidate
         if publisher and title and url:
-            yield {"publisher": publisher, "title": title, "url": url}
+            entry = {"publisher": publisher, "title": title, "url": url}
+            published = _provider_date(row.get("publication_date"))
+            if published:
+                entry["published_at"] = published
+            yield entry
 
 
 def discover_leads(topic, *, providers=("crossref", "openalex"), request_json=_api_json):
@@ -156,8 +197,10 @@ def validate_leads(leads):
     if not isinstance(leads,list) or not 3<=len(leads)<=12:
         raise ValueError("Provide three to twelve independently sourced leads")
     normalized=[]
+    required={"publisher","title","url"}
     for row in leads:
-        if not isinstance(row,dict) or set(row)!={"publisher","title","url"}:
+        if (not isinstance(row,dict) or not required.issubset(row)
+                or set(row)-required-{"published_at"}):
             raise ValueError("Every source lead needs publisher, title and HTTPS URL")
         publisher,title,url=(row[key] for key in ("publisher","title","url"))
         if not isinstance(publisher,str) or not 1<=len(publisher.strip())<=120:
@@ -169,7 +212,13 @@ def validate_leads(leads):
         parts=urlsplit(url)
         if parts.scheme!="https" or not parts.hostname or parts.username or parts.password:
             raise ValueError("Source leads must use public HTTPS URLs")
-        normalized.append({"publisher":publisher.strip(),"title":title.strip(),"url":url})
+        entry={"publisher":publisher.strip(),"title":title.strip(),"url":url}
+        published=_provider_date(row.get("published_at"))
+        if published:
+            entry["published_at"]=published
+        elif row.get("published_at"):
+            raise ValueError("Invalid source publication date")
+        normalized.append(entry)
     if len({row["publisher"].casefold() for row in normalized})<3:
         raise ValueError("At least three distinct publishers required")
     if len({row["url"] for row in normalized})!=len(normalized):
