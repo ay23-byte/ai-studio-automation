@@ -28,8 +28,13 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.assert_safe()
 
-    def test_non_english_subtitles_rejected_for_english_pipeline(self):
-        config = V2Config.from_env({"PV2_SUBTITLE_LANGUAGE": "hindi"})
+    def test_unsupported_subtitle_languages_are_rejected(self):
+        # Hindi and Hinglish tracks are supported (mission §8.6); anything
+        # else fails closed.
+        for language in ("hindi", "hinglish"):
+            config = V2Config.from_env({"PV2_SUBTITLE_LANGUAGE": language})
+            config.assert_safe()
+        config = V2Config.from_env({"PV2_SUBTITLE_LANGUAGE": "french"})
         with self.assertRaises(ValueError):
             config.assert_safe()
 

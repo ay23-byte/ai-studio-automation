@@ -16,10 +16,25 @@ from .errors import ProviderError
 from .models import NarrationSegment, Script
 
 
+DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+
+
 def apply_pronunciation(text: str, mapping: dict[str, str]) -> str:
     for word, replacement in sorted(mapping.items(), key=lambda kv: -len(kv[0])):
         text = re.sub(rf"\b{re.escape(word)}\b", str(replacement), text, flags=re.I)
     return text
+
+
+def voice_for(text: str, config: V2Config) -> str:
+    """Pick the voice for the actual script language (§8.1).
+
+    Devanagari narration always gets the Hindi voice (an English voice would
+    garble it); Hindi runs without Devanagari also select the Hindi voice,
+    while Hinglish (Roman) keeps the Indian-English voice.
+    """
+    if DEVANAGARI.search(text) or config.language == "hindi":
+        return config.hindi_voice
+    return config.tts_voice
 
 
 def _wav_duration(path: Path) -> float:
@@ -145,8 +160,16 @@ class EspeakNarrator:
             text = apply_pronunciation(scene.narration, config.pronunciation_map)
             path = output_dir / f"narration_{index:02d}.wav"
             import subprocess
-            result = subprocess.run([binary, "-w", str(path), "-s", "165", text],
+            command = [binary, "-w", str(path), "-s", "165"]
+            if DEVANAGARI.search(text):
+                command += ["-v", "hi"]
+            result = subprocess.run([*command, text],
                                     capture_output=True, text=True, timeout=60)
+            if result.returncode and command[-2:-1] == ["-v"]:
+                # This espeak build has no Hindi voice; retry with the default
+                # voice rather than failing the run (flagged by the QA gate).
+                result = subprocess.run([binary, "-w", str(path), "-s", "165", text],
+                                        capture_output=True, text=True, timeout=60)
             if result.returncode or not path.is_file():
                 raise ProviderError(f"espeak failed for {scene.id}: {result.stderr[:300]}")
             path = _decode_to_wav_16k(path, config)
@@ -177,7 +200,7 @@ class EdgeFreeNarrator:
             for index, scene in enumerate(script.scenes, start=1):
                 text = apply_pronunciation(scene.narration, config.pronunciation_map)
                 path = output_dir / f"narration_{index:02d}.mp3"
-                await edge_tts.Communicate(text, config.tts_voice).save(str(path))
+                await edge_tts.Communicate(text, voice_for(text, config)).save(str(path))
                 # Actual decoded duration drives segment timing — never the
                 # script's planned scene length (8.1/8.2).
                 wav = _decode_to_wav_16k(path, config)

@@ -143,7 +143,9 @@ def validate_subtitles(srt: str, segments: list[NarrationSegment], config: V2Con
         if start < previous_end - 0.001:
             issues.append(f"cue {index}: overlapping timing")
         previous_end = max(previous_end, end)
-        if DEVANAGARI.search(text):
+        if config.subtitle_language == "hindi" and not DEVANAGARI.search(text):
+            issues.append(f"cue {index}: Hindi subtitle track requires Devanagari text")
+        elif config.subtitle_language != "hindi" and DEVANAGARI.search(text):
             issues.append(f"cue {index}: non-English text in English subtitle track")
         if len(text) > 130:
             issues.append(f"cue {index}: text exceeds readable length")

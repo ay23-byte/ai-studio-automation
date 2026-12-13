@@ -91,6 +91,40 @@ class RetimeTests(unittest.TestCase):
         self.assertAlmostEqual(total, 12.0)
 
 
+class VoiceSelectionTests(unittest.TestCase):
+    """8.1: language-aware voice selection for real backends."""
+
+    def test_devanagari_narration_selects_the_hindi_voice(self):
+        from src.production_v2.narration import voice_for
+        config = V2Config.from_env({})
+        self.assertEqual(voice_for("यह एक परीक्षण वाक्य है", config),
+                         config.hindi_voice)
+        self.assertEqual(voice_for("An English sentence", config),
+                         config.tts_voice)
+
+    def test_hindi_runs_use_the_hindi_voice_even_without_devanagari(self):
+        from src.production_v2.narration import voice_for
+        config = V2Config.from_env({"PV2_LANGUAGE": "hindi"})
+        self.assertEqual(voice_for("Mixed Latin fallback", config),
+                         config.hindi_voice)
+
+    @unittest.skipUnless(shutil.which("espeak-ng") or shutil.which("espeak"),
+                         "espeak not installed")
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_espeak_reads_devanagari_with_fallback_when_hi_voice_missing(self):
+        devanagari_script = Script("physics_short", "T", "Q", "Hook", [
+            Scene("s1", "यह एक हिंदी नैरेटिव परीक्षण वाक्य है",
+                  VisualSpec("diagram", "diagram")),
+        ], "Takeaway")
+        with tempfile.TemporaryDirectory() as tmp:
+            segments = EspeakNarrator().synthesize(devanagari_script, Path(tmp),
+                                                   V2Config.from_env({}))
+            self.assertEqual(len(segments), 1)
+            with wave.open(segments[0].audio_path, "rb") as handle:
+                self.assertEqual(handle.getframerate(), 16_000)
+                self.assertGreater(handle.getnframes(), 16_000)
+
+
 class RealBackendTests(unittest.TestCase):
     """8.1: real backends decode to the mixer timeline with actual durations."""
 

@@ -56,6 +56,7 @@ class V2Config:
     ffmpeg_binary: str = "ffmpeg"
     ffprobe_binary: str = "ffprobe"
     tts_voice: str = "en-IN-PrabhatNeural"
+    hindi_voice: str = "hi-IN-MadhurNeural"
     pronunciation_map: dict[str, str] = field(default_factory=dict)
     target_lufs: float = -16.0
     true_peak_dbfs: float = -1.5
@@ -87,6 +88,7 @@ class V2Config:
             ffmpeg_binary=e.get("FFMPEG_BINARY", "ffmpeg"),
             ffprobe_binary=e.get("FFPROBE_BINARY", "ffprobe"),
             tts_voice=e.get("PV2_TTS_VOICE", "en-IN-PrabhatNeural"),
+            hindi_voice=e.get("PV2_HINDI_VOICE", "hi-IN-MadhurNeural"),
             pronunciation_map=pronunciation if isinstance(pronunciation, dict) else {},
             blender_binary=e.get("PV2_BLENDER_BINARY", "blender"),
             blender_backend=e.get("PV2_BLENDER_BACKEND", "blender"),
@@ -103,8 +105,8 @@ class V2Config:
             raise ValueError("unsupported Blender backend")
         if self.provider not in ALLOWED_PROVIDERS:
             raise ValueError(f"provider {self.provider!r} is not in the free/mock allow-list")
-        if self.subtitle_language != "english":
-            raise ValueError("v2 English production requires English subtitles")
+        if self.subtitle_language not in {"english", "hindi", "hinglish"}:
+            raise ValueError("v2 subtitles must be english, hindi or hinglish")
         if self.language not in {"english", "hinglish", "hindi"}:
             raise ValueError(f"unsupported narration language {self.language!r}")
         for content_type in ALLOWED_CONTENT_TYPES:
