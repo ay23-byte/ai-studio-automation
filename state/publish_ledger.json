@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-13T07:32:14+00:00",
+  "updated_at": "2026-12-13T07:50:09+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1149,6 +1149,16 @@
       "status": "built",
       "updated_at": "2026-12-13T07:32:14+00:00",
       "topic": "How regenerative braking turns motion back into electricity",
+      "job_id": 1
+    },
+    {
+      "kind": "shorts",
+      "key": "18fad6328d1f9d0437d8da8a",
+      "created_at": "2026-12-13T07:50:09+00:00",
+      "title": "How Four-Stroke Engines Turn Fuel Into Motion",
+      "status": "built",
+      "updated_at": "2026-12-13T07:50:09+00:00",
+      "topic": "How a four-stroke internal combustion engine converts fuel into motion",
       "job_id": 1
     }
   ]
