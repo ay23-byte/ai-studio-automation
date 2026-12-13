@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-13T07:26:53+00:00",
+  "updated_at": "2026-12-13T07:32:14+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1139,6 +1139,16 @@
         "26c2568e959b3438f326",
         "f0c222c9eb51bbb710b2"
       ],
+      "job_id": 1
+    },
+    {
+      "kind": "shorts",
+      "key": "fbd52dbd725108c2c8704ffd",
+      "created_at": "2026-12-13T07:32:14+00:00",
+      "title": "How Regenerative Braking Recovers Electricity",
+      "status": "built",
+      "updated_at": "2026-12-13T07:32:14+00:00",
+      "topic": "How regenerative braking turns motion back into electricity",
       "job_id": 1
     }
   ]
