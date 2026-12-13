@@ -41,6 +41,18 @@ class SubtitleTests(unittest.TestCase):
         srt = build_subtitles(bad, self.config)
         self.assertFalse(validate_subtitles(srt, bad, self.config, 2.0).accepted)
 
+    def test_hindi_subtitle_track_accepts_devanagari_and_rejects_english(self):
+        from dataclasses import replace
+        hindi_config = replace(self.config, subtitle_language="hindi")
+        hindi = [NarrationSegment("s1", "यह परीक्षण वाक्य है", 0, 2, "a.wav", "mock")]
+        srt = build_subtitles(hindi, hindi_config)
+        self.assertTrue(validate_subtitles(srt, hindi, hindi_config, 2.0).accepted)
+        english = [NarrationSegment("s1", "This is an English narration line",
+                                    0, 2, "b.wav", "mock")]
+        eng_srt = build_subtitles(english, hindi_config)
+        self.assertFalse(
+            validate_subtitles(eng_srt, english, hindi_config, 2.0).accepted)
+
     def test_overlapping_cues_are_rejected(self):
         bad = [NarrationSegment("s1", "word " * 20, 0, 2, "a.wav", "mock"),
                NarrationSegment("s2", "word " * 20, 1, 4, "b.wav", "mock")]
