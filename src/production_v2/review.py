@@ -89,6 +89,11 @@ def _create_review_package_locked(run_dir: Path, *, content_type: str, script, d
     staging = Path(tempfile.mkdtemp(prefix=".v2-review-", dir=run))
     try:
         (staging / "qa").mkdir()
+        # (§9.7) Present the autonomous repair history to the human reviewer
+        # whenever the loop ran — repairs must never be invisible evidence.
+        if (run / "repair_history.json").is_file():
+            packaging.copy_into(run / "repair_history.json", staging,
+                                "qa/repair_history.json")
         packaging.copy_into(video, staging, "video.mp4")
         packaging.copy_into(captions, staging, "captions.ass")
         scenes = []

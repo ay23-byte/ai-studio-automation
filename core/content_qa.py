@@ -121,12 +121,21 @@ def validate_shorts_script(script, language: str = "english") -> dict:
             r"salah\s+nahi|advice\s+nahi|शैक्षणिक|सलाह\s+नहीं|जानकारी)", everything, flags=re.IGNORECASE):
         warnings.append("Finance script has no spoken educational disclaimer; the on-screen one is still shown.")
 
+    # §9.4: provably wrong scientific constants fail; relations the checker
+    # cannot prove are escalated to human review, never silently passed.
+    from core.scientific_verification import verify_science
+    science = verify_science(everything)
+    issues.extend(f"Scientific error: {entry}" for entry in science.issues)
+    warnings.extend(f"Science review: {entry}" for entry in science.review)
+
     status = "FAIL" if issues else ("REVIEW" if warnings else "PASS")
     return {
         "status": status, "issues": issues, "warnings": warnings,
         "metrics": {"scene_count": len(scenes), "total_words": total_words,
                     "scene_words": scene_words, "language": selected,
-                    "estimated_seconds": round(total_words / 2.5, 1)},
+                    "estimated_seconds": round(total_words / 2.5, 1),
+                    "science_status": science.status,
+                    "science_verified": len(science.verified)},
     }
 
 

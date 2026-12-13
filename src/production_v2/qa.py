@@ -143,10 +143,21 @@ def content(script: Script, dossier: ResearchDossier, assessment: ScriptAssessme
         issues.append("topic/story duplicate in history")
     if not script.scenes:
         issues.append("script has no scenes")
+    # (§9.4) Deterministic scientific verification of the narration and claim
+    # text: provably wrong constants fail; unrecognised relations escalate to
+    # human review (core/scientific_verification.py).
+    from core.scientific_verification import verify_texts
+    science = verify_texts(
+        [script.title]
+        + [scene.narration for scene in script.scenes]
+        + [claim.text for claim in dossier.claims])
+    issues.extend(f"scientific error: {entry}" for entry in science.issues)
+    warnings.extend(f"science review: {entry}" for entry in science.review)
     return {"status": _status(issues), "issues": issues, "warnings": warnings,
             "evidence": {"scene_count": len(script.scenes),
                          "claim_count": len(dossier.claims),
-                         "script_claim_ids": script.claim_ids}}
+                         "script_claim_ids": script.claim_ids,
+                         "science": science.as_dict()}}
 
 
 def copyright(library: AssetLibrary) -> dict:
