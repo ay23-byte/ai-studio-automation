@@ -253,6 +253,38 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertIn("2024", repaired["sections"][0]["narration"])
         self.assertNotIn("2025", repaired["sections"][0]["narration"])
 
+    def test_language_failure_message_names_every_provider_rejection(self):
+        message = script_engine._language_failure_message(
+            ValueError("Hinglish narration has only 10% Hindi"),
+            ["groq: HTTP 401 unauthorized", "cerebras: response missing sections"])
+        self.assertIn("after Gemini retries", message)
+        self.assertIn("Provider rejections: groq: HTTP 401 unauthorized", message)
+        self.assertIn("cerebras: response missing sections", message)
+
+    def test_language_failure_message_says_when_no_provider_was_configured(self):
+        message = script_engine._language_failure_message(ValueError("english only"), [])
+        self.assertIn("No configured fallback provider was available", message)
+        self.assertIn("check LLM provider API keys", message)
+
+    def test_language_repair_failures_are_recorded_for_the_failure_annotation(self):
+        """The fallback must publish its redacted rejections both to the
+        diagnostics file and to the module global the raise site prints."""
+        from core import llm
+
+        draft = {"sections": [{"narration": "English only chapter. " * 30}]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        with (patch.object(llm, "configured_providers", return_value=[{"name": "groq", "model": "t"}]),
+              patch.object(llm, "complete", side_effect=llm.LLMError("groq", "quota exceeded"))):
+            result, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+        self.assertIsNone(result)
+        self.assertEqual(script_engine._LAST_LANGUAGE_REPAIR_FAILURES,
+                         ["groq: quota exceeded"])
+        message = script_engine._language_failure_message(
+            caught.exception, script_engine._LAST_LANGUAGE_REPAIR_FAILURES)
+        self.assertIn("groq: quota exceeded", message)
+
     def test_english_and_hindi_language_modes_are_also_enforced(self):
         english = {"sections": [{"narration": "The ship crossed the North Atlantic."}]}
         self.assertEqual(script_engine.validate_longform_language(english, "english")["status"], "PASS")
