@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from core.generation_diagnostics import RejectedLongformRecorder
 from tests.test_claim_integrity import documentary_script
@@ -77,6 +78,39 @@ class GenerationDiagnosticsTests(unittest.TestCase):
             recorder.record(documentary_script(), 1, "editorial", ValueError("original failure"))
             self.assertEqual(not_a_directory.read_text(), "keep")
 
+
+    def test_language_repair_failures_are_summarized_for_annotations(self):
+        from scripts.annotate_generation_diagnostics import language_repair_failures
+        with tempfile.TemporaryDirectory() as directory:
+            # Missing file: nothing to annotate.
+            self.assertEqual(language_repair_failures(Path(directory)), [])
+            payload = {
+                "language": "hinglish",
+                "error": "Hinglish narration has only 140/2167 Hindi words in Devanagari; at least 12% is required.",
+                "failures": ["groq: HTTP 401 unauthorized", "cerebras: response missing sections"],
+            }
+            (Path(directory) / "language-repair-failures.json").write_text(json.dumps(payload))
+            lines = language_repair_failures(Path(directory))
+            joined = "\n".join(lines)
+            self.assertIn("Language repair for hinglish failed everywhere", joined)
+            self.assertIn("at least 12% is required", joined)
+            self.assertIn("groq: HTTP 401 unauthorized", joined)
+            self.assertIn("cerebras: response missing sections", joined)
+
+    def test_language_repair_failures_reach_the_github_annotation_channel(self):
+        from scripts.annotate_generation_diagnostics import main
+        with tempfile.TemporaryDirectory() as directory:
+            payload = {"language": "hinglish", "error": "chapter 3 is English-only",
+                       "failures": ["groq: rejected"]}
+            (Path(directory) / "language-repair-failures.json").write_text(json.dumps(payload))
+            import io
+            from contextlib import redirect_stdout
+            captured = io.StringIO()
+            with patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}), redirect_stdout(captured):
+                self.assertEqual(main(["--directory", directory]), 0)
+            text = captured.getvalue()
+            self.assertIn("::warning title=Unapproved generation diagnostic::Language repair for hinglish", text)
+            self.assertIn("groq: rejected", text)
 
 if __name__ == "__main__":
     unittest.main()
