@@ -130,6 +130,35 @@ class SanitizeClipTests(unittest.TestCase):
             self.assertEqual(events, [],
                              f"segment still contains black frames: {events}")
 
+    def test_middle_black_section_is_removed_from_the_loop(self):
+        """The production defect: a dead section inside a clip must not reach
+        the timeline even though the leader and tail are clean."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clip = root / "middle.mp4"
+            subprocess.run(
+                [ffmpeg_bin(), "-y", "-loglevel", "error",
+                 "-f", "lavfi", "-i", "testsrc=duration=3:size=640x360:rate=30",
+                 "-f", "lavfi", "-i", "color=black:duration=2:size=640x360:rate=30",
+                 "-f", "lavfi", "-i", "testsrc=duration=3:size=640x360:rate=30",
+                 "-filter_complex",
+                 "[0:v][1:v][2:v]concat=n=3:v=1:a=0",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)],
+                check=True, capture_output=True, timeout=120)
+            # The window covers everything (leader/tail clean) …
+            window = content_window(clip)
+            self.assertIsNotNone(window)
+            self.assertLessEqual(window[0], 0.05)
+            self.assertGreaterEqual(window[1], 7.9)
+            # … but sanitize must still drop the dead middle section.
+            clean = sanitize_clip(clip, root / "work")
+            self.assertNotEqual(clean, clip)
+            self.assertEqual(_black_events(clean), [],
+                             "middle black must not survive sanitization")
+            self.assertAlmostEqual(_duration(clean), 6.0, delta=0.3)
+            from core.editor_shorts import _clip_seg
+            segment = _clip_seg(clip, 1, 6.0, root, settings=None)
+            self.assertEqual(_black_events(segment), [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -321,6 +321,19 @@ jobs:
               echo "::error::quality_report $qr: $summary"
             fi
           done
+          # Scene timing and shot plan reveal which scene and media file sit
+          # at the black interval, so a failing render is diagnosable from
+          # annotations alone (artifact downloads are not readable everywhere).
+          for st in build/job_*/scene_timing.json; do
+            if [ -f "$st" ]; then
+              echo "::error::scene_timing $st: $(head -c 900 "$st" | tr '\n' ' ')"
+            fi
+          done
+          for sp in build/job_*/cinematic_shot_plan.json; do
+            if [ -f "$sp" ]; then
+              echo "::error::shot_plan $sp: $(head -c 900 "$sp" | tr '\n' ' ')"
+            fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
