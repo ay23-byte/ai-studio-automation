@@ -36,13 +36,20 @@ def _duration(path: Path) -> float:
 
 
 def content_segments(path: Path | str, *, threshold: float = 0.05,
-                     min_black: float = 0.5, timeout: int = 300
+                     min_black: float = 0.5, timeout: int = 300,
+                     grade: float = 0.0
                      ) -> tuple[float, list[tuple[float, float]]]:
     """Return ``(total_duration, [(start, end), ...])`` of non-black spans.
 
     An empty span list means the whole clip is black (unrepairable here).
     Leaders, tails AND middle black runs are all excluded — a stock clip with
     a dead section must not put black frames anywhere in the timeline.
+
+    ``grade`` models the brightness reduction the segment renderer applies
+    (``eq=brightness``): content that is *just* above the black threshold in
+    the source lands below it AFTER grading, so the scan must see what the
+    timeline will see — otherwise a near-black source passes inspection and
+    renders as a black scene.
     """
     path = Path(path)
     try:
@@ -52,9 +59,10 @@ def content_segments(path: Path | str, *, threshold: float = 0.05,
             f"cannot inspect source clip {path.name}: {type(exc).__name__}") from exc
     if total <= 0:
         return 0.0, []
+    prefix = f"eq=brightness=-{abs(float(grade)):.3f}," if grade else ""
     result = subprocess.run(
         [ffmpeg_bin(), "-hide_banner", "-nostats", "-i", str(path),
-         "-vf", f"blackdetect=d={min_black}:pix_th={threshold}",
+         "-vf", f"{prefix}blackdetect=d={min_black}:pix_th={threshold}",
          "-an", "-f", "null", "-"],
         capture_output=True, text=True, timeout=timeout)
     if result.returncode != 0:
@@ -87,12 +95,18 @@ def content_window(path: Path | str, *, threshold: float = 0.05,
     return (spans[0][0], spans[-1][1])
 
 
-def sanitize_clip(source: Path | str, work_dir: Path | str, name: str = "clean") -> Path:
+def sanitize_clip(source: Path | str, work_dir: Path | str, name: str = "clean",
+                  *, grade: float = 0.0) -> Path:
     """Return a clip safe to loop into a segment: original if clean, else a
     copy with every black span removed, in ``work_dir``. Raises when the
-    source has no usable non-black content."""
+    source has no usable non-black content.
+
+    ``grade`` is the brightness reduction the CALLING segment renderer
+    applies (shorts video: 0.10 headroom over ``eq=-0.08``; longform: 0.05;
+    news brightens, so 0). Content that would render black after that grade
+    is removed before the timeline is built."""
     source = Path(source)
-    total, spans = content_segments(source)
+    total, spans = content_segments(source, grade=grade)
     if not spans:
         raise RuntimeError(
             f"source clip {source.name} has no usable non-black content; it "
@@ -124,14 +138,17 @@ def sanitize_clip(source: Path | str, work_dir: Path | str, name: str = "clean")
     subprocess.run(command, capture_output=True, text=True, timeout=600, check=True)
     if not target.is_file() or target.stat().st_size < 1000:
         raise RuntimeError(f"could not trim black from source clip {source.name}")
-    # Revalidate the repaired artifact with the same scan (§9.7 step 5): the
-    # trimmed copy must contain no black run and some usable content.
+    # Revalidate the repaired artifact with the same grade-aware scan
+    # (§9.7 step 5): the trimmed copy must contain no black run once graded
+    # and must still have usable content.
     check = subprocess.run(
         [ffmpeg_bin(), "-hide_banner", "-nostats", "-i", str(target),
-         "-vf", "blackdetect=d=0.5:pix_th=0.05", "-an", "-f", "null", "-"],
+         "-vf", (f"eq=brightness=-{grade:.3f}," if grade else "")
+                + "blackdetect=d=0.5:pix_th=0.05",
+         "-an", "-f", "null", "-"],
         capture_output=True, text=True, timeout=300)
     log = (check.stderr or "") + (check.stdout or "")
-    _, remaining = content_segments(target)
+    _, remaining = content_segments(target, grade=grade)
     if not remaining or _BLACK_EVENT.search(log):
         raise RuntimeError(
             f"sanitized clip {source.name} failed revalidation after black "

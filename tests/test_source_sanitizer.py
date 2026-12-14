@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from core.ffmpeg_utils import ffmpeg_bin, ffprobe_bin
-from core.source_sanitizer import content_window, sanitize_clip
+from core.source_sanitizer import content_segments, content_window, sanitize_clip
 
 
 def _render(path: Path, spec: str, seconds: float) -> Path:
@@ -159,6 +159,52 @@ class SanitizeClipTests(unittest.TestCase):
             from core.editor_shorts import _clip_seg
             segment = _clip_seg(clip, 1, 6.0, root, settings=None)
             self.assertEqual(_black_events(segment), [])
+
+    def test_near_black_source_that_would_render_black_is_removed(self):
+        """Limited-range near-black (30/255) passes a plain scan but lands
+        below the black threshold after the segment's brightness grade —
+        the scan must model the grade (§9.2)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clip = root / "nearblack.mp4"
+            subprocess.run(
+                [ffmpeg_bin(), "-y", "-loglevel", "error",
+                 "-f", "lavfi", "-i", "testsrc=duration=3:size=640x360:rate=30",
+                 "-f", "lavfi", "-i", "color=c=0x1E1E1E:duration=3:size=640x360:rate=30",
+                 "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)],
+                check=True, capture_output=True, timeout=120)
+            # A plain scan sees no black …
+            _, plain = content_segments(clip)
+            self.assertEqual(len(plain), 1)
+            # … but the grade-aware scan must drop the near-black half.
+            _, graded = content_segments(clip, grade=0.10)
+            self.assertEqual(len(graded), 1)
+            self.assertLess(graded[0][1], 3.5)
+            clean = sanitize_clip(clip, root / "work", grade=0.10)
+            self.assertNotEqual(clean, clip)
+            self.assertAlmostEqual(_duration(clean), 3.0, delta=0.3)
+            graded_events = subprocess.run(
+                [ffmpeg_bin(), "-hide_banner", "-nostats", "-i", str(clean),
+                 "-vf", "eq=brightness=-0.100,blackdetect=d=0.5:pix_th=0.05",
+                 "-an", "-f", "null", "-"],
+                capture_output=True, text=True).stderr
+            self.assertEqual(
+                re.findall(r"black_start:", graded_events), [],
+                "graded sanitized clip must contain no black run")
+
+    def test_source_that_would_render_entirely_black_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clip = root / "dark.mp4"
+            subprocess.run(
+                [ffmpeg_bin(), "-y", "-loglevel", "error",
+                 "-f", "lavfi", "-i", "color=c=0x141414:duration=3:size=640x360:rate=30",
+                 "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)],
+                check=True, capture_output=True, timeout=120)
+            with self.assertRaisesRegex(RuntimeError, "no usable non-black content"):
+                sanitize_clip(clip, root / "work", grade=0.10)
+
 
 if __name__ == "__main__":
     unittest.main()
