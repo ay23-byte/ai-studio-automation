@@ -11,6 +11,7 @@ from core.cinematic_shot_planner import plan_cinematic_shots, write_cinematic_sh
 from core import ffmpeg_utils
 from core.jobs import Checkpoint, stable_hash
 from core.source_evidence import research_source_records
+from core.repair_history import record_repair
 
 W_S, H_S = 1080, 1920   # Shorts
 W_L, H_L = 1920, 1080   # Long-form
@@ -1025,6 +1026,12 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
             if generate_image(retry_prompt, img_p, category=script.get("category", "general"),
                               search_query=scene_search_prompt):
                 state["image_failures"] = 0
+                if attempt:
+                    record_repair(bd, stage="shorts_media",
+                                  defect="scene image generation failed on first attempt",
+                                  root_cause="transient image-provider failure",
+                                  strategy="same_scene_retry",
+                                  outcome="repaired", scene=index + 1, attempt=attempt)
                 return {"type": "image", "path": img_p, "provider": "image"}
             if attempt < retries:
                 time.sleep(min(2 * (attempt + 1), 5))
@@ -1037,7 +1044,17 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
                       index=index, total=len(scenes), category=script.get("category", "general"),
                       keywords=None):
         print(f"  scene {index + 1}: no provider responded; using a disclosed explainer card.")
+        record_repair(bd, stage="shorts_media",
+                      defect="no scene-matched visual from any provider",
+                      root_cause="image providers exhausted bounded retries",
+                      strategy="disclosed_explainer_card",
+                      outcome="repaired", scene=index + 1)
         return {"type": "image", "path": card_p, "provider": "fallback_card"}
+    record_repair(bd, stage="shorts_media",
+                  defect="no scene-matched visual from any provider",
+                  root_cause="image providers and card fallback both failed",
+                  strategy="disclosed_explainer_card",
+                  outcome="escalated", scene=index + 1)
     raise RuntimeError(
         f"No scene-matched visual was available for Shorts scene {index + 1}. "
         "Image generation and relevant stock search both failed; refusing to insert unrelated footage. "
@@ -2048,6 +2065,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     for item in picture_repairs:
         print(f"  picture check: shot {item['shot']} ({item['problem']}) "
               + ("replaced" if item["resolved"] else "could NOT be replaced"))
+        record_repair(bd, stage="pictures", defect=str(item["problem"]),
+                      root_cause=str(item["problem"]),
+                      strategy="replace_broll_picture",
+                      outcome="repaired" if item["resolved"] else "escalated",
+                      shot=item["shot"], attempts=item["attempts"],
+                      original=item["original"],
+                      replacement=item.get("replacement"))
     unresolved_pictures = [item for item in picture_repairs if not item["resolved"]]
     if unresolved_pictures:
         raise RuntimeError(
