@@ -357,7 +357,7 @@ def main():
                     help="Burned-in caption language. Documentaries accept english only; the other "
                          "choices are refused unless DOCUMENTARY_SUBTITLE_POLICY=any is set")
     pl.add_argument("--voice-gender", choices=["male", "female"], default="male", help="Narration voice gender")
-    pl.add_argument("--minutes", type=int, choices=range(10, 31), default=12, help="Target runtime in minutes (10-30)")
+    pl.add_argument("--minutes", type=int, choices=range(5, 31), default=12, help="Target runtime in minutes (5-30)")
     pl.add_argument("--demo", action="store_true")
     pl.add_argument("--force", action="store_true", help="Build even if this topic was already produced")
     pl.add_argument("--upload", action="store_true", help="After the build, prepare the review package needed for a private upload")

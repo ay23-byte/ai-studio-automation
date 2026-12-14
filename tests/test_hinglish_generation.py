@@ -197,6 +197,9 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertIn("30-45% Hindi word-groups", prompt)
         self.assertIn("Every paragraph must contain both scripts", prompt)
         self.assertIn("never fall below 12%", prompt)
+        # claim/evidence text must stay English for passage matching, in every language
+        self.assertIn("write every claim's text", prompt)
+        self.assertIn("stay in English so source verification", prompt)
 
     def test_english_first_pass_prompt_forbids_devanagari(self):
         guide = script_engine.LONGFORM_LANGUAGE_STYLE["english"]
