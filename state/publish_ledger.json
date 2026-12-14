@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-13T18:53:40+00:00",
+  "updated_at": "2026-12-14T04:58:07+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1169,6 +1169,20 @@
       "status": "built",
       "updated_at": "2026-12-13T18:53:40+00:00",
       "topic": "Why Can Airplanes Fly Upside Down? (Lift and Angle of Attack)",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "4ee7318b9e4d07fc7574ada0",
+      "created_at": "2026-12-14T04:58:07+00:00",
+      "title": "SpiceJet Appoints New Auditor to Expedite Results and Planned Fundraise",
+      "status": "built",
+      "updated_at": "2026-12-14T04:58:07+00:00",
+      "topic": "SpiceJet names SRGA & Co. as new auditor in race to file results, raise cash",
+      "source_refs": [
+        "95e7294f942769931371",
+        "b78d190bca2da4ce1861"
+      ],
       "job_id": 1
     }
   ]
