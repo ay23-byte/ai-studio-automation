@@ -573,33 +573,67 @@ class DocumentaryProductionTests(unittest.TestCase):
                 "Coal output climbed to 55 million tons by 1951.")
         return _orphan(draft)
 
+    def test_number_owner_maps_an_english_claim_into_hinglish_narration(self):
+        """Verbatim anchors cannot appear inside code-mixed narration (claims
+        stay English for source matching), but spoken-number evidence can map
+        the claim to exactly one section — the analyzer's own rule."""
+        draft = documentary_script()
+        # Code-mix the paragraph that states C6's numbers, and orphan C6.
+        for section in draft["sections"]:
+            section["narration"] = section["narration"].replace(
+                "Coal production reached 55 million tons in 1951.",
+                "साल 1951 तक coal production55 million tons तक पहुँच गया था।")
+        draft = _orphan(draft)
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual([c["claim_id"] for c in changes], ["C6"])
+        self.assertEqual(changes[0]["method"], "number_owner")
+        self.assertIn("C6", result["sections"][2]["claim_refs"])
+
+    def test_number_owner_never_maps_when_two_sections_speak_the_numbers(self):
+        draft = documentary_script()
+        sentence = "Coal production reached 55 million tons in 1951."
+        # Duplicate the spoken numbers into a second chapter: ambiguous.
+        other = next(s for s in draft["sections"]
+                     if sentence not in str(s.get("narration") or ""))
+        other["narration"] = str(other["narration"]) + " " + sentence
+        draft = _orphan(draft)
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual(changes, [])
+        self.assertNotIn("C6", result["sections"][2]["claim_refs"])
+
     def test_orphaned_claim_is_repaired_without_rewriting_the_script(self):
         draft = self._paraphrased_draft()
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
                                 "narration_anchor": "Coal output climbed to 55 million tons by 1951"}]}
         result, calls = self._generate(draft, repair)
-        self.assertEqual((calls["draft"], calls["repair"]), (1, 1))
+        # The number-owner method maps the paraphrased claim deterministically,
+        # so the LLM repair pass is not needed for this draft at all.
+        self.assertEqual((calls["draft"], calls["repair"]), (1, 0))
         self.assertIn("C6", result["sections"][2]["claim_refs"])
         self.assertEqual([s["narration"] for s in result["sections"]],
                          [s["narration"] for s in draft["sections"]])
         self.assertTrue(result["claim_integrity"]["passed"])
         self.assertEqual(result["claim_repair_audit"][0]["claim_id"], "C6")
+        self.assertEqual(result["claim_repair_audit"][0]["method"], "number_owner")
         self.assertEqual(result["editorial_validation"]["claim_count"], 16)
         self.assertEqual(result["editorial_validation"]["claim_coverage"], 1.0)
 
     def test_production_fails_closed_when_the_repair_cannot_be_verified(self):
-        draft = self._paraphrased_draft()
+        # C6's sentence is gone, so no spoken-number evidence exists and the
+        # deterministic number-owner method cannot map it: a bad LLM anchor
+        # must still fail the build closed.
+        draft = _orphan(documentary_script(), keep_sentence=False)
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
                                 "narration_anchor": "A sentence the chapter never speaks"}]}
         with self.assertRaises(claim_integrity.ClaimIntegrityError) as caught:
             self._generate(draft, repair)
         message = str(caught.exception)
         self.assertIn("Claims are not mapped to narration via claim_refs: C6.", message)
-        self.assertIn("Sections requiring correction: 3", message)
+        self.assertIn("claim_orphaned", message)
         self.assertEqual(caught.exception.report["summary"]["orphaned_claim_count"], 1)
 
     def test_failed_editorial_attempts_retain_rejected_candidates_and_complete_reports(self):
-        draft = self._paraphrased_draft()
+        draft = _orphan(documentary_script(), keep_sentence=False)
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
                                 "narration_anchor": "A sentence the chapter never speaks"}]}
         with tempfile.TemporaryDirectory() as directory, \
@@ -693,7 +727,9 @@ class DocumentaryProductionTests(unittest.TestCase):
     def test_malformed_editorial_retry_uses_remaining_attempt(self):
         draft = documentary_script()
         malformed = RuntimeError("Gemini returned invalid JSON; all configured fallback providers failed.")
-        rejected = self._paraphrased_draft()
+        # Sentence removed: the orphan survives deterministic repair, forcing
+        # the editorial-repair prompt path this test exercises.
+        rejected = _orphan(documentary_script(), keep_sentence=False)
         requests = []
 
         def ask(prompt, *, model_offset=0):

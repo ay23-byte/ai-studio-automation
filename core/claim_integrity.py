@@ -835,6 +835,7 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
     claim_ids = [_clean_id(claim.get("claim_id")) for claim in claims]
     if not all(claim_ids) or len(claim_ids) != len(set(claim_ids)):
         return result, []
+    claim_by_id = {_clean_id(claim.get("claim_id")): claim for claim in claims}
     referenced = {ref for section in sections if isinstance(section, dict)
                   for ref in _as_list(section.get("claim_refs")) if _clean_id(ref)}
     changes: list[dict[str, Any]] = []
@@ -855,6 +856,50 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
             for index, section in enumerate(sections):
                 if isinstance(section, dict) and _contains(str(section.get("narration") or ""), text):
                     candidates.append((index, text, "verbatim_claim_text"))
+        if not candidates:
+            # Third method: the analyzer's own number-owner evidence. Verbatim
+            # anchors cannot appear inside code-mixed (Hinglish) narration when
+            # the claim text is required to stay English for source matching,
+            # but the gate still — correctly — flags numbers spoken in a
+            # section that only this claim records. Map the claim exactly when
+            # that same evidence identifies a single section, never otherwise.
+            claim_numbers = numbers_in(text) | numbers_in(str(claim.get("evidence") or ""))
+            if claim_numbers:
+                hits: dict[int, str] = {}
+                ambiguous = False
+                for index, section in enumerate(sections):
+                    if not isinstance(section, dict):
+                        continue
+                    refs_now = {_clean_id(ref) for ref in _as_list(section.get("claim_refs"))}
+                    if claim_id in refs_now:
+                        continue
+                    matched_sentence = ""
+                    for sentence in _sentences(str(section.get("narration") or "")):
+                        spoken = factual_numbers(
+                            _without_title(sentence, str(section.get("title") or "")))
+                        if not spoken:
+                            continue
+                        covered: set = set()
+                        for ref in _as_list(section.get("claim_refs")):
+                            owner = claim_by_id.get(_clean_id(ref))
+                            if owner:
+                                covered |= (numbers_in(str(owner.get("text") or ""))
+                                            | numbers_in(str(owner.get("evidence") or "")))
+                        missing = spoken - covered
+                        if missing and missing <= claim_numbers:
+                            matched_sentence = sentence
+                            break
+                    if matched_sentence:
+                        if index in hits:
+                            ambiguous = True
+                        hits[index] = matched_sentence
+                if not ambiguous and len(hits) == 1:
+                    # Evidence handed to the shared surface check is the spoken
+                    # sentence itself, so shared dates alone can never map a
+                    # claim: _anchor_supports_claim still requires overlapping
+                    # wording and the claim's numbers inside that sentence.
+                    section_index, sentence = next(iter(hits.items()))
+                    candidates.append((section_index, sentence, "number_owner"))
         if len(candidates) != 1:
             continue
         index, evidence_text, method = candidates[0]
