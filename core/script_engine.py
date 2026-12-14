@@ -1532,6 +1532,22 @@ def _longform_language_repair_prompt(prompt: str, language: str, error: Exceptio
     )
 
 
+# Redacted per-provider rejection reasons from the most recent language-repair
+# pass. The failure annotation prints these because CI job logs are not
+# readable from every environment.
+_LAST_LANGUAGE_REPAIR_FAILURES: list = []
+
+
+def _language_failure_message(exc: Exception, failures: list) -> str:
+    """Final language-gate failure text, including WHY every repair failed."""
+    head = (f"Long-form narration failed language validation after Gemini retries "
+            f"and configured-provider repair attempts: {exc}")
+    if failures:
+        details = "; ".join(str(item)[:300] for item in list(failures)[:6])
+        return head + f". Provider rejections: {details}"
+    return head + ". No configured fallback provider was available (check LLM provider API keys)."
+
+
 def _try_longform_language_fallback(prompt: str, language: str, error: Exception, draft: dict):
     """Use configured text providers (Groq first by default) to repair bad-language scripts.
 
@@ -1604,6 +1620,7 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
             )
             candidate = _stamp_generation(candidate)
             print(f"Long-form language repair passed using {provider}.")
+            globals()["_LAST_LANGUAGE_REPAIR_FAILURES"] = []
             return candidate, repair_prompt
         except (llm.LLMError, ValueError, RuntimeError, TypeError, KeyError) as exc:
             detail = llm.redact(exc)
@@ -1622,6 +1639,7 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                           ensure_ascii=False, indent=2)
     except Exception:
         pass
+    globals()["_LAST_LANGUAGE_REPAIR_FAILURES"] = list(failures)
     return None, repair_prompt
 
 
@@ -1876,8 +1894,7 @@ def generate_longform_script(topic: str, category: str = "finance",
                 continue
             else:
                 raise ValueError(
-                    f"Long-form narration failed language validation after Gemini retries "
-                    f"and configured-provider repair attempts: {exc}"
+                    _language_failure_message(exc, _LAST_LANGUAGE_REPAIR_FAILURES)
                 ) from exc
         try:
             from core.research_verification import append_source_citations_to_description
