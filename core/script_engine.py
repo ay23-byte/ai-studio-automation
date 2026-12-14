@@ -53,6 +53,8 @@ LONGFORM_LANGUAGE_STYLE = {
         "English technical vocabulary in Latin script).\n"
         "- Never produce English-only or Hindi-only chapters or paragraphs, and never place the "
         "Hindi portion in a separate block.\n"
+        "- This style applies ONLY to section narration. Claim text, evidence notes and "
+        "fact_check_notes stay in English so source verification can match them.\n"
         '- Example rhythm: "\u091c\u092c mission launch \u0939\u0941\u0906, \u0924\u094b engineers \u0928\u0947 telemetry '
         '\u0914\u0930 propulsion data \u0915\u094b \u0932\u0917\u093e\u0924\u093e\u0930 monitor \u0915\u093f\u092f\u093e \u0964"\n'
     ),
@@ -105,6 +107,7 @@ RESEARCH & EVIDENCE RULES:
 - Every number spoken in a narration sentence (years, percentages, quantities, units) must appear in the text or evidence of a claim that the same section lists in claim_refs.
 - Include an exhaustive top-level claims array for every material factual/numeric assertion in the narration. Each claim needs claim_id, exact concise claim text, claim_type (fact, estimate, allegation or analysis), source_ids that refer to the sources array, and an evidence note identifying the relevant source passage/table/dataset. Every section must include a claim_refs array listing the claim_id values supporting its material factual narration; map every claim to at least one section and do not invent IDs. A source ID such as S1 is never a claim ID: use S1 only in source_ids/source_refs, and use an actual claim_id such as C1 in claim_refs. If no source supports it, use an empty source_ids array and state that it is unverified; never invent evidence.
 - Do not label any claim as verified. Verification is an editorial decision made only after a human opens and inspects the original source.
+- Regardless of the requested narration language, write every claim's text, every evidence note and every fact_check_notes entry in English: claim-to-passage verification matches them verbatim against the English source passages, and a claim written in another script can never be matched.
 - Distinguish measured fact, attributed claim, estimate, inference and allegation. Attribute allegations and include relevant response/context when available.
 - For calculations, show formula, source values, units, assumptions and result; mark illustrative calculations as illustrative and never disguise assumptions as observed facts.
 - Put unsupported or disputed claims in fact_check_notes and avoid presenting them as established narration.
