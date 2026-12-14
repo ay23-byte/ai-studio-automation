@@ -164,7 +164,7 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
             # (§9.2/§9.7) Black leaders/tails are trimmed first so a stock
             # clip cannot put black frames into a news scene.
             from core.source_sanitizer import sanitize_clip
-            source = sanitize_clip(source, workdir, name=f"news{index:02d}_clean")
+            source = sanitize_clip(source, workdir, name=f"news{index:02d}_clean", grade=0.0)
             args = common + [
                 "-stream_loop", "-1", "-i", str(source),
                 "-t", f"{visual_duration:.9f}",

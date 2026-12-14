@@ -197,7 +197,7 @@ class VisualConsistencyTests(unittest.TestCase):
         # The placeholder is not a probe-able clip; this test asserts filter
         # strings, so the black-leader sanitizer passes it through untouched.
         with patch("core.source_sanitizer.sanitize_clip",
-                   side_effect=lambda path, work_dir, name=None: Path(path)), \
+                   side_effect=lambda path, work_dir, name=None, **kw: Path(path)), \
                 patch("core.editor_longform._run") as run:
             _seg(source, 0, 2.0, True, self.root)
             still_filter = run.call_args.args[0][run.call_args.args[0].index("-vf") + 1]

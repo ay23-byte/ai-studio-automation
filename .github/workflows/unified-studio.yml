@@ -334,6 +334,18 @@ jobs:
               echo "::error::shot_plan $sp: $(head -c 900 "$sp" | tr '\n' ' ')"
             fi
           done
+          # The asset manifest names each scene's media type and file, so the
+          # scene sitting at the black interval is identifiable directly.
+          for am in build/job_*/asset_manifest.json; do
+            if [ -f "$am" ]; then
+              echo "::error::asset_manifest $am: $(head -c 1200 "$am" | tr '\n' ' ')"
+            fi
+          done
+          for d in build/job_*; do
+            if [ -d "$d" ]; then
+              echo "::error::job_files $d: $(ls "$d" | tr '\n' ' ' | head -c 900)"
+            fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
