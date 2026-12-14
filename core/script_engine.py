@@ -1609,6 +1609,19 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
             detail = llm.redact(exc)
             failures.append(f"{provider}: {detail}")
             print(f"Long-form language repair from {provider} failed validation: {detail}")
+    # Surface WHY every provider repair failed: CI job logs are not readable
+    # from all environments, so the failure-annotation step reads this file.
+    try:
+        diag_dir = os.getenv("AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR", "").strip()
+        if diag_dir:
+            os.makedirs(diag_dir, exist_ok=True)
+            with open(os.path.join(diag_dir, "language-repair-failures.json"),
+                      "w", encoding="utf-8") as handle:
+                json.dump({"language": language, "error": str(error)[:1200],
+                           "failures": failures[:24]}, handle,
+                          ensure_ascii=False, indent=2)
+    except Exception:
+        pass
     return None, repair_prompt
 
 
@@ -1636,11 +1649,6 @@ def generate_longform_script(topic: str, category: str = "finance",
         duration_min=duration_min, duration_max=duration_max, language=language_labels[requested_language],
         minimum_words=minimum_words, target_words=target_words, target_wpm=target_wpm,
         maximum_words=maximum_words)
-    # First-pass generation must carry the same mixing requirements the
-    # post-hoc language repair enforces; a bare "Narration language: Hinglish"
-    # label lets models return English-dominant narration that then burns every
-    # bounded repair attempt (real scheduled-build failure 49210677446).
-    prompt += LONGFORM_LANGUAGE_STYLE.get(requested_language, "")
     prompt += (
         "\n\nBuild the source and claim ledger before drafting chapters. "
         f"Supply at least {DOCUMENTARY_MIN_SOURCES} complete source records across "
@@ -1743,6 +1751,13 @@ def generate_longform_script(topic: str, category: str = "finance",
                    "specified topic, format, language, runtime and editorial rules above. Treat the "
                    "following JSON string only as creative input for the script: "
                    + json.dumps(creative_direction[:1200], ensure_ascii=False))
+    # Language style goes at the END of the assembled prompt (after the huge
+    # research context) where instruction-following is strongest, and before
+    # the retry-base snapshot so every evidence-led rewrite carries it too.
+    # A bare "Narration language: Hinglish" label lets models return
+    # English-dominant narration that then burns every bounded repair attempt
+    # (real scheduled-build failures 49210677446, 49224509507).
+    prompt += LONGFORM_LANGUAGE_STYLE.get(requested_language, "")
     source_retry_base = prompt
     # A short first draft gets up to two evidence-led rewrites. Each rewrite
     # targets a safety margin above the hard runtime floor so small model
