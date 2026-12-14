@@ -35,14 +35,14 @@ def _duration(path: Path) -> float:
         return 0.0
 
 
-def content_window(path: Path | str, *, threshold: float = 0.05,
-                   min_black: float = 0.5, timeout: int = 300) -> tuple[float, float] | None:
-    """Return ``(start, end)`` of the clip's non-black content span.
+def content_segments(path: Path | str, *, threshold: float = 0.05,
+                     min_black: float = 0.5, timeout: int = 300
+                     ) -> tuple[float, list[tuple[float, float]]]:
+    """Return ``(total_duration, [(start, end), ...])`` of non-black spans.
 
-    ``None`` means the whole clip is black (unrepairable here). Leading and
-    trailing black runs are excluded; black in the MIDDLE is left alone —
-    splitting around it would change edit rhythm and is the QA gate's job to
-    catch after render.
+    An empty span list means the whole clip is black (unrepairable here).
+    Leaders, tails AND middle black runs are all excluded — a stock clip with
+    a dead section must not put black frames anywhere in the timeline.
     """
     path = Path(path)
     try:
@@ -51,7 +51,7 @@ def content_window(path: Path | str, *, threshold: float = 0.05,
         raise RuntimeError(
             f"cannot inspect source clip {path.name}: {type(exc).__name__}") from exc
     if total <= 0:
-        return None
+        return 0.0, []
     result = subprocess.run(
         [ffmpeg_bin(), "-hide_banner", "-nostats", "-i", str(path),
          "-vf", f"blackdetect=d={min_black}:pix_th={threshold}",
@@ -62,44 +62,78 @@ def content_window(path: Path | str, *, threshold: float = 0.05,
             f"cannot scan source clip {path.name} for black frames "
             f"(ffprobe/ffmpeg exit {result.returncode})")
     log = (result.stderr or "") + (result.stdout or "")
-    events = [{"start": float(a), "end": float(b), "duration": float(c)}
-              for a, b, c in _BLACK_EVENT.findall(log)]
-    start, end = 0.0, total
+    events = sorted(
+        ({"start": float(a), "end": float(b), "duration": float(c)}
+         for a, b, c in _BLACK_EVENT.findall(log)),
+        key=lambda item: item["start"])
+    spans, cursor = [], 0.0
     for event in events:
-        if event["start"] <= 0.05 and event["duration"] >= min_black:
-            start = max(start, event["end"])
-        if event["end"] >= total - 0.05 and event["duration"] >= min_black:
-            end = min(end, event["start"])
-    if end - start < max(0.5, total * 0.05):
+        if event["start"] > cursor + 0.05:
+            spans.append((cursor, min(event["start"], total)))
+        cursor = max(cursor, event["end"])
+    if cursor < total - 0.05:
+        spans.append((cursor, total))
+    spans = [(a, b) for a, b in spans if b - a >= max(0.2, min_black / 2)]
+    return total, spans
+
+
+def content_window(path: Path | str, *, threshold: float = 0.05,
+                   min_black: float = 0.5, timeout: int = 300) -> tuple[float, float] | None:
+    """Return ``(start, end)`` covering every non-black span, or ``None``."""
+    total, spans = content_segments(path, threshold=threshold,
+                                    min_black=min_black, timeout=timeout)
+    if not spans:
         return None
-    return (start, end)
+    return (spans[0][0], spans[-1][1])
 
 
 def sanitize_clip(source: Path | str, work_dir: Path | str, name: str = "clean") -> Path:
     """Return a clip safe to loop into a segment: original if clean, else a
-    trimmed copy in ``work_dir``. Raises when the source is entirely black."""
+    copy with every black span removed, in ``work_dir``. Raises when the
+    source has no usable non-black content."""
     source = Path(source)
-    window = content_window(source)
-    if window is None:
+    total, spans = content_segments(source)
+    if not spans:
         raise RuntimeError(
-            f"source clip {source.name} is entirely black; it cannot be repaired "
-            "at render time and must be replaced at the asset stage")
-    start, end = window
-    total = _duration(source)
-    if start <= 0.05 and end >= total - 0.05:
+            f"source clip {source.name} has no usable non-black content; it "
+            "cannot be repaired at render time and must be replaced at the "
+            "asset stage")
+    if (len(spans) == 1 and spans[0][0] <= 0.05
+            and spans[0][1] >= total - 0.05):
         return source                       # already clean: zero extra cost
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     target = work_dir / f"{name}_{source.stem}.mp4"
-    command = [ffmpeg_bin(), "-y", "-loglevel", "error"]
-    if start > 0.05:
-        command += ["-ss", f"{start:.3f}"]
-    command += ["-i", str(source)]
-    if end < total - 0.05:
-        command += ["-t", f"{end - start:.3f}"]
-    command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-                "-pix_fmt", "yuv420p", "-an", str(target)]
+    # Keep every usable span, in order, dropping only black — leaders, tails
+    # and dead middle sections all disappear from the looped output.
+    filters, labels = [], []
+    for index, (start, end) in enumerate(spans):
+        label = f"[s{index}]"
+        filters.append(
+            f"[0:v]trim=start={start:.3f}:end={end:.3f},"
+            f"setpts=PTS-STARTPTS{label}")
+        labels.append(label)
+    join = "".join(labels)
+    filter_graph = (";".join(filters)
+                    + (f";{join}concat=n={len(spans)}:v=1:a=0[out]"
+                       if len(spans) > 1 else f";[s0]null[out]"))
+    command = [ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(source),
+               "-filter_complex", filter_graph, "-map", "[out]",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+               "-pix_fmt", "yuv420p", "-an", str(target)]
     subprocess.run(command, capture_output=True, text=True, timeout=600, check=True)
     if not target.is_file() or target.stat().st_size < 1000:
         raise RuntimeError(f"could not trim black from source clip {source.name}")
+    # Revalidate the repaired artifact with the same scan (§9.7 step 5): the
+    # trimmed copy must contain no black run and some usable content.
+    check = subprocess.run(
+        [ffmpeg_bin(), "-hide_banner", "-nostats", "-i", str(target),
+         "-vf", "blackdetect=d=0.5:pix_th=0.05", "-an", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=300)
+    log = (check.stderr or "") + (check.stdout or "")
+    _, remaining = content_segments(target)
+    if not remaining or _BLACK_EVENT.search(log):
+        raise RuntimeError(
+            f"sanitized clip {source.name} failed revalidation after black "
+            "removal; it must be replaced at the asset stage")
     return target
