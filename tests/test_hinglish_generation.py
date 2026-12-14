@@ -90,8 +90,12 @@ class LongformHinglishQualityTests(unittest.TestCase):
             {"title": "Mechanism", "narration": mixed},
         ]}
         provider = {"name": "groq", "model": "llama-test", "base_url": "https://example.test", "api_key": "test"}
+        original = [s["narration"] for s in repaired["sections"]]
         with (patch.object(llm, "configured_providers", return_value=[provider]),
-              patch.object(llm, "complete", return_value=json.dumps({"sections": [{"index": i, "narration": mixed} for i in range(2)]}, ensure_ascii=False)) as complete):
+              patch.object(llm, "complete",
+                           side_effect=[json.dumps({"sections": [{"index": i, "narration": mixed}]},
+                                                   ensure_ascii=False)
+                                        for i in range(2)]) as complete):
             result, repair_prompt = script_engine._try_longform_language_fallback(
                 "Original documentary prompt", "hinglish",
                 ValueError("English-only chapter"), repaired
@@ -102,6 +106,11 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertEqual([s["title"] for s in result["sections"]], ["Origins", "Mechanism"])
         self.assertEqual(result["generation"]["provider"], "groq")
         self.assertEqual(complete.call_args.args[0]["name"], "groq")
+        # One chapter per request: a single weak reply can no longer sink the rest.
+        self.assertEqual(complete.call_count, 2)
+        for call, index, narration in zip(complete.call_args_list, (0, 1), original, strict=True):
+            chapters = json.loads(call.args[1].split("Chapters to edit:\n", 1)[1])
+            self.assertEqual(chapters, [{"index": index, "narration": narration}])
         self.assertIn("LANGUAGE REPAIR REQUIRED", repair_prompt)
         self.assertIn("every chapter", repair_prompt.lower())
 
@@ -163,6 +172,83 @@ class LongformHinglishQualityTests(unittest.TestCase):
         for call, index in zip(provider.call_args_list, (1, 3), strict=True):
             chapters = json.loads(call.args[1].split("Chapters to edit:\n", 1)[1])
             self.assertEqual(chapters, [{"index": index, "narration": bad}])
+
+    def test_first_pass_documentary_prompt_carries_the_hinglish_style_rules(self):
+        """The generation prompt itself must demand code-mixing (scheduled
+        build 49210677446 burned every repair attempt on English-dominant
+        first-pass narration)."""
+        thin = {
+            "sources": [{"source_id": "S1", "title": "Reference", "publisher": "Publisher",
+                         "url": "https://example.org/report"}],
+            "claims": [{"claim_id": "C1", "text": "A claim", "source_ids": ["S1"], "evidence": "Page 4"}],
+            "sections": [{"narration": "An English-only chapter."} for _ in range(7)],
+        }
+        with (patch.object(script_engine, "research_topic", return_value=[]),
+              patch.object(script_engine, "_ask_gemini", return_value=json.dumps(thin)) as ask,
+              patch.object(script_engine, "_try_longform_language_fallback")):
+            with self.assertRaisesRegex(ValueError, "only 1 complete source records"):
+                script_engine.generate_longform_script("GPS clocks", "physics", 16, 18, "hinglish")
+        # call 0 is source discovery; the documentary prompt carries the guide.
+        prompts = [call.args[0] for call in ask.call_args_list]
+        style_prompts = [text for text in prompts if "NARRATION LANGUAGE STYLE" in text]
+        self.assertTrue(style_prompts, "documentary prompt must carry the language style rules")
+        prompt = style_prompts[0]
+        self.assertIn("NARRATION LANGUAGE STYLE (Hinglish", prompt)
+        self.assertIn("30-45% Hindi word-groups", prompt)
+        self.assertIn("Every paragraph must contain both scripts", prompt)
+        self.assertIn("never fall below 12%", prompt)
+
+    def test_english_first_pass_prompt_forbids_devanagari(self):
+        guide = script_engine.LONGFORM_LANGUAGE_STYLE["english"]
+        self.assertIn("Do not use Devanagari", guide)
+        self.assertIn("conversational English", script_engine.LONGFORM_LANGUAGE_STYLE["english"])
+
+    def test_hindi_first_pass_prompt_requires_devanagari(self):
+        guide = script_engine.LONGFORM_LANGUAGE_STYLE["hindi"]
+        self.assertIn("Devanagari", guide)
+        self.assertIn("Do not write English-only narration", guide)
+
+    def test_repair_rewrite_that_changes_numeric_evidence_is_rejected(self):
+        """The numeric-evidence guard now protects whole-script repairs too,
+        not only focused single-chapter repairs."""
+        from core import llm
+
+        english_a = "The merger closed in 2024 after regulators approved it. "
+        english_b = "Investors lost money when the timetable slipped. "
+        draft = {"sections": [
+            {"narration": english_a * 6},
+            {"narration": english_b * 6},
+        ]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        self.assertEqual(caught.exception.chapter_indexes, ())  # global failure
+        # Each chapter rewrite stays within the 0.8-1.25 length band of its
+        # own original, so the ONLY reason chapter 1 is rejected is the year.
+        bad0 = "मergers 2025 में बंद हुए जब regulators ने approve किया। " * 5
+        bad1 = "जब quarterly timetable पीछे खिसका, तो निवेशकों को नुकसान हुआ। " * 5
+        good0 = "जब regulators ने merger को approve किया, तो वो 2024 में officially बंद हुआ। " * 4
+        provider = {"name": "groq", "model": "test"}
+        with (patch.object(llm, "configured_providers", return_value=[provider]),
+              patch.object(llm, "complete",
+                           side_effect=[json.dumps({"sections": [{"index": i, "narration": text}]})
+                                        for i, text in ((0, bad0), (1, bad1))]),
+              patch.object(script_engine.gemini_policy, "record_usage")):
+            rejected, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+        self.assertIsNone(rejected)
+        # The same structure with numbers preserved passes per-chapter repair.
+        with (patch.object(llm, "configured_providers", return_value=[provider]),
+              patch.object(llm, "complete",
+                           side_effect=[json.dumps({"sections": [{"index": i, "narration": text}]},
+                                                   ensure_ascii=False)
+                                        for i, text in ((0, good0), (1, bad1))]),
+              patch.object(script_engine.gemini_policy, "record_usage")):
+            repaired, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+        self.assertIsNotNone(repaired)
+        self.assertEqual(repaired["language_quality"]["status"], "PASS")
+        self.assertIn("2024", repaired["sections"][0]["narration"])
+        self.assertNotIn("2025", repaired["sections"][0]["narration"])
 
     def test_english_and_hindi_language_modes_are_also_enforced(self):
         english = {"sections": [{"narration": "The ship crossed the North Atlantic."}]}

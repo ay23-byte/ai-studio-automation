@@ -41,6 +41,33 @@ RULES:
 Return ONLY valid JSON:
 {{"title":"Title in selected language, max 80 chars","hook":"Hook in selected language, max 50 chars","category":"{category}","scenes":[{{"say":"...","caption":"...","label":"...","image":"...","keywords":["..."]}}]}}"""
 
+LONGFORM_LANGUAGE_STYLE = {
+    "hinglish": (
+        "\n\nNARRATION LANGUAGE STYLE (Hinglish — mandatory, applies to every chapter):\n"
+        "- Write natural Hindi-English code-mixing: Devanagari for Hindi words, Latin script for "
+        "English words, technical terms and names.\n"
+        "- Target 30-45% Hindi word-groups in Devanagari AND 30-45% English word-groups in Latin "
+        "script in EACH chapter; never fall below 12% of either script anywhere.\n"
+        "- Every paragraph must contain both scripts, and most sentences must mix both languages "
+        "within the same sentence (Hindi grammar and connectors in Devanagari with familiar "
+        "English technical vocabulary in Latin script).\n"
+        "- Never produce English-only or Hindi-only chapters or paragraphs, and never place the "
+        "Hindi portion in a separate block.\n"
+        '- Example rhythm: "\u091c\u092c mission launch \u0939\u0941\u0906, \u0924\u094b engineers \u0928\u0947 telemetry '
+        '\u0914\u0930 propulsion data \u0915\u094b \u0932\u0917\u093e\u0924\u093e\u0930 monitor \u0915\u093f\u092f\u093e \u0964"\n'
+    ),
+    "hindi": (
+        "\n\nNARRATION LANGUAGE STYLE (Hindi): write narration in natural conversational Hindi "
+        "in Devanagari (well over half of all words); keep technical terms and proper names in "
+        "Latin script where natural. Do not write English-only narration.\n"
+    ),
+    "english": (
+        "\n\nNARRATION LANGUAGE STYLE (English): write all narration in natural conversational "
+        "English. Do not use Devanagari.\n"
+    ),
+}
+
+
 LONGFORM_PROMPT = """You are the showrunner, investigative journalist, fact-checking researcher, documentary scriptwriter and cinematic visual director for a premium YouTube documentary.
 
 Create a rigorous, emotionally engaging investigative documentary about: "{topic}"
@@ -1526,6 +1553,7 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                          'Return every supplied chapter in its original order and keep its original index. Chapters to edit:\n'
                          + json.dumps(chapters, ensure_ascii=False))
     failures = []
+    from core.claim_integrity import numbers_in
     for config in llm.configured_providers():
         provider = config.get("name", "fallback")
         try:
@@ -1533,22 +1561,24 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                 f"Long-form language QA failed; asking {provider} "
                 f"({config.get('model', 'configured model')}) to repair the documentary."
             )
-            requests = [[chapter] for chapter in chapters] if focus else [chapters]
+            # One chapter per request: a single mega-request for the whole
+            # script fails as one unit (truncation, dropped indexes, or one
+            # weakly-mixed chapter rejects every good rewrite with it).
             max_tokens = int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768"))
             rewrites = []
-            for request in requests:
-                prompt_for_provider = language_request
-                if focus:
-                    index = request[0]["index"]
-                    single = _longform_language_repair_prompt(
-                        "", language, ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing."),
-                        focused=True)
-                    prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
-                                           + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
-                                           + json.dumps(request, ensure_ascii=False))
+            for chapter in chapters:
+                index = chapter["index"]
+                single = _longform_language_repair_prompt(
+                    "", language,
+                    ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing. "
+                               f"Original validation failure: {error}"),
+                    focused=True)
+                prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
+                                       + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
+                                       + json.dumps([chapter], ensure_ascii=False))
                 response = _parse(llm.complete(config, prompt_for_provider, json_mode=True, temperature=0.35,
                                                max_tokens=max_tokens)).get("sections")
-                if not isinstance(response, list) or len(response) != len(request):
+                if not isinstance(response, list) or len(response) != 1:
                     raise ValueError("Language repair must return every supplied chapter.")
                 rewrites.extend(response)
             edited = list(sections)
@@ -1556,15 +1586,12 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                 if (not isinstance(rewrite, dict) or rewrite.get("index") != index
                         or not isinstance(rewrite.get("narration"), str) or not rewrite["narration"].strip()):
                     raise ValueError(f"Invalid language repair for chapter {index}.")
-                if focus:
-                    from core.claim_integrity import numbers_in
-
-                    if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
-                        raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
-                    before = len(sections[index]["narration"].split())
-                    after = len(rewrite["narration"].split())
-                    if not 0.8 * before <= after <= 1.25 * before:
-                        raise ValueError(f"Language repair changed the length of chapter {index + 1} too much.")
+                if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
+                    raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
+                before = len(sections[index]["narration"].split())
+                after = len(rewrite["narration"].split())
+                if not 0.8 * before <= after <= 1.25 * before:
+                    raise ValueError(f"Language repair changed the length of chapter {index + 1} too much.")
                 edited[index] = {**sections[index], "narration": rewrite["narration"]}
             candidate = {**draft, "sections": edited}
             validate_longform_language(candidate, language)
@@ -1606,6 +1633,11 @@ def generate_longform_script(topic: str, category: str = "finance",
         duration_min=duration_min, duration_max=duration_max, language=language_labels[requested_language],
         minimum_words=minimum_words, target_words=target_words, target_wpm=target_wpm,
         maximum_words=maximum_words)
+    # First-pass generation must carry the same mixing requirements the
+    # post-hoc language repair enforces; a bare "Narration language: Hinglish"
+    # label lets models return English-dominant narration that then burns every
+    # bounded repair attempt (real scheduled-build failure 49210677446).
+    prompt += LONGFORM_LANGUAGE_STYLE.get(requested_language, "")
     prompt += (
         "\n\nBuild the source and claim ledger before drafting chapters. "
         f"Supply at least {DOCUMENTARY_MIN_SOURCES} complete source records across "
