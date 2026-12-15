@@ -1,20 +1,37 @@
-# Phase 1–6 execution ledger
+# Phase 1–6 execution status
 
-Status requires evidence, not PR count. No automatic release without existing certification.
+Status requires evidence, not PR count. No automatic release without existing
+certification. This table reflects merged work and observed run evidence as of
+2026-12-15 (main at PR #478); the append-only evidence trail lives in
+`docs/PHASE_1_6_EXECUTION_LEDGER.md`.
 
 | Phase | Work | Status | Acceptance gate |
 |---|---|---|---|
-| 1 | Atomic scene retry and final encoding | PR #416 merged after green CI | Real mixed-backend render and interrupted recovery |
-| 1 | Map MP4 integration | PR #417 proposed; CI pending | Real map MP4; licensed basemap still missing |
-| 1 | Workflow, dependencies, publishing audit | Pending | Real builds and approved private readback |
-| 2 | Unified controller and schema | PR #418 merged; P2-004 unified request/mode registry/contracts/renderer abstraction/CLI/workflow implemented on arena branch (PR pending), local real 31 s render through controller PASS | CI plan-matrix + dispatched unified-studio production runs + Phase 1 A01–A12 closure |
-| 3 | Strict science parameters and renderer isolation | PR #419 proposed; CI pending | Scientific validation and diverse real animations |
-| 4 | Reviewer-bound research and language stages | PRs #418, #420 proposed; CI pending | Live corroborated Hindi script and source/date audit |
-| 5 | Existing metering and estimated SRT reused | PR #418 proposed; CI pending | Real speech-aligned captions, mastering, and licensing review |
-| 6 | Technical/audio/caption QA and no-release gate | PR #418 proposed; CI pending | Real semantic visual/factual QA and re-render proof |
+| 1 | Atomic scene retry, recovery, preflight, failure reports, reliability evidence | **MERGED** (#416, #417, #419, #421, #426, #431–#458); interrupted-recovery + consecutive-render + reliability-evidence runs PASS | **§4.7 A01–A12:** (a) real passing documentary build + human review — in flight (only remaining blocker); (b) real resumed V2 production run — **CLOSED** (PR #478; dispatches 49584792254, 49588431904); (c) real resource-exhaustion drill during a render — **CLOSED** (PR #478; dispatch 49584784604 SUCCESS); (d) repeated production-like runs — **CLOSED for Shorts/News/V2**, closes for longform with (a) |
+| 2 | Unified controller, schema-v2 request, modes, contracts, renderer abstraction, CLI, unified workflow | **MERGED** (#418, #425, #430, #459); plan-matrix green on every PR; dispatched production runs per engine; all-green dispatch 49194820654 | Certified for dispatch-based production runs; certification still references Phase 1 A01–A12 closure |
+| 3 | Strict science parameters, renderer acceptance, character storytelling backend, SVG kinds | **MERGED** (#427, #460, #461); renderer-acceptance green on dispatches | Scientific validation + diverse real animations evidenced via renderer-acceptance; character modes invocable |
+| 4 | Source provenance, claim dates, narration fit, localization numbers, research acceptance | **MERGED** (#420, #422, #428, #462); research-acceptance green on PRs; §7.4 scientific verification discharged by P6-003 (#467) | Live corroborated scripts evidenced through source-audit/claim-integrity gates on real longform runs (fail-closed runs root-caused and fixed, #473–#477) |
+| 5 | Actual narration timing, subtitle correspondence, production packaging, editing director, language-aware voices | **MERGED** (#424, #463, #464, #465); three-language news builds succeeded (§8.9) | Speech-aligned captions + mastering evidenced on news builds; deferred: word-level Edge timing (§8.2), v2 VTT sidecar (§8.6), longform thumbnails (§8.7), artifact listening review (A02/§8.9), per-format loudness targets (§8.3) |
+| 6 | Independent QA + autonomous repair loop (§9.1–9.8) | **MERGED** (#423, #466–#478); §9 audit complete; repair loop + media depth + scientific QA + cross-stage repair history + minutes/language/claim gates landed | Phase 6 close-out recorded in the ledger with explicit open items (9.4 charts/dimensional deferred; 9.8 shared normalizer deferred until a second consumer); independent-QA acceptance run 49194820654 ALL GREEN |
 
-Production verification requires actual Shorts and 5–30 minute documentary artifacts. Mock tests do not establish production readiness. Continue with existing code inspection and regression tests before each change.
+Production verification requires actual Shorts and 5–30 minute documentary artifacts.
+Mock tests do not establish production readiness. Continue with existing code inspection
+and regression tests before each change.
 
 ## Known limitations (not production-verified)
 
-PR #417 only adds schematic maps, not real licensed boundaries. PR #418 is opt-in, review-only, and cannot upload. Docuframe requires editorial source and still approval. PR #419 prevents silent default scientific parameters, but cannot validate arbitrary physical simulations. PR #420 checks quoted numbers and duplicates, not semantic truth. Caption timing is estimated, not forced alignment. No 5–30-minute multilingual documentary has passed the integrated production acceptance checklist. Phase 2 unified architecture (P2-004): all 13 modes are invocable after the Phase 3 character storytelling backend (P3-002) and the historical_short content-type fix; no renderer supports 1:1 yet (planner refuses explicitly); sandbox-local runs use offline espeak-ng narration and cannot reach image/TTS providers, so neural-narration and provider-backed evidence must come from dispatched `unified-studio.yml` CI runs.
+- **A01–A12 §4.7 (Phase 1) is not fully closed** — see the Phase 1 row; documentary
+  acceptance + human review is the long pole.
+- No real YouTube upload or read-back has ever been executed; every automated path
+  stops at REVIEW_REQUIRED with `upload: DISABLED` (by design).
+- Listening-based artifact review (narration/audio) and word-level caption timing are
+  human/deferred items.
+- PR #417 schematic maps only; licensed basemap still missing.
+- Docuframe requires editorial source and still approval (enforced).
+- Caption timing is span-estimated, not forced-aligned (word-level deferred).
+- No 5–30-minute multilingual documentary has yet passed the integrated production
+  acceptance checklist (attempts fail-closed at gates as designed; fixes #473–#477).
+- Sandbox-local runs use offline espeak-ng narration; neural-TTS and provider-backed
+  evidence comes from dispatched CI runs.
+- Phase 3 character modes require the Phase 3 backend (merged #460); no renderer
+  supports 1:1 aspect (planner refuses explicitly).
