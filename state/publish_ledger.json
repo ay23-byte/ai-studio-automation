@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-14T20:44:53+00:00",
+  "updated_at": "2026-12-15T11:43:15+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1193,6 +1193,20 @@
       "status": "built",
       "updated_at": "2026-12-14T20:44:53+00:00",
       "topic": "Why Water Clings to a Curved Spoon: The Coanda Effect Explained",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "00b7a47efdb721b0376df176",
+      "created_at": "2026-12-15T11:43:15+00:00",
+      "title": "Federal Judge Dismisses Classified Leak Case Against James Comey",
+      "status": "built",
+      "updated_at": "2026-12-15T11:43:15+00:00",
+      "topic": "Judge dismisses classified leak case against ex-FBI director James Comey",
+      "source_refs": [
+        "d488dee4670095d87f0f",
+        "ef033353336bfd34e572"
+      ],
       "job_id": 1
     }
   ]
