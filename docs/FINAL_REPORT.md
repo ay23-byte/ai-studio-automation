@@ -1,4 +1,116 @@
-# Final report: audit, repair and production readiness
+# Final project definition and production-readiness report
+
+Repository: `ay23-byte/ai-studio-automation`. This document has two parts:
+
+- **Part I — final project definition (state: 2026-12-15, `main` at PR #478):** what the
+  system is, which phases are complete, what has been proven in production, and exactly
+  what remains open.
+- **Part II — original audit report (2026-11-13, `main` at `64a9c35`):** the historical
+  audit of PRs #198–#208 that established the single review/release contract. Kept
+  verbatim as the audit record; its "not proven in production" statement has been
+  superseded by Part I where evidence now exists.
+
+---
+
+## Part I. Final project definition (2026-12-15)
+
+### 1. What the system is
+
+An automated multi-format video production studio that turns topics into reviewed,
+release-gated video artifacts across four engines behind one review-only controller:
+
+| Engine | Content types | Path |
+|---|---|---|
+| `code_video` | scientific/technical Shorts, maps, V3 sequences | `core/` + `src/code_video_sequence.py` |
+| `original_shorts` | general/entertainment Shorts | `src/studio_original_shorts.py` |
+| `production_v2` | news shorts, physics shorts, documentary (v2 pipeline) | `src/production_v2/` |
+| `docuframe` | curated long-form documentary research/render | Docuframe integration |
+
+The unified controller (`scripts/studio.py`, `src/studio_controller.py`,
+`.github/workflows/unified-studio.yml`) accepts a schema-v2 production request, plans it
+to an engine, runs the fingerprinted/locked/checkpointed job path, and ends in a shared
+review package. **Nothing uploads without human review**: `core/review_contract.py` +
+`core/release_gate.py` bind approval to the exact artifact SHA-256 and metadata; local
+uploads and workflow releases pass through the same gate; publishing is private-only and
+`upload: DISABLED` in every automated stage manifest.
+
+### 2. Quality and safety gates (one path, fail-closed)
+
+Every production run passes through, in order: **source audit** (ALL-or-NOTHING
+corroboration of spoken claims against retrieved sources), **claim integrity**
+(traceability of every spoken claim to the approved dossier, with deterministic repair:
+verbatim anchor, full claim text, and number-owner mapping for code-mixed narration),
+ **language QA** (measured Hindi/English ratios per chapter with bounded one-chapter
+repair), **editorial review** (recorded reasons, no arbitrary scores), **technical media
+verification** (codec/resolution/fps/duration/full-decode/audio+video/subtitle/container),
+ **visual verification** of actual frames (black/frozen/exposure gates; machine-fraction
+honestly labelled), **audio verification** of measurements (loudness/clipping/silence with
+`human_review_status` separating measurement from listening), **scientific verification**
+of constants and identities (±2% / ±1% / ±6% bands, REVIEW otherwise), **rights/safety**
+(provenance, licensing, attribution), and the **release gate**
+(BLOCKED / REVIEW_REQUIRED / PASS, `release_eligible=false` pending human review).
+The bounded autonomous repair loop (§9.7) never re-uses a failed strategy, keeps a
+0..5 attempt budget per stage, records every repair in a cross-stage
+`repair_history.json`, and escalates instead of regenerating forever.
+
+### 3. Phase completion (merged PRs; statuses are evidence-based)
+
+| Phase | Scope | Merged | Acceptance evidence |
+|---|---|---|---|
+| 1 | Atomic scene retry, recovery, preflight, failure reports, reliability evidence | #416, #417, #419, #421, #426, #431–#458 | Interrupted-recovery runs (5/10/15/20/30-min), 3× consecutive V3 renders, `phase1-reliability-evidence` on PR + main, real Shorts/News build attempts; **A01–A12 §4.7: (b)(c)(d) closed with run evidence, (a) documentary acceptance in flight — see §5** |
+| 2 | Unified controller, schema-v2 request, modes, contracts, renderer abstraction | #418, #425, #430, #459 | plan-matrix green on every PR; dispatched `code-video-production` ×4, `original-shorts-production` ×2+, `production-v2-smoke` ×6, `docuframe-research` ×3; all-green dispatch [49194820654](https://github.com/ay23-byte/ai-studio-automation/actions/runs/49194820654) |
+| 3 | Strict science parameters, renderer acceptance, character backend | #427, #460, #461 | renderer-acceptance green on dispatches; SVG line/text/diagram kinds; audio-gate fix |
+| 4 | Source provenance, claim dates, localization numbers, research acceptance | #420, #422, #428, #462 | `research-acceptance` green on PRs; §7.4 scientific verification discharged by Phase 6 P6-003 |
+| 5 | Narration timing, captions, packaging, editing director, Hindi voices | #424, #463, #464, #465 | three-language news builds succeeded (§8.9); deferred cross-phase items recorded in the ledger |
+| 6 | Independent QA + autonomous repair (§9.1–9.8) | #423, #466–#478 | claim-integrity 43 tests, repair-history suite, minutes gates, hinglish language gates, unified QA acceptance via [49194820654](https://github.com/ay23-byte/ai-studio-automation/actions/runs/49194820654); **close-out entry recorded in the ledger with open items** |
+
+Test suites at this state: **pytest ≈ 2256 passed / 27 skipped / 1014 subtests**,
+**unittest ≈ 1914 OK**, protected-workflow manifest **46 workflows audited** with
+regenerated hashes, workflow-reliability policy (Node 24 actions, permissions,
+timeouts) enforced on every workflow.
+
+### 4. Production evidence (real runs)
+
+| What | Runs | Result |
+|---|---|---|
+| Full unified dispatch (all engines) | [49194820654](https://github.com/ay23-byte/ai-studio-automation/actions/runs/49194820654) | **ALL GREEN** (shorts after black-gate fail-closed ×3, code-video, docuframe-research, v2-smoke, renderer-acceptance) |
+| News builds (repeated) | 49135805744, 49146931382, 49147667976, 49213719598, validate 49213138816, plus main-branch 49378578955, 49388569422, 49523790276, 49524459606, 49532152030 | success |
+| Real resumed V2 production run (§5.1b) | [49584792254](https://github.com/ay23-byte/ai-studio-automation/actions/runs/49584792254), [49588431904](https://github.com/ay23-byte/ai-studio-automation/actions/runs/49588431904) `production-v2-smoke` | SUCCESS — narration byte-identical on resume, `resume_narration` logged |
+| Real resource-exhaustion drill during a render (§5.1c) | [49584784604](https://github.com/ay23-byte/ai-studio-automation/actions/runs/49584784604) | SUCCESS — real ENOSPC mid-encode, ffprobe rejects partial artifact, preflight refuses, healthy-volume recovery |
+| Documentaries (hinglish 15-min, real gates) | 49210677446 → 49577449154 | repeated fail-closed at successive gates (language → research fetch → claim integrity), each root-caused and fixed (#473–#477); a full passing documentary build is **the remaining acceptance item** (rerun in flight at time of writing) |
+| Fail-closed examples | black-frame 12.1% > 3% gate; docuframe <3-publisher refusal; demo-dossier quality refusal | refused release with structured `failure_report` instead of shipping |
+
+### 5. What remains open (never certified around)
+
+1. **A01–A12 §4.7 blockers (Phase 1 acceptance):** (a) one real passing documentary
+   build + human review/readback — **in flight** (the only remaining blocker);
+   (b) real resumed V2 production run — **CLOSED** (#478; dispatches
+   49584792254/49588431904, see §4); (c) real resource-exhaustion drill during a
+   render — **CLOSED** (#478; dispatch 49584784604, see §4);
+   (d) repeated production-like runs — **CLOSED for Shorts/News/V2** (table §4),
+   closes for longform with (a).
+2. **Human review + approved private publish/readback** has never been executed end to
+   end; every automated path stops at REVIEW_REQUIRED with `upload: DISABLED`.
+3. **Listening-based review** of narration/audio (§8.9 artifact listening, A02) and
+   **word-level caption timing** (§8.2) remain human/deferred items recorded in the
+   ledger; charts-vs-source and full dimensional visual analysis (§9.4) are recorded
+   deferred machine-fractions.
+4. **Housekeeping from Part II** (dependency lock file, action commit-pinning,
+   `build_longform` split, tracked `db/studio.sqlite`, stale branches/PRs) remains
+   open unless later closed.
+
+### 6. Definition of done for this project
+
+A topic request can be planned, produced, gated, packaged and handed for human review
+on any engine, with every gate fail-closed and every repair recorded; release requires
+a human approval bound to the exact artifact. Production verification of a *publish*
+(readback of an approved private upload) and of the documentary acceptance checklist
+(section 5 items 1–2) are the only steps that remain before this report's evidence
+tables can claim end-to-end production closure.
+
+---
+
+## Part II. Original audit report (2026-11-13, preserved verbatim)
 
 Repository: `ay23-byte/ai-studio-automation`. State described: `main` at `64a9c35`
 (pull requests #198, #199, #200, #207 and #208 merged) plus the follow-up pull request that

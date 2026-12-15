@@ -1708,15 +1708,30 @@ def generate_longform_script(topic: str, category: str = "finance",
 
         if verify_sources:
             print(f"Documentary discovery retrieved usable passages from {len(packet)}/{len(curated_leads)} leads.")
-            if len(packet) < DOCUMENTARY_MIN_SOURCES or len(packet_domains()) < DOCUMENTARY_MIN_DOMAINS:
+            # Bounded replacement rounds: one round is not enough when the
+            # first fetch pass is degraded by rate limits — keep discovering
+            # fresh leads (never re-fetching seen URLs) until the packet meets
+            # the minimums or three rounds are exhausted.
+            excluded_urls = {row["url"] for row in curated_leads}
+            excluded_urls.update(str(row.get("url") or "") for row in packet)
+            replacement_round = 0
+            while (replacement_round < 3
+                   and (len(packet) < DOCUMENTARY_MIN_SOURCES
+                        or len(packet_domains()) < DOCUMENTARY_MIN_DOMAINS)):
+                replacement_round += 1
                 replacements = collect_documentary_leads(
                     topic, [], [], DOCUMENTARY_MIN_SOURCES,
                     lambda request: _parse(_ask_gemini(request, model_offset=1)),
-                    exclude=[row["url"] for row in curated_leads],
+                    exclude=sorted(excluded_urls),
                 )
-                if replacements:
-                    packet.extend(source_research.documentary_source_packet(replacements, fetch_source, topic=topic))
-                    print(f"After replacement discovery: {len(packet)} pages across {len(packet_domains())} domains.")
+                fresh = [row for row in replacements
+                         if str(row.get("url") or "") and row["url"] not in excluded_urls]
+                if not fresh:
+                    break
+                excluded_urls.update(row["url"] for row in fresh)
+                packet.extend(source_research.documentary_source_packet(fresh, fetch_source, topic=topic))
+                print(f"After replacement round {replacement_round}: "
+                      f"{len(packet)} pages across {len(packet_domains())} domains.")
         if len(packet) >= DOCUMENTARY_MIN_SOURCES and len(packet_domains()) >= DOCUMENTARY_MIN_DOMAINS:
             from core.documentary_claim_ledger import propose_claim_ledger
 
