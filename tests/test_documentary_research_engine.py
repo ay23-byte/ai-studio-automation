@@ -119,6 +119,56 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unsupported source content type"):
                     engine.fetch_source_page("https://example.org/file.pdf")
 
+    def test_transient_http_refusals_are_retried_with_bounded_backoff(self):
+        """A shared-runner 429 must not permanently drop a source: retry, then
+        fail only when the refusal persists."""
+        from urllib.error import HTTPError
+        from core import documentary_research_engine as engine
+
+        class Headers:
+            def get_content_type(self):
+                return "text/html"
+            def get_content_charset(self):
+                return "utf-8"
+
+        class Response:
+            headers = Headers()
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def geturl(self): return "https://example.org/story"
+            def read(self, n): return b"<html><title>Hubble</title><body>" + b"Useful research text. " * 20 + b"</body></html>"
+
+        def http_error(code):
+            return HTTPError("https://example.org/story", code, "rate limited", {}, None)
+
+        sleeps = []
+        with patch.object(engine, "build_opener") as opener, \
+                patch.object(engine, "_validate_public_url", side_effect=lambda x: x), \
+                patch.object(engine.time, "sleep", side_effect=sleeps.append):
+            opener.return_value.open.side_effect = [http_error(429), http_error(503), Response()]
+            result = engine.fetch_source_page("https://example.org/story")
+        self.assertEqual(result["status"], "retrieved")
+        self.assertEqual(opener.return_value.open.call_count, 3)
+        self.assertEqual(sleeps, [1.5, 3.0])
+
+        with patch.object(engine, "build_opener") as opener, \
+                patch.object(engine, "_validate_public_url", side_effect=lambda x: x), \
+                patch.object(engine.time, "sleep", side_effect=lambda s: None):
+            opener.return_value.open.side_effect = http_error(429)
+            with self.assertRaisesRegex(ValueError, "HTTP 429"):
+                engine.fetch_source_page("https://example.org/story", attempts=3)
+        self.assertEqual(opener.return_value.open.call_count, 3)
+
+        # Permanent refusals are never retried.
+        with patch.object(engine, "build_opener") as opener, \
+                patch.object(engine, "_validate_public_url", side_effect=lambda x: x), \
+                patch.object(engine.time, "sleep", side_effect=lambda s: None):
+            opener.return_value.open.side_effect = http_error(403)
+            with self.assertRaisesRegex(ValueError, "HTTP 403"):
+                engine.fetch_source_page("https://example.org/story")
+        self.assertEqual(opener.return_value.open.call_count, 1)
+
     def test_html_parser_removes_script_and_style_content(self):
         from core.documentary_research_engine import _TextExtractor
         parser = _TextExtractor()

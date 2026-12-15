@@ -256,6 +256,17 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
         raise
 
 
+def _scene_cache_key(version, scene, *, vertical, scientific, svg, routed):
+    """Render-identity key shared by cache lookup and opt-in pruning.
+
+    The prune keep-set must derive keys with the exact same inputs as the
+    in-loop lookup, or pruning would delete freshly rendered clips.
+    """
+    return hashlib.sha256(json.dumps(
+        [version, vertical, scientific, svg, routed, scene],
+        sort_keys=True).encode()).hexdigest()
+
+
 def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
@@ -286,7 +297,7 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
         work = Path(work)
         entries = []
         for index, scene in enumerate(planned):
-            key = hashlib.sha256(json.dumps([version, vertical, scientific, svg, routed, scene],sort_keys=True).encode()).hexdigest()
+            key = _scene_cache_key(version, scene, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
             clip = cache / (key + ".mp4")
             if not _cache_trusted(clip, scene["seconds"], vertical):
                 def produce(target):
@@ -333,8 +344,10 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
     if os.environ.get("STUDIO_SCENE_CACHE_AUTO_PRUNE", "").strip() == "1":
         try:
             keep = set()
-            for s in scenes:
-                key = _cache_key(s, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
+            # Keys are derived from `planned` (the re-timed scenes actually
+            # rendered), never the input scenes, using the shared key helper.
+            for s in planned:
+                key = _scene_cache_key(version, s, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
                 keep.add((cache / f"{key}.mp4").resolve())
                 keep.add((cache / f"{key}.mp4.receipt.json").resolve())
             prune_scene_cache(cache, keep=keep)

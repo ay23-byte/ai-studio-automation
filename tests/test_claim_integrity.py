@@ -601,6 +601,50 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertEqual(changes, [])
         self.assertNotIn("C6", result["sections"][2]["claim_refs"])
 
+    def test_number_owner_maps_a_referenced_claim_into_a_second_speaking_section(self):
+        """The analyzer's remediation for number_covered_by_unreferenced_claim
+        is "add C1 to this section's claim_refs" — repair must do exactly that
+        even when the claim already has a home in another chapter."""
+        draft = documentary_script()
+        sentence = "Coal production reached 55 million tons in 1951."
+        # C6 stays referenced in its own chapter; another chapter speaks the
+        # same numbers without referencing it.
+        other = next(s for s in draft["sections"]
+                     if sentence not in str(s.get("narration") or ""))
+        other["narration"] = str(other["narration"]) + " " + sentence
+        self.assertIn("C6", draft["sections"][2]["claim_refs"])
+        before = claim_integrity.analyze_claim_integrity(draft)
+        self.assertTrue(any(i["code"] == "number_covered_by_unreferenced_claim"
+                            and i.get("claim_id") == "C6" for i in before["issues"]),
+                        before["issues"])
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual([c["claim_id"] for c in changes], ["C6"])
+        self.assertEqual(changes[0]["method"], "number_owner")
+        other_index = draft["sections"].index(other)
+        self.assertIn("C6", result["sections"][other_index]["claim_refs"])
+        after = claim_integrity.analyze_claim_integrity(result)
+        self.assertFalse(any(i["code"] == "number_covered_by_unreferenced_claim"
+                             and i.get("claim_id") == "C6" for i in after["issues"]),
+                         after["issues"])
+
+    def test_number_owner_still_refuses_when_two_other_sections_speak_the_numbers(self):
+        """A referenced claim maps into a second section only when exactly one
+        section speaks its numbers without referencing it."""
+        draft = documentary_script()
+        sentence = "Coal production reached 55 million tons in 1951."
+        others = [s for s in draft["sections"]
+                  if sentence not in str(s.get("narration") or "")]
+        self.assertGreaterEqual(len(others), 2)
+        for section in others[:2]:
+            section["narration"] = str(section["narration"]) + " " + sentence
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual(changes, [])
+        for section in draft["sections"]:
+            if section is not others[0] and section is not others[1]:
+                continue
+        self.assertNotIn("C6", others[0].get("claim_refs") or [])
+        self.assertNotIn("C6", others[1].get("claim_refs") or [])
+
     def test_orphaned_claim_is_repaired_without_rewriting_the_script(self):
         draft = self._paraphrased_draft()
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
@@ -773,6 +817,61 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertEqual(audit.call_count, 2)
         self.assertIn("LIVE SOURCE AUDIT FAILED", retry_prompt)
         self.assertIn("https://example.org/unavailable", retry_prompt)
+        self.assertTrue(result["claim_integrity"]["passed"])
+
+
+    def test_thin_packets_trigger_bounded_replacement_rounds(self):
+        """One replacement round is not enough when the first fetch pass is
+        degraded: keep discovering fresh leads (never re-fetching seen URLs)
+        until the packet meets the minimums or three rounds are exhausted."""
+        from core import documentary_research_engine as research
+        from core import documentary_claim_ledger as ledger_mod
+        draft = documentary_script()
+        ask, _ = self._ask(draft, {})
+        lead = {"url": "https://example.org/curated", "title": "Curated",
+                "publisher": "Pub"}
+        collect_calls = []
+        packet_calls = []
+
+        def collect(topic, curated, known, minimum, ask_fn, *, exclude=()):
+            collect_calls.append({"curated": list(curated),
+                                  "exclude": sorted(exclude)})
+            if len(collect_calls) == 1:
+                return [lead]
+            # Every replacement round offers a fresh URL.
+            return [{"url": f"https://example.org/round-{len(collect_calls)}",
+                     "title": "R", "publisher": "Pub"}]
+
+        def packet(leads, fetch, *, topic=None):
+            packet_calls.append([row["url"] for row in leads])
+            # Always thin: one page, one domain — never meets the minimums.
+            return [{"url": row["url"], "passage": "text " * 40,
+                     "title": row.get("title", "")} for row in leads]
+
+        with patch.object(research, "documentary_reference_leads",
+                          return_value=[lead]), \
+                patch.object(research, "documentary_source_packet",
+                             side_effect=packet), \
+                patch.object(research, "audit_documentary_sources",
+                             return_value={"status": "PASS"}), \
+                patch.object(ledger_mod, "collect_documentary_leads",
+                             side_effect=collect), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            result = script_engine.generate_longform_script(
+                "Hubble repair history", "science", duration_min=2,
+                duration_max=3, language="english", verify_sources=True)
+        # 1 initial collection + exactly 3 bounded replacement rounds.
+        self.assertEqual(len(collect_calls), 4, collect_calls)
+        # Each replacement round excludes every URL seen so far.
+        self.assertIn("https://example.org/curated", collect_calls[1]["exclude"])
+        self.assertIn("https://example.org/round-2", collect_calls[2]["exclude"])
+        self.assertIn("https://example.org/round-3", collect_calls[3]["exclude"])
+        # Packet grows only with fresh URLs: 1 curated call + 3 rounds.
+        self.assertEqual(len(packet_calls), 4, packet_calls)
         self.assertTrue(result["claim_integrity"]["passed"])
 
 

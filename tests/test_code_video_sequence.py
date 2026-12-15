@@ -297,3 +297,40 @@ def test_prune_scene_cache_script_runs(tmp_path):
     assert report["cache_dir"] == str(tmp_path)
     assert report["dry_run"] is False
     assert not old.exists()
+
+
+def test_auto_prune_uses_shared_keys_for_planned_scenes(tmp_path, monkeypatch):
+    """STUDIO_SCENE_CACHE_AUTO_PRUNE=1 must derive keep-set keys with the same
+    helper as the cache lookup (the old inline block referenced an undefined
+    _cache_key and iterated the pre-planned scenes, silently wiping the
+    keep-set)."""
+    import subprocess as _sp
+    from src import code_video_sequence as seq
+    pytest.importorskip("PIL")
+    if not all(tools_available().values()):
+        pytest.skip("FFmpeg required")
+    audio = tmp_path / "narration.wav"
+    _sp.run([ffmpeg_bin(), "-v", "error", "-f", "lavfi",
+             "-i", "sine=frequency=440:duration=2", str(audio)],
+            check=True, timeout=30)
+    cache = tmp_path / "cache"
+    output = tmp_path / "final.mp4"
+    captured = {}
+    real_prune = seq.prune_scene_cache
+
+    def spy_prune(cache_dir, **kwargs):
+        captured.update(kwargs)
+        return real_prune(cache_dir, **{k: v for k, v in kwargs.items()
+                                        if k != "keep"}, dry_run=True)
+
+    monkeypatch.setattr(seq, "prune_scene_cache", spy_prune)
+    monkeypatch.setenv("STUDIO_SCENE_CACHE_AUTO_PRUNE", "1")
+    assemble([scene(), scene("bars")], audio, output, cache)
+    assert "keep" in captured, "auto-prune keep-set was never computed"
+    keep = captured["keep"]
+    clips = list(cache.glob("*.mp4"))
+    assert len(clips) == 2
+    # Every rendered clip's cache file must be in the keep-set, or pruning
+    # would delete freshly rendered scenes.
+    for clip in clips:
+        assert clip.resolve() in keep, f"{clip.name} missing from prune keep-set"

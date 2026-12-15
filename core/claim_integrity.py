@@ -841,21 +841,28 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
     changes: list[dict[str, Any]] = []
     for claim in claims:
         claim_id = _clean_id(claim.get("claim_id"))
-        if not claim_id or claim_id in referenced or _clean_id(claim.get("status")) == "unspoken":
+        if not claim_id or _clean_id(claim.get("status")) == "unspoken":
             continue
+        # Verbatim mapping is orphan-only: a claim that already has a home is
+        # not missing one. It still must be added to any OTHER section that
+        # speaks its numbers — that is exactly the analyzer's remediation for
+        # number_covered_by_unreferenced_claim — so the number-owner method
+        # below runs for already-referenced claims too.
+        already_referenced = claim_id in referenced
         text = str(claim.get("text") or "")
         tokens = content_tokens(text)
         candidates: list[tuple[int, str, str]] = []
-        anchor = str(claim.get("narration_anchor") or "").strip()
-        method = "narration_anchor"
-        if len(anchor) >= MIN_ANCHOR_LENGTH:
-            for index, section in enumerate(sections):
-                if isinstance(section, dict) and _contains(str(section.get("narration") or ""), anchor):
-                    candidates.append((index, anchor, method))
-        if not candidates and len(tokens) >= 4:
-            for index, section in enumerate(sections):
-                if isinstance(section, dict) and _contains(str(section.get("narration") or ""), text):
-                    candidates.append((index, text, "verbatim_claim_text"))
+        if not already_referenced:
+            anchor = str(claim.get("narration_anchor") or "").strip()
+            method = "narration_anchor"
+            if len(anchor) >= MIN_ANCHOR_LENGTH:
+                for index, section in enumerate(sections):
+                    if isinstance(section, dict) and _contains(str(section.get("narration") or ""), anchor):
+                        candidates.append((index, anchor, method))
+            if not candidates and len(tokens) >= 4:
+                for index, section in enumerate(sections):
+                    if isinstance(section, dict) and _contains(str(section.get("narration") or ""), text):
+                        candidates.append((index, text, "verbatim_claim_text"))
         if not candidates:
             # Third method: the analyzer's own number-owner evidence. Verbatim
             # anchors cannot appear inside code-mixed (Hinglish) narration when

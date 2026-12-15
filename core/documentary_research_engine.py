@@ -120,10 +120,43 @@ class _SafeRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+#: HTTP statuses that mean "try again shortly", not "this source is gone".
+#: Shared runner IPs regularly hit 429/503 on repeated dispatches; a single
+#: transient refusal must not permanently drop a source from the dossier.
+TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
+_FETCH_ATTEMPTS = 3
+_FETCH_BACKOFF_SECONDS = (1.5, 3.0)
+
+
+class _TransientSourceError(ValueError):
+    """A transient HTTP refusal worth a bounded retry."""
+
+
 def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
-                      max_bytes: int = MAX_SOURCE_BYTES) -> dict[str, Any]:
-    """Fetch a public HTML/text source with SSRF guards, bounded size and timeout."""
+                      max_bytes: int = MAX_SOURCE_BYTES,
+                      attempts: int = _FETCH_ATTEMPTS) -> dict[str, Any]:
+    """Fetch a public HTML/text source with SSRF guards, bounded size and timeout.
+
+    Transient HTTP refusals (429/5xx) are retried with a short bounded
+    backoff; permanent refusals and SSRF rejections fail immediately.
+    """
     url = _validate_public_url(url)
+    last: Exception | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            return _fetch_source_page_once(url, timeout=timeout, max_bytes=max_bytes)
+        except _TransientSourceError as exc:
+            last = exc
+            if attempt >= attempts - 1:
+                raise ValueError(str(exc)) from exc
+            delay = _FETCH_BACKOFF_SECONDS[min(attempt, len(_FETCH_BACKOFF_SECONDS) - 1)]
+            time.sleep(delay)
+    raise ValueError(str(last))  # pragma: no cover - loop always returns/raises
+
+
+def _fetch_source_page_once(url: str, *, timeout: int,
+                            max_bytes: int) -> dict[str, Any]:
+    """One bounded fetch attempt (SSRF guards, size limit, extraction)."""
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9"})
     opener = build_opener(_SafeRedirect())
     started = time.monotonic()
@@ -163,6 +196,8 @@ def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
                 "fetch_seconds": round(time.monotonic() - started, 3),
             }
     except HTTPError as exc:
+        if exc.code in TRANSIENT_HTTP_STATUSES:
+            raise _TransientSourceError(f"Source returned HTTP {exc.code}") from exc
         raise ValueError(f"Source returned HTTP {exc.code}") from exc
     except (URLError, TimeoutError, OSError) as exc:
         raise ValueError(f"Source retrieval failed: {exc}") from exc
