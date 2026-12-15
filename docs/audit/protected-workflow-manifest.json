@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 45,
+    "protected_workflow_count": 46,
     "protected_config_count": 3
   },
   "schedules": {
@@ -132,6 +132,7 @@
     "private-release-${{ github.run_id }}",
     "renderer-acceptance-${{ github.run_id }}",
     "research-acceptance-${{ github.run_id }}",
+    "resource-exhaustion-drill",
     "shorts-review-${{ github.run_id }}",
     "standard-shorts-review-${{ github.run_id }}",
     "unified-studio-code-video",
@@ -183,8 +184,9 @@
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
     ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
+    ".github/workflows/resource-exhaustion-drill.yml": "ea8c366a55d8342151105865dd3d3b3758c1da2714f25ebbfabe1abcf0fdc664",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
-    ".github/workflows/unified-studio.yml": "702e1549ff1c4a976bc7991025dcbe70002265f0b64113f0a6e6e66425a67c18",
+    ".github/workflows/unified-studio.yml": "7c638ab56c25cc457471abbaf1c550708790eb66a5d3781d7ecfe8b082cf177d",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
     ".github/workflows/v3-reliability-acceptance.yml": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
     ".github/workflows/validate.yml": "d6286f564a5c0a431fa4df826c2acf3a9b9bf46aae60a849544eccd8a0e89b29",
@@ -341,6 +343,7 @@
     "scripts/create_voice_audition.py": "56fe4306daa1258445d04f459f61c75ebddd1e51fe74a1283cbc045ef8172069",
     "scripts/documentary_topic_queue.py": "e3aeab6e3bf8a9966c45eee55e0f19c4267b68548d250ed253ec65765fe88e40",
     "scripts/draft_reviewed_news_short.py": "840c8e47d17e0c8c6741252528f7fa252fc4ab9e7f61ebc62f1afa677f92d84f",
+    "scripts/drill_resource_exhaustion.py": "3b65d764c1a792c2bbc2b1b37fd07d4867b7bbd1949793af2c5205e6ef346fe9",
     "scripts/generate_openvino_video.py": "9dec4941a1efe107444810c9fd880e40e07bc67e33c13bd17e9b70b6d1fe7829",
     "scripts/import_wan_assets.py": "38721305a724ef0be2341e39dcd11a5dc2443d9b35d8abf74e36840a69c7185e",
     "scripts/map_wan_assets_to_storyboard.py": "e083a30fa2c015a9fbb5a7c8db1655dfb502a3448ee58ac899aa9c7d298132ca",
@@ -2378,6 +2381,34 @@
       "privacy_lines": [],
       "upload_lines": []
     },
+    "resource-exhaustion-drill.yml": {
+      "sha256": "ea8c366a55d8342151105865dd3d3b3758c1da2714f25ebbfabe1abcf0fdc664",
+      "display_name": "Resource exhaustion drill (real render)",
+      "on_sha256": "e57b5d3d2f9c79e5149849dca1b4a7b3f4bef4186d4585424f582c4ab281e9ca",
+      "triggers": [
+        "workflow_dispatch"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "resource-exhaustion-drill"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v7"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "45"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
     "standard-shorts-review.yml": {
       "sha256": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
       "display_name": "⚙ Internal — Standard Shorts — review render",
@@ -2430,7 +2461,7 @@
       "upload_lines": []
     },
     "unified-studio.yml": {
-      "sha256": "702e1549ff1c4a976bc7991025dcbe70002265f0b64113f0a6e6e66425a67c18",
+      "sha256": "7c638ab56c25cc457471abbaf1c550708790eb66a5d3781d7ecfe8b082cf177d",
       "display_name": "Unified Studio production",
       "on_sha256": "9938ce6f0b42ef755901651752f1411772c0e711d9e39da36625cc9f85ecf6ab",
       "triggers": [

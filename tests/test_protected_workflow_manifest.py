@@ -155,7 +155,14 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         # workflow (unscheduled, no secrets, artifact upload only).
         # research-acceptance.yml is the Phase 4 §7.9 research/claim acceptance
         # workflow (unscheduled, no secrets, artifact upload only).
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 45)
+        # resource-exhaustion-drill.yml is the A01-A12 real-render
+        # resource-exhaustion drill (unscheduled, no secrets, artifact upload only).
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 46)
+        drill = self.manifest["workflows"]["resource-exhaustion-drill.yml"]
+        self.assertEqual(drill["schedules"], [])
+        self.assertEqual(set(drill["triggers"]), {"workflow_dispatch"})
+        self.assertEqual(drill["secrets"], [])
+        self.assertEqual(drill["artifact_names"], ["resource-exhaustion-drill"])
         # Docuframe acceptance is an explicitly audited, unscheduled test workflow.
         acceptance = self.manifest["workflows"]["docuframe-acceptance.yml"]
         self.assertEqual(acceptance["schedules"], [])

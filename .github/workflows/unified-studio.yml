@@ -443,6 +443,46 @@ jobs:
               outcome = "fail-closed on quality gates (expected for demo dossier)"
           print("production_v2 smoke:", outcome)
           PY
+      - name: Real resumed V2 production run (checkpoint reuse evidence)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          sys.path.insert(0, ".")
+          root = Path("build/unified_v2")
+          runs = sorted(root.glob("v2_runs/*/"))
+          assert runs, "V2 produced no run directory"
+          run = runs[0]
+          segments = run / "narration_segments.json"
+          assert segments.is_file(), "no narration segments to resume from"
+          digest_before = hashlib.sha256(segments.read_bytes()).hexdigest()
+          events_path = run / "events.jsonl"
+          lines_before = len(events_path.read_text(encoding="utf-8").splitlines()) if events_path.is_file() else 0
+
+          from src.production_v2.config import V2Config
+          from src.production_v2.pipeline import dossier_from_dict, run_pipeline
+          dossier = dossier_from_dict(json.loads((root / "dossier.json").read_text(encoding="utf-8")))
+          config = V2Config.from_env()
+          config.output_dir = root / "v2_runs"
+          # Same explicit run_id = the real resume path (checkpoints, reused
+          # narration, no duplicate-topic rejection) — A01-A12 evidence for a
+          # resumed production run, not a unit-level simulation.
+          report = run_pipeline(dossier.content_type, dossier.topic, dossier, config,
+                                run_id=run.name)
+          assert report.get("artifact_dir"), report
+          digest_after = hashlib.sha256(segments.read_bytes()).hexdigest()
+          assert digest_after == digest_before, (
+              "resume re-synthesized narration; narration_segments.json changed")
+          new_events = [json.loads(line) for line in
+                        events_path.read_text(encoding="utf-8").splitlines()[lines_before:]]
+          names = [record.get("event") for record in new_events]
+          assert "resume_narration" in names, (
+              f"no resume_narration event on the second pass; events: {names}")
+          print("v2 resume evidence: narration reused byte-for-byte; "
+                f"resume_narration logged; second state: {report.get('state')}")
+          PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
