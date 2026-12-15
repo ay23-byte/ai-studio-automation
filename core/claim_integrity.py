@@ -750,6 +750,28 @@ def _anchor_supports_claim(claim: dict[str, Any], anchor: str, narration: str) -
     return not claim_numbers or claim_numbers <= numbers_in(_sentence_around(narration, anchor))
 
 
+def locate_claim_anchor(claim: dict[str, Any], narration: str) -> str:
+    """Best narration sentence for a claim when a model-proposed anchor is
+    not verbatim (models paraphrase; Hinglish narration never contains the
+    English claim text). Deterministic: the sentence covering the largest
+    share of the claim's content tokens, requiring at least half of them.
+    The caller must still pass the result through :func:`_anchor_supports_claim`.
+    """
+    text = str(claim.get("text") or "")
+    tokens = set(content_tokens(text))
+    if not tokens:
+        return ""
+    best, best_score = "", 0.0
+    for sentence in _sentences(narration):
+        overlap = tokens & set(content_tokens(sentence))
+        if not overlap:
+            continue
+        score = len(overlap) / len(tokens)
+        if score >= 0.5 and score > best_score:
+            best, best_score = sentence, score
+    return best
+
+
 def _sentence_around(narration: str, anchor: str) -> str:
     """Return the single narration sentence that contains ``anchor``."""
     if not anchor:
@@ -986,11 +1008,14 @@ def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any]
     updated = analyze_claim_integrity(result)
     # An empty reference list can change from error to warning once its
     # unsupported numeric sentences are gone. Keep all other checks intact.
+    # Cuts are independently correct — they remove narration that states
+    # numbers no referenced claim records — so they apply whenever they do
+    # not INTRODUCE a new issue, even while unrelated pre-existing errors
+    # (e.g. orphaned claims elsewhere) remain visible for the next repair.
     previous_issues = [{key: value for key, value in issue.items() if key != "severity"}
                        for issue in report["issues"]]
-    if (not updated["passed"]
-            or any({key: value for key, value in issue.items() if key != "severity"} not in previous_issues
-                   for issue in updated["issues"])):
+    if any({key: value for key, value in issue.items() if key != "severity"} not in previous_issues
+           for issue in updated["issues"]):
         return script, []
     return result, audit
 

@@ -325,11 +325,16 @@ class EvidenceBasedRepairTests(unittest.TestCase):
         good = {"claim_id": "C6", "section_index": 2,
                 "narration_anchor": "Coal production reached 55 million tons in 1951"}
         for broken in (
-            {**good, "narration_anchor": "A sentence that the chapter never speaks"},
             {**good, "section_index": 99},
             {**good, "claim_id": "C1"},
             {**good, "claim_id": "C99"},
-            {**good, "narration_anchor": "The surviving records are incomplete"},
+            # A paraphrased anchor is accepted only when deterministic
+            # location finds a supporting sentence in the NAMED section; in a
+            # section that never speaks the claim there is nothing to verify.
+            {**good, "section_index": 0,
+             "narration_anchor": "A sentence that the chapter never speaks"},
+            {**good, "section_index": 0,
+             "narration_anchor": "The surviving records are incomplete"},
         ):
             with self.subTest(proposal=broken):
                 with self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
@@ -754,6 +759,35 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertEqual(cuts, [])
         self.assertEqual(repaired, draft)
 
+    def test_numeric_cut_applies_while_unrelated_orphan_error_remains(self):
+        """Cuts are independently correct: removing narration that states
+        unowned numbers must not be reverted just because an unrelated
+        orphaned claim still fails elsewhere in the report."""
+        draft = documentary_script()
+        chapter = draft["sections"][0]
+        original = chapter["narration"]
+        unsupported = "An unrelated experiment reported 987654 cats."
+        chapter["narration"] += "\n\n" + unsupported
+        # An orphaned claim elsewhere: an error the cut cannot fix.
+        draft["claims"].append({
+            "claim_id": "C99", "claim_type": "fact", "status": "narrated",
+            "text": "The observatory archives preserve the original plates.",
+            "source_ids": ["S1"], "evidence": "Archives hold the original plates."})
+        report = claim_integrity.analyze_claim_integrity(draft)
+        self.assertTrue(any(i["code"] == "claim_orphaned" and i.get("claim_id") == "C99"
+                            for i in report["issues"]), report["issues"])
+        self.assertFalse(report["passed"])
+        repaired, cuts = claim_integrity.trim_unsupported_narration(draft, report)
+        self.assertEqual(len(cuts), 1)
+        self.assertEqual(repaired["sections"][0]["narration"], original)
+        after = claim_integrity.analyze_claim_integrity(repaired)
+        # The cut applied; the unrelated orphan stays visible for the next
+        # repair pass; no new issue was introduced.
+        self.assertTrue(any(i["code"] == "claim_orphaned" and i.get("claim_id") == "C99"
+                            for i in after["issues"]))
+        self.assertFalse(any(i["code"] == "unsupported_numeric_narration"
+                             for i in after["issues"]))
+
     def test_numeric_cut_resolves_dependent_empty_reference_error(self):
         draft = documentary_script()
         draft["sections"].append({
@@ -873,6 +907,39 @@ class DocumentaryProductionTests(unittest.TestCase):
         # Packet grows only with fresh URLs: 1 curated call + 3 rounds.
         self.assertEqual(len(packet_calls), 4, packet_calls)
         self.assertTrue(result["claim_integrity"]["passed"])
+
+
+    def test_model_mapping_with_paraphrased_anchor_locates_the_sections_sentence(self):
+        """Models paraphrase anchors (English claim text never appears
+        verbatim in Hinglish narration). The repair may still map when the
+        model names the right section and the section's own sentence passes
+        the same surface bar."""
+        from core import claim_repair
+        draft = documentary_script()
+        draft = _orphan(draft)  # C6 unmapped
+        response = {"mappings": [{
+            "claim_id": "C6", "section_index": 2,
+            "narration_anchor": "The chapter narrates how coal output climbed "
+                                "during those years to the documented figure."}]}
+        result, audit = claim_repair.apply_response(draft, response, {})
+        self.assertIn("C6", result["sections"][2]["claim_refs"])
+        self.assertEqual(audit[0]["method"], "model_section_located")
+        self.assertEqual(audit[0]["verification_status"], "pending_human")
+        # The recorded anchor is a real sentence of that section.
+        self.assertIn(audit[0]["anchor"], result["sections"][2]["narration"])
+
+    def test_model_mapping_is_still_rejected_when_no_sentence_supports_the_claim(self):
+        """Location fallback must not become a loophole: a wrong section (or
+        a claim no sentence supports) still rejects the whole response."""
+        from core import claim_repair
+        draft = documentary_script()
+        draft = _orphan(draft)
+        # Section 0 never speaks C6's coal figures.
+        response = {"mappings": [{
+            "claim_id": "C6", "section_index": 0,
+            "narration_anchor": "paraphrased anchor that appears nowhere"}]}
+        with self.assertRaises(ValueError):
+            claim_repair.apply_response(draft, response, {})
 
 
 if __name__ == "__main__":
