@@ -9,6 +9,7 @@ import hashlib
 import html
 import ipaddress
 import json
+import os
 import re
 import socket
 import time
@@ -125,11 +126,63 @@ class _SafeRedirect(HTTPRedirectHandler):
 #: transient refusal must not permanently drop a source from the dossier.
 TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
 _FETCH_ATTEMPTS = 3
-_FETCH_BACKOFF_SECONDS = (1.5, 3.0)
+_FETCH_BACKOFF_SECONDS = (4.0, 10.0)
+_RETRY_AFTER_CAP_SECONDS = 15.0
+#: Cross-run passage cache (opt-in via AI_STUDIO_SOURCE_CACHE_DIR, set by the
+#: longform workflow): repeated dispatches from shared runner IPs must reuse
+#: already-fetched passages instead of re-hitting rate-limited hosts.
+_SOURCE_CACHE_TTL_SECONDS = 14 * 24 * 3600
 
 
 class _TransientSourceError(ValueError):
     """A transient HTTP refusal worth a bounded retry."""
+
+    def __init__(self, message: str, *, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _source_cache_path(url: str) -> Path | None:
+    directory = os.getenv("AI_STUDIO_SOURCE_CACHE_DIR", "").strip()
+    if not directory:
+        return None
+    return Path(directory) / (hashlib.sha256(url.encode("utf-8")).hexdigest() + ".json")
+
+
+def _cached_source_page(url: str) -> dict[str, Any] | None:
+    path = _source_cache_path(url)
+    if path is None:
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        fetched_at = datetime.fromisoformat(str(payload.get("fetched_at")))
+    except (OSError, UnicodeError, ValueError, TypeError):
+        return None
+    age = datetime.now(timezone.utc) - fetched_at
+    if age.total_seconds() > _SOURCE_CACHE_TTL_SECONDS:
+        return None
+    if not isinstance(payload, dict) or payload.get("status") != "retrieved":
+        return None
+    if not isinstance(payload.get("text"), str) or len(payload.get("text")) < 180:
+        return None
+    cached = dict(payload)
+    cached["from_cache"] = True
+    return cached
+
+
+def _store_source_page(url: str, payload: dict[str, Any]) -> None:
+    path = _source_cache_path(url)
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = dict(payload)
+        record["fetched_at"] = datetime.now(timezone.utc).isoformat()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
 
 
 def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
@@ -141,16 +194,24 @@ def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
     backoff; permanent refusals and SSRF rejections fail immediately.
     """
     url = _validate_public_url(url)
+    cached = _cached_source_page(url)
+    if cached is not None:
+        return cached
     last: Exception | None = None
     for attempt in range(max(1, attempts)):
         try:
-            return _fetch_source_page_once(url, timeout=timeout, max_bytes=max_bytes)
+            payload = _fetch_source_page_once(url, timeout=timeout, max_bytes=max_bytes)
         except _TransientSourceError as exc:
             last = exc
             if attempt >= attempts - 1:
                 raise ValueError(str(exc)) from exc
             delay = _FETCH_BACKOFF_SECONDS[min(attempt, len(_FETCH_BACKOFF_SECONDS) - 1)]
+            if exc.retry_after is not None:
+                delay = min(exc.retry_after, _RETRY_AFTER_CAP_SECONDS)
             time.sleep(delay)
+            continue
+        _store_source_page(url, payload)
+        return payload
     raise ValueError(str(last))  # pragma: no cover - loop always returns/raises
 
 
@@ -197,7 +258,14 @@ def _fetch_source_page_once(url: str, *, timeout: int,
             }
     except HTTPError as exc:
         if exc.code in TRANSIENT_HTTP_STATUSES:
-            raise _TransientSourceError(f"Source returned HTTP {exc.code}") from exc
+            retry_after = None
+            try:
+                header = (exc.headers.get("Retry-After") if exc.headers else None) or ""
+                retry_after = float(header)
+            except (TypeError, ValueError):
+                retry_after = None
+            raise _TransientSourceError(f"Source returned HTTP {exc.code}",
+                                        retry_after=retry_after) from exc
         raise ValueError(f"Source returned HTTP {exc.code}") from exc
     except (URLError, TimeoutError, OSError) as exc:
         raise ValueError(f"Source retrieval failed: {exc}") from exc

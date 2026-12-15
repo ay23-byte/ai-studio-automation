@@ -1349,7 +1349,29 @@ def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15,
             try:
                 validate_longform_language(repaired, script["language"])
             except LongformLanguageError as exc:
-                print(f"Numeric narration cuts rejected by language validation: {exc}")
+                # One chapter's ratio broke: keep every section's cuts that
+                # preserve the language contract instead of abandoning all of
+                # them — an uncuttable section simply stays visible as an
+                # error for the next repair pass.
+                print("Whole-script numeric cuts rejected by language validation "
+                      f"({exc}); applying language-safe cuts section by section.")
+                chosen, chosen_cuts = script, []
+                for section_index in sorted({c["section_index"] for c in cuts}):
+                    trial, trial_cuts = claim_integrity.trim_unsupported_narration(
+                        chosen, report, sections={section_index})
+                    if not trial_cuts:
+                        continue
+                    try:
+                        validate_longform_language(trial, script["language"])
+                    except LongformLanguageError:
+                        continue
+                    chosen, chosen_cuts = trial, chosen_cuts + trial_cuts
+                if chosen_cuts:
+                    script = chosen
+                    report = claim_integrity.analyze_claim_integrity(script)
+                    script["narration_repair_audit"] = list(script.get("narration_repair_audit") or []) + chosen_cuts
+                    print(f"Cut {len(chosen_cuts)} language-safe unsupported sentences. "
+                          f"Remaining claim errors: {report['error_count']}.")
             else:
                 script = repaired
                 report = claim_integrity.analyze_claim_integrity(script)

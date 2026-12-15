@@ -929,6 +929,23 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
                     # wording and the claim's numbers inside that sentence.
                     section_index, sentence = next(iter(hits.items()))
                     candidates.append((section_index, sentence, "number_owner"))
+            if not candidates and not already_referenced and len(tokens) >= 4:
+                # Last resort for paraphrased orphans (models reword chapters
+                # and can never be relied on to copy anchors): locate the ONE
+                # section whose sentence covers at least half of the claim's
+                # content tokens and passes the shared surface bar. Exactly
+                # one section may match; anything else refuses.
+                located_hits: dict[int, str] = {}
+                for index, section in enumerate(sections):
+                    if not isinstance(section, dict):
+                        continue
+                    narration = str(section.get("narration") or "")
+                    sentence = locate_claim_anchor(claim, narration)
+                    if sentence and _anchor_supports_claim(claim, sentence, narration):
+                        located_hits[index] = sentence
+                if len(located_hits) == 1:
+                    section_index, sentence = next(iter(located_hits.items()))
+                    candidates.append((section_index, sentence, "located_overlap"))
         if len(candidates) != 1:
             continue
         index, evidence_text, method = candidates[0]
@@ -949,14 +966,21 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
     return result, changes
 
 
-def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any]
+def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any],
+                               *, sections: set[int] | None = None
                                ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Cut failed sentences after reference repair, without adding any factual text."""
+    """Cut failed sentences after reference repair, without adding any factual text.
+
+    ``sections`` restricts the cut to 1-based section indexes from ``report``
+    (used to apply language-safe cuts section by section).
+    """
     targets: dict[int, set[str]] = {}
     for issue in report["issues"]:
         if issue["severity"] == "error" and issue["code"] in {
             "unsupported_numeric_narration", "number_covered_by_unreferenced_claim",
         }:
+            if sections is not None and issue.get("section_index") not in sections:
+                continue
             targets.setdefault(issue["section_index"] - 1, set()).add(issue["sentence"])
     if not targets:
         return script, []
@@ -1014,7 +1038,12 @@ def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any]
     # (e.g. orphaned claims elsewhere) remain visible for the next repair.
     previous_issues = [{key: value for key, value in issue.items() if key != "severity"}
                        for issue in report["issues"]]
-    if any({key: value for key, value in issue.items() if key != "severity"} not in previous_issues
+    # Only a NEW ERROR may veto the cuts. New warnings (e.g. a ref whose
+    # wording lived in the cut sentence) are explicitly human-review material
+    # and are already covered by the recorded narration_repair_audit.
+    if any(issue.get("severity") == "error"
+           and {key: value for key, value in issue.items() if key != "severity"}
+           not in previous_issues
            for issue in updated["issues"]):
         return script, []
     return result, audit
