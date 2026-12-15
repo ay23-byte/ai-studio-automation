@@ -1827,6 +1827,20 @@ def generate_longform_script(topic: str, category: str = "finance",
     def check_sources(candidate: dict) -> dict:
         normalize_known_source_urls(candidate)
         report = source_research.audit_documentary_sources(candidate, fetcher=fetch_source)
+        # Bounded transient refetch: when the audit fails ONLY because some
+        # fetches were refused (rate limits clear in seconds to minutes),
+        # retry just those URLs — already-fetched pages come from cache —
+        # before any expensive rewrite of the script.
+        refetch_round = 0
+        while (report["status"] != "PASS"
+               and int(report.get("failed_source_count") or 0) > 0
+               and refetch_round < 2):
+            refetch_round += 1
+            pause = (20.0, 45.0)[refetch_round - 1]
+            print(f"Retrying {report.get('failed_source_count')} failed source "
+                  f"fetch(es) before rewrite (round {refetch_round}/2).")
+            time.sleep(pause)
+            report = source_research.audit_documentary_sources(candidate, fetcher=fetch_source)
         if report["status"] == "PASS":
             return candidate
         try:
