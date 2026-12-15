@@ -131,14 +131,25 @@ def apply_response(script: dict[str, Any], response: dict[str, Any], report: dic
         refs = section.get("claim_refs")
         claim = claim_by_id.get(claim_id)
         if (not isinstance(refs, list) or claim is None or claim_id in refs
-                or _clean(claim.get("status")) == "unspoken"
-                or len(anchor) < ci.MIN_ANCHOR_LENGTH or not ci._contains(narration, anchor)
-                or not ci._anchor_supports_claim(claim, anchor, narration)):
+                or _clean(claim.get("status")) == "unspoken"):
+            raise ValueError(invalid)
+        method = "model_anchor_present"
+        if len(anchor) < ci.MIN_ANCHOR_LENGTH or not ci._contains(narration, anchor):
+            # The model named the section but paraphrased the anchor (English
+            # claim text never appears verbatim inside Hinglish narration).
+            # Locate the section's own sentence that best matches the claim
+            # and hold it to the SAME surface bar as every other method.
+            located = ci.locate_claim_anchor(claim, narration)
+            if not located or not ci._anchor_supports_claim(claim, located, narration):
+                raise ValueError(invalid)
+            anchor = located
+            method = "model_section_located"
+        elif not ci._anchor_supports_claim(claim, anchor, narration):
             raise ValueError(invalid)
         section["claim_refs"] = [*refs, claim_id]
         audit.append({"action": "map_claim", "claim_id": claim_id, "section_index": index + 1,
                       "section_id": _clean(section.get("section_id")),
-                      "method": "model_anchor_present", "anchor": anchor[:200],
+                      "method": method, "anchor": anchor[:200],
                       "verification_status": "pending_human"})
 
     for item in replacements:
