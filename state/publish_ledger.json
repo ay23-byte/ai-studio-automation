@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-15T11:43:15+00:00",
+  "updated_at": "2026-12-15T22:30:49+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1206,6 +1206,20 @@
       "source_refs": [
         "d488dee4670095d87f0f",
         "ef033353336bfd34e572"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "2f6b35910616a1fe2f781782",
+      "created_at": "2026-12-15T22:30:49+00:00",
+      "title": "Venezuela Announces Presidential Pardon for Over 1,000 Political Prisoners",
+      "status": "built",
+      "updated_at": "2026-12-15T22:30:49+00:00",
+      "topic": "Venezuela announces presidential pardon for more than 1,000 political prisoners",
+      "source_refs": [
+        "23a32592a022a1c888e4",
+        "376a2a301006b058b16e"
       ],
       "job_id": 1
     }
