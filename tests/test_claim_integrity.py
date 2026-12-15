@@ -901,6 +901,70 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertNotIn("EDITORIAL REPAIR REQUIRED", requests[2][0])
         self.assertIn("english narration", requests[2][0])
 
+    def test_failed_source_fetches_are_refetched_before_any_rewrite(self):
+        """Rate-limited URLs get a bounded refetch (cached successes are not
+        re-fetched) before the expensive full regeneration path runs."""
+        from core import documentary_research_engine as research
+        draft = documentary_script()
+        ask, _ = self._ask(draft, {})
+        thin = {
+            "status": "BLOCKED", "source_count": 8, "retrieved_source_count": 5,
+            "failed_source_count": 3, "claim_count": 16,
+            "source_text_supported_claim_count": 3, "unsupported_claim_count": 13,
+            "sources": [{"status": "failed", "url": "https://example.org/blocked"}],
+            "claims": [],
+        }
+        with patch.object(research, "documentary_source_packet", return_value=[]), \
+                patch.object(research, "audit_documentary_sources",
+                             side_effect=[thin, {"status": "PASS"}]) as audit, \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine.time, "sleep") as sleep, \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            result = script_engine.generate_longform_script(
+                "Hubble repair history", "science", duration_min=2,
+                duration_max=3, language="english", verify_sources=True)
+        # One bounded refetch round: the second audit PASSed, so no rewrite.
+        self.assertEqual(audit.call_count, 2)
+        sleep.assert_called_once_with(20.0)
+        self.assertTrue(result["claim_integrity"]["passed"])
+
+    def test_claim_mismatch_without_fetch_failures_is_not_refetched(self):
+        """Refetching cannot fix a lexical mismatch on an already-fetched
+        page: no sleep, straight to the existing repair path."""
+        from core import documentary_research_engine as research
+        draft = documentary_script()
+        report = {
+            "status": "BLOCKED", "source_count": 8, "retrieved_source_count": 8,
+            "failed_source_count": 0, "claim_count": 16,
+            "source_text_supported_claim_count": 15, "unsupported_claim_count": 1,
+            "sources": [{"status": "retrieved", "url": "https://example.org/ok",
+                         "final_url": "https://example.org/ok"}],
+            "claims": [{"claim_id": "C1", "claim_text": "x",
+                        "status": "source_text_not_found",
+                        "source_ids": ["S1"], "supporting_passage": ""}],
+        }
+        ask, _ = self._ask(draft, {})
+        with patch.object(research, "documentary_source_packet", return_value=[]), \
+                patch.object(research, "audit_documentary_sources",
+                             return_value=report) as audit, \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine.time, "sleep") as sleep, \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            with self.assertRaises(research.DocumentarySourceAuditError):
+                script_engine.generate_longform_script(
+                    "Hubble repair history", "science", duration_min=2,
+                    duration_max=3, language="english", verify_sources=True)
+        # No transient failures -> no refetch sleeps, straight to the
+        # existing repair/rewrite path (which failed here, as expected).
+        sleep.assert_not_called()
+        self.assertGreaterEqual(audit.call_count, 1)
+
     def test_live_source_failure_requests_a_new_evidence_draft(self):
         from core import documentary_research_engine as research
         draft = documentary_script()
