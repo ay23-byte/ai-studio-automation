@@ -150,7 +150,7 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
             result = engine.fetch_source_page("https://example.org/story")
         self.assertEqual(result["status"], "retrieved")
         self.assertEqual(opener.return_value.open.call_count, 3)
-        self.assertEqual(sleeps, [1.5, 3.0])
+        self.assertEqual(sleeps, [4.0, 10.0])
 
         with patch.object(engine, "build_opener") as opener, \
                 patch.object(engine, "_validate_public_url", side_effect=lambda x: x), \
@@ -168,6 +168,62 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "HTTP 403"):
                 engine.fetch_source_page("https://example.org/story")
         self.assertEqual(opener.return_value.open.call_count, 1)
+
+    def test_source_passage_cache_skips_the_network_until_ttl_expires(self):
+        """AI_STUDIO_SOURCE_CACHE_DIR makes repeated dispatches reuse fetched
+        passages instead of re-hitting rate-limited publisher hosts."""
+        import tempfile as _tempfile
+        from urllib.error import HTTPError
+        from core import documentary_research_engine as engine
+
+        class Headers:
+            def get_content_type(self):
+                return "text/html"
+            def get_content_charset(self):
+                return "utf-8"
+
+        class Response:
+            headers = Headers()
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def geturl(self): return "https://example.org/cached-story"
+            def read(self, n): return b"<html><title>Hubble</title><body>" + b"Useful research text. " * 20 + b"</body></html>"
+
+        with _tempfile.TemporaryDirectory() as cache_dir, \
+                patch.object(engine, "build_opener") as opener, \
+                patch.object(engine, "_validate_public_url", side_effect=lambda x: x), \
+                patch.dict(engine.os.environ, {"AI_STUDIO_SOURCE_CACHE_DIR": cache_dir}):
+            opener.return_value.open.return_value = Response()
+            first = engine.fetch_source_page("https://example.org/cached-story")
+            self.assertEqual(first["status"], "retrieved")
+            self.assertEqual(opener.return_value.open.call_count, 1)
+            # Second call is served from the cache: no network at all.
+            second = engine.fetch_source_page("https://example.org/cached-story")
+            self.assertEqual(second["status"], "retrieved")
+            self.assertTrue(second.get("from_cache"))
+            self.assertEqual(opener.return_value.open.call_count, 1)
+            # Permanent failures are never cached: a 403 still hits the wire.
+            def http_error(code):
+                return HTTPError("https://example.org/blocked", code, "no", {}, None)
+            opener.return_value.open.side_effect = http_error(403)
+            with self.assertRaisesRegex(ValueError, "HTTP 403"):
+                engine.fetch_source_page("https://example.org/blocked")
+
+    def test_expired_source_passage_cache_refetches(self):
+        import json as _json
+        import tempfile as _tempfile
+        from datetime import datetime, timedelta, timezone
+        from core import documentary_research_engine as engine
+        with _tempfile.TemporaryDirectory() as cache_dir, \
+                patch.dict(engine.os.environ, {"AI_STUDIO_SOURCE_CACHE_DIR": cache_dir}):
+            path = engine._source_cache_path("https://example.org/old")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(_json.dumps({
+                "status": "retrieved", "text": "x" * 200,
+                "fetched_at": (datetime.now(timezone.utc) - timedelta(days=15)).isoformat(),
+            }), encoding="utf-8")
+            self.assertIsNone(engine._cached_source_page("https://example.org/old"))
 
     def test_html_parser_removes_script_and_style_content(self):
         from core.documentary_research_engine import _TextExtractor

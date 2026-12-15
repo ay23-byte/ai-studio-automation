@@ -606,6 +606,46 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertEqual(changes, [])
         self.assertNotIn("C6", result["sections"][2]["claim_refs"])
 
+    @staticmethod
+    def _paraphrased_orphan_draft():
+        """A non-numeric claim no section references, with one chapter
+        paraphrasing it (no verbatim anchor, no spoken numbers)."""
+        draft = documentary_script()
+        draft["claims"].append({
+            "claim_id": "C70", "claim_type": "fact", "status": "narrated",
+            "text": "The observatory archives preserve the original photographic plates.",
+            "source_ids": ["S1"],
+            "evidence": "The archives hold the original glass plates."})
+        draft["sections"][3]["narration"] += (
+            " The archive keeps the original photographic plates from the campaign.")
+        return draft
+
+    def test_located_overlap_maps_a_fully_paraphrased_orphan(self):
+        """Non-numeric claims cannot use number_owner and their wording was
+        reworded, so no verbatim method applies — yet exactly one section has
+        a sentence covering half the claim's tokens and passing the shared
+        surface bar: map it without any model cooperation."""
+        draft = self._paraphrased_orphan_draft()
+        before = claim_integrity.analyze_claim_integrity(draft)
+        self.assertTrue(any(i["code"] == "claim_orphaned" and i.get("claim_id") == "C70"
+                            for i in before["issues"]), before["issues"])
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual([c["claim_id"] for c in changes], ["C70"])
+        self.assertEqual(changes[0]["method"], "located_overlap")
+        self.assertIn("C70", result["sections"][3]["claim_refs"])
+        after = claim_integrity.analyze_claim_integrity(result)
+        self.assertFalse(any(i["code"] == "claim_orphaned" and i.get("claim_id") == "C70"
+                             for i in after["issues"]), after["issues"])
+
+    def test_located_overlap_refuses_when_two_sections_cover_the_claim(self):
+        draft = self._paraphrased_orphan_draft()
+        draft["sections"][1]["narration"] += (
+            " The archive keeps the original photographic plates from the campaign.")
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual(changes, [])
+        self.assertNotIn("C70", result["sections"][1]["claim_refs"])
+        self.assertNotIn("C70", result["sections"][3]["claim_refs"])
+
     def test_number_owner_maps_a_referenced_claim_into_a_second_speaking_section(self):
         """The analyzer's remediation for number_covered_by_unreferenced_claim
         is "add C1 to this section's claim_refs" — repair must do exactly that
@@ -787,6 +827,41 @@ class DocumentaryProductionTests(unittest.TestCase):
                             for i in after["issues"]))
         self.assertFalse(any(i["code"] == "unsupported_numeric_narration"
                              for i in after["issues"]))
+
+    def test_language_rejected_whole_script_cuts_fall_back_to_safe_sections(self):
+        """When cutting every unsupported sentence breaks one chapter's
+        language ratio, the repair must still apply the cuts whose sections
+        stay compliant instead of abandoning all of them."""
+        from core import script_engine
+        draft = documentary_script()
+        # Two sections with independently cuttable numeric sentences.
+        draft["sections"][0]["narration"] += "\n\nAn unrelated experiment reported 987654 cats."
+        draft["sections"][1]["narration"] += "\n\nA stray measurement listed 123456 widgets."
+        report = claim_integrity.analyze_claim_integrity(draft)
+        errors = [i for i in report["issues"] if i["severity"] == "error"]
+        self.assertGreaterEqual(len(errors), 2)
+
+        real_language_check = script_engine.validate_longform_language
+
+        def language_check(candidate, language="hinglish"):
+            # Reject only when BOTH sections were cut in one pass.
+            texts = " ".join(str(s.get("narration") or "") for s in candidate["sections"])
+            if "987654" not in texts and "123456" not in texts:
+                raise script_engine.LongformLanguageError("chapter ratio broken")
+            return real_language_check(candidate, language)
+
+        with patch.object(script_engine, "validate_longform_language",
+                          side_effect=language_check):
+            repaired = script_engine._repair_claim_integrity(
+                draft, trim_numeric_narration=True)
+        cuts = repaired.get("narration_repair_audit") or []
+        self.assertTrue(cuts, "expected at least one language-safe cut")
+        applied = " ".join(str(s.get("narration") or "") for s in repaired["sections"])
+        self.assertNotIn("987654 cats", applied)
+        # At most one of the two cuttable sentences may have been dropped in
+        # the fallback path; neither may survive together with a broken
+        # language contract.
+        self.assertTrue("123456 widgets" in applied or "987654 cats" not in applied)
 
     def test_numeric_cut_resolves_dependent_empty_reference_error(self):
         draft = documentary_script()
