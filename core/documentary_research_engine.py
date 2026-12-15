@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import io
 import ipaddress
 import json
 import os
@@ -215,30 +216,70 @@ def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
     raise ValueError(str(last))  # pragma: no cover - loop always returns/raises
 
 
+def _extract_pdf_text(body: bytes) -> tuple[str, str]:
+    """Extract (title, text) from a PDF source with a bounded page budget.
+
+    Scientific topics routinely cite PDFs; rejecting them outright made the
+    source audit unfailable for those topics. Parsing stays bounded and any
+    failure is a normal source failure, never a crash.
+    """
+    try:
+        import pypdf
+    except ImportError as exc:
+        raise ValueError("PDF source support requires the pypdf package") from exc
+    try:
+        reader = pypdf.PdfReader(io.BytesIO(body))
+        title = ""
+        try:
+            title = str((reader.metadata or {}).get("/Title") or "")
+        except Exception:
+            title = ""
+        parts: list[str] = []
+        for page in reader.pages[:60]:
+            try:
+                parts.append(page.extract_text() or "")
+            except Exception:
+                continue
+            if sum(len(part) for part in parts) > MAX_EXTRACTED_CHARS * 2:
+                break
+        text = "\n".join(parts)
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"PDF could not be parsed: {type(exc).__name__}") from exc
+    if len(text.strip()) < 180:
+        raise ValueError("PDF yielded too little readable text")
+    return title[:500], text
+
+
 def _fetch_source_page_once(url: str, *, timeout: int,
                             max_bytes: int) -> dict[str, Any]:
     """One bounded fetch attempt (SSRF guards, size limit, extraction)."""
-    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9"})
+    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,application/pdf"})
     opener = build_opener(_SafeRedirect())
     started = time.monotonic()
     try:
         with opener.open(request, timeout=timeout) as response:
             final_url = _validate_public_url(response.geturl())
             content_type = response.headers.get_content_type().lower()
-            if content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
+            if content_type not in {"text/html", "application/xhtml+xml",
+                                    "text/plain", "application/pdf"}:
                 raise ValueError(f"Unsupported source content type: {content_type}")
             body = response.read(max_bytes + 1)
             if len(body) > max_bytes:
                 raise ValueError(f"Source page exceeds {max_bytes} byte limit")
-            charset = response.headers.get_content_charset() or "utf-8"
-            decoded = body.decode(charset, errors="replace")
-            if content_type == "text/plain":
-                title, text = "", decoded
+            if content_type == "application/pdf":
+                title, text = _extract_pdf_text(body)
             else:
-                parser = _TextExtractor()
-                parser.feed(decoded)
-                title = " ".join(" ".join(parser.title_parts).split())
-                text = parser.readable_text()
+                charset = response.headers.get_content_charset() or "utf-8"
+                decoded = body.decode(charset, errors="replace")
+                if content_type == "text/plain":
+                    title, text = "", decoded
+                else:
+                    parser = _TextExtractor()
+                    parser.feed(decoded)
+                    title = " ".join(" ".join(parser.title_parts).split())
+                    text = parser.readable_text()
             text = html.unescape(text)
             text = re.sub(r"[ \t]+", " ", text)
             text = re.sub(r"\n{3,}", "\n\n", text).strip()[:MAX_EXTRACTED_CHARS]

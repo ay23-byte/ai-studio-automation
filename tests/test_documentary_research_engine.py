@@ -103,21 +103,56 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
     def test_page_fetcher_never_accepts_non_html_payload(self):
         # URL validation is tested independently; response content handling is
         # exercised by a mocked opener without making external network requests.
+        # (PDF is supported — see the PDF tests — so this uses a binary type
+        # the extractor can never read.)
         from core import documentary_research_engine as engine
         class Headers:
             def get_content_type(self):
-                return "application/pdf"
+                return "application/zip"
         class Response:
             headers = Headers()
             status = 200
             def __enter__(self): return self
             def __exit__(self, *args): return False
-            def geturl(self): return "https://example.org/file.pdf"
+            def geturl(self): return "https://example.org/file.zip"
         with patch.object(engine, "build_opener") as opener:
             opener.return_value.open.return_value = Response()
             with patch.object(engine, "_validate_public_url", side_effect=lambda x: x):
                 with self.assertRaisesRegex(ValueError, "Unsupported source content type"):
-                    engine.fetch_source_page("https://example.org/file.pdf")
+                    engine.fetch_source_page("https://example.org/file.zip")
+
+    def test_pdf_sources_are_extracted_when_pypdf_is_available(self):
+        from core import documentary_research_engine as engine
+
+        class Headers:
+            def get_content_type(self):
+                return "application/pdf"
+            def get_content_charset(self):
+                return None
+
+        class Response:
+            headers = Headers()
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def geturl(self): return "https://example.org/paper.pdf"
+            def read(self, n): return b"%PDF-1.7 fake-payload"
+
+        with patch.object(engine, "build_opener") as opener, \
+                patch.object(engine, "_validate_public_url", side_effect=lambda x: x), \
+                patch.object(engine, "_extract_pdf_text",
+                             return_value=("Orbital Repair",
+                                           "The Hubble Space Telescope was repaired in orbit. " * 10)):
+            opener.return_value.open.return_value = Response()
+            result = engine.fetch_source_page("https://example.org/paper.pdf")
+        self.assertEqual(result["status"], "retrieved")
+        self.assertEqual(result["content_type"], "application/pdf")
+        self.assertIn("Hubble Space Telescope", result["text"])
+
+    def test_unparseable_pdf_fails_as_a_normal_source_error(self):
+        from core import documentary_research_engine as engine
+        with self.assertRaisesRegex(ValueError, "PDF could not be parsed|too little readable text|pypdf"):
+            engine._extract_pdf_text(b"definitely not a pdf")
 
     def test_transient_http_refusals_are_retried_with_bounded_backoff(self):
         """A shared-runner 429 must not permanently drop a source: retry, then
