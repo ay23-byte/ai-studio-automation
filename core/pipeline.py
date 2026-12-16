@@ -1357,10 +1357,17 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 ref for failure in source_evidence_required_beat_failures
                 for ref in (failure.get("source_refs") or [])
             })
+            # Name the URL and capture reason: job logs and artifacts are not
+            # readable from every environment, so the failure message itself
+            # must identify the dead or uncapturable page (dispatch16 could
+            # only see "Failed source IDs: ['S6']").
+            from core.source_evidence import format_failed_sources
             raise RuntimeError(
                 "Source-evidence preflight failed before narration or visual production. "
                 "Repair the cited source URLs or storyboard references and rerun. "
-                f"Failed source IDs: {failed_refs}"
+                "Failed sources: "
+                + format_failed_sources(script, source_evidence_capture_records,
+                                        failed_refs)
             )
     cat = script.get("category","")
     disclaimer = cat in ("finance","markets","money")
