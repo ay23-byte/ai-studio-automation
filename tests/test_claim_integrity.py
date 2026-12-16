@@ -993,6 +993,59 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertTrue(result["claim_integrity"]["passed"])
 
 
+    def test_passage_cache_seeds_the_packet_when_live_fetches_fail(self):
+        """When live fetching is starved (host bans: 4/12 pages on
+        49733276997), successful pages saved by earlier runs re-enter the
+        packet so the grounded, source-audited ledger path still runs."""
+        from core import documentary_research_engine as research
+        from core import documentary_claim_ledger as ledger_mod
+        draft = documentary_script()
+        ask, _ = self._ask(draft, {})
+        lead = {"url": "https://live.example/a", "title": "A", "publisher": "Pub"}
+        seeds = [
+            {"url": f"https://seed{i}.example/report", "title": f"Report {i}",
+             "publisher": f"seed{i}.example",
+             "passages": ["Hubble servicing mission text. " * 8],
+             "retrieved_at": "2026-12-16", "license": "", "from_cache": True}
+            for i in range(8)
+        ]
+
+        def collect(topic, curated, known, minimum, ask_fn, *, exclude=(),
+                    exclude_domains=()):
+            # Discovery works once; replacement rounds find nothing new.
+            return [lead] if not exclude else []
+
+        def packet(leads, fetch, *, topic=None):
+            # Every live fetch fails: packet stays empty before seeding.
+            return []
+
+        grounded = {"sources": _sources(), "claims": _claims()}
+        with patch.object(research, "documentary_reference_leads",
+                          return_value=[lead]), \
+                patch.object(research, "documentary_source_packet",
+                             side_effect=packet), \
+                patch.object(research, "load_cached_source_rows",
+                             return_value=seeds), \
+                patch.object(research, "audit_documentary_sources",
+                             return_value={"status": "PASS"}), \
+                patch.object(ledger_mod, "collect_documentary_leads",
+                             side_effect=collect), \
+                patch.object(ledger_mod, "propose_claim_ledger",
+                             return_value=grounded), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            result = script_engine.generate_longform_script(
+                "Hubble repair history", "science", duration_min=2,
+                duration_max=3, language="english", verify_sources=True)
+        # The seeded packet met the minimums, so the grounded ledger ran and
+        # the dossier passed the research-quality gate.
+        self.assertGreaterEqual(result["research_quality"]["source_count"], 8)
+        self.assertEqual(result["_discovery_stats"]["seeds"], 8)
+        self.assertTrue(result["claim_integrity"]["passed"])
+
     def test_thin_packets_trigger_bounded_replacement_rounds(self):
         """One replacement round is not enough when the first fetch pass is
         degraded: keep discovering fresh leads (never re-fetching seen URLs)

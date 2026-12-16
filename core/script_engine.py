@@ -1742,6 +1742,20 @@ def generate_longform_script(topic: str, category: str = "finance",
 
         if verify_sources:
             print(f"Documentary discovery retrieved usable passages from {len(packet)}/{len(curated_leads)} leads.")
+            # Seed the packet from the cross-run passage cache: live fetching
+            # can be starved by host bans for days while earlier runs already
+            # saved every page they fetched. Seeded rows keep the dossier
+            # buildable, and the source audit passes them offline (cache hits).
+            _live_urls = {str(row.get("url") or "") for row in packet}
+            _seeds = [row for row in source_research.load_cached_source_rows(topic)
+                      if row["url"] not in _live_urls]
+            if _seeds:
+                packet.extend(_seeds)
+                discovery_stats["seeds"] = len(_seeds)
+                discovery_stats["pages"] = len(packet)
+                discovery_stats["domains"] = len(packet_domains())
+                print(f"Passage cache seeded {len(_seeds)} page(s): "
+                      f"{len(packet)} pages across {len(packet_domains())} domains.")
             # Bounded replacement rounds: one round is not enough when the
             # first fetch pass is degraded by rate limits — keep discovering
             # fresh leads (never re-fetching seen URLs) until the packet meets
@@ -1762,6 +1776,9 @@ def generate_longform_script(topic: str, category: str = "finance",
             attempted_domains = {domain for domain in
                                  (_lead_domain(str(row.get("url") or ""))
                                   for row in curated_leads) if domain}
+            attempted_domains.update(domain for domain in
+                                     (_lead_domain(str(row.get("url") or ""))
+                                      for row in packet) if domain)
             replacement_round = 0
             while (replacement_round < 3
                    and (len(packet) < DOCUMENTARY_MIN_SOURCES
