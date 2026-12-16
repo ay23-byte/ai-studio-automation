@@ -927,6 +927,78 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertEqual(repaired["sections"][-1]["narration"], "What should we learn from this?")
         self.assertTrue(claim_integrity.analyze_claim_integrity(repaired)["passed"])
 
+    def test_short_chapter_expansion_repairs_the_editorial_floor(self):
+        """An under-45-word chapter is grown in place with the same numbers
+        instead of forcing a whole-script rewrite (dispatch49793390165)."""
+        from core import llm, script_engine
+        draft = documentary_script()
+        original = " ".join(draft["claims"][i]["text"] for i in (0, 1))
+        draft["sections"][0]["narration"] = original
+        self.assertLess(len(original.split()), 45)
+        expanded = (original +
+                    " Engineers compared those figures with the ministry ledgers"
+                    " and found the margins consistent across both reports, so"
+                    " the closing records repeat the same totals without"
+                    " adjustment or later reinterpretation of the archive.")
+        self.assertGreaterEqual(len(expanded.split()), 45)
+        reply = json.dumps({"sections": [{"index": 0, "narration": expanded}]})
+        with patch.object(llm, "configured_providers", return_value=[{"name": "test"}]), \
+                patch.object(llm, "complete", return_value=reply):
+            result = script_engine._expand_short_longform_chapters(draft, "english")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["sections"][0]["narration"], expanded)
+        # Every other section stays byte-identical; claim refs untouched.
+        for index in range(1, 7):
+            self.assertEqual(result["sections"][index], draft["sections"][index])
+        self.assertEqual(result["sections"][0]["claim_refs"],
+                         draft["sections"][0]["claim_refs"])
+
+    def test_short_chapter_expansion_rejects_number_changing_output(self):
+        """Expansion that invents or drops a number is refused; the caller
+        regenerates instead of accepting an unsupported chapter."""
+        from core import llm, script_engine
+        draft = documentary_script()
+        original = " ".join(draft["claims"][i]["text"] for i in (0, 1))
+        draft["sections"][0]["narration"] = original
+        bad = original + " Later audits revised the total to 4400 units in 1972."
+        reply = json.dumps({"sections": [{"index": 0, "narration": bad}]})
+        with patch.object(llm, "configured_providers", return_value=[{"name": "test"}]), \
+                patch.object(llm, "complete", return_value=reply):
+            self.assertIsNone(
+                script_engine._expand_short_longform_chapters(draft, "english"))
+
+    def test_short_chapter_falls_back_to_editorial_rewrite_when_expansion_fails(self):
+        """When no provider can safely grow the chapter, the flow keeps the
+        bounded editorial-rewrite retry path."""
+        from core import llm
+        draft = documentary_script()
+        original = " ".join(draft["claims"][i]["text"] for i in (0, 1))
+        draft["sections"][0]["narration"] = original
+        prompts = []
+
+        def ask(prompt, *, model_offset=0):
+            prompts.append(prompt)
+            return json.dumps(draft)
+
+        still_short = json.dumps({"sections": [{"index": 0, "narration": original}]})
+        with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=112), \
+                patch.object(script_engine, "_model_beats", return_value=[{
+                    "narration_anchor": "The surviving records are incomplete",
+                    "visual_prompt": "Archival ledger on a desk",
+                    "visual_type": "archival", "subject": "ledger",
+                    "keywords": ["ledger"], "search_queries": ["archive ledger"]}]), \
+                patch.object(script_engine.gemini_policy, "last_usage", return_value=None), \
+                patch.object(llm, "configured_providers", return_value=[{"name": "test"}]), \
+                patch.object(llm, "complete", return_value=still_short):
+            with self.assertRaises(ValueError):
+                script_engine.generate_longform_script(
+                    "Japan's miracle", "history", duration_min=2, duration_max=3,
+                    language="english")
+        self.assertTrue(any("EDITORIAL REPAIR REQUIRED" in prompt
+                            for prompt in prompts), "expected the rewrite retry")
+
     def test_malformed_editorial_retry_uses_remaining_attempt(self):
         draft = documentary_script()
         malformed = RuntimeError("Gemini returned invalid JSON; all configured fallback providers failed.")
