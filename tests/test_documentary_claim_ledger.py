@@ -33,6 +33,74 @@ def test_claim_selection_discards_unsupported_numbers_and_untrusted_ids():
                                 min_sources=2, min_claims=2) is None
 
 
+def test_coverage_pass_spreads_claims_across_every_required_source():
+    """Run49859574321: proposals built enough claims but concentrated them
+    on 6-7 of 15 sources. One bounded coverage pass must be able to add each
+    still-unrepresented source's own fact under the same quality bar."""
+    texts = {
+        f"S{i}": (f"Source {i} records the plant refit near {40 + i} units "
+                  f"completed during the {1950 + i} survey season for the ledger.")
+        for i in range(1, 5)
+    }
+    packet = [
+        {"url": f"https://example.org/{i}", "publisher": f"Pub{i}",
+         "title": f"Report {i}", "passages": [texts[f"S{i}"]]}
+        for i in range(1, 5)
+    ]
+    prompts = []
+
+    def ask(prompt):
+        prompts.append(prompt)
+        if "still needs at least one checkable claim" in prompt:
+            # Coverage pass: only the two sources pass 1 ignored.
+            return {"claims": [
+                {"source_id": "S3", "passage_index": 0, "text": texts["S3"]},
+                {"source_id": "S4", "passage_index": 0, "text": texts["S4"]},
+            ]}
+        return {"claims": [
+            {"source_id": "S1", "passage_index": 0, "text": texts["S1"]},
+            {"source_id": "S2", "passage_index": 0, "text": texts["S2"]},
+        ]}
+
+    stats = {}
+    ledger = propose_claim_ledger(packet, "Plant refits", ask,
+                                  lambda _: {"status": "PASS"},
+                                  min_sources=4, min_claims=4, stats=stats)
+    assert ledger is not None
+    assert sorted(source["url"] for source in ledger["sources"]) == [
+        "https://example.org/1", "https://example.org/2",
+        "https://example.org/3", "https://example.org/4"]
+    assert len(ledger["claims"]) == 4
+    assert stats["stage"] == "audit" and stats["status"] == "PASS"
+    assert len(prompts) == 2
+
+
+def test_coverage_pass_failure_still_reports_final_counts():
+    """When even the coverage pass cannot represent every source, the stats
+    must say so instead of only 'filtered'."""
+    text = ("The Tokaido Shinkansen links Tokyo, Nagoya and Osaka and "
+            "opened in 1964.")
+    packet = [
+        {"url": "https://example.org/rail", "publisher": "Railway",
+         "title": "Rail history", "passages": [text]},
+        {"url": "https://example.com/bank", "publisher": "Bank",
+         "title": "Bank history", "passages": [text]},
+    ]
+
+    def ask(prompt):
+        if "still needs at least one checkable claim" in prompt:
+            return {"claims": []}
+        return {"claims": [{"source_id": "S1", "passage_index": 0, "text": text}]}
+
+    stats = {}
+    assert propose_claim_ledger(packet, "Japan's recovery", ask,
+                                lambda _: {"status": "PASS"},
+                                min_sources=2, min_claims=1,
+                                stats=stats) is None
+    assert stats["stage"] == "coverage"
+    assert stats["sources"] == 1
+
+
 def test_proposal_stats_record_the_starving_stage():
     """A rejected proposal must say WHY in the caller's stats dict so thin-
     dossier failure annotations name the stage that starved (run49845916491)."""
