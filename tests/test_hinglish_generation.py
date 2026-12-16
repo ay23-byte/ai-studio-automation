@@ -297,6 +297,56 @@ class LongformHinglishQualityTests(unittest.TestCase):
             caught.exception, script_engine._LAST_LANGUAGE_REPAIR_FAILURES)
         self.assertIn("groq: quota exceeded", message)
 
+    def test_network_timeout_in_repair_gets_one_bounded_retry(self):
+        """Run49882001107: groq's chapter-2 rewrite was correctly rejected
+        as English-only, then a single nvidia read timeout abandoned the
+        whole build. A transient network class must get one bounded retry
+        before the provider rotates."""
+        from core import llm
+
+        good = "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है। " * 11
+        bad = "This chapter explains the motion of particles in warm metal. " * 15
+        draft = {"sections": [{"narration": bad}]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        provider = {"name": "nvidia", "model": "test"}
+        timeout_error = llm.LLMError(
+            "nvidia", "Network failure calling nvidia: HTTPSConnectionPool(host="
+            "'integrate.api.nvidia.com', port=443): Read timed out. (read timeout=180)")
+        reply = json.dumps({"sections": [{"index": 0, "narration": good}]},
+                           ensure_ascii=False)
+        with (patch.object(llm, "configured_providers", return_value=[provider]),
+              patch.object(llm, "complete",
+                           side_effect=[timeout_error, reply]) as complete,
+              patch.object(script_engine.time, "sleep") as sleep):
+            result, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+        self.assertIsNotNone(result)
+        self.assertEqual(complete.call_count, 2)
+        sleep.assert_called_once()
+        self.assertLessEqual(sleep.call_args.args[0], 30.0)
+
+    def test_value_error_rejection_is_not_retried_as_transient(self):
+        """A validation rejection (English-only rewrite) must rotate to the
+        next provider immediately — retrying a content failure is waste."""
+        from core import llm
+
+        bad = "This chapter explains the motion of particles in warm metal. " * 15
+        draft = {"sections": [{"narration": bad}]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        provider = {"name": "groq", "model": "test"}
+        english_rewrite = json.dumps({"sections": [{"index": 0, "narration": bad}]},
+                                     ensure_ascii=False)
+        with (patch.object(llm, "configured_providers", return_value=[provider]),
+              patch.object(llm, "complete", return_value=english_rewrite) as complete,
+              patch.object(script_engine.time, "sleep") as sleep):
+            result, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+        self.assertIsNone(result)
+        self.assertEqual(complete.call_count, 1)
+        sleep.assert_not_called()
+
     def test_rate_limited_provider_is_replaced_per_chapter_not_per_script(self):
         """One provider hitting its token limit must not sink chapters another
         provider can rewrite (scheduled failure 49739253126: org-level OTPM
