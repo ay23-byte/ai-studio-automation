@@ -528,6 +528,26 @@ def analyze_claim_integrity(script: dict[str, Any], *, strict_numbers: bool = Tr
                 continue
             owners = sorted(cid for cid, values in ledger_numbers.items()
                             if missing <= values and cid not in row["claim_refs"])
+            if not owners:
+                # Split coverage: each missing number has exactly ONE claim
+                # that records it, together covering the sentence (dispatch14:
+                # section 7 spoke 1.5 and 2.2, owned by two different claims,
+                # and was misreported as unsupported by any claim).
+                per_number: dict[str, str] = {}
+                for number in sorted(missing):
+                    # Same surface bar as the repair: a claim whose numbers
+                    # merely coincide with the sentence (unrelated facts)
+                    # must not be presented as its owner.
+                    candidates = sorted(
+                        cid for cid, values in ledger_numbers.items()
+                        if number in values and cid not in row["claim_refs"]
+                        and _anchor_supports_claim(claim_rows[cid], sentence, narration))
+                    if len(candidates) != 1:
+                        per_number = {}
+                        break
+                    per_number[number] = candidates[0]
+                if per_number:
+                    owners = sorted(set(per_number.values()))
             row["unsupported_sentences"].append(
                 {"sentence": sentence, "missing_numbers": sorted(missing),
                  "covered_by_unreferenced_claims": owners})
@@ -858,6 +878,10 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
     if not all(claim_ids) or len(claim_ids) != len(set(claim_ids)):
         return result, []
     claim_by_id = {_clean_id(claim.get("claim_id")): claim for claim in claims}
+    ledger_numbers = {
+        cid: numbers_in(str(claim.get("text") or ""))
+        | numbers_in(str(claim.get("evidence") or ""))
+        for cid, claim in claim_by_id.items()}
     referenced = {ref for section in sections if isinstance(section, dict)
                   for ref in _as_list(section.get("claim_refs")) if _clean_id(ref)}
     changes: list[dict[str, Any]] = []
@@ -915,7 +939,25 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
                                 covered |= (numbers_in(str(owner.get("text") or ""))
                                             | numbers_in(str(owner.get("evidence") or "")))
                         missing = spoken - covered
-                        if missing and missing <= claim_numbers:
+                        if not missing:
+                            continue
+                        if missing <= claim_numbers:
+                            matched_sentence = sentence
+                            break
+                        # Split ownership: this claim records part of the
+                        # missing numbers and every missing number has exactly
+                        # ONE claim the section does not yet reference — map
+                        # each of them when its own iteration reaches here.
+                        split: dict[str, str] = {}
+                        for number in sorted(missing):
+                            cands = sorted(
+                                cid for cid, values in ledger_numbers.items()
+                                if number in values and cid not in refs_now)
+                            if len(cands) != 1:
+                                split = {}
+                                break
+                            split[number] = cands[0]
+                        if split and claim_id in set(split.values()):
                             matched_sentence = sentence
                             break
                     if matched_sentence:
