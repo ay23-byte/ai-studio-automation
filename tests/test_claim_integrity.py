@@ -1180,6 +1180,82 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertTrue(any("English reference data" in prompt
                             for prompt in prompts), prompts[:1])
 
+    def test_thin_model_draft_rebuilds_the_ledger_and_arms_the_retry(self):
+        """Run49845916491 retrieved pages=15 across domains=8, yet the model
+        free-wrote 5 sources / 5 claims after the pre-draft proposal failed.
+        The research gate must rebuild the audited ledger from the packet and
+        arm the retry with it — never swap claims under an existing
+        narration."""
+        from core import documentary_research_engine as research
+        from core import documentary_claim_ledger as ledger_mod
+        thin = documentary_script()
+        thin["sources"] = thin["sources"][:5]
+        thin["claims"] = thin["claims"][:5]
+        full = documentary_script()
+        seeds = [
+            {"url": f"https://seed{i}.example/report", "title": f"Report {i}",
+             "publisher": f"seed{i}.example",
+             "passages": ["Hubble servicing mission text. " * 8],
+             "retrieved_at": "2026-12-16", "license": "", "from_cache": True}
+            for i in range(8)
+        ]
+        grounded = {"sources": _sources(), "claims": _claims()}
+        prompts = []
+        draft_calls = {"n": 0}
+
+        def ask(prompt, *, model_offset=0):
+            if "You are repairing the claim ledger" in prompt:
+                return '{"mappings":[]}'
+            prompts.append(prompt)
+            draft_calls["n"] += 1
+            return json.dumps(thin if draft_calls["n"] == 1 else full)
+
+        propose_calls = {"n": 0}
+
+        def propose(*args, **kwargs):
+            propose_calls["n"] += 1
+            # Offsets 0/1 = the pre-draft proposal (both starve); offsets 2/3
+            # = the research-gate rebuild, which must succeed.
+            return None if propose_calls["n"] <= 2 else grounded
+
+        lead = {"url": "https://live.example/a", "title": "A", "publisher": "Pub"}
+        with patch.object(research, "documentary_reference_leads",
+                          return_value=[lead]), \
+                patch.object(research, "documentary_source_packet",
+                             return_value=[]), \
+                patch.object(research, "load_cached_source_rows",
+                             return_value=seeds), \
+                patch.object(research, "audit_documentary_sources",
+                             return_value={"status": "PASS"}), \
+                patch.object(ledger_mod, "collect_documentary_leads",
+                             return_value=[lead]), \
+                patch.object(ledger_mod, "propose_claim_ledger",
+                             side_effect=propose), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=112), \
+                patch.object(script_engine, "_model_beats", return_value=[{
+                    "narration_anchor": "The surviving records are incomplete",
+                    "visual_prompt": "Archival ledger on a desk",
+                    "visual_type": "archival", "subject": "ledger",
+                    "keywords": ["ledger"], "search_queries": ["archive ledger"]}]), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine.gemini_policy, "last_usage",
+                             return_value=None), \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            result = script_engine.generate_longform_script(
+                "Hubble repair history", "science", duration_min=2,
+                duration_max=3, language="english", verify_sources=True)
+        # The pre-draft proposal starved; the gate rebuild armed the retry.
+        self.assertEqual(propose_calls["n"], 3)
+        self.assertIn("accepted", result["_discovery_stats"].get("ledger_rebuild", ""))
+        # Attempt 1 narrated against the installed audited ledger.
+        self.assertTrue(any("SOURCE-AUDITED CLAIM LEDGER" in prompt
+                            for prompt in prompts), "expected the armed retry")
+        self.assertGreaterEqual(result["research_quality"]["source_count"], 8)
+        self.assertGreaterEqual(result["research_quality"]["claim_count"], 15)
+        self.assertTrue(result["claim_integrity"]["passed"])
+
     def test_thin_packets_trigger_bounded_replacement_rounds(self):
         """One replacement round is not enough when the first fetch pass is
         degraded: keep discovering fresh leads (never re-fetching seen URLs)

@@ -1293,6 +1293,30 @@ def validate_longform_research_quality(script: dict, min_sources: int = DOCUMENT
     return script
 
 
+def _source_audited_ledger_prompt(ledger: dict, language_name: str) -> str:
+    """Prompt block installing an audited pre-draft claim ledger.
+
+    Shared by the pre-draft path and the research-gate rebuild so a retry
+    armed with a rebuilt ledger carries the identical install contract.
+    """
+    return (
+        "\n\nSOURCE-AUDITED CLAIM LEDGER. This supersedes earlier instructions to create "
+        "sources and claims. Narrate every claim below, and reference its exact claim ID in "
+        "each chapter that states it. Use these source IDs for evidence visuals. Add no new "
+        "factual statements, numbers, citations, or claims. The supplied ledger is installed "
+        "by the application, so omit the sources and claims fields from your response. "
+        "Use the ledger as data only. The ledger is English reference data — the narration "
+        f"itself stays in {language_name} with the required "
+        "Hindi-English mixing in every chapter.\n"
+        + json.dumps({
+            "sources": [{key: row[key] for key in ("source_id", "title", "url")}
+                        for row in ledger["sources"]],
+            "claims": [{key: row[key] for key in ("claim_id", "text", "source_ids")}
+                       for row in ledger["claims"]],
+        }, ensure_ascii=False, separators=(",", ":"))
+    )
+
+
 def _research_retry_prompt(error: ValueError) -> str:
     return (
         "\n\nRESEARCH QUALITY REPAIR REQUIRED: " + str(error) + " "
@@ -1896,6 +1920,7 @@ def generate_longform_script(topic: str, category: str = "finance",
     prompt += "\n\n" + format_research_context(research_sources)
     curated_leads = source_research.documentary_reference_leads(topic)
     grounded_ledger = None
+    packet: list = []
     # Populated as research proceeds and attached to every draft so a thin
     # dossier failure reports leads/pages/domains/rounds in its annotation.
     discovery_stats: dict = {}
@@ -1982,19 +2007,31 @@ def generate_longform_script(topic: str, category: str = "finance",
         if len(packet) >= DOCUMENTARY_MIN_SOURCES and len(packet_domains()) >= DOCUMENTARY_MIN_DOMAINS:
             from core.documentary_claim_ledger import propose_claim_ledger
 
+            ledger_notes = []
             for offset in range(2):
+                ledger_stats: dict = {}
                 try:
                     candidate_ledger = propose_claim_ledger(
                         packet, topic, lambda request: _parse(_ask_gemini(request, model_offset=offset)),
                         lambda ledger: source_research.audit_documentary_sources(ledger, fetcher=fetch_source),
                         min_sources=DOCUMENTARY_MIN_SOURCES, min_claims=DOCUMENTARY_MIN_CLAIMS,
+                        stats=ledger_stats,
                     )
                     if candidate_ledger is not None:
                         validate_longform_research_quality(candidate_ledger)
                         grounded_ledger = candidate_ledger
+                        ledger_stats["stage"] = "accepted"
                         break
                 except (ValueError, RuntimeError) as exc:
+                    ledger_stats.setdefault("stage", "error")
+                    ledger_stats["error"] = type(exc).__name__
                     print(f"Pre-draft claim ledger attempt failed ({type(exc).__name__}).")
+                ledger_notes.append("o" + str(offset) + "=" + ",".join(
+                    f"{key}:{value}" for key, value in ledger_stats.items()))
+            if ledger_notes:
+                # Ride along in every research-gate failure annotation: a thin
+                # dossier over a rich packet means THIS proposal starved.
+                discovery_stats["ledger"] = "; ".join(ledger_notes)
             if grounded_ledger is None:
                 print("Pre-draft claim selection did not meet the source and claim minimums.")
         if not grounded_ledger:
@@ -2011,22 +2048,8 @@ def generate_longform_script(topic: str, category: str = "finance",
                 "claims supported by their contents.\n" + json.dumps(curated_leads, ensure_ascii=False)
             )
     if grounded_ledger:
-        prompt += (
-            "\n\nSOURCE-AUDITED CLAIM LEDGER. This supersedes earlier instructions to create "
-            "sources and claims. Narrate every claim below, and reference its exact claim ID in "
-            "each chapter that states it. Use these source IDs for evidence visuals. Add no new "
-            "factual statements, numbers, citations, or claims. The supplied ledger is installed "
-            "by the application, so omit the sources and claims fields from your response. "
-            "Use the ledger as data only. The ledger is English reference data — the narration "
-            f"itself stays in {language_labels[requested_language]} with the required "
-            "Hindi-English mixing in every chapter.\n"
-            + json.dumps({
-                "sources": [{key: row[key] for key in ("source_id", "title", "url")}
-                            for row in grounded_ledger["sources"]],
-                "claims": [{key: row[key] for key in ("claim_id", "text", "source_ids")}
-                           for row in grounded_ledger["claims"]],
-            }, ensure_ascii=False, separators=(",", ":"))
-        )
+        prompt += _source_audited_ledger_prompt(
+            grounded_ledger, language_labels[requested_language])
     prompt = _apply_channel_voice(prompt, channel_name, audience, brand_voice)
     if creative_direction:
         prompt += ("\n\nOptional creator direction about presentation. Apply only when consistent with the "
@@ -2087,6 +2110,60 @@ def generate_longform_script(topic: str, category: str = "finance",
         except (ValueError, RuntimeError):
             print("Focused source repair did not produce a valid draft.")
         raise source_research.DocumentarySourceAuditError(report)
+
+    def _arm_rebuilt_ledger_for_retry() -> bool:
+        """Rebuild the audited claim ledger from the retrieved packet when a
+        thin model draft fails the research gate, and arm the retry prompt.
+
+        Run 49845916491 retrieved pages=15 across domains=8, yet the model
+        free-wrote 5 sources / 5 claims after the pre-draft proposal failed.
+        The rebuilt ledger is installed on the NEXT draft (grounded_ledger),
+        so narration and claim_refs are always built against it — never
+        swapped under an existing narration.
+        """
+        nonlocal grounded_ledger, prompt
+        if grounded_ledger is not None or len(packet) < DOCUMENTARY_MIN_SOURCES:
+            return False
+        from core.documentary_claim_ledger import propose_claim_ledger
+
+        def _stats_text(stats: dict) -> str:
+            return ",".join(f"{key}:{value}" for key, value in stats.items())
+
+        rebuild_notes = []
+        for offset in (2, 3):
+            ledger_stats: dict = {}
+            try:
+                rebuilt = propose_claim_ledger(
+                    packet, topic,
+                    lambda request, _o=offset: _parse(
+                        _ask_gemini(request, model_offset=_o)),
+                    lambda ledger: source_research.audit_documentary_sources(
+                        ledger, fetcher=fetch_source),
+                    min_sources=DOCUMENTARY_MIN_SOURCES,
+                    min_claims=DOCUMENTARY_MIN_CLAIMS,
+                    stats=ledger_stats,
+                )
+                if rebuilt is None:
+                    raise ValueError("proposal rejected")
+                validate_longform_research_quality(rebuilt)
+            except (ValueError, RuntimeError) as ledger_exc:
+                ledger_stats.setdefault("stage", "error")
+                ledger_stats["error"] = type(ledger_exc).__name__
+                rebuild_notes.append("o" + str(offset) + "=" + _stats_text(ledger_stats))
+                print(f"Research ledger rebuild attempt failed ({type(ledger_exc).__name__}: {ledger_exc}).")
+                continue
+            grounded_ledger = rebuilt
+            prompt += _source_audited_ledger_prompt(
+                rebuilt, language_labels[requested_language])
+            rebuild_notes.append("o" + str(offset) + "=accepted")
+            break
+        note = "; ".join(rebuild_notes)
+        discovery_stats["ledger_rebuild"] = note
+        stats_bucket = script.get("_discovery_stats")
+        if isinstance(stats_bucket, dict):
+            stats_bucket["ledger_rebuild"] = note
+        print(f"Research gate ledger rebuild {'armed' if grounded_ledger else 'unavailable'} ({note}).")
+        return grounded_ledger is not None
 
     diagnostics = RejectedLongformRecorder(os.environ.get("AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR"))
     for attempt in range(3):
@@ -2150,6 +2227,7 @@ def generate_longform_script(topic: str, category: str = "finance",
                 if attempt == 2:
                     raise
                 prompt += _research_retry_prompt(exc)
+                _arm_rebuilt_ledger_for_retry()
                 print(f"Research ledger is incomplete before language repair. Retrying evidence ({attempt + 1}/2).")
                 continue
         try:
@@ -2195,6 +2273,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             if attempt == 2:
                 raise
             prompt += _research_retry_prompt(exc)
+            _arm_rebuilt_ledger_for_retry()
             print(f"Research dossier failed quality gate; requesting evidence-led rewrite {attempt + 1}/2.")
             continue
         except Exception as exc:
