@@ -323,8 +323,15 @@ jobs:
           CHATTERBOX_PLAYBACK_SPEED: "0.90"
           TTS_DELIVERY_PROFILE: "longform_documentary"
           TTS_PAUSE_SCALE: "1.4"
-          # The English documentary voice delivered 145 WPM with this profile.
-          LONGFORM_TARGET_WPM: ${{ needs.request.outputs.language == 'english' && '145' || '185' }}
+          # Measured Chatterbox delivery with this profile: English 144.8 WPM
+          # (japan trials: 3373 words / 23.3 min) and hinglish 148.3 WPM
+          # (run 49902871065: 2802 words spoken in 18.89 min). TTS_ENGINE is
+          # fixed to chatterbox above, so the old non-english branch of 185
+          # WPM (nvidia's rate) over-sized scripts by ~27% and failed the
+          # measured runtime ceiling only AFTER synthesis. Sized at 144, even
+          # a maximum-length draft (x1.10 ceiling) stays under 110% at both
+          # measured paces.
+          LONGFORM_TARGET_WPM: "144"
           VOICE_COMPRESSOR_RATIO: "2.0"
           VOICE_COMPRESSOR_MAKEUP_DB: "1.0"
           PRESENTER_ENABLED: ${{ needs.request.outputs.presenter_mode == 'off' && '0' || '1' }}
