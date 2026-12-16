@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-15T22:30:49+00:00",
+  "updated_at": "2026-12-16T07:10:19+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1220,6 +1220,20 @@
       "source_refs": [
         "23a32592a022a1c888e4",
         "376a2a301006b058b16e"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "12fba4e4f95e57921f90a2d8",
+      "created_at": "2026-12-16T07:10:19+00:00",
+      "title": "G20 Summit Hosted at Trump National Doral Miami",
+      "status": "built",
+      "updated_at": "2026-12-16T07:10:19+00:00",
+      "topic": "Takeaways from the Trump-hosted G20 summit",
+      "source_refs": [
+        "a4e201268fa112134344",
+        "ddaad4235b126fa48290"
       ],
       "job_id": 1
     }
