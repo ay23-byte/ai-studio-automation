@@ -186,6 +186,68 @@ def _store_source_page(url: str, payload: dict[str, Any]) -> None:
         pass
 
 
+def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, Any]]:
+    """Topic-relevant packet rows rebuilt from the cross-run passage cache.
+
+    Host-level rate limiting can starve live fetching for days while earlier
+    runs already saved every page they fetched (`if: always()` cache save).
+    Seeding the packet from the cache keeps the dossier buildable while the
+    network recovers, and the source audit still passes these rows offline
+    because their URLs resolve to cache hits.
+    """
+    from urllib.parse import urlsplit
+    directory = os.getenv("AI_STUDIO_SOURCE_CACHE_DIR", "").strip()
+    if not directory:
+        return []
+    topic_terms = set(_tokens(topic))
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    try:
+        paths = sorted(Path(directory).glob("*.json"))
+    except OSError:
+        return []
+    for path in paths:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            fetched_at = datetime.fromisoformat(str(payload.get("fetched_at")))
+        except (OSError, UnicodeError, ValueError, TypeError):
+            continue
+        if not isinstance(payload, dict) or payload.get("status") != "retrieved":
+            continue
+        if (datetime.now(timezone.utc) - fetched_at).total_seconds() > _SOURCE_CACHE_TTL_SECONDS:
+            continue
+        text = payload.get("text")
+        if not isinstance(text, str) or len(text) < 180:
+            continue
+        url = str(payload.get("final_url") or payload.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        try:
+            hostname = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+        except ValueError:
+            continue
+        if not hostname:
+            continue
+        title = str(payload.get("title") or "").strip()
+        terms = set(_tokens(title)) | topic_terms
+        passages = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text)
+                    if 75 <= len(part.strip()) <= 1200]
+        ranked = sorted(dict.fromkeys(passages),
+                        key=lambda part: len(terms.intersection(_tokens(part))), reverse=True)
+        relevant = [part for part in ranked[:6] if terms.intersection(_tokens(part))]
+        if not relevant:
+            continue
+        seen.add(url)
+        rows.append({"url": url, "title": title or hostname,
+                     "publisher": hostname, "passages": relevant,
+                     "retrieved_at": str(payload.get("retrieved_at")
+                                          or fetched_at.date().isoformat()),
+                     "license": str(payload.get("license") or "").strip(),
+                     "from_cache": True})
+    rows.sort(key=lambda row: len(row["passages"]), reverse=True)
+    return rows[:limit]
+
+
 def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
                       max_bytes: int = MAX_SOURCE_BYTES,
                       attempts: int = _FETCH_ATTEMPTS) -> dict[str, Any]:

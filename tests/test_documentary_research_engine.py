@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -148,6 +149,44 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "retrieved")
         self.assertEqual(result["content_type"], "application/pdf")
         self.assertIn("Hubble Space Telescope", result["text"])
+
+    def test_cached_pages_reenter_the_packet_while_hosts_are_banned(self):
+        """Successful fetches from earlier runs re-enter the packet as topic-
+        relevant rows; expired and irrelevant records are skipped (49733276997:
+        live fetches were down to 4/12 under host bans)."""
+        import json
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from core import documentary_research_engine as engine
+        topic = "How the Hubble Space Telescope was repaired in orbit"
+        relevant = ("The Hubble Space Telescope servicing mission repaired the "
+                    "gyroscope systems in orbit. ") * 6
+        irrelevant = ("A culinary guide to simmering stock and roasting spices "
+                      "for several hours. ") * 6
+
+        def write(name, url, text, fetched_at, title):
+            record = {"status": "retrieved", "url": url, "final_url": url,
+                      "title": title, "text": text, "license": "CC",
+                      "retrieved_at": "2026-12-10", "fetched_at": fetched_at}
+            (Path(directory) / f"{name}.json").write_text(
+                json.dumps(record), encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, {"AI_STUDIO_SOURCE_CACHE_DIR": directory}):
+            now = datetime.now(timezone.utc)
+            write("fresh", "https://esahubble.org/repair", relevant,
+                  now.isoformat(), "Hubble servicing")
+            write("expired", "https://stsci.org/old", relevant,
+                  (now - timedelta(days=15)).isoformat(), "Hubble servicing")
+            write("offtopic", "https://cooking.example/stock", irrelevant,
+                  now.isoformat(), "Stock recipes")
+            rows = engine.load_cached_source_rows(topic)
+        self.assertEqual([row["url"] for row in rows],
+                         ["https://esahubble.org/repair"])
+        self.assertEqual(rows[0]["publisher"], "esahubble.org")
+        self.assertTrue(rows[0]["from_cache"])
+        self.assertTrue(rows[0]["passages"])
 
     def test_unparseable_pdf_fails_as_a_normal_source_error(self):
         from core import documentary_research_engine as engine
