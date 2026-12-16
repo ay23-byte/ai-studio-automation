@@ -425,6 +425,23 @@ class LongformNarrationExpansionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "only 1 complete source records"):
             script_engine.validate_longform_research_quality(script)
 
+    def test_thin_dossier_error_includes_discovery_statistics(self):
+        """The failure annotation must show where research starved (no leads,
+        failed fetches, or a thin packet) — logs/artifacts are unreachable
+        from some environments (49720260104 diagnosis)."""
+        script = {
+            "sources": [{"source_id": "S1", "title": "One", "publisher": "P",
+                         "url": "https://p.example/r"}],
+            "claims": [{"claim_id": "C1", "text": "Fact", "source_ids": ["S1"],
+                        "evidence": "p2"}],
+            "_discovery_stats": {"domains": 2, "gdelt": 0, "leads": 4,
+                                 "pages": 2, "rounds": 3},
+        }
+        with self.assertRaisesRegex(
+                ValueError,
+                r"\[discovery: domains=2, gdelt=0, leads=4, pages=2, rounds=3\]"):
+            script_engine.validate_longform_research_quality(script)
+
     def test_longform_research_quality_gate_accepts_complete_traceable_dossier(self):
         sources = [
             {"source_id": f"S{i}", "title": f"Report {i}", "publisher": f"Publisher {i}",

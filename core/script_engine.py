@@ -1278,8 +1278,17 @@ def validate_longform_research_quality(script: dict, min_sources: int = DOCUMENT
         "human_verification_required": True,
     }
     if problems:
+        # Discovery statistics ride along so the failure annotation itself
+        # shows WHERE the dossier starved: no leads, failed fetches (thin
+        # packet), or an under-producing ledger model.
+        stats = script.get("_discovery_stats")
+        stats_note = ""
+        if isinstance(stats, dict) and stats:
+            stats_note = " [discovery: " + ", ".join(
+                f"{key}={stats[key]}" for key in sorted(stats)) + "]"
         raise ValueError("Long-form research dossier is too thin or incomplete: "
-                         + "; ".join(problems) + ". Regenerate the research before rendering.")
+                         + "; ".join(problems) + "." + stats_note
+                         + " Regenerate the research before rendering.")
     script["research_quality"] = result
     return script
 
@@ -1712,17 +1721,24 @@ def generate_longform_script(topic: str, category: str = "finance",
     prompt += "\n\n" + format_research_context(research_sources)
     curated_leads = source_research.documentary_reference_leads(topic)
     grounded_ledger = None
+    # Populated as research proceeds and attached to every draft so a thin
+    # dossier failure reports leads/pages/domains/rounds in its annotation.
+    discovery_stats: dict = {}
     if verify_sources:
         from core.documentary_claim_ledger import collect_documentary_leads
         curated_leads = collect_documentary_leads(
             topic, curated_leads, research_sources, DOCUMENTARY_MIN_SOURCES,
             lambda request: _parse(_ask_gemini(request)),
         )
+    discovery_stats["leads"] = len(curated_leads)
+    discovery_stats["gdelt"] = len(research_sources)
     if curated_leads:
         packet = (source_research.documentary_source_packet(curated_leads, fetch_source, topic=topic)
                   if verify_sources else [])
         def packet_domains():
             return {urlparse(row["url"]).hostname.lower().removeprefix("www.") for row in packet}
+        discovery_stats["pages"] = len(packet)
+        discovery_stats["domains"] = len(packet_domains())
 
         if verify_sources:
             print(f"Documentary discovery retrieved usable passages from {len(packet)}/{len(curated_leads)} leads.")
@@ -1768,6 +1784,9 @@ def generate_longform_script(topic: str, category: str = "finance",
                 packet.extend(source_research.documentary_source_packet(fresh, fetch_source, topic=topic))
                 print(f"After replacement round {replacement_round}: "
                       f"{len(packet)} pages across {len(packet_domains())} domains.")
+            discovery_stats["rounds"] = replacement_round
+            discovery_stats["pages"] = len(packet)
+            discovery_stats["domains"] = len(packet_domains())
         if len(packet) >= DOCUMENTARY_MIN_SOURCES and len(packet_domains()) >= DOCUMENTARY_MIN_DOMAINS:
             from core.documentary_claim_ledger import propose_claim_ledger
 
@@ -1919,6 +1938,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             category = requested_category
         script["category"] = category
         script["research_sources"] = research_sources
+        script["_discovery_stats"] = dict(discovery_stats)
         if grounded_ledger:
             from copy import deepcopy
             # Give the renderer the audited originals even if a model emits its own ledger.
