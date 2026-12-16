@@ -188,6 +188,20 @@ class DocumentaryResearchEngineTests(unittest.TestCase):
         self.assertTrue(rows[0]["from_cache"])
         self.assertTrue(rows[0]["passages"])
 
+    def test_hubble_production_topic_has_curated_multi_domain_leads(self):
+        """The active production topic needs curated leads across 5+ domains:
+        host-bounded live discovery starved the dossier at 4 domains
+        (49774855202: [discovery: domains=4, ... seeds=12])."""
+        from urllib.parse import urlsplit
+        from core.documentary_research_engine import documentary_reference_leads
+        topic = ("How the Hubble Space Telescope was designed, launched "
+                 "and repaired in orbit")
+        leads = documentary_reference_leads(topic)
+        self.assertGreaterEqual(len(leads), 8)
+        domains = {urlsplit(lead["url"]).hostname.lower().removeprefix("www.")
+                   for lead in leads}
+        self.assertGreaterEqual(len(domains), 5, domains)
+
     def test_unparseable_pdf_fails_as_a_normal_source_error(self):
         from core import documentary_research_engine as engine
         with self.assertRaisesRegex(ValueError, "PDF could not be parsed|too little readable text|pypdf"):
