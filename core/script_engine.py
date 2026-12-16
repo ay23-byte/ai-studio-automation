@@ -1586,13 +1586,9 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
     focus = error.chapter_indexes if isinstance(error, LongformLanguageError) else ()
     indexes = focus or range(len(sections))
     chapters = [{"index": i, "narration": sections[i]["narration"]} for i in indexes]
-    if focus:
-        instructions = _longform_language_repair_prompt("", language, error, focused=True)
-    # Request only the fields a language editor can change. Rebuilding the whole
-    # film here used to discard chapters, source IDs and the supporting claims.
-    language_request = instructions + (' Return JSON {"sections":[{"index":0,"narration":"..."}]}. '
-                         'Return every supplied chapter in its original order and keep its original index. Chapters to edit:\n'
-                         + json.dumps(chapters, ensure_ascii=False))
+    # (A former whole-script `language_request` here was dead code after the
+    # switch to one-chapter-per-request below: rebuilding the whole film used
+    # to discard chapters, source IDs and the supporting claims.)
     failures = []
     from core.claim_integrity import numbers_in
     for config in llm.configured_providers():
@@ -1736,6 +1732,20 @@ def generate_longform_script(topic: str, category: str = "finance",
             # the minimums or three rounds are exhausted.
             excluded_urls = {row["url"] for row in curated_leads}
             excluded_urls.update(str(row.get("url") or "") for row in packet)
+
+            def _lead_domain(url: str) -> str:
+                try:
+                    return (urlparse(url).hostname or "").lower().removeprefix("www.")
+                except ValueError:
+                    return ""
+
+            # Replacement discovery must DIVERSIFY away from publishers whose
+            # pages already failed: excluding only exact URLs lets the model
+            # re-propose the same rate-limited hosts as "fresh" leads, which
+            # is how thin dossiers persisted across attempts (49720260104).
+            attempted_domains = {domain for domain in
+                                 (_lead_domain(str(row.get("url") or ""))
+                                  for row in curated_leads) if domain}
             replacement_round = 0
             while (replacement_round < 3
                    and (len(packet) < DOCUMENTARY_MIN_SOURCES
@@ -1745,12 +1755,16 @@ def generate_longform_script(topic: str, category: str = "finance",
                     topic, [], [], DOCUMENTARY_MIN_SOURCES,
                     lambda request: _parse(_ask_gemini(request, model_offset=1)),
                     exclude=sorted(excluded_urls),
+                    exclude_domains=sorted(attempted_domains),
                 )
                 fresh = [row for row in replacements
                          if str(row.get("url") or "") and row["url"] not in excluded_urls]
                 if not fresh:
                     break
                 excluded_urls.update(row["url"] for row in fresh)
+                attempted_domains.update(domain for domain in
+                                         (_lead_domain(str(row.get("url") or ""))
+                                          for row in fresh) if domain)
                 packet.extend(source_research.documentary_source_packet(fresh, fetch_source, topic=topic))
                 print(f"After replacement round {replacement_round}: "
                       f"{len(packet)} pages across {len(packet_domains())} domains.")

@@ -4,10 +4,26 @@ from __future__ import annotations
 import json
 
 
-def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=()):
-    """Use a short research-only request for topics outside the curated catalogue."""
+def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=(),
+                              exclude_domains=()):
+    """Use a short research-only request for topics outside the curated catalogue.
+
+    `exclude_domains` diverts replacement discovery away from publishers whose
+    pages already failed to load: after host-level rate limiting, re-proposing
+    the same domains as new URLs cannot grow the packet (scheduled-build
+    failures 49647117771/49720260104 kept rebuilding thin dossiers on the
+    same throttled hosts).
+    """
     from urllib.parse import urlsplit
     excluded = set(exclude)
+    excluded_domains = {str(domain).strip().casefold().removeprefix("www.")
+                        for domain in exclude_domains if str(domain).strip()}
+
+    def domain_blocked(hostname: str) -> bool:
+        # Suffix match so subdomains of an attempted host are diverted too.
+        return any(hostname == domain or hostname.endswith("." + domain)
+                   for domain in excluded_domains)
+
     leads = {}
     def add(rows):
         for row in rows:
@@ -18,17 +34,24 @@ def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=(
                 parsed = urlsplit(fields["url"])
             except ValueError:
                 continue
-            if all(fields.values()) and parsed.scheme in {"http", "https"} and parsed.hostname and fields["url"] not in excluded:
+            hostname = (parsed.hostname or "").casefold().removeprefix("www.")
+            if (all(fields.values()) and parsed.scheme in {"http", "https"} and parsed.hostname
+                    and fields["url"] not in excluded and not domain_blocked(hostname)):
                 leads.setdefault(fields["url"], fields)
     add(curated)
     add(recent or [])
     if len(leads) < minimum:
         try:
+            domain_note = (" Domains already attempted whose pages did not load: "
+                           + json.dumps(sorted(excluded_domains))
+                           + ". Propose pages from different publisher domains."
+                           if excluded_domains else "")
             result = ask("Find up to 12 article pages across at least five reputable publisher domains on this topic. "
                          "Return JSON with a sources array, each containing url, title and publisher. "
                          "Use specific articles you can identify, omit uncertain URLs. These are only "
                          "discovery leads, their contents will be fetched independently. Topic: "
                          + json.dumps(topic, ensure_ascii=False)
+                         + domain_note
                          + (" Previously attempted URLs to exclude: " + json.dumps(sorted(excluded))
                             if excluded else ""))
             if isinstance(result, dict) and isinstance(result.get("sources"), list):
