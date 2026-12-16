@@ -1836,10 +1836,20 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     break
                 except (llm.LLMError, ValueError, RuntimeError, TypeError, KeyError) as exc:
                     wait = _retry_after(exc)
+                    if wait is None and retries < 1 and isinstance(exc, llm.LLMError):
+                        # One bounded retry for flaky network classes: a
+                        # single nvidia read timeout abandoned chapter 2 of
+                        # run49882001107 after groq's rewrite was correctly
+                        # rejected as English-only — the whole build died on
+                        # one transient connection failure.
+                        if re.search(r"read timed out|timed out|connection reset|"
+                                     r"connection aborted|temporarily unavailable",
+                                     str(exc), re.IGNORECASE):
+                            wait = 20.0
                     if wait is not None and retries < 1:
                         retries += 1
                         pause = min(wait, 30.0)
-                        print(f"Long-form language repair: {provider} rate-limited; "
+                        print(f"Long-form language repair: {provider} transient failure; "
                               f"waiting {pause:.1f}s before one retry.")
                         time.sleep(pause)
                         continue
