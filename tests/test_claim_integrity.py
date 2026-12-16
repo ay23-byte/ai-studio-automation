@@ -149,6 +149,56 @@ class ClaimIntegrityValidationTests(unittest.TestCase):
         self.assertIn("Sections reference unknown claim IDs: C99",
                       "\n".join(claim_integrity.legacy_messages(report)))
 
+    def test_split_number_ownership_is_reported_and_mapped(self):
+        """Dispatch14: a sentence speaking two numbers owned by two DIFFERENT
+        claims must be reported as split coverage (not 'unsupported by any
+        claim') and both claims must map to the section."""
+        from core import claim_integrity
+        script = {
+            "title": "Split ownership", "format": "longform", "language": "english",
+            "sources": [{"source_id": "S1", "title": "Report", "publisher": "P",
+                         "url": "https://p.example/report",
+                         "published_at": "1993-12-05"}],
+            "claims": [
+                {"claim_id": "C1", "claim_type": "fact",
+                 "text": "The telescope cost 1.5 billion dollars to build.",
+                 "source_ids": ["S1"], "evidence": "cost table"},
+                {"claim_id": "C2", "claim_type": "fact",
+                 "text": "The telescope had a 2.2 micrometer grinding error.",
+                 "source_ids": ["S1"], "evidence": "optics report"},
+                {"claim_id": "C3", "claim_type": "fact",
+                 "text": "The servicing mission launched in 1993.",
+                 "source_ids": ["S1"], "evidence": "mission log"},
+            ],
+            "sections": [
+                {"section_id": "sec-01", "title": "Open", "section_type": "cold_open",
+                 "narration": ("The telescope cost 1.5 billion dollars to build and "
+                               "its mirror had a 2.2 micrometer grinding error."),
+                 "claim_refs": ["C1", "C2"], "visuals": []},
+                {"section_id": "sec-07", "title": "Outro", "section_type": "outro",
+                 "narration": ("Recall that 1.5 billion dollars bought a telescope "
+                               "with a 2.2 micrometer flaw, fixed by the 1993 "
+                               "servicing mission."),
+                 "claim_refs": ["C3"], "visuals": []},
+            ],
+        }
+        report = claim_integrity.analyze_claim_integrity(script)
+        codes = {issue["code"] for issue in report["issues"]}
+        self.assertIn("number_covered_by_unreferenced_claim", codes)
+        self.assertNotIn("unsupported_numeric_narration", codes)
+        issue = next(i for i in report["issues"]
+                     if i["code"] == "number_covered_by_unreferenced_claim")
+        self.assertIn("C1", issue["message"])
+        self.assertIn("C2", issue["message"])
+
+        repaired, changes = claim_integrity.repair_claim_references(script)
+        self.assertEqual(len(changes), 2, changes)
+        outro = repaired["sections"][1]
+        self.assertIn("C1", outro["claim_refs"])
+        self.assertIn("C2", outro["claim_refs"])
+        after = claim_integrity.analyze_claim_integrity(repaired)
+        self.assertTrue(after["passed"], after["issues"])
+
     def test_duplicate_and_missing_claim_ids(self):
         script = documentary_script()
         script["claims"][3]["claim_id"] = "C2"
