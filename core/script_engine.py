@@ -1316,6 +1316,94 @@ def _claim_integrity_snapshot(report: dict) -> dict:
     }
 
 
+def _expand_short_longform_chapters(script: dict, language: str) -> dict | None:
+    """Grow chapters under the editorial45-word floor via configured providers.
+
+    Dispatch49793390165: three generation attempts each produced a chapter
+    shorter than the editorial minimum and the model re-under-wrote it on
+    every prompt retry. Deterministic, bounded repair: only short chapters
+    are sent, one request each, and a chapter is accepted only when it is
+    long enough, keeps every claim number, and passes the per-chapter
+    language rule. Any unserved chapter aborts (the caller regenerates).
+    """
+    sections = script.get("sections")
+    if not isinstance(sections, list):
+        return None
+    short = [index for index, section in enumerate(sections)
+             if isinstance(section, dict)
+             and len(str(section.get("narration") or "").split()) < 45]
+    if not short:
+        return None
+    from core import llm
+    from core.claim_integrity import numbers_in
+    edits: dict[int, str] = {}
+    for index in short:
+        section = sections[index]
+        original = str(section.get("narration") or "")
+        prompt = (
+            "Expand this documentary chapter to at least 60 words; it is "
+            f"currently {len(original.split())} words, under the 45-word "
+            "editorial minimum. Add explanation and connective reasoning "
+            "around the existing facts only — never new numbers, dates, "
+            "claims or sources. Keep every claim_ref untouched and keep the "
+            f"narration in the same {language} style. Return JSON with "
+            "sections[0].index and sections[0].narration."
+        )
+        payload = json.dumps({
+            "sections": [{"index": index,
+                          "narration": original,
+                          "claim_refs": section.get("claim_refs") or []}],
+        }, ensure_ascii=False)
+        served = False
+        for config in llm.configured_providers():
+            try:
+                raw = llm.complete(config, prompt + "\n\nInput: " + payload,
+                                   json_mode=True, temperature=0.35,
+                                   max_tokens=2048)
+            except Exception as exc:  # rotate like the language fallback
+                print(f"Short-chapter expansion skipped provider {config.get('name')}: {exc}")
+                continue
+            try:
+                entries = _parse(raw).get("sections")
+                if not isinstance(entries, list) or len(entries) != 1:
+                    raise ValueError("provider did not return exactly one section")
+                entry = entries[0]
+                if int(entry.get("index", -1)) != index:
+                    raise ValueError("provider returned the wrong section index")
+                narration = str(entry.get("narration") or "").strip()
+                words = narration.split()
+                if len(words) < 45:
+                    raise ValueError("expanded chapter is still under45 words")
+                if len(words) > max(120, len(original.split()) * 3):
+                    raise ValueError("expanded chapter is unreasonably long")
+                if set(numbers_in(original)) != set(numbers_in(narration)):
+                    raise ValueError("expansion changed the chapter's numbers")
+                if language == "hinglish":
+                    problem = _hinglish_chapter_mixing_problem(narration)
+                    if problem:
+                        raise ValueError(problem)
+                else:
+                    validate_longform_language(
+                        {"sections": [{"narration": narration}]}, language)
+            except (ValueError, TypeError, KeyError, AssertionError) as exc:
+                print(f"Short-chapter expansion rejected from provider "
+                      f"{config.get('name')}: {exc}")
+                continue
+            edits[index] = narration
+            served = True
+            break
+        if not served:
+            return None
+    if not edits:
+        return None
+    new_sections = [
+        {**section, "narration": edits[index]}
+        if index in edits else section
+        for index, section in enumerate(sections)
+    ]
+    return {**script, "sections": new_sections}
+
+
 def _repair_claim_integrity(script: dict, *, minimum_claims: int = 15,
                             trim_numeric_narration: bool = False) -> dict:
     """Make claim references complete without weakening any validation rule.
@@ -2116,9 +2204,31 @@ def generate_longform_script(topic: str, category: str = "finance",
             validate_documentary_script(script, duration_min=duration_min, duration_max=duration_max)
         except ValueError as exc:
             diagnostics.record(script, attempt + 1, "editorial", exc)
-            if attempt == 2:
+            # Deterministic repair first: under-written chapters are grown in
+            # place (bounded, provider-rotated) instead of betting on another
+            # whole-script rewrite — the model re-under-wrote chapter 6 on
+            # all three attempts of run 49793390165.
+            repaired = None
+            if "too short" in str(exc):
+                candidate = _expand_short_longform_chapters(script,
+                                                            requested_language)
+                if candidate is not None:
+                    try:
+                        validate_longform_language(candidate, requested_language)
+                        validate_documentary_script(candidate,
+                                                    duration_min=duration_min,
+                                                    duration_max=duration_max)
+                    except ValueError as inner:
+                        print(f"Expanded chapters still fail the editorial contract: {inner}")
+                    else:
+                        repaired = candidate
+            if repaired is not None:
+                script = repaired
+                print("Short chapter(s) expanded in place; editorial contract now satisfied.")
+            elif attempt == 2:
                 raise
-            prompt = source_retry_base + (
+            else:
+                prompt = source_retry_base + (
                 "\n\nEDITORIAL REPAIR REQUIRED: The previous documentary failed the Stage 2 editorial contract: "
                 + str(exc)[:1800] + f". Return valid JSON with {requested_language} narration. Preserve source IDs and claims; "
                 "include claim_refs on every section; map every claim to at least one section; keep a cold_open "
@@ -2133,9 +2243,9 @@ def generate_longform_script(topic: str, category: str = "finance",
                     "a claim referenced by that section."
                     if "Claim integrity failed" in str(exc) else ""
                 )
-            )
-            print(f"Documentary editorial contract failed; requesting rewrite {attempt + 1}/2: {exc}")
-            continue
+                )
+                print(f"Documentary editorial contract failed; requesting rewrite {attempt + 1}/2: {exc}")
+                continue
         except Exception as exc:
             diagnostics.record(script, attempt + 1, "editorial", exc)
             raise
