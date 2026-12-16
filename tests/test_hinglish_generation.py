@@ -279,11 +279,48 @@ class LongformHinglishQualityTests(unittest.TestCase):
             result, _ = script_engine._try_longform_language_fallback(
                 "Prompt", "hinglish", caught.exception, draft)
         self.assertIsNone(result)
+        # Chapter-aware rejection records: which chapter, via which provider.
         self.assertEqual(script_engine._LAST_LANGUAGE_REPAIR_FAILURES,
-                         ["groq: quota exceeded"])
+                         ["chapter 1 via groq: quota exceeded"])
         message = script_engine._language_failure_message(
             caught.exception, script_engine._LAST_LANGUAGE_REPAIR_FAILURES)
         self.assertIn("groq: quota exceeded", message)
+
+    def test_rate_limited_provider_is_replaced_per_chapter_not_per_script(self):
+        """One provider hitting its token limit must not sink chapters another
+        provider can rewrite (scheduled failure 49739253126: org-level OTPM
+        abandoned every remaining chapter and escalated the whole build)."""
+        from core import llm
+
+        good = ("जब telescope की mirror साफ़ होती है, तो उसकी images फिर से "
+                "sharp हो जाती हैं और scientists नए data collect कर पाते हैं। ") * 10
+        bad = "This chapter explains the optics of the telescope mirror cleaning. " * 20
+        draft = {"sections": [{"narration": text, "claim_refs": [f"C{i}"]}
+                              for i, text in enumerate([good, bad, good])]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        self.assertEqual(caught.exception.chapter_indexes, (1,))
+
+        limited = {"name": "groq", "model": "limited"}
+        healthy = {"name": "other", "model": "healthy"}
+        good_reply = json.dumps({"sections": [{"index": 1, "narration": good}]},
+                                ensure_ascii=False)
+        with (patch.object(llm, "configured_providers",
+                           return_value=[limited, healthy]),
+              patch.object(llm, "complete",
+                           side_effect=[llm.LLMError("groq", "rate limit reached"),
+                                        good_reply]) as complete,
+              patch.object(script_engine.gemini_policy, "record_usage")):
+            result, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+
+        self.assertIsNotNone(result)
+        # The failed chapter fell through to the healthy provider.
+        self.assertEqual(complete.call_count, 2)
+        self.assertEqual(complete.call_args_list[0].args[0]["name"], "groq")
+        self.assertEqual(complete.call_args_list[1].args[0]["name"], "other")
+        self.assertEqual(result["sections"][1]["narration"], good)
+        self.assertEqual(result["sections"][0], draft["sections"][0])
 
     def test_english_and_hindi_language_modes_are_also_enforced(self):
         english = {"sections": [{"narration": "The ship crossed the North Atlantic."}]}

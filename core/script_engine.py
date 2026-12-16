@@ -1600,37 +1600,60 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
     # to discard chapters, source IDs and the supporting claims.)
     failures = []
     from core.claim_integrity import numbers_in
-    for config in llm.configured_providers():
-        provider = config.get("name", "fallback")
+
+    def _repair_failed():
+        # Surface WHY every provider repair failed: CI job logs are not
+        # readable from all environments, so the annotation step reads this.
         try:
-            print(
-                f"Long-form language QA failed; asking {provider} "
-                f"({config.get('model', 'configured model')}) to repair the documentary."
-            )
-            # One chapter per request: a single mega-request for the whole
-            # script fails as one unit (truncation, dropped indexes, or one
-            # weakly-mixed chapter rejects every good rewrite with it).
-            max_tokens = int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768"))
-            rewrites = []
-            for chapter in chapters:
-                index = chapter["index"]
-                single = _longform_language_repair_prompt(
-                    "", language,
-                    ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing. "
-                               f"Original validation failure: {error}"),
-                    focused=True)
-                prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
-                                       + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
-                                       + json.dumps([chapter], ensure_ascii=False))
-                response = _parse(llm.complete(config, prompt_for_provider, json_mode=True, temperature=0.35,
+            diag_dir = os.getenv("AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR", "").strip()
+            if diag_dir:
+                os.makedirs(diag_dir, exist_ok=True)
+                with open(os.path.join(diag_dir, "language-repair-failures.json"),
+                          "w", encoding="utf-8") as handle:
+                    json.dump({"language": language, "error": str(error)[:1200],
+                               "failures": failures[:24]}, handle,
+                              ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        globals()["_LAST_LANGUAGE_REPAIR_FAILURES"] = list(failures)
+        return None, repair_prompt
+
+    # One chapter per request (a single mega-request fails as one unit), and
+    # now ONE PROVIDER PER CHAPTER: a rate-limited or flaky provider must not
+    # sink chapters another provider can rewrite (scheduled failure
+    # 49739253126: one provider's org-level token limit abandoned every
+    # remaining chapter and escalated the whole build).
+    max_tokens = int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768"))
+    providers = llm.configured_providers()
+    rewrites: dict[int, dict] = {}
+    serving: dict[str, str | None] = {}
+    for chapter in chapters:
+        index = chapter["index"]
+        single = _longform_language_repair_prompt(
+            "", language,
+            ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing. "
+                       f"Original validation failure: {error}"),
+            focused=True)
+        prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
+                               + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
+                               + json.dumps([chapter], ensure_ascii=False))
+        last_detail = "no configured provider was available"
+        for position, config in enumerate(providers):
+            provider = config.get("name", "fallback")
+            try:
+                print(
+                    f"Long-form language QA failed; asking {provider} "
+                    f"({config.get('model', 'configured model')}) to repair chapter {index + 1}."
+                )
+                response = _parse(llm.complete(config, prompt_for_provider, json_mode=True,
+                                               temperature=0.35,
                                                max_tokens=max_tokens)).get("sections")
                 if not isinstance(response, list) or len(response) != 1:
                     raise ValueError("Language repair must return every supplied chapter.")
-                rewrites.extend(response)
-            edited = list(sections)
-            for index, rewrite in zip(indexes, rewrites):
+                rewrite = response[0]
                 if (not isinstance(rewrite, dict) or rewrite.get("index") != index
-                        or not isinstance(rewrite.get("narration"), str) or not rewrite["narration"].strip()):
+                        or not isinstance(rewrite.get("narration"), str)
+                        or not rewrite["narration"].strip()):
                     raise ValueError(f"Invalid language repair for chapter {index}.")
                 if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
                     raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
@@ -1638,36 +1661,33 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                 after = len(rewrite["narration"].split())
                 if not 0.8 * before <= after <= 1.25 * before:
                     raise ValueError(f"Language repair changed the length of chapter {index + 1} too much.")
-                edited[index] = {**sections[index], "narration": rewrite["narration"]}
-            candidate = {**draft, "sections": edited}
-            validate_longform_language(candidate, language)
-            gemini_policy.record_usage(
-                "script", provider=provider, model=config.get("model"), outcome="ok",
-                failures=failures,
-            )
-            candidate = _stamp_generation(candidate)
-            print(f"Long-form language repair passed using {provider}.")
-            globals()["_LAST_LANGUAGE_REPAIR_FAILURES"] = []
-            return candidate, repair_prompt
-        except (llm.LLMError, ValueError, RuntimeError, TypeError, KeyError) as exc:
-            detail = llm.redact(exc)
-            failures.append(f"{provider}: {detail}")
-            print(f"Long-form language repair from {provider} failed validation: {detail}")
-    # Surface WHY every provider repair failed: CI job logs are not readable
-    # from all environments, so the failure-annotation step reads this file.
-    try:
-        diag_dir = os.getenv("AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR", "").strip()
-        if diag_dir:
-            os.makedirs(diag_dir, exist_ok=True)
-            with open(os.path.join(diag_dir, "language-repair-failures.json"),
-                      "w", encoding="utf-8") as handle:
-                json.dump({"language": language, "error": str(error)[:1200],
-                           "failures": failures[:24]}, handle,
-                          ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-    globals()["_LAST_LANGUAGE_REPAIR_FAILURES"] = list(failures)
-    return None, repair_prompt
+                rewrites[index] = rewrite
+                serving[provider] = config.get("model")
+                break
+            except (llm.LLMError, ValueError, RuntimeError, TypeError, KeyError) as exc:
+                detail = llm.redact(exc)
+                last_detail = f"{provider}: {detail}"
+                failures.append(f"chapter {index + 1} via {provider}: {detail}")
+                print(f"Long-form language repair from {provider} failed validation: {detail}")
+        else:
+            # Every provider failed this chapter: escalate with the whole
+            # failure list instead of returning a partial repair. The
+            # per-provider entries above already carry this chapter's detail.
+            return _repair_failed()
+    edited = list(sections)
+    for index in indexes:
+        edited[index] = {**sections[index], "narration": rewrites[index]["narration"]}
+    candidate = {**draft, "sections": edited}
+    validate_longform_language(candidate, language)
+    primary_provider = next(iter(serving)) if serving else "fallback"
+    gemini_policy.record_usage(
+        "script", provider=primary_provider, model=serving.get(primary_provider),
+        outcome="ok", failures=failures,
+    )
+    candidate = _stamp_generation(candidate)
+    print(f"Long-form language repair passed using {', '.join(serving) or 'no provider'}.")
+    globals()["_LAST_LANGUAGE_REPAIR_FAILURES"] = []
+    return candidate, repair_prompt
 
 
 def generate_longform_script(topic: str, category: str = "finance",
