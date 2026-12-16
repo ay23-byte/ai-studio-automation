@@ -1006,9 +1006,11 @@ class DocumentaryProductionTests(unittest.TestCase):
         collect_calls = []
         packet_calls = []
 
-        def collect(topic, curated, known, minimum, ask_fn, *, exclude=()):
+        def collect(topic, curated, known, minimum, ask_fn, *, exclude=(),
+                    exclude_domains=()):
             collect_calls.append({"curated": list(curated),
-                                  "exclude": sorted(exclude)})
+                                  "exclude": sorted(exclude),
+                                  "exclude_domains": sorted(exclude_domains)})
             if len(collect_calls) == 1:
                 return [lead]
             # Every replacement round offers a fresh URL.
@@ -1043,6 +1045,11 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertIn("https://example.org/curated", collect_calls[1]["exclude"])
         self.assertIn("https://example.org/round-2", collect_calls[2]["exclude"])
         self.assertIn("https://example.org/round-3", collect_calls[3]["exclude"])
+        # ...and diverts discovery AWAY from every domain already attempted:
+        # re-proposing the same rate-limited hosts as fresh URLs cannot grow
+        # the packet (thin-dossier failures 49647117771/49720260104).
+        self.assertIn("example.org", collect_calls[1]["exclude_domains"])
+        self.assertIn("example.org", collect_calls[3]["exclude_domains"])
         # Packet grows only with fresh URLs: 1 curated call + 3 rounds.
         self.assertEqual(len(packet_calls), 4, packet_calls)
         self.assertTrue(result["claim_integrity"]["passed"])

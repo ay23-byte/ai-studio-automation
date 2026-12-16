@@ -56,6 +56,24 @@ def test_replacement_discovery_excludes_failed_and_previously_read_pages():
     assert collect_documentary_leads("ship power", [], [], 8, ask, exclude=[failed["url"]]) == [usable]
 
 
+def test_replacement_discovery_diverts_away_from_attempted_domains():
+    """A host that rate-limited every fetch keeps failing as new URLs; domain
+    exclusion forces discovery onto different publishers (49720260104)."""
+    from core.documentary_claim_ledger import collect_documentary_leads
+    banned = {"title": "Old", "publisher": "A", "url": "https://news.example.org/a"}
+    other = {"title": "New", "publisher": "B", "url": "https://press.example.com/b"}
+    prompts = []
+    def ask(prompt):
+        prompts.append(prompt)
+        return {"sources": [banned, other]}
+    leads = collect_documentary_leads("telescope repair", [], [], 8, ask,
+                                      exclude_domains=["example.org"])
+    assert leads == [other], leads
+    # The prompt tells the model which domains are unavailable and to diversify.
+    assert "example.org" in prompts[0]
+    assert "different publisher domains" in prompts[0]
+
+
 def test_scheduled_cargo_topic_has_diverse_curated_article_urls():
     from urllib.parse import urlparse
     from core.documentary_research_engine import documentary_reference_leads
