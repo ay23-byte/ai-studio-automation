@@ -61,9 +61,22 @@ def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=(
     return list(leads.values())[:12]
 
 
-def propose_claim_ledger(packet, topic, ask, audit, *, min_sources, min_claims):
-    """Return only checked claims with URLs from the retrieved packet."""
+def propose_claim_ledger(packet, topic, ask, audit, *, min_sources, min_claims,
+                         stats=None):
+    """Return only checked claims with URLs from the retrieved packet.
+
+    ``stats`` (an optional dict) records the stage a proposal died at and
+    the counts it reached, so a thin-dossier failure annotation can say
+    which stage starved instead of only that the gate rejected it
+    (run 49845916491).
+    """
+
+    def _note(**fields):
+        if isinstance(stats, dict):
+            stats.update(fields)
+
     if len(packet) < min_sources:
+        _note(stage="packet", pages=len(packet))
         return None
     records = {
         f"S{index}": {**entry, "source_id": f"S{index}"}
@@ -81,6 +94,7 @@ def propose_claim_ledger(packet, topic, ask, audit, *, min_sources, min_claims):
     )
     rows = ask(prompt).get("claims")
     if not isinstance(rows, list):
+        _note(stage="ask", detail="no claims list")
         return None
 
     from core.documentary_research_engine import _best_passage
@@ -107,9 +121,12 @@ def propose_claim_ledger(packet, topic, ask, audit, *, min_sources, min_claims):
         claims.append({"claim_id": f"C{len(claims) + 1}", "text": text, "claim_type": "fact",
                        "source_ids": [source_id], "evidence": text})
     used = {claim["source_ids"][0] for claim in claims}
+    _note(stage="filtered", claims=len(claims), sources=len(used))
     if len(claims) < min_claims or len(used) < min_sources:
         return None
     sources = [{key: value for key, value in entry.items() if key != "passages"}
                for source_id, entry in records.items() if source_id in used]
     ledger = {"claims": claims, "sources": sources}
-    return ledger if audit(ledger)["status"] == "PASS" else None
+    audit_status = audit(ledger).get("status")
+    _note(stage="audit", status=audit_status)
+    return ledger if audit_status == "PASS" else None

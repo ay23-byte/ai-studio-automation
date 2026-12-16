@@ -33,6 +33,39 @@ def test_claim_selection_discards_unsupported_numbers_and_untrusted_ids():
                                 min_sources=2, min_claims=2) is None
 
 
+def test_proposal_stats_record_the_starving_stage():
+    """A rejected proposal must say WHY in the caller's stats dict so thin-
+    dossier failure annotations name the stage that starved (run49845916491)."""
+    first = "The Tokaido Shinkansen links Tokyo, Nagoya and Osaka and opened in 1964."
+    second = "Japan joined the World Bank in August 1952 and later received infrastructure loans."
+    packet = [
+        {"url": "https://example.org/rail", "publisher": "Railway", "title": "Rail history", "passages": [first]},
+        {"url": "https://example.com/bank", "publisher": "Bank", "title": "Bank history", "passages": [second]},
+    ]
+
+    def ask(_prompt):
+        return {"claims": [
+            {"source_id": "S1", "passage_index": 0, "text": first},
+            {"source_id": "S2", "passage_index": 0, "text": second},
+        ]}
+
+    short_stats = {}
+    assert propose_claim_ledger(packet, "Japan's recovery", ask,
+                                lambda _: {"status": "PASS"},
+                                min_sources=2, min_claims=3,
+                                stats=short_stats) is None
+    assert short_stats["stage"] == "filtered"
+    assert short_stats["claims"] == 2 and short_stats["sources"] == 2
+
+    audit_stats = {}
+    assert propose_claim_ledger(packet, "Japan's recovery", ask,
+                                lambda _: {"status": "BLOCKED"},
+                                min_sources=2, min_claims=2,
+                                stats=audit_stats) is None
+    assert audit_stats["stage"] == "audit"
+    assert audit_stats["status"] == "BLOCKED"
+
+
 def test_off_catalogue_topic_discovers_source_leads_without_replacing_known_urls():
     from core.documentary_claim_ledger import collect_documentary_leads
     known = {"title": "Ship engines", "publisher": "Institute", "url": "https://example.org/engines"}
