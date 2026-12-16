@@ -322,6 +322,42 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertEqual(result["sections"][1]["narration"], good)
         self.assertEqual(result["sections"][0], draft["sections"][0])
 
+    def test_rate_limit_wait_hint_retries_the_same_provider_once(self):
+        """A429 that says 'try again in Xs' must wait and retry the same
+        provider once before rotating — dispatch12 chapter5 died because the
+        org-level token window freed up only ~15s later."""
+        from core import llm
+
+        good = ("जब mirror की सफ़ई होती है, तो images फिर से sharp हो जाती हैं "
+                "और scientists नए data collect करते हैं। ") * 10
+        bad = "This chapter explains the mirror cleaning in orbit servicing. " * 20
+        draft = {"sections": [{"narration": text, "claim_refs": [f"C{i}"]}
+                              for i, text in enumerate([good, bad, good])]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        limited = {"name": "groq", "model": "qwen"}
+        good_reply = json.dumps({"sections": [{"index": 1, "narration": good}]},
+                                ensure_ascii=False)
+        rate_limited = llm.LLMError(
+            "groq", "Rate limit reached ... OTPM: Limit 1000 ... "
+                    "Please try again in 2.5s.")
+        with (patch.object(llm, "configured_providers", return_value=[limited]),
+              patch.object(llm, "complete",
+                           side_effect=[rate_limited, good_reply]) as complete,
+              patch.object(script_engine.time, "sleep") as sleep,
+              patch.object(script_engine.gemini_policy, "record_usage")):
+            result, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+
+        self.assertIsNotNone(result)
+        sleep.assert_called_once()
+        self.assertAlmostEqual(sleep.call_args.args[0], 2.5, places=1)
+        # Same provider served the chapter on the retry — no rotation needed.
+        self.assertEqual(complete.call_count, 2)
+        self.assertEqual(complete.call_args_list[0].args[0]["name"], "groq")
+        self.assertEqual(complete.call_args_list[1].args[0]["name"], "groq")
+        self.assertEqual(result["sections"][1]["narration"], good)
+
     def test_english_and_hindi_language_modes_are_also_enforced(self):
         english = {"sections": [{"narration": "The ship crossed the North Atlantic."}]}
         self.assertEqual(script_engine.validate_longform_language(english, "english")["status"], "PASS")

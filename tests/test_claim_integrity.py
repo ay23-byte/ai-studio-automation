@@ -1020,6 +1020,12 @@ class DocumentaryProductionTests(unittest.TestCase):
             return []
 
         grounded = {"sources": _sources(), "claims": _claims()}
+        prompts = []
+
+        def recording_ask(prompt, *, model_offset=0):
+            prompts.append(prompt)
+            return ask(prompt, model_offset=model_offset)
+
         with patch.object(research, "documentary_reference_leads",
                           return_value=[lead]), \
                 patch.object(research, "documentary_source_packet",
@@ -1036,7 +1042,8 @@ class DocumentaryProductionTests(unittest.TestCase):
                 patch.object(script_engine, "longform_target_wpm", return_value=110), \
                 patch.object(script_engine, "_complete_storyboard_safely",
                              side_effect=lambda script, *_: script), \
-                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+                patch.object(script_engine, "_ask_gemini",
+                             side_effect=recording_ask):
             result = script_engine.generate_longform_script(
                 "Hubble repair history", "science", duration_min=2,
                 duration_max=3, language="english", verify_sources=True)
@@ -1045,6 +1052,11 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertGreaterEqual(result["research_quality"]["source_count"], 8)
         self.assertEqual(result["_discovery_stats"]["seeds"], 8)
         self.assertTrue(result["claim_integrity"]["passed"])
+        # The grounded-ledger instruction restates the narration language so
+        # English ledger data cannot drag the narration into English
+        # (dispatch12: 0/1606 Hindi words despite the end-of-prompt style).
+        self.assertTrue(any("English reference data" in prompt
+                            for prompt in prompts), prompts[:1])
 
     def test_thin_packets_trigger_bounded_replacement_rounds(self):
         """One replacement round is not enough when the first fetch pass is

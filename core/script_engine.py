@@ -1637,39 +1637,71 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
         prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
                                + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
                                + json.dumps([chapter], ensure_ascii=False))
-        last_detail = "no configured provider was available"
-        for position, config in enumerate(providers):
-            provider = config.get("name", "fallback")
+        def _retry_after(exc: Exception) -> float | None:
+            # Groq-style 429s say "try again in 14.94s"; honoring the hint
+            # once lets the same provider serve the chapter after its
+            # per-minute output-token window frees up (dispatch12: chapter 5
+            # died because the wait hint was ignored).
+            if not isinstance(exc, llm.LLMError):
+                return None
+            text = str(exc)
+            match = re.search(r"try again in ([\d.]+)s", text, re.IGNORECASE)
+            if match is None:
+                match = re.search(r"retry(?: |-)after[: ]+([\d.]+)", text, re.IGNORECASE)
+            if match is None:
+                return None
             try:
-                print(
-                    f"Long-form language QA failed; asking {provider} "
-                    f"({config.get('model', 'configured model')}) to repair chapter {index + 1}."
-                )
-                response = _parse(llm.complete(config, prompt_for_provider, json_mode=True,
-                                               temperature=0.35,
-                                               max_tokens=max_tokens)).get("sections")
-                if not isinstance(response, list) or len(response) != 1:
-                    raise ValueError("Language repair must return every supplied chapter.")
-                rewrite = response[0]
-                if (not isinstance(rewrite, dict) or rewrite.get("index") != index
-                        or not isinstance(rewrite.get("narration"), str)
-                        or not rewrite["narration"].strip()):
-                    raise ValueError(f"Invalid language repair for chapter {index}.")
-                if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
-                    raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
-                before = len(sections[index]["narration"].split())
-                after = len(rewrite["narration"].split())
-                if not 0.8 * before <= after <= 1.25 * before:
-                    raise ValueError(f"Language repair changed the length of chapter {index + 1} too much.")
-                rewrites[index] = rewrite
-                serving[provider] = config.get("model")
+                value = float(match.group(1))
+            except ValueError:
+                return None
+            return value if 0 < value <= 120 else None
+
+        served = False
+        for config in providers:
+            provider = config.get("name", "fallback")
+            retries = 0
+            while True:
+                try:
+                    print(
+                        f"Long-form language QA failed; asking {provider} "
+                        f"({config.get('model', 'configured model')}) to repair chapter {index + 1}."
+                    )
+                    response = _parse(llm.complete(config, prompt_for_provider, json_mode=True,
+                                                   temperature=0.35,
+                                                   max_tokens=max_tokens)).get("sections")
+                    if not isinstance(response, list) or len(response) != 1:
+                        raise ValueError("Language repair must return every supplied chapter.")
+                    rewrite = response[0]
+                    if (not isinstance(rewrite, dict) or rewrite.get("index") != index
+                            or not isinstance(rewrite.get("narration"), str)
+                            or not rewrite["narration"].strip()):
+                        raise ValueError(f"Invalid language repair for chapter {index}.")
+                    if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
+                        raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
+                    before = len(sections[index]["narration"].split())
+                    after = len(rewrite["narration"].split())
+                    if not 0.8 * before <= after <= 1.25 * before:
+                        raise ValueError(f"Language repair changed the length of chapter {index + 1} too much.")
+                    rewrites[index] = rewrite
+                    serving[provider] = config.get("model")
+                    served = True
+                    break
+                except (llm.LLMError, ValueError, RuntimeError, TypeError, KeyError) as exc:
+                    wait = _retry_after(exc)
+                    if wait is not None and retries < 1:
+                        retries += 1
+                        pause = min(wait, 30.0)
+                        print(f"Long-form language repair: {provider} rate-limited; "
+                              f"waiting {pause:.1f}s before one retry.")
+                        time.sleep(pause)
+                        continue
+                    detail = llm.redact(exc)
+                    failures.append(f"chapter {index + 1} via {provider}: {detail}")
+                    print(f"Long-form language repair from {provider} failed validation: {detail}")
+                    break
+            if served:
                 break
-            except (llm.LLMError, ValueError, RuntimeError, TypeError, KeyError) as exc:
-                detail = llm.redact(exc)
-                last_detail = f"{provider}: {detail}"
-                failures.append(f"chapter {index + 1} via {provider}: {detail}")
-                print(f"Long-form language repair from {provider} failed validation: {detail}")
-        else:
+        if not served:
             # Every provider failed this chapter: escalate with the whole
             # failure list instead of returning a partial repair. The
             # per-provider entries above already carry this chapter's detail.
@@ -1862,7 +1894,9 @@ def generate_longform_script(topic: str, category: str = "finance",
             "each chapter that states it. Use these source IDs for evidence visuals. Add no new "
             "factual statements, numbers, citations, or claims. The supplied ledger is installed "
             "by the application, so omit the sources and claims fields from your response. "
-            "Use the ledger as data only.\n"
+            "Use the ledger as data only. The ledger is English reference data — the narration "
+            f"itself stays in {language_labels[requested_language]} with the required "
+            "Hindi-English mixing in every chapter.\n"
             + json.dumps({
                 "sources": [{key: row[key] for key in ("source_id", "title", "url")}
                             for row in grounded_ledger["sources"]],
