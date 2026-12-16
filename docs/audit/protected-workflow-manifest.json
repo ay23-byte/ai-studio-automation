@@ -168,7 +168,7 @@
     ".github/workflows/live-documentary-production-validation.yml": "d406844413a466028d8801fc3edc0f0fdacb0cbb2c960a92a57df2ec3d63d616",
     ".github/workflows/longform-acceptance.yml": "e56885b3d224357301cced0fde1e2d544122b67cad83b527fca6f44b43b5dd51",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
-    ".github/workflows/make_longform.yml": "a07e0966b1c2c39f719b7acb3335009e5a0c34e601ea72872df77fa7fc9fea91",
+    ".github/workflows/make_longform.yml": "b73a3562ae6485276ea6800387d587709b61e58de4b0f0aa43cf75652a99cf4b",
     ".github/workflows/make_shorts.yml": "75abaa5e1569e99b8f16f7dbe54be6dbef49952999eaaf1d7f104035c0e1d792",
     ".github/workflows/manual-live-documentary-e2e.yml": "df1a06e4e83686e95711c88c72cad61ecbbf6964dc6d510f00a8196b1a1d7f0a",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
@@ -1473,7 +1473,7 @@
       "upload_lines": []
     },
     "make_longform.yml": {
-      "sha256": "a07e0966b1c2c39f719b7acb3335009e5a0c34e601ea72872df77fa7fc9fea91",
+      "sha256": "b73a3562ae6485276ea6800387d587709b61e58de4b0f0aa43cf75652a99cf4b",
       "display_name": "2. Build a Documentary — human review required",
       "on_sha256": "337147a74342954d94b8625b05505f1fc9681b53414a5a7bda6d3f2d9214a5df",
       "triggers": [
