@@ -100,7 +100,10 @@ def _script_or_alert(label, make):
     try:
         return make()
     except Exception as exc:
-        send(f"❌ {label} script failed, nothing was built: {type(exc).__name__}: {str(exc)[:600]}")
+        # The annotation is the only failure channel readable from every
+        # environment — keep enough of the message to preserve the root
+        # cause (run49868650397 lost its repair-failure tail at600 chars).
+        send(f"❌ {label} script failed, nothing was built: {type(exc).__name__}: {str(exc)[:2500]}")
         raise
 
 

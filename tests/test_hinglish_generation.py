@@ -266,6 +266,17 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertIn("No configured fallback provider was available", message)
         self.assertIn("check LLM provider API keys", message)
 
+    def test_language_failure_message_leads_with_the_repair_channel(self):
+        """run49868650397: the annotation channel truncated at600 chars and
+        cut off the repair tail. The channel must lead so the root cause
+        survives any truncation."""
+        message = script_engine._language_failure_message(
+            ValueError("Chapter 1 is not genuinely mixed-language. " * 20),
+            ["chapter 1 via groq: quota exceeded"])
+        self.assertLess(message.index("Provider rejections:"),
+                        message.index("Validation:"))
+        self.assertGreater(message.index("chapter 1 via groq"), 0)
+
     def test_language_repair_failures_are_recorded_for_the_failure_annotation(self):
         """The fallback must publish its redacted rejections both to the
         diagnostics file and to the module global the raise site prints."""
