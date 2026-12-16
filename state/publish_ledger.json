@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-16T15:33:32+00:00",
+  "updated_at": "2026-12-16T22:19:59+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1260,6 +1260,20 @@
       "status": "built",
       "updated_at": "2026-12-16T15:33:32+00:00",
       "topic": "Why Airplane Wings Have Curved Tips: How Winglets Reduce Drag",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "4060df79cefab3dd76dfa896",
+      "created_at": "2026-12-16T22:19:59+00:00",
+      "title": "Maruti Suzuki and Hyundai Announce Vehicle Price Hikes from January",
+      "status": "built",
+      "updated_at": "2026-12-16T22:19:59+00:00",
+      "topic": "Maruti Suzuki to hike prices by up to ₹30,000 from January",
+      "source_refs": [
+        "b9abe4566c828ca38c97",
+        "3079819c00f6eb8629cd"
+      ],
       "job_id": 1
     }
   ]
