@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-16T07:10:19+00:00",
+  "updated_at": "2026-12-16T14:22:02+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1234,6 +1234,21 @@
       "source_refs": [
         "a4e201268fa112134344",
         "ddaad4235b126fa48290"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "2360cc1f393dc99048c5e045",
+      "created_at": "2026-12-16T14:22:02+00:00",
+      "title": "Tata Motors Announces ₹4,000 Crore Investment For New Sanand Plant",
+      "status": "built",
+      "updated_at": "2026-12-16T14:22:02+00:00",
+      "topic": "Tata Motors to invest ₹4,000 crore in new Sanand plant",
+      "source_refs": [
+        "c67c580322bbe71881ac",
+        "d39875631932b5860529",
+        "b49eb41443030c9929c1"
       ],
       "job_id": 1
     }
