@@ -1699,13 +1699,20 @@ _LAST_LANGUAGE_REPAIR_FAILURES: list = []
 
 
 def _language_failure_message(exc: Exception, failures: list) -> str:
-    """Final language-gate failure text, including WHY every repair failed."""
-    head = (f"Long-form narration failed language validation after Gemini retries "
-            f"and configured-provider repair attempts: {exc}")
+    """Final language-gate failure text, leading with WHY every repair failed.
+
+    The build's annotation channel truncates long messages (run.py kept only
+    the first600 characters of run49868650397, cutting off the repair
+    channel entirely), so the provider-rejection / missing-credential tail
+    must come BEFORE the chapter-by-chapter validation dump.
+    """
     if failures:
         details = "; ".join(str(item)[:300] for item in list(failures)[:6])
-        return head + f". Provider rejections: {details}"
-    return head + ". No configured fallback provider was available (check LLM provider API keys)."
+        channel = f". Provider rejections: {details}."
+    else:
+        channel = ". No configured fallback provider was available (check LLM provider API keys)."
+    return (f"Long-form narration failed language validation after Gemini retries "
+            f"and configured-provider repair attempts{channel} Validation: {exc}")
 
 
 def _try_longform_language_fallback(prompt: str, language: str, error: Exception, draft: dict):
@@ -2250,8 +2257,14 @@ def generate_longform_script(topic: str, category: str = "finance",
                 )
                 continue
             else:
+                context = f" [ledger={'armed' if grounded_ledger else 'bare'}"
+                if discovery_stats:
+                    context += ", discovery: " + ", ".join(
+                        f"{key}={discovery_stats[key]}" for key in sorted(discovery_stats))
+                context += "]"
                 raise ValueError(
                     _language_failure_message(exc, _LAST_LANGUAGE_REPAIR_FAILURES)
+                    + context
                 ) from exc
         try:
             from core.research_verification import append_source_citations_to_description
