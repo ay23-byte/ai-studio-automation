@@ -1443,6 +1443,23 @@ class LongformLanguageError(ValueError):
         self.chapter_indexes = chapter_indexes
 
 
+def _hinglish_chapter_mixing_problem(narration: str) -> str | None:
+    """Per-chapter hinglish mixing rule — the SAME criterion the gate's
+    per-chapter loop applies (global 20-word floors belong to the whole
+    document, never to a single chapter). Shared by the gate and the
+    repair fallback so the two cannot drift."""
+    words = len(narration.split())
+    if not words:
+        return "empty narration"
+    hindi_words = len(re.findall(r"[\u0900-\u097F]+", narration))
+    english_words = len(re.findall(r"[A-Za-z]+", narration))
+    if (hindi_words < max(5, int(words * 0.08))
+            or english_words < max(5, int(words * 0.08))):
+        return (f"({hindi_words} Hindi, {english_words} English words "
+                f"across {words} words)")
+    return None
+
+
 def validate_longform_language(script: dict, language: str = "hinglish") -> dict:
     """Fail closed when a long-form script does not match its requested narration language.
 
@@ -1682,6 +1699,18 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     after = len(rewrite["narration"].split())
                     if not 0.8 * before <= after <= 1.25 * before:
                         raise ValueError(f"Language repair changed the length of chapter {index + 1} too much.")
+                    # The rewrite must satisfy the per-chapter mixing rule:
+                    # a weakly-mixed repair has to rotate to the next provider
+                    # instead of failing the assembled document later
+                    # (dispatch13: chapter 6 at 19/260 escaped unwrapped).
+                    # Only the hinglish per-chapter rule is checked here —
+                    # english/hindi gates are whole-document by design.
+                    if str(language or "").strip().lower() == "hinglish":
+                        problem = _hinglish_chapter_mixing_problem(rewrite["narration"])
+                        if problem is not None:
+                            raise ValueError(
+                                f"Language repair left chapter {index + 1} not genuinely "
+                                f"mixed-language {problem}.")
                     rewrites[index] = rewrite
                     serving[provider] = config.get("model")
                     served = True
@@ -1710,7 +1739,13 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
     for index in indexes:
         edited[index] = {**sections[index], "narration": rewrites[index]["narration"]}
     candidate = {**draft, "sections": edited}
-    validate_longform_language(candidate, language)
+    try:
+        validate_longform_language(candidate, language)
+    except ValueError as exc:
+        # Safety net: never let a raw language error escape the fallback —
+        # return None so the caller escalates with the failure list.
+        failures.append(f"assembled repair: {llm.redact(exc)}")
+        return _repair_failed()
     primary_provider = next(iter(serving)) if serving else "fallback"
     gemini_policy.record_usage(
         "script", provider=primary_provider, model=serving.get(primary_provider),

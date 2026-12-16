@@ -358,6 +358,62 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertEqual(complete.call_args_list[1].args[0]["name"], "groq")
         self.assertEqual(result["sections"][1]["narration"], good)
 
+    def test_chapter_mixing_helper_matches_the_gate_per_chapter_rule(self):
+        """The repair-side helper must apply exactly the gate's per-chapter
+        criterion (global 20-word floors never apply to a single chapter)."""
+        good = ("जब regulators ने merger को approve किया, तो वो 2024 में "
+                "officially बंद हुआ। ") * 4
+        english_only = "The merger closed in 2024 after regulators approved it. " * 6
+        # Passes as a chapter...
+        self.assertIsNone(script_engine._hinglish_chapter_mixing_problem(good))
+        self.assertIsNotNone(
+            script_engine._hinglish_chapter_mixing_problem(english_only))
+        # ...and the gate flags exactly the chapters the helper flags.
+        weak = "कुछ हिंदी words यहाँ हैं। " * 3  # below the 8%/floor-5 rule
+        draft = {"sections": [{"narration": good}, {"narration": weak},
+                              {"narration": good}]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        self.assertEqual(caught.exception.chapter_indexes, (1,))
+        self.assertIsNotNone(script_engine._hinglish_chapter_mixing_problem(weak))
+
+    def test_weakly_mixed_repair_rotates_to_the_next_provider(self):
+        """A rewrite that passes shape/numbers/length but leaves the chapter
+        under-mixed must rotate, not escape as a raw error (dispatch13:
+        chapter 6 at 19/260 Hindi/English)."""
+        from core import llm
+
+        # Length bands: bad=180 words -> rewrites must land in [144, 225].
+        good = ("जब telescope की mirror साफ़ होती है, तो उसकी images फिर से "
+                "sharp हो जाती हैं और scientists नए data collect कर पाते हैं। ") * 9
+        bad = "This chapter explains the optics of the mirror cleaning. " * 20
+        # Length-OK but with a single Hindi token: fails the 8%/floor-5
+        # per-chapter mixing rule.
+        weak = ("This chapter explains the mirror optics and cleaning in "
+                "orbit servicing. ") * 14 + " यह"
+        draft = {"sections": [{"narration": text, "claim_refs": [f"C{i}"]}
+                              for i, text in enumerate([good, bad, good])]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        weak_reply = json.dumps({"sections": [{"index": 1, "narration": weak}]},
+                                ensure_ascii=False)
+        good_reply = json.dumps({"sections": [{"index": 1, "narration": good}]},
+                                ensure_ascii=False)
+        with (patch.object(llm, "configured_providers",
+                           return_value=[{"name": "first", "model": "a"},
+                                        {"name": "second", "model": "b"}]),
+              patch.object(llm, "complete",
+                           side_effect=[weak_reply, good_reply]) as complete,
+              patch.object(script_engine.gemini_policy, "record_usage")):
+            result, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(complete.call_count, 2)
+        self.assertEqual(complete.call_args_list[0].args[0]["name"], "first")
+        self.assertEqual(complete.call_args_list[1].args[0]["name"], "second")
+        self.assertEqual(result["sections"][1]["narration"], good)
+
     def test_english_and_hindi_language_modes_are_also_enforced(self):
         english = {"sections": [{"narration": "The ship crossed the North Atlantic."}]}
         self.assertEqual(script_engine.validate_longform_language(english, "english")["status"], "PASS")
