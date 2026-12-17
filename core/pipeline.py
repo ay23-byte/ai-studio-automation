@@ -530,6 +530,21 @@ def _resume_documentary_beat(checkpoint, stage, signature, shot, result):
         return None
 
 
+def replacement_search_brief(plan, problem):
+    """Lighting-aware re-fetch brief for an unusable picture.
+
+    An exposure defect must pivot the replacement search instead of repeating
+    the same dark (or blown-out) result: append an explicit lighting ask to the
+    beat's own brief. Non-exposure defects keep the original brief unchanged.
+    """
+    brief = str((plan or {}).get("brief") or "")
+    lowered = str(problem or "").lower()
+    if "underexposed" in lowered or "overexposed" in lowered:
+        brief = (brief + " | properly exposed, well lit, balanced lighting, "
+                 "not dark or washed out").strip(" |")
+    return brief
+
+
 def repair_unusable_pictures(shot_timeline, replace, check=None, max_attempts=3):
     """Replace, before the edit, every B-roll picture that the picture audit would refuse.
 
@@ -2055,11 +2070,17 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         stem = f"{plan['chapter']}_{plan['beat']}_{int(shot.get('beat_part') or 1)}_{attempt}"
         if attempt < 3:
             clip = bd / f"lfix{stem}.mp4"
-            if fetch_clip(plan["keywords"], clip, used_ids, scene_prompt=plan["brief"]):
+            brief = replacement_search_brief(plan, problem)
+            if fetch_clip(plan["keywords"], clip, used_ids, scene_prompt=brief):
                 return {"type": "video", "path": str(clip)}
             return None
         card = bd / f"lcardfix{stem}.jpg"
-        if plan["card_allowed"] and _fallback_card(
+        # The disclosed card is the last resort for EVERY beat, archival
+        # included: an honest "footage found was unusable" graphic beats
+        # refusing the whole film when no clip exists (the disclosure already
+        # tells the viewer what happened). _fallback_card may still return
+        # None, so a genuinely unrenderable shot keeps failing closed.
+        if _fallback_card(
                 card, shot.get("narration") or "", size=(W_L, H_L), kicker=plan["kicker"], index=plan["chapter"],
                 total=len(sections), category=script.get("category", "general"), keywords=plan["card_keywords"]):
             shot["visual_type"] = "context_graphic"
