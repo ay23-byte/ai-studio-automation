@@ -2277,13 +2277,11 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     # Save a reviewable shot manifest and sample frames before final rendering.
     try:
         import json
-        from core.visual_production import build_visual_review
-        from core.visual_consistency import audit_visual_consistency
-        visual_report = build_visual_review(
-            shot_timeline, bd,
-            research_sources=script.get("sources") or script.get("research_sources", [])
-        )
-        consistency_report = audit_visual_consistency(visual_report, bd)
+        # Rights repair runs BEFORE the visual dossier is built: replacements
+        # change media paths, and the render verifies every path against this
+        # dossier (_verify_documentary_visuals), so the dossier must record the
+        # post-repair timeline. (run30: shot4 was replaced for rights after the
+        # dossier was written and the render correctly refused the mismatch.)
         from core.asset_licensing import build_licence_register
         licence_report = build_licence_register(shot_timeline, bd)
 
@@ -2328,6 +2326,14 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 "Rights-blocked shots remain after replacement and disclosed fallback: "
                 + ", ".join(rights_remaining[:8])
                 + ". Refusing to render a film the rights QA would reject.")
+
+        from core.visual_production import build_visual_review
+        from core.visual_consistency import audit_visual_consistency
+        visual_report = build_visual_review(
+            shot_timeline, bd,
+            research_sources=script.get("sources") or script.get("research_sources", [])
+        )
+        consistency_report = audit_visual_consistency(visual_report, bd)
         visual_report["licence_register"] = licence_report
         # A resumed build reuses acquired visuals and searches nothing; keep the
         # report written by the run that did the searching.
