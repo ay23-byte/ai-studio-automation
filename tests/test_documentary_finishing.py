@@ -70,6 +70,42 @@ class DocumentaryFinishingTests(unittest.TestCase):
             self.assertEqual(report["status"], "FAIL")
             self.assertTrue(any("English subtitle sidecars" in issue for issue in report["issues"]))
 
+    def test_credits_tail_audio_within_picture_allowance_passes(self):
+        # The appended credits card extends picture AND audio by the same tail;
+        # both stay inside the 3-minute credits allowance, so the export passes.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video, probe = self._fixture(root)
+            probe["format"]["duration"] = "40.0"
+            probe["streams"][0]["duration"] = "40.0"
+            probe["streams"][1]["duration"] = "40.0"
+            with patch("core.documentary_finishing._probe", return_value=probe):
+                report = audit_finished_documentary(video, root, 20.0)
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(report["metrics"]["narration_duration_delta_seconds"], 20.0)
+
+    def test_audio_short_of_narration_still_fails(self):
+        # A credits tail may extend audio, but audio SHORT of the narration is
+        # missing speech and must stay a hard failure at 1 second.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video, probe = self._fixture(root)
+            probe["streams"][1]["duration"] = "15.0"
+            with patch("core.documentary_finishing._probe", return_value=probe):
+                report = audit_finished_documentary(video, root, 20.0)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertTrue(any(
+                "Audio duration differs from narration timeline" in issue
+                for issue in report["issues"]))
+
+    def test_caption_cues_are_clamped_to_narration_end(self):
+        from core.subtitles_export import clamp_to_narration
+        timings = [(0.0, 5.0, "First."), (5.0, 19.5, "Middle."), (19.5, 22.4, "Last.")]
+        clamped = clamp_to_narration(timings, 20.0)
+        self.assertEqual(clamped[0], (0.0, 5.0, "First."))
+        self.assertEqual(clamped[1], (5.0, 19.5, "Middle."))
+        self.assertEqual(clamped[2], (19.5, 20.0, "Last."))
+
     def test_edl_gap_and_audio_video_drift_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

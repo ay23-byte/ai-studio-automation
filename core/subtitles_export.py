@@ -83,3 +83,14 @@ def write_sidecars(timings, directory, stem: str = "captions", language: str = "
 
 
 LANGUAGE_CODES = {"english": "en", "hindi": "hi", "hinglish": "hi-Latn"}
+
+
+def clamp_to_narration(timings, duration: float) -> list[tuple[float, float, str]]:
+    """Cue ends may not outlive the narration they belong to.
+
+    Phrase timings may report an end past the assembled wav within the voice
+    validation tolerance; a subtitle must never keep displaying over the
+    credits tail (the finishing audit enforces the same bound).
+    """
+    limit = float(duration)
+    return [(float(start), min(float(end), limit), str(text)) for start, end, text in timings]
