@@ -1,6 +1,6 @@
 import unittest
 
-from core.documentary_editorial_qa import audit_editorial_shots
+from core.documentary_editorial_qa import audit_editorial_shots, clamp_display_text
 
 
 class DocumentaryEditorialQATests(unittest.TestCase):
@@ -45,6 +45,33 @@ class DocumentaryEditorialQATests(unittest.TestCase):
             "_dur": 8,
         }])
         self.assertEqual(report["status"], "PASS")
+
+
+class ClampDisplayTextTests(unittest.TestCase):
+    def test_compliant_text_passes_through_with_layout(self):
+        self.assertEqual(clamp_display_text("A clean short title"), "A clean short title")
+        two = "Line one\nLine two"
+        self.assertEqual(clamp_display_text(two), two)
+        self.assertEqual(clamp_display_text("  padded  "), "padded")
+        self.assertEqual(clamp_display_text(""), "")
+
+    def test_long_title_is_word_boundary_clamped_within_limit(self):
+        long_title = "Hubble's mirror flaw and the repair mission that saved the telescope"
+        out = clamp_display_text(long_title)
+        self.assertLessEqual(len(out), 42)
+        self.assertTrue(out.endswith("\u2026"))
+        self.assertNotIn("  ", out)
+        # A whole word is kept, not a mid-word slice.
+        self.assertTrue(long_title.startswith(out[:-1].rsplit(" ", 1)[0]))
+
+    def test_single_long_word_is_cut_to_the_limit(self):
+        out = clamp_display_text("A" * 60)
+        self.assertLessEqual(len(out), 42)
+
+    def test_three_lines_collapse_to_a_single_title_line(self):
+        out = clamp_display_text("one\ntwo\nthree and more words here")
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertLessEqual(len(out), 42)
 
 
 if __name__ == "__main__":

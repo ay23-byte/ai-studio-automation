@@ -592,6 +592,107 @@ def repair_unusable_pictures(shot_timeline, replace, check=None, max_attempts=3)
     return records
 
 
+def _clamp_beat_text(text):
+    from core.documentary_editorial_qa import clamp_display_text
+    return clamp_display_text(text)
+
+
+def licence_row_repairable(row) -> bool:
+    """Whether a licence-register row blocks the package's rights QA.
+
+    Mirrors scripts.package_longform_review: everything except a clean
+    ``eligible_pending_human_review`` row (and the AI-presenter terms-review
+    status, which a reviewer handles) must be replaced before the render.
+    """
+    row = row or {}
+    status = str(row.get("use_status") or "")
+    fallback = str(row.get("fallback_required") or "").strip().lower() in {"true", "1", "yes"}
+    if status == "ai_reconstruction_disclosure_and_terms_review" and not fallback:
+        return False
+    return status != "eligible_pending_human_review" or fallback
+
+
+def _read_licence_rows(csv_path) -> list[dict]:
+    import csv as _csv
+    path = Path(csv_path)
+    if not path.is_file():
+        return []
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        return list(_csv.DictReader(handle))
+
+
+def repair_blocked_rights(shot_timeline, build_dir, replace, max_rounds=2, build=None):
+    """Replace every shot the licence register blocks, before the render.
+
+    The review package fails closed on any non-eligible row, so a blocked clip
+    must never reach the render. Round structure mirrors
+    ``repair_unusable_pictures``: round 1 tries a replacement fetch, the next
+    round's rebuilt register verifies it and falls back to the disclosed
+    project card; the final rebuild reports what still blocks. Returns
+    ``(records, final_report_or_None, remaining_shot_ids)`` — ``final_report``
+    is None when nothing needed a rebuild (the caller's report stands).
+    """
+    root = Path(build_dir)
+
+    def _build():
+        from core.asset_licensing import build_licence_register
+        return build_licence_register(shot_timeline, root)
+
+    if build is None:
+        build = _build
+    records, resolved = [], set()
+
+    def _targets():
+        out = []
+        for index, shot in enumerate(shot_timeline, start=1):
+            shot_id = f"shot_{index:04d}"
+            if shot_id in resolved:
+                continue
+            media = shot.get("_media") or {}
+            if not media.get("path") or media.get("project_graphic"):
+                continue
+            for row in _read_licence_rows(root / "licenses.csv"):
+                if str(row.get("shot_id") or "") == shot_id and licence_row_repairable(row):
+                    status = str(row.get("use_status") or "blocked")
+                    fallback = str(row.get("fallback_required") or "").strip().lower() in {"true", "1", "yes"}
+                    problem = f"licence register status {status!r}" + (", fallback required" if fallback else "")
+                    out.append((index, shot, shot_id, problem))
+                    break
+        return out
+
+    targets = _targets()
+    if not targets:
+        return [], None, []
+    report = None
+    for round_index in range(max(1, int(max_rounds))):
+        if round_index:
+            # Rebuild first: the fresh register verifies the previous round's
+            # swaps, and only shots STILL blocked get the next attempt.
+            report = build()
+            targets = _targets()
+            if not targets:
+                break
+        for index, shot, shot_id, problem in targets:
+            record = {"shot": index, "shot_id": shot_id, "problem": problem,
+                      "attempt": round_index + 1, "resolved": False, "replacement": None}
+            try:
+                new_media = replace(shot, problem, round_index + 1)
+            except Exception as exc:
+                print(f"  rights replacement {round_index + 1} for {shot_id} failed: "
+                      f"{type(exc).__name__}: {exc}")
+                new_media = None
+            if new_media:
+                shot["_media"] = new_media
+                record["replacement"] = str(new_media.get("path"))
+            records.append(record)
+    # Final rebuild reports what still blocks after the last swap.
+    report = build() if (report is None or _targets()) else report
+    remaining = [shot_id for _i, _s, shot_id, _p in _targets()]
+    for record in records:
+        record["resolved"] = record["shot_id"] not in remaining
+    return records, report, remaining
+
+
 def _fallback_card(path, text, *, size, kicker, index, total, category, keywords=None):
     """Last-resort original explainer graphic (see core.explainer_cards)."""
     from core import explainer_cards
@@ -1702,15 +1803,17 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         # arrived that much further behind the narration.
         title_duration, slate_durations = _slate_budget(sec["_dur"], shot_cursor - sec["_start"], durations)
         if title_duration >= 1.5:
+            from core.documentary_editorial_qa import clamp_display_text
+            slate_title = clamp_display_text(sec.get("title") or f"Chapter {i + 1}")
             try:
                 from core.graphic_scenes import render_chapter_title
-                title_clip = render_chapter_title(sec.get("title", f"Chapter {i+1}"),
+                title_clip = render_chapter_title(slate_title,
                                                   i + 1, title_duration, bd / "chapter_slates")
             except Exception as exc:
                 print(f"WARNING: chapter title slate skipped: {exc}")
                 title_clip = None
             if title_clip:
-                title_text = str(sec.get("title") or f"Chapter {i + 1}")
+                title_text = slate_title
                 title_shot = dict(sec)
                 title_shot.update({
                     "_chapter_index": i,
@@ -1758,7 +1861,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 "source_refs": beat.get("source_refs", []),
                 "chart_spec": beat.get("chart_spec"),
                 "timeline_events": beat.get("timeline_events", []),
-                "on_screen_text": beat.get("on_screen_text", ""),
+                "on_screen_text": _clamp_beat_text(beat.get("on_screen_text", "")),
                 "sound_design": beat.get("sound_design", ""),
             })
             # For data, timeline and document beats, briefly show a genuine
@@ -2183,6 +2286,48 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         consistency_report = audit_visual_consistency(visual_report, bd)
         from core.asset_licensing import build_licence_register
         licence_report = build_licence_register(shot_timeline, bd)
+
+        def replace_rights_picture(shot, problem, attempt):
+            plan = shot.get("_picture_repair") or {}
+            chapter, beat = int(plan.get("chapter") or 0), int(plan.get("beat") or 0)
+            if attempt < 2 and plan.get("keywords"):
+                clip = bd / f"rightslfix_{chapter}_{beat}_{attempt}.mp4"
+                brief = replacement_search_brief(plan, problem)
+                if fetch_clip(plan["keywords"], clip, used_ids, scene_prompt=brief):
+                    return {"type": "video", "path": str(clip)}
+                return None
+            card = bd / f"rightscard_{chapter}_{beat}_{attempt}.jpg"
+            if _fallback_card(
+                    card, shot.get("narration") or "", size=(W_L, H_L),
+                    kicker=plan.get("kicker"), index=chapter, total=len(sections),
+                    category=script.get("category", "general"),
+                    keywords=plan.get("card_keywords")):
+                shot["visual_type"] = "context_graphic"
+                shot["visual_disclosure"] = (
+                    "Original explainer graphic; no footage with verified rights "
+                    "was available for this moment.")
+                fallback_state["cards"].append(str(card))
+                return {"type": "image", "path": str(card), "project_graphic": True}
+            return None
+
+        rights_records, rebuilt_report, rights_remaining = repair_blocked_rights(
+            shot_timeline, bd, replace_rights_picture)
+        if rebuilt_report is not None:
+            licence_report = rebuilt_report
+        for item in rights_records:
+            print(f"  rights check: shot {item['shot_id']} ({item['problem']}) "
+                  + ("replaced" if item["resolved"] else "could NOT be replaced"))
+            record_repair(bd, stage="rights", defect=str(item["problem"]),
+                          root_cause=str(item["problem"]),
+                          strategy="replace_rights_asset_or_disclosed_card",
+                          outcome="repaired" if item["resolved"] else "escalated",
+                          shot=item["shot_id"], attempts=item["attempt"],
+                          original=None, replacement=item.get("replacement"))
+        if rights_remaining:
+            raise RuntimeError(
+                "Rights-blocked shots remain after replacement and disclosed fallback: "
+                + ", ".join(rights_remaining[:8])
+                + ". Refusing to render a film the rights QA would reject.")
         visual_report["licence_register"] = licence_report
         # A resumed build reuses acquired visuals and searches nothing; keep the
         # report written by the run that did the searching.
@@ -2212,7 +2357,9 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             release_data = json.loads(release_path.read_text(encoding="utf-8"))
             description = str(release_data.get("description") or "").strip()
             credits_text = Path(licence_report["credits_path"]).read_text(encoding="utf-8").strip()
-            release_data["description"] = (description + "\n\n" + credits_text).strip()
+            from core.review_contract import fit_description
+            release_data["description"] = fit_description(
+                (description + "\n\n" + credits_text).strip())
             release_data["asset_licence_register"] = "licenses.csv"
             release_path.write_text(json.dumps(release_data, ensure_ascii=False, indent=2), encoding="utf-8")
         quality_by_id = {row["shot_id"]: row for row in consistency_report.get("shots", [])}

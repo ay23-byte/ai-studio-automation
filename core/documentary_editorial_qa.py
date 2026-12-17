@@ -33,6 +33,27 @@ def _chart_has_real_payload(spec) -> bool:
     return bool(labels and values and len(labels) == len(values))
 
 
+def clamp_display_text(text, max_title_chars: int = 42) -> str:
+    """Word-boundary clamp so generated titles fit a clean on-screen title.
+
+    The editorial audit treats longer text as a blocking defect; bound it where
+    text enters the timeline so metadata, rendered cards and the audit all
+    agree. Compliant text passes through with only surrounding whitespace
+    stripped, so deliberate line layout is preserved.
+    """
+    stripped = str(text or "").strip()
+    if len(stripped) <= max_title_chars and len(stripped.splitlines()) <= 2:
+        return stripped
+    collapsed = " ".join(stripped.split())
+    if len(collapsed) <= max_title_chars:
+        return collapsed
+    head = collapsed[:max(1, max_title_chars - 1)]  # room for the ellipsis
+    cut = head.rsplit(" ", 1)[0].rstrip(" ,.;:-/")
+    if not cut:
+        cut = head.rstrip()
+    return (cut or head) + "\u2026"
+
+
 def audit_editorial_shots(shots: list[dict], *, max_title_chars: int = 42,
                           max_static_seconds: float = 10.0) -> dict:
     """Return per-shot editorial issues without inventing facts or source evidence."""

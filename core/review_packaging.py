@@ -308,5 +308,5 @@ def publish_metadata(title, description, tags) -> dict:
     """Title, description and tags the release will use (fixed at build time)."""
     clean_tags = [str(tag).strip() for tag in (tags or []) if isinstance(tag, (str, int)) and str(tag).strip()]
     return {"title": " ".join(str(title or "").split())[:100],
-            "description": str(description or "").strip()[:4500],
+            "description": contract.fit_description(str(description or "").strip()),
             "tags": clean_tags[:30]}

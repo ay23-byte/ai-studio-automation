@@ -306,6 +306,23 @@ def profile_problems(mode: str, probe: dict) -> list[str]:
     return problems
 
 
+DESCRIPTION_BYTE_LIMIT = 4500
+
+
+def fit_description(text, limit: int = DESCRIPTION_BYTE_LIMIT) -> str:
+    """Trim a publish description to the contract's byte limit without
+    splitting a UTF-8 character.
+
+    Credits appended to the description can push it far past the limit; trim
+    from the tail (the full credit register still ships as credits.txt and
+    licenses.csv in the review package).
+    """
+    raw = str(text or "").encode("utf-8")
+    if len(raw) <= limit:
+        return str(text or "")
+    return raw[:limit].decode("utf-8", errors="ignore").rstrip()
+
+
 # ---------------------------------------------------------------------------
 # Manifest
 # ---------------------------------------------------------------------------
