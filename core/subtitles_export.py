@@ -6,6 +6,7 @@ captions and can be uploaded as a caption track or edited by hand.
 """
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -31,6 +32,10 @@ def split_cues(timings, max_chars: int = 84, max_seconds: float = 6.0):
         try:
             start, end, text = float(item[0]), float(item[1]), _clean(item[2])
         except (TypeError, ValueError, IndexError):
+            continue
+        # NaN/inf would crash the clock writer (int(round(nan)) raises); a
+        # non-finite timing is not a cue, it is corrupt input.
+        if not (math.isfinite(start) and math.isfinite(end)):
             continue
         if not text or end <= start:
             continue
@@ -93,4 +98,10 @@ def clamp_to_narration(timings, duration: float) -> list[tuple[float, float, str
     credits tail (the finishing audit enforces the same bound).
     """
     limit = float(duration)
-    return [(float(start), min(float(end), limit), str(text)) for start, end, text in timings]
+    fixed = []
+    for start, end, text in timings:
+        start, end = float(start), float(end)
+        if not (math.isfinite(start) and math.isfinite(end)):
+            continue
+        fixed.append((start, min(end, limit), str(text)))
+    return fixed

@@ -8,6 +8,7 @@ human-perceived audio/video sync.
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -214,19 +215,35 @@ def audit_finished_documentary(
         try:
             srt = srt_path.read_text(encoding="utf-8-sig")
             cues = []
-            for match in _SRT_BLOCK.finditer(srt.strip()):
+            matches = list(_SRT_BLOCK.finditer(srt.strip()))
+            for match in matches:
                 start, end = _seconds(match.group(1)), _seconds(match.group(2))
                 text = re.sub(r"\s+", " ", match.group(3)).strip()
+                if not (math.isfinite(start) and math.isfinite(end)):
+                    issues.append("English subtitle file contains a non-finite cue timestamp")
+                    continue
                 if end <= start or not text:
                     issues.append("English subtitle file contains an empty or invalid cue")
                     continue
                 cues.append((start, end, text))
+            # A cue line the block pattern does not understand (negative or
+            # garbled timestamps, broken index) must not vanish silently: the
+            # file would then play fewer captions than the narration carries.
+            arrow_lines = sum(1 for line in srt.splitlines() if "-->" in line)
+            if arrow_lines != len(matches):
+                issues.append(
+                    f"English subtitle file has {arrow_lines - len(matches)} cue line(s) "
+                    "with an unparseable timestamp"
+                )
             if not cues:
                 issues.append("English subtitle file contains no readable cues")
             previous_end = 0.0
             for index, (start, end, _) in enumerate(cues, start=1):
                 if start < previous_end - 0.05:
                     issues.append(f"English subtitle cue {index} overlaps the previous cue")
+                    break
+                if start > float(expected_seconds) + 1.0:
+                    issues.append(f"English subtitle cue {index} starts after narration ends")
                     break
                 if end > float(expected_seconds) + 1.0:
                     issues.append(f"English subtitle cue {index} extends beyond narration")

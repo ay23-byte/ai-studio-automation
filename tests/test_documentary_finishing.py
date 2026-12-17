@@ -101,10 +101,91 @@ class DocumentaryFinishingTests(unittest.TestCase):
     def test_caption_cues_are_clamped_to_narration_end(self):
         from core.subtitles_export import clamp_to_narration
         timings = [(0.0, 5.0, "First."), (5.0, 19.5, "Middle."), (19.5, 22.4, "Last.")]
-        clamped = clamp_to_narration(timings, 20.0)
+        clamped = clamp_to_narration(timings + [(float("nan"), 5.0, "Corrupt.")], 20.0)
         self.assertEqual(clamped[0], (0.0, 5.0, "First."))
         self.assertEqual(clamped[1], (5.0, 19.5, "Middle."))
         self.assertEqual(clamped[2], (19.5, 20.0, "Last."))
+        # Non-finite rows are corrupt input: dropped, never clamped through.
+        self.assertEqual(len(clamped), 3)
+
+    def _write_cues(self, root, rows):
+        blocks = [f"{i}\n{start} --> {end}\n{text}\n"
+                  for i, (start, end, text) in enumerate(rows, start=1)]
+        (root / "captions.en.srt").write_text("\n".join(blocks), encoding="utf-8")
+        vtt_rows = "\n".join(f"{start.replace(',', '.')} --> {end.replace(',', '.')}\n{text}"
+                              for start, end, text in rows)
+        (root / "captions.en.vtt").write_text(f"WEBVTT\n\n{vtt_rows}\n", encoding="utf-8")
+
+    def test_cue_ending_after_narration_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video, probe = self._fixture(root)
+            self._write_cues(root, [
+                ("00:00:00,000", "00:00:05,000", "An English opening caption."),
+                ("00:00:15,000", "00:00:25,000", "This cue outlives the narration."),
+            ])
+            with patch("core.documentary_finishing._probe", return_value=probe):
+                report = audit_finished_documentary(video, root, 20.0)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertTrue(any("extends beyond narration" in issue for issue in report["issues"]))
+
+    def test_cue_starting_after_narration_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video, probe = self._fixture(root)
+            self._write_cues(root, [
+                ("00:00:00,000", "00:00:05,000", "An English opening caption."),
+                ("00:00:21,500", "00:00:22,500", "This cue starts after the narration ends."),
+            ])
+            with patch("core.documentary_finishing._probe", return_value=probe):
+                report = audit_finished_documentary(video, root, 20.0)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertTrue(any("starts after narration ends" in issue for issue in report["issues"]))
+
+    def test_zero_and_negative_duration_cues_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video, probe = self._fixture(root)
+            self._write_cues(root, [
+                ("00:00:05,000", "00:00:05,000", "Zero duration cue."),
+                ("00:00:09,000", "00:00:05,000", "Negative duration cue."),
+            ])
+            with patch("core.documentary_finishing._probe", return_value=probe):
+                report = audit_finished_documentary(video, root, 20.0)
+            self.assertEqual(report["status"], "FAIL")
+            invalid = [i for i in report["issues"] if "empty or invalid cue" in i]
+            self.assertGreaterEqual(len(invalid), 2)
+
+    def test_negative_and_garbled_timestamps_fail_loudly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video, probe = self._fixture(root)
+            # Negative timestamp: the block pattern cannot understand it, so it
+            # must surface as an unparseable cue line instead of vanishing.
+            (root / "captions.en.srt").write_text(
+                "1\n00:00:00,000 --> 00:00:05,000\nAn English opening caption.\n\n"
+                "2\n-00:00:01,000 --> 00:00:20,000\nNegative timestamp cue.\n",
+                encoding="utf-8")
+            (root / "captions.en.vtt").write_text(
+                "WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nAn English opening caption.\n",
+                encoding="utf-8")
+            with patch("core.documentary_finishing._probe", return_value=probe):
+                report = audit_finished_documentary(video, root, 20.0)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertTrue(any("unparseable timestamp" in issue for issue in report["issues"]))
+
+    def test_valid_multilingual_cues_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video, probe = self._fixture(root)
+            self._write_cues(root, [
+                ("00:00:00,000", "00:00:09,000", "हबल टेलीस्कोप कैसे बना और अंतरिक्ष में कैसे मरम्मत हुई।"),
+                ("00:00:09,000", "00:00:20,000", "इसे 1990 में लॉन्च किया गया था और पाँच बार मरम्मत की गई।"),
+            ])
+            with patch("core.documentary_finishing._probe", return_value=probe):
+                report = audit_finished_documentary(video, root, 20.0)
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(report["metrics"]["english_subtitle_last_end_seconds"], 20.0)
 
     def test_edl_gap_and_audio_video_drift_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
