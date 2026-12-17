@@ -1869,6 +1869,8 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
         for config in providers:
             provider = config.get("name", "fallback")
             retries = 0
+            mix_feedback = 0
+            repair_temperature = 0.35
             while True:
                 try:
                     print(
@@ -1876,7 +1878,7 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                         f"({config.get('model', 'configured model')}) to repair chapter {index + 1}."
                     )
                     response = _parse(llm.complete(config, prompt_for_provider, json_mode=True,
-                                                   temperature=0.35,
+                                                   temperature=repair_temperature,
                                                    max_tokens=max_tokens)).get("sections")
                     if not isinstance(response, list) or len(response) != 1:
                         raise ValueError("Language repair must return every supplied chapter.")
@@ -1900,6 +1902,33 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     if str(language or "").strip().lower() == "hinglish":
                         problem = _hinglish_chapter_mixing_problem(rewrite["narration"])
                         if problem is not None:
+                            # Feedback only for an UNDER-mixed attempt (some
+                            # Hindi present). An English-only rewrite ignored
+                            # the language instruction outright and rotates
+                            # immediately — retrying that content failure is
+                            # waste.
+                            hindi_tokens = len(re.findall(r"[\u0900-\u097F]+", rewrite["narration"]))
+                            if hindi_tokens and mix_feedback < 1:
+                                # One measured feedback retry with the SAME
+                                # provider: the model is told exactly how far
+                                # its own attempt was from the mixing rule
+                                # instead of rotating to a provider that starts
+                                # blind (run28: groq returned3 Hindi/84 English
+                                # and the next provider only timed out).
+                                mix_feedback += 1
+                                repair_temperature = 0.7
+                                prompt_for_provider = (
+                                    prompt_for_provider
+                                    + f"\nYour PREVIOUS attempt for chapter {index + 1} FAILED "
+                                    + f"validation: {problem}. Count the Devanagari Hindi words "
+                                    + "yourself and raise them to at least 8% of the chapter "
+                                    + "(minimum 5 words) while keeping at least 8% English words "
+                                    + "in Latin script; target 30-45% of each script. Return the "
+                                    + "corrected chapter JSON only.")
+                                print(
+                                    f"Long-form language repair: {provider} rewrite was weakly "
+                                    f"mixed ({problem}); one measured feedback retry.")
+                                continue
                             raise ValueError(
                                 f"Language repair left chapter {index + 1} not genuinely "
                                 f"mixed-language {problem}.")
