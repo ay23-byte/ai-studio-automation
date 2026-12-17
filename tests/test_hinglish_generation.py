@@ -114,6 +114,44 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertIn("LANGUAGE REPAIR REQUIRED", repair_prompt)
         self.assertIn("every chapter", repair_prompt.lower())
 
+    def test_weak_rewriting_gets_one_measured_feedback_retry_with_the_same_provider(self):
+        import json
+        from core import llm
+
+        english = ("The Hubble Space Telescope needed careful engineering decisions "
+                   "during design and launch and later on orbit. ") * 8
+        good = ("जब Hubble telescope की mirror खराब निकली, तो engineers ने "
+                "careful engineering decisions लिए।") * 8
+        draft = {"sections": [{"narration": english, "claim_refs": ["C1"]}]}
+        with self.assertRaises(script_engine.LongformLanguageError) as caught:
+            script_engine.validate_longform_language(draft, "hinglish")
+        provider = {"name": "groq", "model": "test"}
+        # Under-mixed, not English-only: a couple of Hindi tokens prove the
+        # model attempted mixing but undershot the per-chapter rule (run28's
+        # groq reply was "3 Hindi, 84 English").
+        undermixed = english + " यह यह"
+        weak = json.dumps({"sections": [{"index": 0, "narration": undermixed}]},
+                          ensure_ascii=False)
+        fixed = json.dumps({"sections": [{"index": 0, "narration": good}]},
+                           ensure_ascii=False)
+        with (patch.object(llm, "configured_providers", return_value=[provider]),
+              patch.object(llm, "complete", side_effect=[weak, fixed]) as complete,
+              patch.object(script_engine.gemini_policy, "record_usage")):
+            result, _ = script_engine._try_longform_language_fallback(
+                "Prompt", "hinglish", caught.exception, draft)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["language_quality"]["status"], "PASS")
+        # The weak first attempt is re-asked of the SAME provider with its own
+        # measured counts instead of rotating blind (run28 diagnosis).
+        self.assertEqual(complete.call_count, 2)
+        self.assertTrue(all(call.args[0]["name"] == "groq" for call in complete.call_args_list))
+        feedback_prompt = complete.call_args_list[1].args[1]
+        self.assertIn("Your PREVIOUS attempt", feedback_prompt)
+        self.assertIn("FAILED validation", feedback_prompt)
+        self.assertIn("Devanagari Hindi words", feedback_prompt)
+        self.assertGreater(complete.call_args_list[1].kwargs.get("temperature", 0), 0.35)
+
     def test_hinglish_repair_prompt_demands_balanced_mixing_in_every_paragraph(self):
         prompt = script_engine._longform_language_repair_prompt(
             "Original documentary prompt", "hinglish", ValueError("English-only output")
@@ -464,15 +502,19 @@ class LongformHinglishQualityTests(unittest.TestCase):
                            return_value=[{"name": "first", "model": "a"},
                                         {"name": "second", "model": "b"}]),
               patch.object(llm, "complete",
-                           side_effect=[weak_reply, good_reply]) as complete,
+                           side_effect=[weak_reply, weak_reply, good_reply]) as complete,
               patch.object(script_engine.gemini_policy, "record_usage")):
             result, _ = script_engine._try_longform_language_fallback(
                 "Prompt", "hinglish", caught.exception, draft)
 
         self.assertIsNotNone(result)
-        self.assertEqual(complete.call_count, 2)
+        # An under-mixed rewrite gets ONE measured feedback retry with the same
+        # provider; a second under-mixed reply still rotates to the next one.
+        self.assertEqual(complete.call_count, 3)
         self.assertEqual(complete.call_args_list[0].args[0]["name"], "first")
-        self.assertEqual(complete.call_args_list[1].args[0]["name"], "second")
+        self.assertEqual(complete.call_args_list[1].args[0]["name"], "first")
+        self.assertIn("Your PREVIOUS attempt", complete.call_args_list[1].args[1])
+        self.assertEqual(complete.call_args_list[2].args[0]["name"], "second")
         self.assertEqual(result["sections"][1]["narration"], good)
 
     def test_english_and_hindi_language_modes_are_also_enforced(self):
