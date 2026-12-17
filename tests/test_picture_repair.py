@@ -226,6 +226,17 @@ class RightsRepairTests(unittest.TestCase):
             self.assertFalse(records[-1]["resolved"])
             self.assertEqual(timeline[0]["_media"]["path"], "bad.mp4")
 
+    def test_rights_repair_precedes_the_visual_dossier_build(self):
+        # run30: rights replacements after the dossier made the render's path
+        # verification refuse shot4 - the dossier must record the timeline as
+        # it stands AFTER every replacement pass.
+        import inspect
+        from core import pipeline
+        source = inspect.getsource(pipeline)
+        repair_at = source.index("= repair_blocked_rights(")
+        dossier_at = source.index("visual_report = build_visual_review(")
+        self.assertLess(repair_at, dossier_at)
+
     def test_ai_presenter_terms_status_is_not_repaired(self):
         from core.pipeline import licence_row_repairable
         self.assertFalse(licence_row_repairable(
