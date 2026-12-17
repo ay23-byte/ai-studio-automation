@@ -1465,7 +1465,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                    input_hash=stable_hash(subtitle_target, language, timings,
                                           [sec.get("title") for sec in sections]))
     _translated = json.loads(translation_path.read_text(encoding="utf-8"))
-    subtitle_timings = [(float(a), float(b), str(c)) for a, b, c in _translated["captions"]]
+    from core.subtitles_export import clamp_to_narration
+    raw_captions = [(float(a), float(b), str(c)) for a, b, c in _translated["captions"]]
+    subtitle_timings = clamp_to_narration(raw_captions, total)
+    clamped = sum(1 for raw, fixed in zip(raw_captions, subtitle_timings) if fixed[1] < raw[1])
+    if clamped:
+        print(f"WARNING: {clamped} caption cue end(s) reached past the narration and were "
+              f"clamped to its end.")
     subtitle_titles = list(_translated["titles"])
 
     # Build a multi-shot visual timeline from each section's visual beat list.
