@@ -33,6 +33,29 @@ def test_placeholder_prompts_are_rejected():
         route_visual_beat({"visual_type": "stock", "visual_prompt": "Insert footage here"})
 
 
+def test_placeholder_prompts_with_scene_content_are_cleaned_not_killed():
+    from core.documentary_visual_production import clean_visual_prompt
+    cleaned = route_visual_beat({
+        "visual_type": "stock",
+        "visual_prompt": "stock footage of the 1990 Hubble deployment from Shuttle Discovery",
+    })
+    assert "stock footage" not in cleaned["visual_prompt"]
+    assert "footage of the 1990 Hubble deployment" in cleaned["visual_prompt"]
+
+    searched = route_visual_beat({
+        "visual_type": "stock",
+        "visual_prompt": "Search query: Hubble Space Telescope servicing mission repair",
+    })
+    assert "search query" not in searched["visual_prompt"].lower()
+    assert "Hubble Space Telescope servicing mission repair" in searched["visual_prompt"]
+
+    # Garbage-only prompts still fail closed (no scene content to salvage).
+    with pytest.raises(ValueError, match="placeholder"):
+        route_visual_beat({"visual_type": "stock", "visual_prompt": "lorem ipsum dolor sit amet"})
+    assert clean_visual_prompt("A placeholder image for the mirror diagram") == "A for the mirror diagram" or \
+        "placeholder" not in clean_visual_prompt("A placeholder image for the mirror diagram").lower()
+
+
 def test_generic_empty_visual_is_rejected():
     with pytest.raises(ValueError, match="specific subject"):
         route_visual_beat({"visual_type": "stock"})

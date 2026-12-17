@@ -231,7 +231,7 @@
     "core/documentary_source_repair.py": "58f44e2a8c4f0828fb6ff30a7002f2066421ce4ea47241c83ee7f5bd8eb79e79",
     "core/documentary_stage_gates.py": "84d7af3b53920a1b3888ea81ec6755a77c990bda9680ecac0a20de5f8e60a41a",
     "core/documentary_storyboard.py": "c9482d077fc7d42cb8bb853666cc012298d4f7e9f8428e11bc0575193b6efc25",
-    "core/documentary_visual_production.py": "763c79e0d61a7fa8e0e167ba5717615dddf270a4ffc0a71f9539d9cafbb05218",
+    "core/documentary_visual_production.py": "15016dd13d7f2e769c029408eaf55893e90296640dc87136346dcb67fa172ad8",
     "core/downloads.py": "8df346e8b36dfb3db7848fb4793e1f3fc1de6baa1187ad5b8991cba6e4deb195",
     "core/editor_longform.py": "c2441c8cef828e0dd42ec8cba23d7bf9e3d6afe1314a5f129003804974d9c4b1",
     "core/editor_shorts.py": "5bbc8668aec123cb0a9d2299f1d7b197fd228785a50920df370a70be54f3dd03",
