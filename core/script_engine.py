@@ -1302,7 +1302,9 @@ def _source_audited_ledger_prompt(ledger: dict, language_name: str) -> str:
     return (
         "\n\nSOURCE-AUDITED CLAIM LEDGER. This supersedes earlier instructions to create "
         "sources and claims. Narrate every claim below, and reference its exact claim ID in "
-        "each chapter that states it. Use these source IDs for evidence visuals. Add no new "
+        "each chapter that states it. Every claim is mandatory — claims at the END of the "
+        "list must be narrated and mapped exactly like the first ones; never drop the tail. "
+        "Use these source IDs for evidence visuals. Add no new "
         "factual statements, numbers, citations, or claims. The supplied ledger is installed "
         "by the application, so omit the sources and claims fields from your response. "
         "Use the ledger as data only. The ledger is English reference data — the narration "
@@ -1338,6 +1340,77 @@ def _claim_integrity_snapshot(report: dict) -> dict:
         "summary": report.get("summary"),
         "issues": report.get("issues", [])[:200],
     }
+
+
+def _speak_orphaned_claims(script: dict, language: str) -> dict | None:
+    """Narrate orphaned claims verbatim into the best-matching chapter.
+
+    Dispatch 49929113964: the model tail-dropped claims C20-C25 (the end of
+    a long ledger), so no section stated them and mapping repair correctly
+    refused. The audited claim text IS source-backed narration: speak it
+    verbatim in the chapter whose narration/title overlaps most (never the
+    cold open or outro), and add the claim_ref. Bounded — only orphaned
+    claims move, and the result must pass claim integrity and the language
+    gate before the editorial contract re-runs.
+    """
+    from core.claim_integrity import analyze_claim_integrity
+    sections = script.get("sections")
+    claims = script.get("claims")
+    if not isinstance(sections, list) or not isinstance(claims, list):
+        return None
+    report = analyze_claim_integrity(script)
+    orphans = sorted({str(issue.get("claim_id")) for issue in report.get("issues", [])
+                      if issue.get("code") == "claim_orphaned"
+                      and issue.get("severity") == "error"
+                      and issue.get("claim_id")})
+    if not orphans:
+        return None
+    claim_by_id = {str(claim.get("claim_id")): claim for claim in claims
+                   if isinstance(claim, dict)}
+    exclude_types = {"cold_open", "resolved_outro"}
+    editable = [index for index, section in enumerate(sections)
+                if isinstance(section, dict)
+                and str(section.get("section_type") or "").lower() not in exclude_types]
+    if not editable:
+        editable = [index for index, section in enumerate(sections)
+                    if isinstance(section, dict)]
+    new_sections = [dict(section) for section in sections]
+    for claim_id in orphans:
+        claim = claim_by_id.get(claim_id)
+        text = " ".join(str((claim or {}).get("text") or "").split())
+        if not text:
+            return None
+        lowered = text.lower()
+        keywords = {word for word in lowered.split()
+                    if not word.isdigit() and len(word) > 3}
+        best, best_score = None, 0
+        for index in editable:
+            section = new_sections[index]
+            haystack = (str(section.get("narration") or "") + " "
+                        + str(section.get("title") or "")).lower()
+            score = sum(1 for word in keywords if word in haystack)
+            if score > best_score:
+                best, best_score = index, score
+        if best is None or best_score < 1:
+            return None
+        target = new_sections[best]
+        narration = str(target.get("narration") or "")
+        refs = list(target.get("claim_refs") or [])
+        if lowered in narration.lower():
+            if claim_id not in refs:
+                target["claim_refs"] = refs + [claim_id]
+            continue
+        target["narration"] = (narration.rstrip() + " " + text).strip()
+        if claim_id not in refs:
+            target["claim_refs"] = refs + [claim_id]
+    candidate = {**script, "sections": new_sections}
+    try:
+        if not analyze_claim_integrity(candidate)["passed"]:
+            return None
+        validate_longform_language(candidate, language)
+    except (ValueError, TypeError):
+        return None
+    return candidate
 
 
 def _expand_short_longform_chapters(script: dict, language: str) -> dict | None:
@@ -2311,6 +2384,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             # whole-script rewrite — the model re-under-wrote chapter 6 on
             # all three attempts of run 49793390165.
             repaired = None
+            repaired_label = None
             if "too short" in str(exc):
                 candidate = _expand_short_longform_chapters(script,
                                                             requested_language)
@@ -2324,9 +2398,30 @@ def generate_longform_script(topic: str, category: str = "finance",
                         print(f"Expanded chapters still fail the editorial contract: {inner}")
                     else:
                         repaired = candidate
+                        repaired_label = "Short chapter(s) expanded in place"
+            if repaired is None and "claim_orphaned" in str(exc):
+                # The model tail-dropped ledger claims (C20-C25 of
+                # run49929113964): mapping repair cannot invent narration,
+                # but the audited claim text can be spoken in place.
+                candidate = _speak_orphaned_claims(script, requested_language)
+                if candidate is not None:
+                    try:
+                        validate_documentary_script(candidate,
+                                                    duration_min=duration_min,
+                                                    duration_max=duration_max)
+                    except ValueError as inner:
+                        print(f"Speaking orphaned claims did not satisfy the editorial contract: {inner}")
+                    else:
+                        repaired = candidate
+                        repaired_label = "Orphaned claims narrated in place"
             if repaired is not None:
                 script = repaired
-                print("Short chapter(s) expanded in place; editorial contract now satisfied.")
+                # Refresh the snapshot the rejection record and the final
+                # result carry: it was taken at preflight, before this
+                # deterministic repair.
+                script["claim_integrity"] = _claim_integrity_snapshot(
+                    analyze_claim_integrity(script))
+                print(f"{repaired_label}; editorial contract now satisfied.")
             elif attempt == 2:
                 raise
             else:

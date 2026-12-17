@@ -760,8 +760,12 @@ class DocumentaryProductionTests(unittest.TestCase):
     def test_production_fails_closed_when_the_repair_cannot_be_verified(self):
         # C6's sentence is gone, so no spoken-number evidence exists and the
         # deterministic number-owner method cannot map it: a bad LLM anchor
-        # must still fail the build closed.
+        # must still fail the build closed. The claim text is also made
+        # non-speakable (no chapter vocabulary overlap) so the editorial
+        # speak-in-place repair cannot mask the fail-closed contract.
         draft = _orphan(documentary_script(), keep_sentence=False)
+        draft["claims"][5]["text"] = ("Zephyr quartz telemetry calibrations "
+                                      "completed quarterly.")
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
                                 "narration_anchor": "A sentence the chapter never speaks"}]}
         with self.assertRaises(claim_integrity.ClaimIntegrityError) as caught:
@@ -773,6 +777,11 @@ class DocumentaryProductionTests(unittest.TestCase):
 
     def test_failed_editorial_attempts_retain_rejected_candidates_and_complete_reports(self):
         draft = _orphan(documentary_script(), keep_sentence=False)
+        # Non-speakable claim text (no chapter vocabulary overlap): the
+        # editorial speak-in-place repair must not short-circuit the
+        # three-attempt rejection record this test pins.
+        draft["claims"][5]["text"] = ("Zephyr quartz telemetry calibrations "
+                                      "completed quarterly.")
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
                                 "narration_anchor": "A sentence the chapter never speaks"}]}
         with tempfile.TemporaryDirectory() as directory, \
@@ -999,12 +1008,105 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertTrue(any("EDITORIAL REPAIR REQUIRED" in prompt
                             for prompt in prompts), "expected the rewrite retry")
 
+    def test_speak_orphaned_claims_narrates_the_audited_text_in_place(self):
+        """Dispatch49929113964: the model tail-dropped ledger claims, so no
+        section stated them. The audited claim text must be spoken verbatim
+        in the best-matching chapter and mapped — never invented."""
+        from core import script_engine
+        draft = documentary_script()
+        extra = {"claim_id": "C99", "claim_type": "fact",
+                 "text": "Factory production targets were rewritten during "
+                         "the occupation year of reconstruction.",
+                 "source_ids": ["S1"], "evidence": "Report1, table2"}
+        draft["claims"].append(extra)
+        before = claim_integrity.analyze_claim_integrity(draft)
+        self.assertIn("claim_orphaned", _codes(before))
+        self.assertTrue(any(i.get("claim_id") == "C99" for i in before["issues"]))
+        result = script_engine._speak_orphaned_claims(draft, "english")
+        self.assertIsNotNone(result)
+        mapped = [s for s in result["sections"] if "C99" in (s.get("claim_refs") or [])]
+        self.assertEqual(len(mapped), 1)
+        self.assertIn(extra["text"], mapped[0]["narration"])
+        after = claim_integrity.analyze_claim_integrity(result)
+        self.assertNotIn("claim_orphaned", _codes(after))
+        self.assertTrue(after["passed"], after["issues"])
+
+    def test_speak_orphaned_claims_maps_a_spoken_claim_without_duplicating_it(self):
+        """A claim whose sentence survived but whose ref was dropped gets
+        only the ref back — narration is not duplicated."""
+        from core import script_engine
+        draft = documentary_script()
+        sentence = "Coal production reached 55 million tons in 1951."
+        for section in draft["sections"]:
+            if sentence in str(section.get("narration") or ""):
+                section["claim_refs"].remove("C6")
+                break
+        else:
+            self.fail("fixture sentence not found")
+        result = script_engine._speak_orphaned_claims(draft, "english")
+        self.assertIsNotNone(result)
+        owners = [s for s in result["sections"] if "C6" in (s.get("claim_refs") or [])]
+        self.assertEqual(len(owners), 1)
+        self.assertEqual(owners[0]["narration"].count(sentence), 1)
+        self.assertTrue(claim_integrity.analyze_claim_integrity(result)["passed"])
+
+    def test_editorial_hook_speaks_orphaned_claims_before_rewrite(self):
+        """An orphan that deterministic mapping cannot fix (never spoken)
+        is narrated in place by the editorial hook instead of burning a
+        whole-script rewrite."""
+        from core import llm
+        draft = documentary_script()
+        draft["claims"].append({
+            "claim_id": "C99", "claim_type": "fact",
+            "text": "Factory production targets were rewritten during "
+                    "the occupation year of reconstruction.",
+            "source_ids": ["S1"], "evidence": "Report1, table2"})
+        prompts = []
+
+        def ask(prompt, *, model_offset=0):
+            if "You are repairing the claim ledger" in prompt:
+                return '{"mappings":[]}'
+            prompts.append(prompt)
+            return json.dumps(draft)
+
+        # 120 WPM leaves headroom for the extra spoken claim sentence above
+        # the fixture's usual pre-synthesis ceiling at 112.
+        with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=120), \
+                patch.object(script_engine, "_model_beats", return_value=[{
+                    "narration_anchor": "The surviving records are incomplete",
+                    "visual_prompt": "Archival ledger on a desk",
+                    "visual_type": "archival", "subject": "ledger",
+                    "keywords": ["ledger"], "search_queries": ["archive ledger"]}]), \
+                patch.object(script_engine.gemini_policy, "last_usage",
+                             return_value=None), \
+                patch.object(llm, "configured_providers",
+                             return_value=[{"name": "test"}]), \
+                patch.object(llm, "complete",
+                             return_value=json.dumps({"sections": []})):
+            result = script_engine.generate_longform_script(
+                "Japan's miracle", "history", duration_min=2, duration_max=3,
+                language="english", verify_sources=False)
+        self.assertTrue(result["claim_integrity"]["passed"],
+                        result["claim_integrity"])
+        mapped = [s for s in result["sections"]
+                  if "C99" in (s.get("claim_refs") or [])]
+        self.assertEqual(len(mapped), 1)
+        # No rewrite was needed: the repair is deterministic and in place.
+        self.assertNotIn("EDITORIAL REPAIR REQUIRED",
+                         "\n".join(prompts))
+
     def test_malformed_editorial_retry_uses_remaining_attempt(self):
         draft = documentary_script()
         malformed = RuntimeError("Gemini returned invalid JSON; all configured fallback providers failed.")
         # Sentence removed: the orphan survives deterministic repair, forcing
         # the editorial-repair prompt path this test exercises.
         rejected = _orphan(documentary_script(), keep_sentence=False)
+        # Non-speakable claim text keeps the orphan on the EDITORIAL REPAIR
+        # rewrite path this test exercises (speak-in-place cannot map it).
+        rejected["claims"][5]["text"] = ("Zephyr quartz telemetry calibrations "
+                                         "completed quarterly.")
         requests = []
 
         def ask(prompt, *, model_offset=0):
