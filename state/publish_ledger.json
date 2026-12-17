@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-16T22:19:59+00:00",
+  "updated_at": "2026-12-17T09:34:53+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1273,6 +1273,19 @@
       "source_refs": [
         "b9abe4566c828ca38c97",
         "3079819c00f6eb8629cd"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "9bdc18354011c99638aa2dcf",
+      "created_at": "2026-12-17T09:34:53+00:00",
+      "title": "Geminid Meteor Shower Peaks With Up to 150 Meteors Per Hour",
+      "status": "built",
+      "updated_at": "2026-12-17T09:34:53+00:00",
+      "topic": "APOD: 2026 December 17 - Geminids Between Winter Walnut Trees",
+      "source_refs": [
+        "defe785e895e3890f2f5"
       ],
       "job_id": 1
     }
