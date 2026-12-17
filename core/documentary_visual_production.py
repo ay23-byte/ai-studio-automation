@@ -29,6 +29,32 @@ _PLACEHOLDER = re.compile(
 )
 _ALLOWED_ROUTES = {value[0] for value in ROUTES.values()}
 
+# Deterministic salvage for prompts that embed build instructions instead of a
+# scene: remove exactly the banned constructs, then re-validate. A prompt that
+# is ONLY placeholder text (or still matches after cleaning) keeps failing
+# closed. (run29 died on a storyboard prompt containing one of these phrases.)
+_PLACEHOLDER_FIXES = (
+    (re.compile(r"\bsearch\s+(?:queries|query|keywords|keyword)\b\s*[:\-\u2013]?\s*", re.I), ""),
+    (re.compile(r"\bstock\s+footage\b", re.I), "footage"),
+    (re.compile(r"\binsert\s+(?:an?\s+)?(?:image|video|footage)(?:\s+of)?\b\s*", re.I), ""),
+    (re.compile(r"\bvisual\s+goes\s+here\b\s*[:\-\u2013]?\s*", re.I), ""),
+    (re.compile(r"\bcoming\s+soon\b\s*[:\-\u2013]?\s*", re.I), ""),
+    (re.compile(r"\bplaceholder\s+(?:image|video|footage)?\s*(?:for)?\s*", re.I), ""),
+)
+
+
+def clean_visual_prompt(prompt) -> str:
+    """Remove placeholder/search-instruction phrases from a visual prompt.
+
+    Returns the cleaned text (whitespace-normalised); constructs that carry no
+    scene content (lorem ipsum) are left in place so the caller's validation
+    still rejects them.
+    """
+    text = str(prompt or "")
+    for pattern, replacement in _PLACEHOLDER_FIXES:
+        text = pattern.sub(replacement, text)
+    return " ".join(text.split())
+
 
 def _list(value):
     if value is None:
@@ -55,7 +81,17 @@ def route_visual_beat(beat: dict, category: str = "general") -> dict:
     if not prompt and not subject:
         raise ValueError("Visual beat needs a specific subject or visual prompt; generic filler is not allowed.")
     if _PLACEHOLDER.search(prompt):
-        raise ValueError("Visual prompt contains placeholder or search-query text.")
+        cleaned = clean_visual_prompt(prompt)
+        salvageable = (not _PLACEHOLDER.search(cleaned)
+                       and len(cleaned.split()) >= 3 and len(cleaned) >= 12)
+        if not salvageable:
+            raise ValueError("Visual prompt contains placeholder or search-query text.")
+        print(f"NOTE: visual prompt cleaned of placeholder/search-query text: "
+              f"{prompt!r} -> {cleaned!r}")
+        prompt = cleaned
+    # The routed beat must carry the validated (and, if salvaged, cleaned)
+    # prompt downstream — not the original build-instruction text.
+    item["visual_prompt"] = prompt
     requirements = ["narration_anchor", "visual_subject"]
     if kind in {"archival", "document", "chart", "map", "timeline", "person", "interview"}:
         requirements.extend(["source_page_url", "creator_or_holding_institution", "rights_statement"])
