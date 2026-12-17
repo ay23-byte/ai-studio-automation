@@ -127,6 +127,16 @@ class SubtitleExportTests(unittest.TestCase):
         self.assertTrue(vtt.startswith("WEBVTT"))
         self.assertIn("00:00:01.500 --> 00:00:03.250", vtt)
 
+    def test_non_finite_timings_are_dropped_not_crashed(self):
+        # NaN/inf timings used to reach the clock writer and raise mid-render.
+        rows = [(0.0, float("nan"), "NaN row"), (float("inf"), 2.0, "Inf row"),
+                (0.0, 1.0, "Good row")]
+        cues = subtitles_export.split_cues(rows)
+        self.assertEqual([text for _s, _e, text in cues], ["Good row"])
+        srt = subtitles_export.to_srt(rows)
+        self.assertIn("Good row", srt)
+        self.assertNotIn("NaN row", srt)
+
     def test_long_cues_are_split(self):
         cues = subtitles_export.split_cues([(0.0, 12.0, "word " * 60)], max_chars=60, max_seconds=4.0)
         self.assertGreater(len(cues), 2)
