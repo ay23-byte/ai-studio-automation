@@ -127,5 +127,119 @@ class PipelineWiringTests(unittest.TestCase):
         self.assertIn('"project_graphic": True', self.source)
 
 
+class RightsRepairTests(unittest.TestCase):
+    """repair_blocked_rights: blocked licence rows are replaced before render."""
+
+    def _write_rows(self, root, rows):
+        import csv
+        from core.asset_licensing import CSV_FIELDS
+        with (root / "licenses.csv").open("w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({key: row.get(key, "") for key in CSV_FIELDS})
+
+    def _row(self, shot_id, status, fallback="false"):
+        return {"shot_id": shot_id, "use_status": status, "fallback_required": fallback}
+
+    def test_clean_register_needs_no_rebuild_and_no_replacement(self):
+        from core.pipeline import repair_blocked_rights
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_rows(root, [self._row("shot_0001", "eligible_pending_human_review")])
+            timeline = [{"_media": {"type": "video", "path": "a.mp4"}}]
+            records, report, remaining = repair_blocked_rights(
+                timeline, root, lambda *a: self.fail("replace called"), build=lambda: self.fail("build called"))
+            self.assertEqual((records, report, remaining), ([], None, []))
+
+    def test_fetch_replacement_resolves_after_the_verifying_rebuild(self):
+        from core.pipeline import repair_blocked_rights
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_rows(root, [self._row("shot_0001", "blocked", "true")])
+            timeline = [{"_media": {"type": "video", "path": "dark.mp4"}}]
+            attempts = []
+
+            def replace(shot, problem, attempt):
+                attempts.append(attempt)
+                return {"type": "video", "path": "clean.mp4"}
+
+            def build():
+                self._write_rows(root, [self._row("shot_0001", "eligible_pending_human_review")])
+                return {"asset_count": 1}
+
+            records, report, remaining = repair_blocked_rights(timeline, root, replace, build=build)
+            self.assertEqual(attempts, [1])
+            self.assertEqual(timeline[0]["_media"]["path"], "clean.mp4")
+            self.assertEqual(remaining, [])
+            self.assertTrue(records[0]["resolved"])
+            self.assertEqual(report, {"asset_count": 1})
+
+    def test_still_blocked_after_fetch_falls_back_to_the_card_round(self):
+        from core.pipeline import repair_blocked_rights
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_rows(root, [self._row("shot_0001", "blocked", "true")])
+            timeline = [{"_media": {"type": "video", "path": "bad.mp4"}, "narration": "x"}]
+            attempts = []
+
+            def replace(shot, problem, attempt):
+                attempts.append(attempt)
+                if attempt == 1:
+                    return {"type": "video", "path": "also_blocked.mp4"}
+                return {"type": "image", "path": "card.jpg", "project_graphic": True}
+
+            state = {"first": True}
+
+            def build():
+                # The first rebuild still blocks (fetch clip had no licence);
+                # after the card swap the register is clean.
+                if state["first"]:
+                    state["first"] = False
+                    self._write_rows(root, [self._row("shot_0001", "blocked", "true")])
+                else:
+                    self._write_rows(root, [self._row("shot_0001", "eligible_pending_human_review")])
+                return {"asset_count": 1}
+
+            records, report, remaining = repair_blocked_rights(timeline, root, replace, build=build)
+            self.assertEqual(attempts, [1, 2])
+            self.assertEqual(timeline[0]["_media"]["path"], "card.jpg")
+            self.assertEqual(remaining, [])
+            self.assertTrue(all(r["resolved"] for r in records))
+
+    def test_exhausted_replacement_reports_remaining_and_fails_closed(self):
+        from core.pipeline import repair_blocked_rights
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_rows(root, [self._row("shot_0001", "blocked", "true")])
+            timeline = [{"_media": {"type": "video", "path": "bad.mp4"}}]
+
+            def replace(shot, problem, attempt):
+                return None
+
+            def build():
+                self._write_rows(root, [self._row("shot_0001", "blocked", "true")])
+                return {"asset_count": 1}
+
+            records, report, remaining = repair_blocked_rights(timeline, root, replace, build=build)
+            self.assertEqual(remaining, ["shot_0001"])
+            self.assertFalse(records[-1]["resolved"])
+            self.assertEqual(timeline[0]["_media"]["path"], "bad.mp4")
+
+    def test_ai_presenter_terms_status_is_not_repaired(self):
+        from core.pipeline import licence_row_repairable
+        self.assertFalse(licence_row_repairable(
+            {"use_status": "ai_reconstruction_disclosure_and_terms_review",
+             "fallback_required": "false"}))
+        self.assertTrue(licence_row_repairable(
+            {"use_status": "ai_reconstruction_disclosure_and_terms_review",
+             "fallback_required": "true"}))
+        self.assertTrue(licence_row_repairable({"use_status": "blocked"}))
+        self.assertTrue(licence_row_repairable(
+            {"use_status": "eligible_pending_human_review", "fallback_required": "true"}))
+        self.assertFalse(licence_row_repairable(
+            {"use_status": "eligible_pending_human_review", "fallback_required": "false"}))
+
+
 if __name__ == "__main__":
     unittest.main()
