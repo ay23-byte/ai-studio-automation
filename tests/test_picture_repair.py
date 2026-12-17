@@ -69,6 +69,19 @@ class RepairTests(unittest.TestCase):
         records = repair_unusable_pictures(timeline, replace, check=self.check)
         self.assertTrue(records[0]["resolved"])
 
+    def test_exposure_defects_pivot_the_replacement_search_brief(self):
+        from core.pipeline import replacement_search_brief
+        plan = {"brief": "hubble servicing mission spacewalk"}
+        dark = replacement_search_brief(plan, "Visual is severely underexposed.")
+        self.assertIn("hubble servicing mission spacewalk", dark)
+        self.assertIn("well lit", dark)
+        self.assertIn("not dark", dark)
+        bright = replacement_search_brief(plan, "Visual is severely overexposed.")
+        self.assertIn("balanced lighting", bright)
+        # Non-exposure defects keep the beat's own brief unchanged.
+        size = replacement_search_brief(plan, "Sampled visual is 320×240, below the floor.")
+        self.assertEqual(size, "hubble servicing mission spacewalk")
+
     def test_presenter_title_and_graphic_shots_are_not_touched(self):
         timeline = [_shot("dark_title.mp4", repairable=False)]
         self.assertEqual(repair_unusable_pictures(timeline, lambda *args: self.fail("called"), check=self.check), [])
