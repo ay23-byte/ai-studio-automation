@@ -1,0 +1,223 @@
+name: "Certification trial — General Shorts review build"
+on:
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/general-shorts-review-recheck.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-general-shorts-review-trial
+  cancel-in-progress: false
+
+env:
+  CHANNEL_NAME: "Engineering Physics"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  build:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'studio/general-shorts-review-recheck'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      USE_PRIVATE_VOICE: ${{ (github.event_name == 'workflow_dispatch' && inputs.narration_voice == 'private_reference') || (github.event_name == 'schedule' && vars.GENERAL_SHORTS_VOICE == 'private_reference') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The voice recording lives in a separate PRIVATE repository. Never copy it
+      # into this public automation repository or publish it as a workflow artifact.
+      - name: Check private General Shorts voice configuration
+        if: env.USE_PRIVATE_VOICE == 'true'
+        env:
+          VOICE_REFERENCE_TOKEN: ${{ secrets.CHATTERBOX_REFERENCE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${VOICE_REFERENCE_TOKEN//[[:space:]]/}" ]]; then
+            message='Set the CHATTERBOX_REFERENCE_TOKEN Actions secret to a token with read access to the private voice repository.'
+            echo "::error title=Private narration configuration::$message"
+            printf '### Private narration blocked\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Fetch private General Shorts voice reference
+        if: env.USE_PRIVATE_VOICE == 'true'
+        id: voice_checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.CHATTERBOX_REFERENCE_REPO || 'ay23-byte/private-voice-reference' }}
+          token: ${{ secrets.CHATTERBOX_REFERENCE_TOKEN }}
+          path: private-voice-reference
+          persist-credentials: false
+
+      - name: Require the selected private voice reference
+        if: env.USE_PRIVATE_VOICE == 'true'
+        env:
+          VOICE_CHECKOUT_OUTCOME: ${{ steps.voice_checkout.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$VOICE_CHECKOUT_OUTCOME" != success ]]; then
+            message='Check that CHATTERBOX_REFERENCE_REPO names the private voice repository and that CHATTERBOX_REFERENCE_TOKEN can read it.'
+          elif [[ ! -f private-voice-reference/reference.wav || ! -s private-voice-reference/reference.wav ]]; then
+            message='Add a nonempty reference.wav at the root of the private voice repository.'
+          else
+            exit 0
+          fi
+          echo "::error title=Private narration unavailable::$message"
+          printf '### Private narration blocked\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements-ci.txt
+
+      - name: Install system dependencies (bounded retries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update &&
+               sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends --fix-missing ffmpeg espeak-ng libraqm0 libcairo2-dev libpango1.0-dev pkg-config fonts-dejavu-core libegl1 libgl1 libgl1-mesa-dri; then
+              break
+            fi
+            [[ "$attempt" -lt 3 ]] || { echo "::error::Could not install FFmpeg/FFprobe after 3 attempts."; exit 1; }
+            sleep $((attempt * 15))
+          done
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+          ffmpeg -version | head -n 1
+
+      - name: Install Python dependencies (bounded retries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt &&
+               python -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
+              break
+            fi
+            [[ "$attempt" -lt 3 ]] || { echo "::error::Python dependencies failed after 3 attempts."; exit 1; }
+            sleep $((attempt * 10))
+          done
+
+      - name: Install Chatterbox multilingual narration (CPU)
+        run: python -m pip install --retries 5 --timeout 120 chatterbox-tts
+
+      - name: Validate Python syntax
+        run: python -m compileall -q core run.py run_daily.py scripts
+
+      - name: Run visual-quality regression tests
+        run: python -m unittest discover -s tests -p "test_quality.py" -v
+
+      - name: Preflight health check
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          # No YouTube credentials here: a build workflow never uploads, so it never
+          # receives them. The doctor reports their absence as a warning only.
+        run: python run.py doctor
+
+      - name: Build Shorts video
+        id: build
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_LLM_MODEL: ${{ vars.NVIDIA_LLM_MODEL }}
+          NVIDIA_IMAGE_MODEL: ${{ vars.NVIDIA_IMAGE_MODEL }}
+          NVIDIA_IMAGE_ENABLED: ${{ vars.NVIDIA_IMAGE_ENABLED || '0' }}
+          # Keep required Chatterbox multilingual narration from being overridden.
+          NVIDIA_TTS_ENABLED: "0"
+          NVIDIA_TTS_MODEL: ${{ vars.NVIDIA_TTS_MODEL }}
+          NVIDIA_TTS_VOICE: ${{ vars.NVIDIA_TTS_VOICE }}
+          # Model ids are not pinned here. Empty means the built-in chain in core/gemini.py;
+          # set the repository variable to override without a code change.
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_FALLBACK_MODELS: ${{ vars.GEMINI_FALLBACK_MODELS }}
+          LLM_PROVIDER_ORDER: "groq,cerebras,openrouter,mistral,nvidia"
+          # Optional free fallbacks used automatically when Gemini is unavailable.
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
+          DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
+          DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER }}
+          EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+          NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
+          NASA_API_KEY: ${{ secrets.NASA_API_KEY }}
+          OPENVERSE_CLIENT_ID: ${{ secrets.OPENVERSE_CLIENT_ID }}
+          OPENVERSE_CLIENT_SECRET: ${{ secrets.OPENVERSE_CLIENT_SECRET }}
+          PV2_ANIMATION_MODE: "auto_strict"
+          PV2_BLENDER_BACKEND: "bpy"
+          TTS_ENGINE: "chatterbox"
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
+          TTS_REQUIRE_ENGINE: "chatterbox"
+          ALLOW_CHATTERBOX_ON_CI: "true"
+          CHATTERBOX_TORCH_THREADS: "2"
+          CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ env.USE_PRIVATE_VOICE == 'true' && format('{0}/private-voice-reference/reference.wav', github.workspace) || '' }}
+          CHATTERBOX_REFERENCE_REQUIRED: ${{ env.USE_PRIVATE_VOICE }}
+          CHATTERBOX_CFG_WEIGHT: "0.3"
+          # Reference-conditioned delivery is calibrated at neutral playback speed first;
+          # adjust only after listening to the A/B diagnostic, not by pitch-shifting audio.
+          CHATTERBOX_PLAYBACK_SPEED: "1.00"
+          TTS_DELIVERY_PROFILE: "general_shorts"
+          TTS_PAUSE_SCALE: "0.85"
+          SHORTS_LANGUAGE: ${{ inputs.language || 'hinglish' }}
+          SHORTS_SUBTITLE_LANGUAGE: "english"
+          TOPIC_CATEGORIES: "physics,engineering,technology,science"
+          CHANNEL_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.channel_profile || 'standard' }}
+          # Inputs travel through the environment and are never interpolated
+          # into the script, so a topic cannot inject shell commands.
+          INPUT_TOPIC: "Why do atomic clocks tick so precisely?"
+          INPUT_CATEGORY: ${{ inputs.category || 'physics' }}
+          INPUT_FORCE: "true"
+          # One bounded recovery attempt: a job that fails part-way is resumed from
+          # its checkpoint (finished narration and visuals are reused). 0 turns it off.
+          BUILD_RECOVERY_ATTEMPTS: ${{ vars.BUILD_RECOVERY_ATTEMPTS || '1' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TOPIC// /}" ]; then
+            ARGS=(shorts "$INPUT_TOPIC" --category "$INPUT_CATEGORY" --language "$SHORTS_LANGUAGE")
+            if [ "$INPUT_FORCE" = "true" ]; then ARGS+=(--force); fi
+            python scripts/build_with_recovery.py -- python run.py "${ARGS[@]}"
+          else
+            python scripts/build_with_recovery.py -- python run_daily.py --format shorts
+          fi
+
+      - name: Assemble the review package (no upload)
+        if: success()
+        run: python scripts/package_build_for_review.py --mode shortform
+
+      - name: Write job summary and run report
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          UPLOAD_REQUESTED: "false"
+        run: python scripts/write_job_summary.py --pipeline shorts --artifact "shorts-review-${GITHUB_RUN_ID}"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shorts-review-${{ github.run_id }}
+          path: |
+            output/*.mp4
+            output/run_report.json
+            output/logs/
+            build/job_*/
+            !build/job_*/render_work/
+            db/studio.sqlite
+            state/
+          if-no-files-found: warn
+          retention-days: 14
+
