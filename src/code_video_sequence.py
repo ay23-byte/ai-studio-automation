@@ -256,6 +256,23 @@ def assemble(scenes, narration, output, cache, *, vertical=False, scientific=Fal
         raise
 
 
+def _remotion_cache_identity():
+    """Separate opt-in motion clips from SVG and invalidate changed templates."""
+    from src import code_video_remotion
+    project = code_video_remotion.PROJECT
+    files = [Path(code_video_remotion.__file__), project / "index.jsx",
+             project / "package.json"]
+    lock = project / "package-lock.json"
+    if lock.is_file():
+        files.append(lock)
+    digest = hashlib.sha256()
+    for path in files:
+        digest.update(path.name.encode("utf-8"))
+        digest.update(b"\\0")
+        digest.update(bytes.fromhex(_sha256_file(path)))
+    return ":remotion:" + digest.hexdigest()
+
+
 def _scene_cache_key(version, scene, *, vertical, scientific, svg, routed):
     """Render-identity key shared by cache lookup and opt-in pruning.
 
@@ -292,6 +309,8 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
     if routed:
         from src import code_video_router, code_video_manim, code_video_blender, code_video_svg, code_video_svg_render
         version += hashlib.sha256(b''.join(Path(m.__file__).read_bytes() for m in (code_video_router,code_video_manim,code_video_blender,code_video_svg,code_video_svg_render))).hexdigest()
+    if routed and os.environ.get("STUDIO_MOTION_BACKEND") == "remotion":
+        version += _remotion_cache_identity()
     env = {k: os.environ[k] for k in ("PATH","SYSTEMROOT","WINDIR") if k in os.environ}
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         work = Path(work)
