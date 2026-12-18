@@ -1,0 +1,128 @@
+"""Independent lexical inspection of individual narration WAV phrases.
+
+ASR disagreements are repair candidates, not proof of phonetic defects.
+No model download, provider fallback, transcript rewriting or publishing.
+"""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+
+from core.ffmpeg_utils import probe_streams
+from src.code_video_sync_qa import tokens
+
+
+def score(expected, observed):
+    """Bounded word alignment; distinguish missing, extra and substituted words."""
+    if not isinstance(expected, str) or not isinstance(observed, str):
+        raise ValueError("Expected strings")
+    if len(expected) > 16000 or len(observed) > 16000:
+        raise ValueError("Text budget exceeded")
+    a, b = tokens(expected), tokens(observed)
+    n, m = len(a), len(b)
+    if not 1 <= n <= 400 or m > 400:
+        raise ValueError("Phrase token budget exceeded or empty reference")
+    dp = [list(range(m+1))] + [[i]+[0]*m for i in range(1,n+1)]
+    for i in range(1,n+1):
+        for j in range(1,m+1):
+            dp[i][j] = min(dp[i-1][j]+1, dp[i][j-1]+1,
+                           dp[i-1][j-1]+(a[i-1]!=b[j-1]))
+    i,j=n,m
+    edits=[]
+    while i or j:
+        if i and j and dp[i][j]==dp[i-1][j-1]+(a[i-1]!=b[j-1]):
+            if a[i-1]!=b[j-1]:
+                edits.append({"kind":"substitution","reference_index":i-1,
+                              "expected":a[i-1],"observed":b[j-1]})
+            i-=1
+            j-=1
+        elif i and dp[i][j]==dp[i-1][j]+1:
+            edits.append({"kind":"missing","reference_index":i-1,"expected":a[i-1]})
+            i-=1
+        else:
+            edits.append({"kind":"extra","reference_index":i,"observed":b[j-1]})
+            j-=1
+    edits.reverse()
+    wer=dp[n][m]/n
+    return {"status":"PASS" if not edits else "REVIEW",
+            "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
+            "expected_words":n,"observed_words":m,"edits":edits,
+            "missing_words":sum(e["kind"]=="missing" for e in edits),
+            "incorrect_words":sum(e["kind"]=="substitution" for e in edits),
+            "extra_words":sum(e["kind"]=="extra" for e in edits),
+            "recommendation":"none" if not edits else "review_asr_mismatch_then_regenerate_same_phrase",
+            "phonetic_accuracy_verified":False}
+
+
+def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=probe_streams):
+    """Inspect exact phrase files with a single locally provisioned ASR model."""
+    if language not in {"english","hindi","hinglish"}:
+        raise ValueError("Unsupported language")
+    if not isinstance(phrases,list) or not 1 <= len(phrases) <= 500:
+        raise ValueError("Expected 1–500 phrases")
+    if recognizer is None:
+        model_path=Path(model_path)
+        if not model_path.is_dir():
+            raise ValueError("Local Whisper model required")
+        from faster_whisper import WhisperModel
+        model=WhisperModel(str(model_path.resolve()),device="cpu",
+                           compute_type="int8",local_files_only=True)
+        def recognizer(path):
+            segments,_=model.transcribe(str(path), language={"english":"en","hindi":"hi",
+                "hinglish":None}[language], condition_on_previous_text=False)
+            return " ".join(segment.text for segment in segments)
+        engine="local_faster_whisper"
+    else:
+        engine="injected_test_or_external_recognizer"
+    rows=[]
+    total=0.0
+    for index, phrase in enumerate(phrases):
+        if not isinstance(phrase,dict) or set(phrase)!={"audio","expected"}:
+            raise ValueError("Each phrase requires audio and immutable expected text")
+        path=Path(phrase["audio"])
+        if not path.is_file() or path.stat().st_size > 64*1024*1024:
+            raise ValueError("Missing or oversized phrase audio")
+        info=probe(path)
+        duration=info["duration_seconds"]
+        if not info["has_audio"] or not math.isfinite(duration) or not 0.2<=duration<=120:
+            raise ValueError("Invalid phrase audio")
+        total+=duration
+        if total>1800:
+            raise ValueError("Total phrase duration exceeds 30 minutes")
+        with path.open("rb") as stream:
+            digest=hashlib.file_digest(stream,"sha256").hexdigest()
+        row=score(phrase["expected"],recognizer(path))
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream,"sha256").hexdigest()!=digest:
+                raise ValueError("Phrase audio changed during inspection")
+        row.update(phrase_index=index,audio_sha256=digest,
+                   expected_sha256=hashlib.sha256(phrase["expected"].encode("utf-8")).hexdigest(),
+                   duration_seconds=duration)
+        rows.append(row)
+    edits=sum(len(row["edits"]) for row in rows)
+    words=sum(row["expected_words"] for row in rows)
+    return {"status":"PASS" if not edits and engine=="local_faster_whisper" else "REVIEW",
+            "language":language,"engine":engine,"phrase_count":len(rows),
+            "word_error_rate":edits/words,"repair_candidates":[row["phrase_index"] for row in rows
+                if row["status"]=="REVIEW"],"phrases":rows,
+            "scope":"lexical_agreement_not_phonetic_accuracy","production_certified":False}
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ("manifest","model","report"):
+        p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--language",choices=["english","hindi","hinglish"],required=True)
+    a=p.parse_args()
+    if a.manifest.stat().st_size>2000000:
+        p.error("Manifest exceeds size budget")
+    report=inspect_phrases(json.loads(a.manifest.read_text(encoding="utf-8")),a.model,a.language)
+    with a.report.open("x",encoding="utf-8") as stream:
+        json.dump(report,stream,ensure_ascii=False,indent=2)
+    if report["status"]!="PASS":
+        raise SystemExit(2)
+
+
+if __name__=="__main__":
+    main()
