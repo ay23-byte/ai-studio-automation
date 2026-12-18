@@ -32,7 +32,7 @@ def render_remotion(scene, output, *, vertical=False):
         props_file = Path(directory) / "props.json"
         props_file.write_text(json.dumps(props, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         target = Path(directory) / "render.mp4"
-        run_bounded_command([node, str(cli), "render", str(PROJECT / "index.jsx"), "StudioMotion", str(target), "--props=" + str(props_file), "--codec=h264", "--concurrency=1"], timeout=min(900, max(120, int(scene["seconds"] * 15))), env=env, cwd=PROJECT)
+        run_bounded_command([node, str(cli), "render", str(PROJECT / "index.jsx"), "StudioMotion", str(target), "--props=" + str(props_file), "--codec=h264", "--muted", "--concurrency=1"], timeout=min(900, max(120, int(scene["seconds"] * 15))), env=env, cwd=PROJECT)
         if not target.is_file() or target.stat().st_size < 1000:
             raise RuntimeError("Remotion produced no usable output")
         os.replace(target, output)
