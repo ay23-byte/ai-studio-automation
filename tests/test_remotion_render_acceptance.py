@@ -44,7 +44,9 @@ class RemotionAcceptance(unittest.TestCase):
                 self.assertNotEqual(*frames, "Animation must change visible frames")
                 extra_kind = "timeline" if kind == "text" else "diagram"
                 extra_output = root / (extra_kind + ".mp4")
-                render_remotion(dict(scene, kind=extra_kind), extra_output, vertical=vertical)
+                render_remotion(dict(scene, kind=extra_kind), extra_output, vertical=vertical,
+                                words=[{"start": .25, "end": .75, "text": "Energy"},
+                                       {"start": 1.0, "end": 1.75, "text": "तरंग"}])
                 extra = probe_streams(extra_output)
                 self.assertTrue(extra["has_video"])
                 self.assertFalse(extra["has_audio"])

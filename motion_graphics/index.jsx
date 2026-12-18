@@ -19,8 +19,17 @@ function Motion({scene,words}) {
   const latest=words?.reduce((n,w,i)=>frame>=w.startFrame?i:n,-1)??-1;
   const focus=active>=0?active:latest;
   const pageStart=Math.max(0,Math.floor(focus/6)*6);
+  // Animate the graphic layer only; never fade or move the spoken-word panel.
+  // Outgoing and incoming graphics meet on the same background without
+  // overlapping clips, dropping frames, or changing the narration timeline.
+  const edgeFrames=Math.max(1,Math.min(Math.round(fps*.35),Math.floor(durationInFrames/4)));
+  const enter=ease(clamp(frame/edgeFrames));
+  const leave=ease(clamp((durationInFrames-1-frame)/edgeFrames));
+  const envelope=Math.min(enter,leave);
+  const drift=1+.025*ease(clamp(frame/Math.max(1,durationInFrames-1)));
   const titleSize=unit*(scene.title.length>48?.045:.06);
   return <AbsoluteFill style={{background:'linear-gradient(135deg,#101827,#20354b)',color:palette.paper,fontFamily:'Noto Sans Devanagari, Noto Sans, sans-serif',padding:unit*.075,justifyContent:'center',gap:unit*.025}}>
+    <div style={{display:'flex',flexDirection:'column',gap:unit*.025,opacity:words?envelope:1,transform:words?'translateY('+((1-enter)*unit*.02-(1-leave)*unit*.012)+'px) scale('+drift+')':undefined,transformOrigin:'center center'}}>
     <div style={{height:unit*.006,width:unit*.22*reveal(),background:palette.accent}}/>
     <div style={{fontSize:titleSize,lineHeight:1.2,fontWeight:700,opacity:reveal(),overflowWrap:'anywhere'}}>{scene.title}</div>
     <div style={{display:'flex',flexDirection:'column',gap:rowGap}}>
@@ -36,6 +45,7 @@ function Motion({scene,words}) {
           </div>
         </div>;
       })}
+    </div>
     </div>
     {words&&focus>=0&&<div style={{display:'flex',flexWrap:'wrap',gap:unit*.009,padding:unit*.02,background:palette.panel,borderRadius:unit*.012,fontSize:unit*.032,lineHeight:1.35,overflowWrap:'anywhere'}}>
       {words.slice(pageStart,pageStart+6).map((word,j)=>{
