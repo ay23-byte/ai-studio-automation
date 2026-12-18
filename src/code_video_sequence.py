@@ -248,9 +248,9 @@ def _write_assemble_failure_report(output, exc, *, stage="assemble", scene_index
     return report
 
 
-def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None):
+def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None, scene_words=None):
     try:
-        return _assemble_impl(scenes, narration, output, cache, vertical=vertical, scientific=scientific, svg=svg, routed=routed, cues=cues)
+        return _assemble_impl(scenes, narration, output, cache, vertical=vertical, scientific=scientific, svg=svg, routed=routed, cues=cues, scene_words=scene_words)
     except Exception as exc:
         _write_assemble_failure_report(output, exc, cache_dir=cache)
         raise
@@ -284,7 +284,7 @@ def _scene_cache_key(version, scene, *, vertical, scientific, svg, routed):
         sort_keys=True).encode()).hexdigest()
 
 
-def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None):
+def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None, scene_words=None):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
     if not audio["has_audio"]:
@@ -318,17 +318,35 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
         version += ":motion-policy:" + json.dumps(policy)
         if policy[1]:
             version += _remotion_cache_identity()
+    if scene_words is not None:
+        if cues is None or not routed or not isinstance(scene_words, list) or len(scene_words) != len(planned):
+            raise ValueError("Word animations require routed scenes and explicit cue groups")
+        from src.code_video_remotion import composition_props
+        for scene, words in zip(planned, scene_words):
+            if code_video_router.select_motion(scene, policy=policy)[0] != "remotion":
+                raise ValueError("Word animations require Remotion for every scene")
+            if words is None:
+                raise ValueError("Missing scene word timings")
+            composition_props(scene, vertical, words=words)
+    def cache_key(index, scene):
+        identity = version
+        if scene_words is not None:
+            identity += ":words:" + hashlib.sha256(json.dumps(scene_words[index], sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+        return _scene_cache_key(identity, scene, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
     env = {k: os.environ[k] for k in ("PATH","SYSTEMROOT","WINDIR") if k in os.environ}
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         work = Path(work)
         entries = []
         for index, scene in enumerate(planned):
-            key = _scene_cache_key(version, scene, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
+            key = cache_key(index, scene)
             clip = cache / (key + ".mp4")
             if not _cache_trusted(clip, scene["seconds"], vertical):
                 def produce(target):
                     rendered = None
-                    if routed:
+                    if scene_words is not None:
+                        from src.code_video_remotion import render_remotion
+                        rendered = render_remotion(scene, target, vertical=vertical, words=scene_words[index])
+                    elif routed:
                         rendered = code_video_router.render_routed(scene, target, vertical=vertical, policy=policy)
                     if rendered is None and scientific:
                         rendered = backend.render_scientific(scene["title"], target,
@@ -372,8 +390,8 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
             keep = set()
             # Keys are derived from `planned` (the re-timed scenes actually
             # rendered), never the input scenes, using the shared key helper.
-            for s in planned:
-                key = _scene_cache_key(version, s, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
+            for index, s in enumerate(planned):
+                key = cache_key(index, s)
                 keep.add((cache / f"{key}.mp4").resolve())
                 keep.add((cache / f"{key}.mp4.receipt.json").resolve())
             prune_scene_cache(cache, keep=keep)
