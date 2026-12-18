@@ -330,6 +330,74 @@ class RightsRepairTests(unittest.TestCase):
         self.assertIn("package_blocks_use(row)", source[gate:render])
 
 
+    def test_rights_card_paths_are_unique_per_shot(self):
+        """Plan-less shots must not share one card file (run32: shared
+        rightscard_0_0_*.jpg names became duplicate blocked rows)."""
+        from core.pipeline import rights_card_path
+        shot_a = {"_media": {"path": "a.mp4"}, "_start": 0.0}
+        shot_b = {"_media": {"path": "b.mp4"}, "_start": 4000.0}
+        plan = {}
+        first = rights_card_path("build", shot_a, plan, 1)
+        second = rights_card_path("build", shot_b, plan, 1)
+        self.assertNotEqual(first.name, second.name)
+        self.assertEqual(first, rights_card_path("build", shot_a, plan, 1))
+        self.assertTrue(first.name.startswith("rightscard_0_0_1_"))
+        self.assertTrue(first.name.endswith(".jpg"))
+
+    def test_two_blocked_plan_less_shots_resolve_without_a_duplicate_deadlock(self):
+        """run32 regression: rights-card swaps for plan-less shots must give
+        each shot its own file so the register never re-marks them blocked."""
+        import json as _json
+        from core.asset_licensing import build_licence_register, package_blocks_use
+        from core.pipeline import repair_blocked_rights, rights_card_path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clips = []
+            for name, start in (("slate.mp4", 0.0), ("presenter.mp4", 5000.0)):
+                clip = root / name
+                clip.write_bytes(b"video-bytes")
+                clips.append(clip)
+            timeline = [{"_media": {"type": "video", "path": str(clip)},
+                         "_start": start, "narration": "n"}
+                        for clip, start in zip(clips, (0.0, 5000.0))]
+            self.assertEqual(build_licence_register(timeline, root)["blocked_count"], 2)
+
+            def replace(shot, problem, attempt):
+                # Mirrors replace_rights_picture: plan-less, unique card.
+                card = rights_card_path(root, shot, {}, attempt)
+                card.write_bytes(b"image-bytes-bytes")
+                card.with_suffix(card.suffix + ".source.json").write_text(_json.dumps({
+                    "provider": "LabLens/AI Studio local graphic renderer",
+                    "asset_type": "programmatic_graphic", "ai_generated": False,
+                    "font_licence": "SIL Open Font License 1.1 (Noto Sans)",
+                    "font_licence_url": "https://openfontlicense.org"}), encoding="utf-8")
+                return {"type": "image", "path": str(card), "project_graphic": True}
+
+            records, _report, remaining = repair_blocked_rights(timeline, root, replace)
+            self.assertEqual(remaining, [])
+            self.assertEqual(len({r["replacement"] for r in records}), 2,
+                             "each shot must get its own card file")
+            rows = [dict(row) for row in
+                    __import__("csv").DictReader((root / "licenses.csv").open(
+                        encoding="utf-8-sig"))]
+            self.assertFalse([row for row in rows if package_blocks_use(row)])
+
+    def test_visual_review_failure_message_keeps_the_real_cause(self):
+        """Annotations, the job row and the rejection diagnostics read str()
+        of the wrapper error; run32 saw only the wrapper text."""
+        source = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(
+            encoding="utf-8")
+        self.assertIn(
+            'f"unreviewable render: {type(exc).__name__}: {exc}"', source)
+
+    def test_rights_replace_uses_unique_cards_and_non_empty_text(self):
+        source = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(
+            encoding="utf-8")
+        self.assertIn("card = rights_card_path(bd, shot, plan, attempt)", source)
+        self.assertIn('or shot.get("on_screen_text")', source)
+        self.assertIn('kicker=plan.get("kicker") or str(script.get("title")', source)
+
+
 
 if __name__ == "__main__":
     unittest.main()
