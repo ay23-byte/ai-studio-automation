@@ -42,6 +42,22 @@ class VoiceTextTests(unittest.TestCase):
             "AIndia and In-dee-ah",
         )
 
+    def test_pronunciation_map_is_non_cascading(self):
+        from core.voice import _apply_pronunciation_map
+        self.assertEqual(_apply_pronunciation_map("OpenAI and AI", {"OpenAI": "Open AI", "AI": "ए आई"}),
+                         "Open AI and ए आई")
+
+    def test_unicode_word_boundaries(self):
+        from core.voice import _apply_pronunciation_map
+        self.assertEqual(_apply_pronunciation_map("भारत भारतीय भारत। AIभारत AI", {"भारत": "इंडिया", "AI": "ए आई"}),
+                         "इंडिया भारतीय इंडिया। AIभारत ए आई")
+
+    def test_longest_phrase_and_invalid_values(self):
+        from core.voice import _apply_pronunciation_map
+        self.assertEqual(_apply_pronunciation_map("quantum physics, physics, data",
+                         {"quantum physics": "क्वांटम फ़िज़िक्स", "physics": "फ़िज़िक्स", "data": None}),
+                         "क्वांटम फ़िज़िक्स, फ़िज़िक्स, data")
+
 
 if __name__ == "__main__":
     unittest.main()
