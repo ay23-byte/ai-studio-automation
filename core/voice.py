@@ -627,6 +627,27 @@ def _chatterbox_spoken_text(text, language_id):
     return _HINDI_LOANWORD_PATTERN.sub(replace, text)
 
 
+def _chatterbox_delivery_options(text):
+    """Opt-in restrained expressiveness; no claim of emotion recognition."""
+    if os.getenv("TTS_PROSODY_PROFILE", "").strip().lower() != "documentary":
+        return {}
+    phrase = _phrase_ending(text)
+    if re.search(r"\d", phrase) or len(phrase.split()) >= 20:
+        intensity = 0.35
+    elif phrase.endswith(("...", "…")):
+        intensity = 0.55
+    elif phrase.endswith(("?", "؟", "!")):
+        intensity = 0.60
+    else:
+        intensity = 0.45
+    override = os.getenv("CHATTERBOX_EXAGGERATION", "").strip()
+    if override:
+        intensity = float(override)
+        if not math.isfinite(intensity) or not 0.25 <= intensity <= 0.75:
+            raise ValueError("CHATTERBOX_EXAGGERATION must be between 0.25 and 0.75")
+    return {"exaggeration": intensity}
+
+
 def _synth_chatterbox(text, language, path):
     import torchaudio
     model = _get_chatterbox()
@@ -636,6 +657,12 @@ def _synth_chatterbox(text, language, path):
         "language_id": language_id,
         "cfg_weight": float(os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3")),
     }
+    delivery = _chatterbox_delivery_options(text)
+    if delivery:
+        parameters = inspect.signature(model.generate).parameters
+        if "exaggeration" not in parameters:
+            raise VoiceProviderUnavailable("Installed Chatterbox does not expose exaggeration; disable documentary prosody or install a compatible version")
+        generation_options.update(delivery)
     if reference is not None:
         generation_options["audio_prompt_path"] = str(reference)
         print(f"Chatterbox voice conditioning enabled (private reference; language={language_id}).", flush=True)
@@ -655,6 +682,9 @@ def _chatterbox_phrase_signature(sentence, language):
         "language": language_id,
         "text": _chatterbox_spoken_text(str(sentence), language_id),
     }
+    delivery = _chatterbox_delivery_options(str(sentence))
+    if delivery:
+        payload["delivery"] = delivery
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
