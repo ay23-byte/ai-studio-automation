@@ -1153,6 +1153,11 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
     if not isinstance(wavs, (list, tuple)) or len(wavs) != len(sentences):
         raise NarrationIncompleteError(
             "Narration did not return exactly one audio phrase for every text phrase.")
+    gate = None
+    if os.getenv("STUDIO_STRICT_NARRATION_QA", "").strip() == "1":
+        from src.narration_production_gate import NarrationGate
+        gate = NarrationGate(build_dir, language, engine)
+        wavs = gate.repair_phrases(wavs, sentences)
     # Validate decoded signal in every phrase before it can be mixed with music.
     # Header duration alone can be valid for silence or a truncated provider reply.
     phrase_screens = [
@@ -1176,6 +1181,12 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
         if abs(assembled["decoded_seconds"] - expected_seconds) > tolerance:
             raise NarrationIncompleteError(
                 "Assembled narration duration does not match its validated phrases; refusing to render.")
+        if gate is not None:
+            mastered = gate.finalize(temporary)
+            # The gate verifies duration preservation; the existing timing
+            # calculation below uses the repaired phrase durations.
+            os.replace(mastered, temporary)
+            assembled = _screen_narration_audio(temporary, label="Mastered narration")
         os.replace(temporary, out)
     finally:
         temporary.unlink(missing_ok=True)
@@ -1237,6 +1248,7 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
         "playback_speed": playback_speed,
         "target_delivery": os.getenv("TTS_DELIVERY_PROFILE", "balanced"),
         "speech_rate_metric_note": "Whitespace-token WPM is approximate for Hindi/Hinglish; use it as a trend, not a naturalness score.",
+        "strict_narration_qa": gate.report if gate is not None else None,
         "human_voice_review": "pending",
         "notice": "Technical metadata does not certify naturalness, emotion, pronunciation or professional performance; listen to the complete narration.",
     }
