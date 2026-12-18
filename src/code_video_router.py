@@ -31,7 +31,7 @@ def render_routed(scene,output,*,vertical=False):
     if backend=="native":
         from src.code_video_isolation import run_native
         return run_native(scene,output,vertical=vertical)
-    if backend=="svg" and scene["kind"] in ("text","bars") and os.environ.get("STUDIO_MOTION_BACKEND")=="remotion":
+    if backend=="svg" and scene["kind"] in ("text","bars","timeline","diagram") and os.environ.get("STUDIO_MOTION_BACKEND")=="remotion":
         from src.code_video_remotion import render_remotion
         return render_remotion(scene,output,vertical=vertical)
     if backend=="svg":
