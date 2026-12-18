@@ -309,8 +309,11 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
     if routed:
         from src import code_video_router, code_video_manim, code_video_blender, code_video_svg, code_video_svg_render
         version += hashlib.sha256(b''.join(Path(m.__file__).read_bytes() for m in (code_video_router,code_video_manim,code_video_blender,code_video_svg,code_video_svg_render))).hexdigest()
-    if routed and os.environ.get("STUDIO_MOTION_BACKEND") == "remotion":
-        version += _remotion_cache_identity()
+    policy = code_video_router.motion_policy() if routed else None
+    if policy is not None:
+        version += ":motion-policy:" + json.dumps(policy)
+        if policy[1]:
+            version += _remotion_cache_identity()
     env = {k: os.environ[k] for k in ("PATH","SYSTEMROOT","WINDIR") if k in os.environ}
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         work = Path(work)
@@ -322,7 +325,7 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
                 def produce(target):
                     rendered = None
                     if routed:
-                        rendered = code_video_router.render_routed(scene, target, vertical=vertical)
+                        rendered = code_video_router.render_routed(scene, target, vertical=vertical, policy=policy)
                     if rendered is None and scientific:
                         rendered = backend.render_scientific(scene["title"], target,
                             seconds=scene["seconds"], vertical=vertical)

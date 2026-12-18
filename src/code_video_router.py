@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 from core.code_video_v3 import validate
 
@@ -26,12 +27,36 @@ def select(scene):
         return "svg",scene
     return "native",scene
 
-def render_routed(scene,output,*,vertical=False):
-    backend,spec=select(scene)
+def remotion_available():
+    """Check local prerequisites without downloading anything."""
+    from src.code_video_remotion import PROJECT
+    return bool(shutil.which("node") and
+                (PROJECT / "node_modules" / "@remotion" / "cli" / "remotion-cli.js").is_file())
+
+def motion_policy():
+    """Resolve one stable policy for routing and cache identity."""
+    mode = os.environ.get("STUDIO_MOTION_BACKEND", "svg")
+    if mode == "auto":
+        return ("auto", remotion_available())
+    if mode == "remotion":
+        return ("remotion", True)
+    return ("svg", False)
+
+def select_motion(scene, *, policy=None):
+    """Select by validated scene semantics, not guessed physical parameters."""
+    backend, spec = select(scene)
+    mode, available = motion_policy() if policy is None else policy
+    if (backend == "svg" and available and mode in ("auto", "remotion")
+            and scene["kind"] in ("text", "bars", "timeline", "diagram")):
+        return "remotion", scene
+    return backend, spec
+
+def render_routed(scene,output,*,vertical=False,policy=None):
+    backend,spec=select_motion(scene,policy=policy)
     if backend=="native":
         from src.code_video_isolation import run_native
         return run_native(scene,output,vertical=vertical)
-    if backend=="svg" and scene["kind"] in ("text","bars","timeline","diagram") and os.environ.get("STUDIO_MOTION_BACKEND")=="remotion":
+    if backend=="remotion":
         from src.code_video_remotion import render_remotion
         return render_remotion(scene,output,vertical=vertical)
     if backend=="svg":
