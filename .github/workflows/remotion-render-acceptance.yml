@@ -1,0 +1,55 @@
+name: Remotion render acceptance
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'motion_graphics/**'
+      - 'src/code_video_remotion.py'
+      - 'tests/test_remotion_render_acceptance.py'
+      - '.github/workflows/remotion-render-acceptance.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      STUDIO_REMOTION_ACCEPTANCE: "1"
+      STUDIO_REMOTION_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/remotion
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+      - name: Install motion dependencies
+        working-directory: motion_graphics
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+          ./node_modules/.bin/remotion browser ensure
+      - name: Render and verify real MP4s
+        run: |
+          mkdir -p "$STUDIO_REMOTION_ARTIFACT_DIR"
+          set -o pipefail
+          python -m pytest tests/test_remotion_render_acceptance.py -q -rs | tee "$STUDIO_REMOTION_ARTIFACT_DIR/pytest.log"
+          python -c 'import json,os,pathlib; p=pathlib.Path(os.environ["STUDIO_REMOTION_ARTIFACT_DIR"])/"acceptance.json"; d=json.loads(p.read_text()); assert d["status"]=="PASS" and len(d["cases"])==2'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: remotion-render-acceptance-${{ github.run_id }}
+          path: artifacts/remotion/
+          if-no-files-found: error
+          retention-days: 14

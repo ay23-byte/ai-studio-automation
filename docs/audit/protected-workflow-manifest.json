@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 46,
+    "protected_workflow_count": 47,
     "protected_config_count": 3
   },
   "schedules": {
@@ -130,6 +130,7 @@
     "openvino-ltx-ai-video-review",
     "phase1-reliability-evidence-${{ github.run_id }}",
     "private-release-${{ github.run_id }}",
+    "remotion-render-acceptance-${{ github.run_id }}",
     "renderer-acceptance-${{ github.run_id }}",
     "research-acceptance-${{ github.run_id }}",
     "resource-exhaustion-drill",
@@ -145,6 +146,9 @@
     "wan21-generated-clips"
   ],
   "immutable_files": {
+    ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
+    ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
+    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6",
     ".github/workflows/archival-documentary-production-trial.yml": "f70556ce04ea41bb4b0a1bd1ccdf094201893e1431b51a37f286c213d7014ad4",
     ".github/workflows/archival-video-e2e-validation.yml": "06ba8f01a51ef988d749b03fc1ae81493b484ed993fe0ac3797931f042a0d48b",
     ".github/workflows/automatic-private-release.yml": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
@@ -183,6 +187,7 @@
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
+    ".github/workflows/remotion-render-acceptance.yml": "78a3cd9e3d025787c8a3b962fdf509d4da2faf9fe8fd97a98c313d71848ff5b3",
     ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
     ".github/workflows/resource-exhaustion-drill.yml": "ea8c366a55d8342151105865dd3d3b3758c1da2714f25ebbfabe1abcf0fdc664",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
@@ -190,10 +195,7 @@
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
     ".github/workflows/v3-reliability-acceptance.yml": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
     ".github/workflows/validate.yml": "d6286f564a5c0a431fa4df826c2acf3a9b9bf46aae60a849544eccd8a0e89b29",
-    ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505",
-    ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
-    ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
-    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6"
+    ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505"
   },
   "monitored_files": {
     "core/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -2351,6 +2353,36 @@
       "upload_lines": [
         "python scripts/release_review_package.py \\"
       ]
+    },
+    "remotion-render-acceptance.yml": {
+      "sha256": "78a3cd9e3d025787c8a3b962fdf509d4da2faf9fe8fd97a98c313d71848ff5b3",
+      "display_name": "Remotion render acceptance",
+      "on_sha256": "a093e3be844bb0656e23f6e5df29c41e7cb104c96a1021e2ea719bf164f3e008",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "remotion-render-acceptance-${{ github.run_id }}"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-node@v5",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v6"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "25"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
     },
     "research-acceptance.yml": {
       "sha256": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
