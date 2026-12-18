@@ -21,9 +21,16 @@ def build(narration_text, narration_audio, output, cache, *, vertical=False, com
         cues = None
     else:
         from src.code_video_timing import plan_cues
-        if not isinstance(timed_scenes, dict) or set(timed_scenes) != {"scenes", "cues"}:
-            raise ValueError("Timed scene input requires scenes and cues")
-        scenes, cues = timed_scenes["scenes"], timed_scenes["cues"]
+        if not isinstance(timed_scenes, dict):
+            raise ValueError("Invalid timed scene input")
+        if set(timed_scenes) == {"scenes", "cues"}:
+            scenes, cues = timed_scenes["scenes"], timed_scenes["cues"]
+        elif set(timed_scenes) == {"scenes", "words", "scene_word_counts"}:
+            from src.code_video_word_cues import word_cues
+            scenes = timed_scenes["scenes"]
+            cues = word_cues(scenes, info["duration_seconds"], timed_scenes["words"], timed_scenes["scene_word_counts"])
+        else:
+            raise ValueError("Timed scenes require cues or observed words and scene word counts")
         plan_cues(scenes, info["duration_seconds"], cues)
     options = {"scientific": True} if scientific else {}
     if svg:
