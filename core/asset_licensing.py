@@ -29,6 +29,25 @@ def _normal(value: object) -> str:
     return " ".join(str(value or "").strip().lower().replace("-", " ").split())
 
 
+def package_blocks_use(row) -> bool:
+    """The review package's fail-closed rule for one licence-register row.
+
+    ``scripts/package_longform_review`` applies this exact rule when it
+    decides ``qa/assets.json``. The pipeline's pre-render rights repair and
+    its final pre-render gate share it so the two can never drift apart
+    (run31: a mirrored copy of the rule let blocked rows pass the repair
+    and fail packaging hours later).
+    """
+    row = row or {}
+    status = str(row.get("use_status") or "")
+    fallback = str(row.get("fallback_required") or "").strip().lower() in {"true", "1", "yes"}
+    if status == "ai_reconstruction_disclosure_and_terms_review" and not fallback:
+        # AI presenter clips keep a human terms/disclosure review instead of
+        # being misclassified as unknown provenance.
+        return False
+    return status != "eligible_pending_human_review" or fallback
+
+
 def licence_is_usable(metadata: dict) -> tuple[bool, str]:
     """Accept only a known licence; provider name alone is never sufficient.
 

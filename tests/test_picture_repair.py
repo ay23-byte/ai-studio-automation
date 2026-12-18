@@ -251,6 +251,85 @@ class RightsRepairTests(unittest.TestCase):
         self.assertFalse(licence_row_repairable(
             {"use_status": "eligible_pending_human_review", "fallback_required": "false"}))
 
+    def test_blocked_project_graphic_card_is_repaired(self):
+        """run31: a blocked row behind a project-graphic card escaped the
+        repair (the target scan skipped those shots) and failed the package.
+
+        The scan must see exactly the rows the package counts — every
+        register row — regardless of the media's project_graphic flag.
+        """
+        import json as _json
+        from core.asset_licensing import build_licence_register, package_blocks_use
+        from core.pipeline import repair_blocked_rights
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # A card whose sidecar lost the project-graphic contract fields:
+            # the register blocks it (no licence, not AI, no font terms).
+            broken = root / "broken.jpg"
+            broken.write_bytes(b"image-bytes")
+            broken.with_suffix(".jpg.source.json").write_text(
+                _json.dumps({"provider": "some forgotten renderer"}), encoding="utf-8")
+            timeline = [{"_media": {"type": "image", "path": str(broken),
+                                    "project_graphic": True},
+                         "narration": "x", "_start": 0.0}]
+            initial = build_licence_register(timeline, root)
+            self.assertEqual(initial["blocked_count"], 1)
+
+            def replace(shot, problem, attempt):
+                fixed = root / f"fixed{attempt}.jpg"
+                fixed.write_bytes(b"image-bytes")
+                fixed.with_suffix(".jpg.source.json").write_text(_json.dumps({
+                    "provider": "LabLens/AI Studio local graphic renderer",
+                    "asset_type": "programmatic_graphic", "ai_generated": False,
+                    "font_licence": "SIL Open Font License 1.1 (Noto Sans)",
+                    "font_licence_url": "https://openfontlicense.org"}), encoding="utf-8")
+                return {"type": "image", "path": str(fixed), "project_graphic": True}
+
+            records, _report, remaining = repair_blocked_rights(timeline, root, replace)
+            self.assertEqual(remaining, [])
+            self.assertTrue(records and records[0]["resolved"],
+                            "a blocked card row must be a repair target")
+            rows = [dict(row) for row in
+                    __import__("csv").DictReader((root / "licenses.csv").open(
+                        encoding="utf-8-sig"))]
+            self.assertFalse([row for row in rows if package_blocks_use(row)],
+                             "no row the package blocks may remain")
+
+    def test_package_and_pipeline_share_one_block_rule(self):
+        """The package must call the same predicate the pipeline repairs by."""
+        package = (Path(__file__).resolve().parents[1]
+                   / "scripts" / "package_longform_review.py").read_text(encoding="utf-8")
+        self.assertIn("from core.asset_licensing import package_blocks_use", package)
+        self.assertIn("elif package_blocks_use(row):", package)
+        pipeline = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(
+            encoding="utf-8")
+        self.assertIn("return package_blocks_use(row)", pipeline)
+
+    def test_clamp_shot_display_text_covers_titles(self):
+        """The editorial QA reads on_screen_text OR title; clamp both."""
+        from core.pipeline import clamp_shot_display_text
+        shots = [{"title": "T" * 49, "on_screen_text": ""},
+                 {"on_screen_text": "O" * 50},
+                 {"title": "short", "on_screen_text": "fine"}]
+        clamp_shot_display_text(shots)
+        self.assertLessEqual(len(shots[0]["title"]), 42)
+        self.assertLessEqual(len(shots[1]["on_screen_text"]), 42)
+        self.assertEqual((shots[2]["title"], shots[2]["on_screen_text"]),
+                         ("short", "fine"))
+
+    def test_pre_render_rights_gate_runs_before_the_render(self):
+        """The package-predicate gate must sit between the dossier and the
+        render, so a blocking row fails the build before encoding."""
+        source = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(
+            encoding="utf-8")
+        dossier = source.index("visual_report = build_visual_review(")
+        gate = source.index("blocked_rows = [row for row in _read_licence_rows(")
+        render = source.index('checkpoint.mark("render", "running")', dossier)
+        self.assertLess(dossier, gate)
+        self.assertLess(gate, render)
+        self.assertIn("package_blocks_use(row)", source[gate:render])
+
+
 
 if __name__ == "__main__":
     unittest.main()

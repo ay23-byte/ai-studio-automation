@@ -597,19 +597,35 @@ def _clamp_beat_text(text):
     return clamp_display_text(text)
 
 
+def clamp_shot_display_text(shot_timeline) -> list:
+    """Clamp every overlay field the editorial visual QA reads.
+
+    ``documentary_editorial_qa`` checks ``on_screen_text or title``; only
+    the former was clamped at its construction sites, so a long ``title``
+    (run31: shot_0019, 49 characters) sailed into the review package.
+    Clamp both fields on every shot just before the dossier is built.
+    """
+    from core.documentary_editorial_qa import clamp_display_text
+    for shot in shot_timeline:
+        if not isinstance(shot, dict):
+            continue
+        for key in ("on_screen_text", "title"):
+            value = shot.get(key)
+            if isinstance(value, str) and value.strip():
+                shot[key] = clamp_display_text(value)
+    return shot_timeline
+
+
 def licence_row_repairable(row) -> bool:
     """Whether a licence-register row blocks the package's rights QA.
 
-    Mirrors scripts.package_longform_review: everything except a clean
-    ``eligible_pending_human_review`` row (and the AI-presenter terms-review
-    status, which a reviewer handles) must be replaced before the render.
+    Delegates to ``core.asset_licensing.package_blocks_use`` — the SAME rule
+    ``scripts.package_longform_review`` applies to ``qa/assets.json`` — so
+    the pre-render repair and the package can never disagree (run31: a
+    mirrored copy of the rule let blocked rows reach packaging).
     """
-    row = row or {}
-    status = str(row.get("use_status") or "")
-    fallback = str(row.get("fallback_required") or "").strip().lower() in {"true", "1", "yes"}
-    if status == "ai_reconstruction_disclosure_and_terms_review" and not fallback:
-        return False
-    return status != "eligible_pending_human_review" or fallback
+    from core.asset_licensing import package_blocks_use
+    return package_blocks_use(row)
 
 
 def _read_licence_rows(csv_path) -> list[dict]:
@@ -643,13 +659,17 @@ def repair_blocked_rights(shot_timeline, build_dir, replace, max_rounds=2, build
     records, resolved = [], set()
 
     def _targets():
+        # Visibility must match the package: it counts EVERY register row, so
+        # a blocked row behind a project-graphic card (or any other media
+        # flag) must be repaired here too — skipping such shots let run31's
+        # blocked rows reach qa/assets.json.
         out = []
         for index, shot in enumerate(shot_timeline, start=1):
             shot_id = f"shot_{index:04d}"
             if shot_id in resolved:
                 continue
             media = shot.get("_media") or {}
-            if not media.get("path") or media.get("project_graphic"):
+            if not media.get("path"):
                 continue
             for row in _read_licence_rows(root / "licenses.csv"):
                 if str(row.get("shot_id") or "") == shot_id and licence_row_repairable(row):
@@ -2277,6 +2297,11 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     # Save a reviewable shot manifest and sample frames before final rendering.
     try:
         import json
+        # Every overlay field the editorial visual QA reads (on_screen_text
+        # OR title) is clamped here, after all producers have written and
+        # before the dossier records the shots (run31: shot_0019 shipped a
+        # 49-character title the per-site clamps never touched).
+        clamp_shot_display_text(shot_timeline)
         # Rights repair runs BEFORE the visual dossier is built: replacements
         # change media paths, and the render verifies every path against this
         # dossier (_verify_documentary_visuals), so the dossier must record the
@@ -2403,6 +2428,23 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     cfg.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     out = cfg.OUTPUT_DIR / f"longform_{job_id}.mp4"
     credits_file = bd / "credits.txt"
+    # The review package reads licenses.csv with package_blocks_use; verify
+    # that exact rule after every mutation and before the expensive render, so
+    # a rights problem fails the build here — with the row's own notes —
+    # instead of hours later at packaging (run31).
+    from core.asset_licensing import package_blocks_use
+    blocked_rows = [row for row in _read_licence_rows(bd / "licenses.csv")
+                    if package_blocks_use(row)]
+    if blocked_rows:
+        detail = "; ".join(
+            f"{row.get('shot_id')}: status {row.get('use_status')!r}"
+            + (", fallback required"
+               if str(row.get("fallback_required") or "").strip().lower() in {"true", "1", "yes"} else "")
+            + (f" — {str(row.get('notes') or '')[:160]}" if row.get("notes") else "")
+            for row in blocked_rows[:8])
+        raise RuntimeError(
+            "The review package would reject the licence register; refusing to "
+            "render a film the rights QA would reject: " + detail)
     checkpoint.mark("render", "running")
     # Persistent segments are content-checked; the final output is replaced
     # only after its visual inputs, dossier and rights records remain unchanged.

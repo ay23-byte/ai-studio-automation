@@ -25,6 +25,7 @@ if __package__ in (None, ""):
 
 from core import review_contract as contract
 from core import review_packaging as packaging
+from core.asset_licensing import package_blocks_use
 
 CHECKLIST = (
     "Watch the complete documentary from beginning to end",
@@ -277,7 +278,10 @@ def _create_package_locked(build_dir, video_file, output_dir=None, *, pipeline_j
                 licence_review_notes.append(
                     f"{shot_id}: AI-generated presenter; verify provider/avatar terms and keep the AI disclosure."
                 )
-            elif use_status != "eligible_pending_human_review" or fallback_required:
+            elif package_blocks_use(row):
+                # Shared with the pipeline's pre-render rights gate
+                # (core.asset_licensing.package_blocks_use) so the repair that
+                # runs before the render can never disagree with this check.
                 licence_blocks.append(f"{shot_id}: licence register status {row.get('use_status')!r}"
                                       + (", fallback required" if row.get("fallback_required") else ""))
         else:
