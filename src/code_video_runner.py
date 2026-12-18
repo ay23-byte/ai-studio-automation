@@ -8,7 +8,7 @@ from core.llm import complete_with_fallbacks
 from src.code_video_planner import generate_scenes
 from src.code_video_sequence import assemble
 
-def build(narration_text, narration_audio, output, cache, *, vertical=False, complete=None, scientific=False, svg=False, routed=False, timed_scenes=None):
+def build(narration_text, narration_audio, output, cache, *, vertical=False, complete=None, scientific=False, svg=False, routed=False, timed_scenes=None, crossfade_frames=0):
     info = probe_streams(narration_audio)
     if not info["has_audio"]:
         raise ValueError("Narration audio required")
@@ -47,6 +47,8 @@ def build(narration_text, narration_audio, output, cache, *, vertical=False, com
         options["cues"] = cues
     if scene_words is not None:
         options["scene_words"] = scene_words
+    if crossfade_frames:
+        options["crossfade_frames"] = crossfade_frames
     return assemble(scenes, narration_audio, output, cache, vertical=vertical, **options)
 
 def main():
@@ -60,6 +62,7 @@ def main():
     parser.add_argument("--svg", action="store_true", help="Render charts and timelines with CairoSVG")
     parser.add_argument('--routed', action='store_true', help='Enable parameterized animation routing')
     parser.add_argument("--timed-scenes", type=Path, help="Validated scene/cue JSON from an external narration alignment step")
+    parser.add_argument("--crossfade-frames", type=int, choices=range(13), default=0, help="Picture-only crossfade; incompatible with timed word panels")
     args = parser.parse_args()
     if args.script.stat().st_size > 400000:
         parser.error("Script exceeds input size limit")
@@ -71,7 +74,7 @@ def main():
         if not isinstance(timed_scenes, dict):
             parser.error("Timed scene input must be an object")
     build(args.script.read_text(encoding="utf-8"), args.audio, args.output,
-          args.cache, vertical=args.vertical, scientific=args.scientific, svg=args.svg, routed=args.routed, timed_scenes=timed_scenes)
+          args.cache, vertical=args.vertical, scientific=args.scientific, svg=args.svg, routed=args.routed, timed_scenes=timed_scenes, crossfade_frames=args.crossfade_frames)
 
 if __name__ == "__main__":
     main()
