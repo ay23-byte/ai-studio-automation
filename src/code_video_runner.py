@@ -1,5 +1,6 @@
 """Review-only V3 runner using the existing configured LLM provider chain."""
 import argparse
+import json
 from pathlib import Path
 
 from core.ffmpeg_utils import probe_streams
@@ -7,7 +8,7 @@ from core.llm import complete_with_fallbacks
 from src.code_video_planner import generate_scenes
 from src.code_video_sequence import assemble
 
-def build(narration_text, narration_audio, output, cache, *, vertical=False, complete=None, scientific=False, svg=False, routed=False):
+def build(narration_text, narration_audio, output, cache, *, vertical=False, complete=None, scientific=False, svg=False, routed=False, timed_scenes=None):
     info = probe_streams(narration_audio)
     if not info["has_audio"]:
         raise ValueError("Narration audio required")
@@ -15,12 +16,22 @@ def build(narration_text, narration_audio, output, cache, *, vertical=False, com
         def complete(prompt):
             # Array output is required; some providers' JSON object mode rejects arrays.
             return complete_with_fallbacks(prompt, json_mode=False)
-    scenes = generate_scenes(narration_text, info["duration_seconds"], complete)
+    if timed_scenes is None:
+        scenes = generate_scenes(narration_text, info["duration_seconds"], complete)
+        cues = None
+    else:
+        from src.code_video_timing import plan_cues
+        if not isinstance(timed_scenes, dict) or set(timed_scenes) != {"scenes", "cues"}:
+            raise ValueError("Timed scene input requires scenes and cues")
+        scenes, cues = timed_scenes["scenes"], timed_scenes["cues"]
+        plan_cues(scenes, info["duration_seconds"], cues)
     options = {"scientific": True} if scientific else {}
     if svg:
         options["svg"] = True
     if routed:
         options['routed'] = True
+    if cues is not None:
+        options["cues"] = cues
     return assemble(scenes, narration_audio, output, cache, vertical=vertical, **options)
 
 def main():
@@ -33,11 +44,19 @@ def main():
     parser.add_argument("--scientific", action="store_true", help="Enable strict scientific catalogue routing")
     parser.add_argument("--svg", action="store_true", help="Render charts and timelines with CairoSVG")
     parser.add_argument('--routed', action='store_true', help='Enable parameterized animation routing')
+    parser.add_argument("--timed-scenes", type=Path, help="Validated scene/cue JSON from an external narration alignment step")
     args = parser.parse_args()
     if args.script.stat().st_size > 400000:
         parser.error("Script exceeds input size limit")
+    timed_scenes = None
+    if args.timed_scenes is not None:
+        if args.timed_scenes.stat().st_size > 2000000:
+            parser.error("Timed scene input exceeds size limit")
+        timed_scenes = json.loads(args.timed_scenes.read_text(encoding="utf-8"))
+        if not isinstance(timed_scenes, dict):
+            parser.error("Timed scene input must be an object")
     build(args.script.read_text(encoding="utf-8"), args.audio, args.output,
-          args.cache, vertical=args.vertical, scientific=args.scientific, svg=args.svg, routed=args.routed)
+          args.cache, vertical=args.vertical, scientific=args.scientific, svg=args.svg, routed=args.routed, timed_scenes=timed_scenes)
 
 if __name__ == "__main__":
     main()
