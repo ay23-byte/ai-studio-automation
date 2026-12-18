@@ -5,7 +5,7 @@ import {gsap} from 'gsap';
 const ease = gsap.parseEase('power2.out');
 const clamp = n => Math.max(0, Math.min(1, n));
 const palette = {ink:'#101827',paper:'#f5f7ff',accent:'#56d9ee',muted:'#a9bdd4',panel:'#192a40'};
-function Motion({scene}) {
+function Motion({scene,words}) {
   const frame = useCurrentFrame();
   const {fps,width,height,durationInFrames} = useVideoConfig();
   const unit=Math.min(width,height);
@@ -15,6 +15,10 @@ function Motion({scene}) {
   const compact=count>5;
   const size=unit*(compact?.027:.036);
   const rowGap=unit*(compact?.008:.018);
+  const active=words?.findIndex(w=>frame>=w.startFrame&&frame<w.endFrame)??-1;
+  const latest=words?.reduce((n,w,i)=>frame>=w.startFrame?i:n,-1)??-1;
+  const focus=active>=0?active:latest;
+  const pageStart=Math.max(0,Math.floor(focus/6)*6);
   const titleSize=unit*(scene.title.length>48?.045:.06);
   return <AbsoluteFill style={{background:'linear-gradient(135deg,#101827,#20354b)',color:palette.paper,fontFamily:'Noto Sans Devanagari, Noto Sans, sans-serif',padding:unit*.075,justifyContent:'center',gap:unit*.025}}>
     <div style={{height:unit*.006,width:unit*.22*reveal(),background:palette.accent}}/>
@@ -33,6 +37,14 @@ function Motion({scene}) {
         </div>;
       })}
     </div>
+    {words&&focus>=0&&<div style={{display:'flex',flexWrap:'wrap',gap:unit*.009,padding:unit*.02,background:palette.panel,borderRadius:unit*.012,fontSize:unit*.032,lineHeight:1.35,overflowWrap:'anywhere'}}>
+      {words.slice(pageStart,pageStart+6).map((word,j)=>{
+        const i=pageStart+j;
+        const p=ease(clamp((frame-word.startFrame+1)/Math.max(1,Math.min(4,word.endFrame-word.startFrame))));
+        const speaking=i===active;
+        return <span key={i} style={{opacity:frame<word.startFrame?0:p,color:speaking?palette.accent:palette.paper,fontWeight:speaking?700:400,transform:'translateY('+((1-p)*unit*.012)+'px)'}}>{word.text}</span>;
+      })}
+    </div>}
   </AbsoluteFill>;
 }
 const defaults={scene:{kind:'text',title:'Preview',labels:['Motion graphics'],values:[1],seconds:2},vertical:false};
