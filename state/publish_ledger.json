@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-17T10:51:35+00:00",
+  "updated_at": "2026-12-18T09:22:50+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1297,6 +1297,20 @@
       "status": "built",
       "updated_at": "2026-12-17T10:51:35+00:00",
       "topic": "Why Magnets Fall Slowly Through Copper Pipes (Lenz's Law)",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "e88f5950c9822eb64a54b0c7",
+      "created_at": "2026-12-18T09:22:50+00:00",
+      "title": "Mercedes-Benz cuts imported car prices by up to ₹65 lakh post India-EU FTA",
+      "status": "built",
+      "updated_at": "2026-12-18T09:22:50+00:00",
+      "topic": "Mercedes-Benz cuts imported car prices by up to ₹65 lakh following India–EU FTA",
+      "source_refs": [
+        "ce659cdfd82d1b6c135a",
+        "5a44bbde9fd2f836510d"
+      ],
       "job_id": 1
     }
   ]
