@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-18T10:39:13+00:00",
+  "updated_at": "2026-12-18T18:45:57+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1321,6 +1321,20 @@
       "status": "built",
       "updated_at": "2026-12-18T10:39:13+00:00",
       "topic": "How Quartz Watches Keep Precise Time Using Piezoelectricity",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "0239bac4452f02f2c66cae8c",
+      "created_at": "2026-12-18T18:45:57+00:00",
+      "title": "Government Proposes Airport Slot Redistribution For New Airlines",
+      "status": "built",
+      "updated_at": "2026-12-18T18:45:57+00:00",
+      "topic": "Civil Aviation Ministry proposes airport slot shake-up to help new airlines as Adani eyes entry",
+      "source_refs": [
+        "c1851fcf04c4c7c3c7a9",
+        "beb1963b505e0f5e054a"
+      ],
       "job_id": 1
     }
   ]
