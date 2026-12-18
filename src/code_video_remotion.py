@@ -1,5 +1,6 @@
 """Opt-in fixed-template Remotion renderer for validated V3 scenes."""
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -13,14 +14,36 @@ PROJECT = ROOT / "motion_graphics"
 KINDS = {"text", "bars", "timeline", "diagram"}
 FPS = 24
 
-def composition_props(scene, vertical=False):
+def composition_props(scene, vertical=False, *, words=None):
     validate(scene)
     if scene["kind"] not in KINDS:
         raise ValueError("Unsupported Remotion scene kind")
-    return {"scene": scene, "vertical": bool(vertical)}
+    props = {"scene": scene, "vertical": bool(vertical)}
+    if words is not None:
+        if not isinstance(words, list) or not 1 <= len(words) <= 600:
+            raise ValueError("Expected bounded scene-local word timings")
+        previous = 0
+        frames = round(scene["seconds"] * FPS)
+        timed = []
+        for word in words:
+            if not isinstance(word, dict) or set(word) != {"start", "end", "text"}:
+                raise ValueError("Invalid word timing record")
+            start, end, label = word["start"], word["end"], word["text"]
+            if any(type(t) not in (int, float) or not math.isfinite(t) for t in (start, end)):
+                raise ValueError("Invalid word timestamp")
+            if not previous <= start < end <= scene["seconds"] + 1e-6:
+                raise ValueError("Word timing outside scene or overlapping")
+            if not isinstance(label, str) or not label.strip() or len(label) > 80:
+                raise ValueError("Invalid word label")
+            first = min(frames - 1, round(start * FPS))
+            last = min(frames, max(first + 1, round(end * FPS)))
+            timed.append({"startFrame": first, "endFrame": last, "text": label})
+            previous = end
+        props["words"] = timed
+    return props
 
-def render_remotion(scene, output, *, vertical=False):
-    props = composition_props(scene, vertical)
+def render_remotion(scene, output, *, vertical=False, words=None):
+    props = composition_props(scene, vertical, words=words)
     cli = PROJECT / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
     node = shutil.which("node")
     if not node or not cli.is_file():
