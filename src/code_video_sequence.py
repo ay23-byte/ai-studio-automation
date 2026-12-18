@@ -248,9 +248,9 @@ def _write_assemble_failure_report(output, exc, *, stage="assemble", scene_index
     return report
 
 
-def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None, scene_words=None):
+def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None, scene_words=None, crossfade_frames=0):
     try:
-        return _assemble_impl(scenes, narration, output, cache, vertical=vertical, scientific=scientific, svg=svg, routed=routed, cues=cues, scene_words=scene_words)
+        return _assemble_impl(scenes, narration, output, cache, vertical=vertical, scientific=scientific, svg=svg, routed=routed, cues=cues, scene_words=scene_words, crossfade_frames=crossfade_frames)
     except Exception as exc:
         _write_assemble_failure_report(output, exc, cache_dir=cache)
         raise
@@ -284,7 +284,11 @@ def _scene_cache_key(version, scene, *, vertical, scientific, svg, routed):
         sort_keys=True).encode()).hexdigest()
 
 
-def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None, scene_words=None):
+def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None, scene_words=None, crossfade_frames=0):
+    from src.code_video_crossfade import validate_frames
+    validate_frames(crossfade_frames)
+    if crossfade_frames and scene_words is not None:
+        raise ValueError("Whole-picture crossfade cannot overlap timed word panels")
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
     if not audio["has_audio"]:
@@ -337,6 +341,7 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         work = Path(work)
         entries = []
+        previous = None
         for index, scene in enumerate(planned):
             key = cache_key(index, scene)
             clip = cache / (key + ".mp4")
@@ -367,7 +372,17 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
             local = work / f"scene-{index:04d}.mp4"
             import shutil
             shutil.copyfile(clip, local)
-            entries.append(f"file '{local.name}'")
+            if crossfade_frames and previous is not None:
+                from src.code_video_crossfade import crossfade_clip
+                blended = work / f"blend-{index:04d}.mp4"
+                crossfade_clip(previous, local, blended, frames=crossfade_frames,
+                               timeout=_assembly_timeout(scene["seconds"]), env=env)
+                if not _valid_clip(blended, scene["seconds"], vertical):
+                    raise RuntimeError("Crossfade clip failed media validation")
+                entries.append(f"file '{blended.name}'")
+            else:
+                entries.append(f"file '{local.name}'")
+            previous = local
         listing = work / "clips.txt"
         listing.write_text("\n".join(entries)+"\n",encoding="utf-8")
         target = work / "final.mp4"
