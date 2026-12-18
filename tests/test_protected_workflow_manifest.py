@@ -157,7 +157,14 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         # workflow (unscheduled, no secrets, artifact upload only).
         # resource-exhaustion-drill.yml is the A01-A12 real-render
         # resource-exhaustion drill (unscheduled, no secrets, artifact upload only).
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 46)
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 47)
+        motion = self.manifest["workflows"]["remotion-render-acceptance.yml"]
+        self.assertEqual(motion["schedules"], [])
+        self.assertEqual(set(motion["triggers"]), {"workflow_dispatch", "pull_request"})
+        self.assertEqual(motion["secrets"], [])
+        self.assertEqual(motion["variables"], [])
+        self.assertEqual(motion["upload_lines"], [])
+        self.assertEqual(motion["artifact_names"], ["remotion-render-acceptance-${{ github.run_id }}"])
         drill = self.manifest["workflows"]["resource-exhaustion-drill.yml"]
         self.assertEqual(drill["schedules"], [])
         self.assertEqual(set(drill["triggers"]), {"workflow_dispatch"})
