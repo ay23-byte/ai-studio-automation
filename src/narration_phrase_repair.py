@@ -1,0 +1,129 @@
+"""Opt-in, bounded Chatterbox phrase repair before final narration assembly.
+
+All candidates are independently inspected. Original audio and wording are
+never modified; unresolved batches produce evidence but no accepted manifest.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import tempfile
+
+from src.narration_phrase_qa import inspect_phrases
+
+
+def _hash(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _text_hash(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def repair(phrases, model, language, destination, *, max_attempts=2,
+           synth=None, signature=None, inspector=inspect_phrases):
+    if type(max_attempts) is not int or not 0 <= max_attempts <= 3:
+        raise ValueError("Repair attempts must be between zero and three")
+    if language not in {"english","hindi","hinglish"}:
+        raise ValueError("Unsupported language")
+    if not isinstance(phrases,list) or not 1<=len(phrases)<=500:
+        raise ValueError("Expected 1–500 phrases")
+    if synth is None or signature is None:
+        if synth is not None or signature is not None:
+            raise ValueError("Custom synthesis and identity must be supplied together")
+        from core.voice import _synth_chatterbox, _chatterbox_phrase_signature
+        synth, signature = _synth_chatterbox, _chatterbox_phrase_signature
+    inputs=[]
+    for phrase in phrases:
+        if not isinstance(phrase,dict) or set(phrase)!={"audio","expected"}:
+            raise ValueError("Invalid phrase manifest")
+        source=Path(phrase["audio"]).resolve()
+        expected=phrase["expected"]
+        if not source.is_file() or source.stat().st_size>64*1024*1024:
+            raise ValueError("Missing or oversized audio")
+        if not isinstance(expected,str) or not expected.strip() or len(expected)>16000:
+            raise ValueError("Invalid expected text")
+        inputs.append((source,expected,signature(expected,language)))
+    destination=Path(destination).resolve()
+    destination.mkdir(parents=True,exist_ok=False)
+    history=[]
+    accepted=[]
+    unresolved=[]
+    def check(candidate, expected):
+        digest=_hash(candidate)
+        report=inspector([{"audio":str(candidate),"expected":expected}],model,language)
+        rows=report.get("phrases",[])
+        if len(rows)!=1:
+            raise ValueError("Incomplete inspection")
+        row=rows[0]
+        if row.get("audio_sha256")!=digest or _hash(candidate)!=digest or row.get("expected_sha256")!=_text_hash(expected):
+            raise ValueError("Inspection evidence mismatch")
+        ok=(report.get("status")=="PASS" and report.get("engine")=="local_faster_whisper"
+            and row.get("status")=="PASS" and row.get("word_error_rate")==0
+            and row.get("edits")==[])
+        return ok, report, digest
+    with tempfile.TemporaryDirectory(dir=destination) as tmp:
+        stage=Path(tmp)
+        for index,(source,expected,identity) in enumerate(inputs):
+            candidate=stage/f"{index:04d}.wav"
+            records=[]
+            history.append({"phrase_index":index,"synthesis_identity":identity,"attempts":records})
+            try:
+                shutil.copyfile(source,candidate)
+                for attempt in range(max_attempts+1):
+                    if signature(expected,language)!=identity:
+                        raise ValueError("Synthesis identity changed")
+                    if attempt:
+                        candidate.unlink(missing_ok=True)
+                        synth(expected,language,candidate)
+                    if signature(expected,language)!=identity:
+                        raise ValueError("Synthesis identity changed")
+                    ok, evidence, digest=check(candidate,expected)
+                    records.append({"attempt":attempt,"qa":evidence,"audio_sha256":digest})
+                    if ok:
+                        accepted.append({"phrase_index":index,"expected":expected,
+                                         "audio":candidate.name,"audio_sha256":digest})
+                        break
+                else:
+                    unresolved.append(index)
+            except Exception as exc:
+                records.append({"error":type(exc).__name__})
+                unresolved.append(index)
+        status="REVIEW" if unresolved else "PASS"
+        if status=="PASS":
+            for row in accepted:
+                if _hash(stage/row["audio"])!=row["audio_sha256"]:
+                    raise ValueError("Accepted audio changed")
+            # Publish only the complete batch into a fresh, review-only directory.
+            ready=destination/"accepted"
+            ready.mkdir()
+            for row in accepted:
+                shutil.move(str(stage/row["audio"]),ready/row["audio"])
+            (ready/"manifest.json").write_text(json.dumps(accepted,ensure_ascii=False,indent=2),encoding="utf-8")
+    report={"status":status,"scope":"independent_lexical_phrase_repair",
+            "production_certified":False,"max_attempts":max_attempts,
+            "unresolved":unresolved,"history":history,
+            "speaker_identity_verified":False}
+    (destination/"repair_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    return report
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ("manifest","model","output"):
+        p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--language",choices=["english","hindi","hinglish"],required=True)
+    p.add_argument("--max-attempts",type=int,choices=range(4),default=2)
+    a=p.parse_args()
+    if a.manifest.stat().st_size>2000000:
+        p.error("Manifest exceeds budget")
+    report=repair(json.loads(a.manifest.read_text(encoding="utf-8")),a.model,a.language,
+                  a.output,max_attempts=a.max_attempts)
+    if report["status"]!="PASS":
+        raise SystemExit(2)
+
+
+if __name__=="__main__":
+    main()
