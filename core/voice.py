@@ -180,36 +180,66 @@ def _apply_pronunciation_map(text, mapping=None):
     return pattern.sub(replace, result)
 
 
+def _phrase_ending(chunk):
+    """Recognize terminal punctuation even inside closing quotes or brackets."""
+    return str(chunk or "").rstrip().rstrip("\"'”’»)]}").rstrip()
+
+
 def _pause_after(chunk):
-    """Natural pause after a phrase; optionally tighten pauses for fast news delivery."""
-    ending = (chunk or "").rstrip()[-1:]
-    if ending in ("?", "؟"):
+    """Bounded punctuation-sensitive pauses; optional documentary prosody."""
+    phrase = _phrase_ending(chunk)
+    ending = phrase[-1:]
+    if phrase.endswith(("...", "…")):
+        base = 0.38
+    elif ending in ("?", "؟"):
         base = 0.30
     elif ending == "!":
         base = 0.28
-    elif ending in (".", "।", "…"):
+    elif ending in (".", "।", "॥"):
         base = 0.26
     elif ending in (",", ";", ":", "،"):
         base = 0.18
     else:
         base = 0.12
+    if os.getenv("TTS_PROSODY_PROFILE", "").strip().lower() == "documentary":
+        # A short additional settling pause after a dense explanatory phrase.
+        if ending in (".", "।", "॥", "?", "؟") and len(phrase.split()) >= 20:
+            base += 0.06
     try:
-        scale = max(0.25, min(float(os.getenv("TTS_PAUSE_SCALE", "1.0") or 1.0), 1.5))
+        scale = float(os.getenv("TTS_PAUSE_SCALE", "1.0") or 1.0)
+        scale = max(0.25, min(scale, 1.5)) if math.isfinite(scale) else 1.0
     except ValueError:
         scale = 1.0
     return round(base * scale, 3)
 
+
 def _prosody(i, n, sentence):
-    # Keep one voice across the video; make openings and sentence endings clearer.
-    # A restrained +3% delivery feels more like a confident documentary
-    # presenter without rushing names, dates or technical explanations.
+    """Edge phrase delivery controls, not word-level emphasis or emotion."""
     rate, pitch = os.getenv("TTS_RATE", "+3%"), os.getenv("TTS_PITCH", "+0Hz")
+    phrase = _phrase_ending(sentence)
+    question = phrase.endswith(("?", "؟"))
     if i == 0:
         rate = os.getenv("TTS_OPENING_RATE", "+2%")
-    if sentence.rstrip().endswith(("?", "؟")):
+    if question:
         pitch = "+1Hz"
     if i == n - 1:
         rate = os.getenv("TTS_CLOSING_RATE", "+3%")
+    if os.getenv("TTS_PROSODY_PROFILE", "").strip().lower() != "documentary":
+        return rate, pitch
+    # Explicit provider settings retain priority; only adjust default delivery.
+    # Digits and dense explanatory phrases receive a modest slower rate.
+    explicit_rate = any(key and os.getenv(key) for key in (
+        "TTS_RATE", "TTS_OPENING_RATE" if i == 0 else "",
+        "TTS_CLOSING_RATE" if i == n - 1 else ""))
+    if not explicit_rate:
+        if re.search(r"\d", phrase) or len(phrase.split()) >= 20:
+            rate = "-3%"
+        elif question:
+            rate = "-1%"
+    if not os.getenv("TTS_PITCH") and question:
+        pitch = "+2Hz"
+    elif os.getenv("TTS_PITCH"):
+        pitch = os.getenv("TTS_PITCH")
     return rate, pitch
 
 
