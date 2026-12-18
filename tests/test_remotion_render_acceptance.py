@@ -71,3 +71,88 @@ class RemotionAcceptance(unittest.TestCase):
                                                        "decoded": True, "frames_differ": True}})
         (root / "acceptance.json").write_text(
             json.dumps({"status": "PASS", "cases": report}, indent=2), encoding="utf-8")
+
+
+    def test_audio_bound_sequence_and_cache(self):
+        """Real media with deterministic synthetic audio, not live speech evidence."""
+        import hashlib
+        import math
+        import struct
+        import wave
+        from unittest.mock import patch
+        from src.code_video_runner import build
+
+        root = Path(os.environ["STUDIO_REMOTION_ARTIFACT_DIR"]).resolve() / "sequence"
+        root.mkdir(parents=True, exist_ok=True)
+        audio = root / "fixture.wav"
+        words = [{"start": .5, "end": 1.0, "text": "Energy"},
+                 {"start": 2.0, "end": 2.5, "text": "ऊर्जा"},
+                 {"start": 3.0, "end": 3.5, "text": "wave"}]
+        # Independent audio markers at the declared word windows. This is a
+        # synthetic timing fixture, deliberately not represented as real TTS.
+        rate = 16000
+        samples = bytearray()
+        for n in range(4 * rate):
+            t = n / rate
+            active = any(w["start"] <= t < w["end"] for w in words)
+            value = int(8000 * math.sin(2 * math.pi * 440 * t)) if active else 0
+            samples.extend(struct.pack("<h", value))
+        with wave.open(str(audio), "wb") as stream:
+            stream.setnchannels(1)
+            stream.setsampwidth(2)
+            stream.setframerate(rate)
+            stream.writeframes(samples)
+        duration = probe_streams(audio)["duration_seconds"]
+        self.assertEqual(duration, 4.0)
+        (root / "word_timestamps.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+        (root / "timing_report.json").write_text(json.dumps({
+            "schema": 1, "source": "edge_tts_word_boundary", "status": "PASS",
+            "fixture_only": True, "duration_seconds": duration, "word_count": len(words),
+            "audio_sha256": hashlib.sha256(audio.read_bytes()).hexdigest()
+        }), encoding="utf-8")
+        scenes = [dict(kind="text", title="Energy", labels=["Physics"], values=[1], seconds=2),
+                  dict(kind="diagram", title="ऊर्जा", labels=["Wave"], values=[1], seconds=2)]
+        timed = {"scenes": scenes, "timing_bundle": str(root), "scene_word_counts": [1, 2]}
+        output, repeat, cache = root / "sequence.mp4", root / "repeat.mp4", root / "cache"
+        with patch.dict(os.environ, {"STUDIO_MOTION_BACKEND": "remotion"}):
+            build("Energy ऊर्जा wave", audio, output, cache, routed=True, timed_scenes=timed)
+            self.assertEqual(len(list(cache.glob("*.mp4"))), 2)
+            self.assertEqual(len(list(cache.glob("*.mp4.receipt.json"))), 2)
+            # Cache reuse must actually avoid calling the renderer.
+            with patch("src.code_video_remotion.render_remotion",
+                       side_effect=AssertionError("Unexpected rerender on cache hit")):
+                build("Energy ऊर्जा wave", audio, repeat, cache, routed=True, timed_scenes=timed)
+        info = probe_streams(output)
+        self.assertTrue(info["has_audio"] and info["has_video"])
+        self.assertEqual(info["video_codec"], "h264")
+        self.assertAlmostEqual(info["duration_seconds"], duration, delta=.12)
+        streams = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(output)
+        ], timeout=60))["streams"]
+        video = next(s for s in streams if s["codec_type"] == "video")
+        sound = next(s for s in streams if s["codec_type"] == "audio")
+        self.assertEqual(int(video["nb_frames"]), 96)
+        drift = abs(float(video["duration"]) - float(sound["duration"]))
+        self.assertLessEqual(drift, .12)
+        # Decode the audio and independently verify that tone markers survived
+        # the final mux at the intended times (including silence between words).
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                                       "-map", "0:a:0", "-ac", "1", "-ar", str(rate),
+                                       "-f", "s16le", "-"], timeout=60)
+        pcm = struct.unpack("<" + "h" * (len(raw)//2), raw)
+        def rms(start, end):
+            window = pcm[round(start*rate):round(end*rate)]
+            return math.sqrt(sum(v*v for v in window)/len(window))
+        for start in (.6, 2.1, 3.1):
+            self.assertGreater(rms(start, start+.15), 1000)
+        for start in (.1, 1.3, 2.7):
+            self.assertLess(rms(start, start+.1), 300)
+        for item in (output, repeat):
+            subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-nostdin",
+                            "-i", str(item), "-f", "null", "-"], check=True, timeout=120)
+        (root / "sequence_acceptance.json").write_text(json.dumps({
+            "status": "PASS", "fixture": "synthetic_audio_markers_not_live_speech",
+            "duration_seconds": duration, "video_frames": int(video["nb_frames"]),
+            "stream_duration_drift_seconds": drift, "cache_reuse": True,
+            "audio_markers_verified": True, "full_decode": True
+        }, indent=2), encoding="utf-8")
