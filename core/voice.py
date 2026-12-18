@@ -152,13 +152,32 @@ def _apply_pronunciation_map(text, mapping=None):
             mapping = {}
     if not isinstance(mapping, dict):
         return str(text or "")
+    # Apply all overrides in a single pass: a replacement must never trigger
+    # a second override. Unicode letters and combining marks are word parts.
+    import unicodedata
     result = str(text or "")
-    for source, spoken in sorted(mapping.items(), key=lambda entry: -len(str(entry[0]).strip())):
-        source, spoken = str(source).strip(), str(spoken)
-        if source:
-            pattern = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(source) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
-            result = pattern.sub(lambda _match: spoken, result)
-    return result
+    entries = {}
+    for source, spoken in mapping.items():
+        if not isinstance(source, str) or not isinstance(spoken, str):
+            continue
+        source = source.strip()
+        if source and spoken.strip():
+            entries.setdefault(source.casefold(), (source, spoken))
+    if not entries:
+        return result
+    pattern = re.compile("|".join(re.escape(source) for source, _ in
+                                  sorted(entries.values(), key=lambda item: -len(item[0]))),
+                         re.IGNORECASE)
+    def word_part(char):
+        return bool(char) and (char == "_" or unicodedata.category(char)[0] in "LMN")
+    def replace(match):
+        left = result[match.start()-1] if match.start() else ""
+        right = result[match.end()] if match.end() < len(result) else ""
+        if word_part(left) or word_part(right):
+            return match[0]
+        entry = entries.get(match[0].casefold())
+        return entry[1] if entry is not None else match[0]
+    return pattern.sub(replace, result)
 
 
 def _pause_after(chunk):
