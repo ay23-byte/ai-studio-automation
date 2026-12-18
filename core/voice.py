@@ -528,7 +528,7 @@ def chatterbox_reference_fingerprint():
 
 # Spell common loanwords and initialisms for Chatterbox's Hindi token.
 # Keep the original script for subtitle alignment and the English token for English phrases.
-CHATTERBOX_PRONUNCIATION_VERSION = "2"
+CHATTERBOX_PRONUNCIATION_VERSION = "3"
 _HINDI_LOANWORDS = {
     "quantum": "क्वांटम", "physics": "फ़िज़िक्स", "technology": "टेक्नोलॉजी",
     "sensor": "सेंसर", "sensors": "सेंसर्स", "satellite": "सैटेलाइट",
@@ -542,17 +542,59 @@ _HINDI_LOANWORDS = {
     "einstein": "आइंस्टाइन", "relativity": "रिलेटिविटी", "cesium": "सीज़ियम",
     "caesium": "सीज़ियम", "rubidium": "रुबिडियम", "microsecond": "माइक्रोसेकंड",
     "microseconds": "माइक्रोसेकंड्स",
+    "superposition": "सुपरपोज़िशन", "entanglement": "एनटैंगलमेंट",
+    "thermodynamics": "थर्मोडायनैमिक्स", "entropy": "एंट्रॉपी",
+    "semiconductor": "सेमीकंडक्टर", "nanoparticle": "नैनोपार्टिकल",
+    "simulation": "सिम्युलेशन", "algorithm": "एल्गोरिदम",
+    "neutron": "न्यूट्रॉन", "proton": "प्रोटॉन", "photon": "फ़ोटॉन",
+    "magnetism": "मैग्नेटिज़्म", "diffraction": "डिफ़्रैक्शन",
+    "interference": "इंटरफ़ियरेंस", "amplitude": "ऐम्प्लिट्यूड",
+    "wavelength": "वेवलेंथ", "gravity": "ग्रैविटी",
+    "MRI": "एम आर आई", "DNA": "डी एन ए", "RNA": "आर एन ए",
+    "LED": "एल ई डी", "SEM": "एस ई एम", "TEM": "टी ई एम",
+    "RAM": "रैम", "USB": "यू एस बी",
 }
-_HINDI_LOANWORD_PATTERN = re.compile(r"\b[A-Za-z]+\b")
+# Conservative contextual rules; isolated homographs remain unchanged.
+_HINDI_CONTEXT_PHRASES = {
+    "quantum mechanics": "क्वांटम मेकैनिक्स",
+    "condensed matter": "कंडेन्स्ड मैटर",
+    "statistical mechanics": "स्टैटिस्टिकल मेकैनिक्स",
+    "molecular dynamics": "मॉलिक्यूलर डायनैमिक्स",
+    "machine learning": "मशीन लर्निंग",
+    "neural network": "न्यूरल नेटवर्क",
+    "lead metal": "लेड मेटल",
+    "lead poisoning": "लेड पॉइज़निंग",
+    "live stream": "लाइव स्ट्रीम",
+    "live broadcast": "लाइव ब्रॉडकास्ट",
+}
+_HINDI_PROTECTED = re.compile(
+    r"https?://[^\s]+|www\.[^\s]+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}"
+    r"|[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+"
+    r"|[A-Za-z]+[0-9]+[A-Za-z0-9]*|[0-9]+(?:\.[0-9]+)?[A-Za-z]+"
+    r"|[A-Za-z]+(?:[=^*/][A-Za-z0-9.+-]+)+"
+)
+_HINDI_LOANWORD_PATTERN = re.compile(
+    "|".join(re.escape(p) for p in sorted(_HINDI_CONTEXT_PHRASES, key=len, reverse=True))
+    + r"|[A-Za-z]+", re.IGNORECASE)
 
 
 def _chatterbox_spoken_text(text, language_id):
     if language_id != "hi":
         return text
-    return _HINDI_LOANWORD_PATTERN.sub(
-        lambda match: _HINDI_LOANWORDS.get(match[0], _HINDI_LOANWORDS.get(match[0].lower(), match[0])),
-        text,
-    )
+    import unicodedata
+    protected = [(m.start(), m.end()) for m in _HINDI_PROTECTED.finditer(text)]
+    def word_part(char):
+        return bool(char) and (char == "_" or unicodedata.category(char)[0] in "LMN")
+    def replace(match):
+        start, end = match.span()
+        if any(start < right and end > left for left, right in protected):
+            return match[0]
+        if word_part(text[start-1] if start else "") or word_part(text[end] if end < len(text) else ""):
+            return match[0]
+        value = match[0]
+        return _HINDI_CONTEXT_PHRASES.get(value.lower(),
+            _HINDI_LOANWORDS.get(value, _HINDI_LOANWORDS.get(value.lower(), value)))
+    return _HINDI_LOANWORD_PATTERN.sub(replace, text)
 
 
 def _synth_chatterbox(text, language, path):

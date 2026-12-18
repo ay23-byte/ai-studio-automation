@@ -67,6 +67,20 @@ class HinglishChatterboxLanguageTests(unittest.TestCase):
         english = voice._chatterbox_phrase_signature("Today we study technology", "hinglish")
         self.assertNotEqual(hindi, english)
 
+    def test_scientific_context_and_initialisms(self):
+        text = "आज quantum mechanics और DNA पर simulation करेंगे।"
+        self.assertEqual(voice._chatterbox_spoken_text(text, "hi"),
+                         "आज क्वांटम मेकैनिक्स और डी एन ए पर सिम्युलेशन करेंगे।")
+        self.assertEqual(voice._chatterbox_spoken_text(text, "en"), text)
+
+    def test_contextual_homograph_only(self):
+        self.assertEqual(voice._chatterbox_spoken_text("lead metal और lead the team; use", "hi"),
+                         "लेड मेटल और lead the team; use")
+
+    def test_protected_identifiers_and_formulae(self):
+        text = "AIभारत AI_data H2O E=mc^2 5GHz https://example.org/AI data@example.org"
+        self.assertEqual(voice._chatterbox_spoken_text(text, "hi"), text)
+
 
 if __name__ == "__main__":
     unittest.main()
