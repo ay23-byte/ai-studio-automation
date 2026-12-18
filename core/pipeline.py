@@ -597,6 +597,25 @@ def _clamp_beat_text(text):
     return clamp_display_text(text)
 
 
+def rights_card_path(build_dir, shot, plan, attempt):
+    """Unique disclosed-card path for one rights replacement.
+
+    Plan-less shots (chapter slates, presenters, graphic scenes) would all
+    render ``rightscard_0_0_<attempt>.jpg`` — later swaps overwrite earlier
+    ones, the register then sees the same asset twice within 90 seconds and
+    marks BOTH rows blocked forever, and the repair fails closed (run32).
+    The token derives from the shot's own media path and start time, so every
+    shot gets its own file while repeats stay deterministic.
+    """
+    import hashlib as _hashlib
+    plan = plan or {}
+    chapter, beat = int(plan.get("chapter") or 0), int(plan.get("beat") or 0)
+    token = _hashlib.sha1(
+        f"{(shot.get('_media') or {}).get('path')}|{shot.get('_start')}".encode("utf-8")
+    ).hexdigest()[:8]
+    return Path(build_dir) / f"rightscard_{chapter}_{beat}_{attempt}_{token}.jpg"
+
+
 def clamp_shot_display_text(shot_timeline) -> list:
     """Clamp every overlay field the editorial visual QA reads.
 
@@ -2319,10 +2338,17 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 if fetch_clip(plan["keywords"], clip, used_ids, scene_prompt=brief):
                     return {"type": "video", "path": str(clip)}
                 return None
-            card = bd / f"rightscard_{chapter}_{beat}_{attempt}.jpg"
+            # Unique per shot (see rights_card_path) and never empty: a
+            # plan-less shot has no kicker and may have no narration, and a
+            # card that cannot render would leave the row blocked forever.
+            card = rights_card_path(bd, shot, plan, attempt)
+            text = (shot.get("narration") or shot.get("title")
+                    or shot.get("on_screen_text")
+                    or "No footage with verified rights was available for this moment.")
             if _fallback_card(
-                    card, shot.get("narration") or "", size=(W_L, H_L),
-                    kicker=plan.get("kicker"), index=chapter, total=len(sections),
+                    card, text, size=(W_L, H_L),
+                    kicker=plan.get("kicker") or str(script.get("title") or "Visual note")[:40],
+                    index=chapter, total=len(sections),
                     category=script.get("category", "general"),
                     keywords=plan.get("card_keywords")):
                 shot["visual_type"] = "context_graphic"
@@ -2408,7 +2434,12 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             print(f"VISUAL REVIEW {issue['level'].upper()}: {issue['message']}")
     except Exception as exc:
         print(f"ERROR: visual review report could not be generated: {exc}")
-        raise RuntimeError("Documentary visual-review and licensing evidence are required; refusing an unreviewable render.") from exc
+        # Keep the cause in the message: annotations, the job row and the
+        # rejection diagnostics all read str(exc) of THIS error, and run32
+        # failed with nothing but the wrapper text to go on.
+        raise RuntimeError(
+            "Documentary visual-review and licensing evidence are required; refusing an "
+            f"unreviewable render: {type(exc).__name__}: {exc}") from exc
 
     timings = subtitle_timings
     subtitle_sections = [dict(sec, subtitle_title=subtitle_titles[i]) for i, sec in enumerate(sections)]
