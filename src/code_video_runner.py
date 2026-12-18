@@ -16,6 +16,7 @@ def build(narration_text, narration_audio, output, cache, *, vertical=False, com
         def complete(prompt):
             # Array output is required; some providers' JSON object mode rejects arrays.
             return complete_with_fallbacks(prompt, json_mode=False)
+    scene_words = None
     if timed_scenes is None:
         scenes = generate_scenes(narration_text, info["duration_seconds"], complete)
         cues = None
@@ -29,8 +30,13 @@ def build(narration_text, narration_audio, output, cache, *, vertical=False, com
             from src.code_video_word_cues import word_cues
             scenes = timed_scenes["scenes"]
             cues = word_cues(scenes, info["duration_seconds"], timed_scenes["words"], timed_scenes["scene_word_counts"])
+        elif set(timed_scenes) == {"scenes", "timing_bundle", "scene_word_counts"}:
+            from src.code_video_word_integration import read_bundle, localize_words
+            scenes = timed_scenes["scenes"]
+            words = read_bundle(timed_scenes["timing_bundle"], narration_audio, info["duration_seconds"])
+            cues, scene_words = localize_words(scenes, info["duration_seconds"], words, timed_scenes["scene_word_counts"])
         else:
-            raise ValueError("Timed scenes require cues or observed words and scene word counts")
+            raise ValueError("Timed scenes require cues, observed words or an audio-bound timing bundle")
         plan_cues(scenes, info["duration_seconds"], cues)
     options = {"scientific": True} if scientific else {}
     if svg:
@@ -39,6 +45,8 @@ def build(narration_text, narration_audio, output, cache, *, vertical=False, com
         options['routed'] = True
     if cues is not None:
         options["cues"] = cues
+    if scene_words is not None:
+        options["scene_words"] = scene_words
     return assemble(scenes, narration_audio, output, cache, vertical=vertical, **options)
 
 def main():
