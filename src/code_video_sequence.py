@@ -248,9 +248,9 @@ def _write_assemble_failure_report(output, exc, *, stage="assemble", scene_index
     return report
 
 
-def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
+def assemble(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None):
     try:
-        return _assemble_impl(scenes, narration, output, cache, vertical=vertical, scientific=scientific, svg=svg, routed=routed)
+        return _assemble_impl(scenes, narration, output, cache, vertical=vertical, scientific=scientific, svg=svg, routed=routed, cues=cues)
     except Exception as exc:
         _write_assemble_failure_report(output, exc, cache_dir=cache)
         raise
@@ -284,13 +284,17 @@ def _scene_cache_key(version, scene, *, vertical, scientific, svg, routed):
         sort_keys=True).encode()).hexdigest()
 
 
-def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False):
+def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientific=False, svg=False, routed=False, cues=None):
     narration, output, cache = map(Path, (narration, output, cache))
     audio = probe_streams(narration)
     if not audio["has_audio"]:
         raise ValueError("Narration has no audio")
     duration = audio["duration_seconds"]
-    planned = plan(scenes, duration)
+    if cues is None:
+        planned = plan(scenes, duration)
+    else:
+        from src.code_video_timing import plan_cues
+        planned = plan_cues(scenes, duration, cues)
     cache.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     _preflight_disk_space(output.parent)
