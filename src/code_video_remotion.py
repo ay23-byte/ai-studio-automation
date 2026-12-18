@@ -10,7 +10,7 @@ from src.code_video_isolation import run_bounded_command
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "motion_graphics"
-KINDS = {"text", "bars"}
+KINDS = {"text", "bars", "timeline", "diagram"}
 FPS = 24
 
 def composition_props(scene, vertical=False):

@@ -1,20 +1,38 @@
 import React from 'react';
 import {registerRoot, Composition, AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
 import {gsap} from 'gsap';
+
 const ease = gsap.parseEase('power2.out');
+const clamp = n => Math.max(0, Math.min(1, n));
+const palette = {ink:'#101827',paper:'#f5f7ff',accent:'#56d9ee',muted:'#a9bdd4',panel:'#192a40'};
 function Motion({scene}) {
   const frame = useCurrentFrame();
-  const {fps, width, durationInFrames} = useVideoConfig();
-  const progress = Math.min(1, frame / Math.max(1, Math.min(fps, durationInFrames-1)));
-  const max = Math.max(1, ...scene.values);
-  return <AbsoluteFill style={{background:'#101827',color:'#f5f7ff',fontFamily:'sans-serif',padding:width*.08,justifyContent:'center',gap:16}}>
-    <div style={{fontSize:width*.045,fontWeight:700,opacity:ease(progress),overflowWrap:'anywhere'}}>{scene.title}</div>
-    {scene.labels.map((label,i)=>{
-      const p=ease(Math.max(0,Math.min(1,(frame-i*2)/Math.max(1,Math.min(fps*.6,durationInFrames-1-i*2)))));
-      return <div key={i} style={{fontSize:width*.024,opacity:p,transform:'translateX('+((1-p)*20)+'px)',overflowWrap:'anywhere'}}>
-        {label}{scene.kind==='bars' && <><span> — {scene.values[i]}</span><div style={{height:width*.012,background:'#56d9ee',width:(p*scene.values[i]/max*100)+'%'}}/></>}
-      </div>;
-    })}
+  const {fps,width,height,durationInFrames} = useVideoConfig();
+  const unit=Math.min(width,height);
+  const reveal=(i=0)=>ease(clamp((frame-i*2)/Math.max(1,Math.min(fps*.7,durationInFrames-1-i*2))));
+  const max=Math.max(1,...scene.values);
+  const count=scene.labels.length;
+  const compact=count>5;
+  const size=unit*(compact?.027:.036);
+  const rowGap=unit*(compact?.008:.018);
+  const titleSize=unit*(scene.title.length>48?.045:.06);
+  return <AbsoluteFill style={{background:'linear-gradient(135deg,#101827,#20354b)',color:palette.paper,fontFamily:'Noto Sans Devanagari, Noto Sans, sans-serif',padding:unit*.075,justifyContent:'center',gap:unit*.025}}>
+    <div style={{height:unit*.006,width:unit*.22*reveal(),background:palette.accent}}/>
+    <div style={{fontSize:titleSize,lineHeight:1.2,fontWeight:700,opacity:reveal(),overflowWrap:'anywhere'}}>{scene.title}</div>
+    <div style={{display:'flex',flexDirection:'column',gap:rowGap}}>
+      {scene.labels.map((label,i)=>{
+        const p=reveal(i);
+        const timeline=scene.kind==='timeline';
+        const diagram=scene.kind==='diagram';
+        return <div key={i} style={{display:'flex',alignItems:'center',gap:unit*.018,opacity:p,transform:'translateY('+((1-p)*unit*.018)+'px)',minWidth:0}}>
+          {(timeline||diagram)&&<div style={{flexShrink:0,width:unit*.038,height:unit*.038,border:'2px solid '+palette.accent,borderRadius:timeline?'50%':4,display:'grid',placeItems:'center',fontSize:unit*.02,color:palette.accent}}>{i+1}</div>}
+          <div style={{flex:1,minWidth:0,fontSize:size,lineHeight:1.22,overflowWrap:'anywhere',background:diagram?palette.panel:'transparent',padding:diagram?unit*.009:0}}>
+            {label}
+            {scene.kind==='bars'&&<><span style={{color:palette.muted}}> — {scene.values[i]}</span><div style={{height:unit*.009,background:palette.accent,width:(p*scene.values[i]/max*100)+'%'}}/></>}
+          </div>
+        </div>;
+      })}
+    </div>
   </AbsoluteFill>;
 }
 const defaults={scene:{kind:'text',title:'Preview',labels:['Motion graphics'],values:[1],seconds:2},vertical:false};

@@ -16,6 +16,8 @@ class RemotionAcceptance(unittest.TestCase):
         root = Path(os.environ["STUDIO_REMOTION_ARTIFACT_DIR"]).resolve()
         root.mkdir(parents=True, exist_ok=True)
         report = []
+        # Keep the existing two-case top-level report contract; each case now
+        # renders the original template and one additional cinematic template.
         for kind, vertical in (("text", False), ("bars", True)):
             with self.subTest(kind=kind, vertical=vertical):
                 scene = dict(kind=kind, title="विज्ञान | Physics",
@@ -40,7 +42,30 @@ class RemotionAcceptance(unittest.TestCase):
                                     "-frames:v", "1", str(frame)], check=True, timeout=60)
                     frames.append(frame.read_bytes())
                 self.assertNotEqual(*frames, "Animation must change visible frames")
+                extra_kind = "timeline" if kind == "text" else "diagram"
+                extra_output = root / (extra_kind + ".mp4")
+                render_remotion(dict(scene, kind=extra_kind), extra_output, vertical=vertical)
+                extra = probe_streams(extra_output)
+                self.assertTrue(extra["has_video"])
+                self.assertFalse(extra["has_audio"])
+                self.assertEqual(extra["video_codec"], "h264")
+                self.assertEqual((extra["width"], extra["height"]),
+                                 (1080, 1920) if vertical else (1920, 1080))
+                self.assertAlmostEqual(extra["duration_seconds"], 2, delta=.12)
+                subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-nostdin",
+                                "-i", str(extra_output), "-f", "null", "-"],
+                               check=True, timeout=120)
+                extra_frames = []
+                for index, timestamp in enumerate((0.25, 1.75)):
+                    frame = root / f"{extra_kind}-{index}.png"
+                    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss",
+                                    str(timestamp), "-i", str(extra_output),
+                                    "-frames:v", "1", str(frame)], check=True, timeout=60)
+                    extra_frames.append(frame.read_bytes())
+                self.assertNotEqual(*extra_frames)
                 report.append({"kind": kind, "vertical": vertical, "media": info,
-                               "decoded": True, "frames_differ": True})
+                               "decoded": True, "frames_differ": True,
+                               "additional_template": {"kind": extra_kind, "media": extra,
+                                                       "decoded": True, "frames_differ": True}})
         (root / "acceptance.json").write_text(
             json.dumps({"status": "PASS", "cases": report}, indent=2), encoding="utf-8")
