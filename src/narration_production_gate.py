@@ -1,6 +1,6 @@
 """Opt-in production narration quality gate for the existing voice engine.
 
-Only Chatterbox is supported. No provider fallback or publication action.
+Chatterbox and explicit Hindi Edge narration are supported. No provider fallback or publication action.
 """
 import hashlib
 import json
@@ -21,8 +21,17 @@ def digest(path):
 
 class NarrationGate:
     def __init__(self, build_dir, language, engine):
-        if engine!="chatterbox":
-            raise ValueError("Strict narration QA currently requires Chatterbox")
+        if engine not in {"chatterbox", "edge"} or (engine == "edge" and language != "hindi"):
+            raise ValueError("Strict narration QA supports Chatterbox or explicit Hindi Edge narration")
+        self.engine=engine
+        self.edge_voice=None
+        if engine == "edge":
+            from core.voice import _LAST_EDGE_VOICE
+            if _LAST_EDGE_VOICE not in {"hi-IN-MadhurNeural", "hi-IN-SwaraNeural"}:
+                raise ValueError("Strict Hindi Edge QA requires a known Hindi stock narrator")
+            self.edge_voice=_LAST_EDGE_VOICE
+            if os.environ.get("STUDIO_SPEAKER_REFERENCE_VOICE") != self.edge_voice:
+                raise ValueError("Reference voice must match the selected Hindi provider voice")
         self.language=language
         self.whisper=Path(os.environ["STUDIO_LOCAL_WHISPER_MODEL"]).resolve()
         self.speaker=Path(os.environ["STUDIO_LOCAL_SPEAKER_MODEL"]).resolve()
@@ -34,6 +43,7 @@ class NarrationGate:
             raise ValueError("Authorized reference fingerprint mismatch")
         self.root=Path(tempfile.mkdtemp(prefix="narration-qa-",dir=build_dir))
         self.report={"status":"REVIEW","production_certified":False,
+                     "engine":engine,"reference_voice":self.edge_voice,
                      "scope":"lexical_speaker_similarity_and_technical_mastering"}
         self._write()
 
@@ -44,7 +54,8 @@ class NarrationGate:
         from core.voice import _chatterbox_spoken_text, _chatterbox_language_id, _synth_chatterbox, _chatterbox_phrase_signature
         # Compare ASR to the intended spoken text, not to unexpanded acronyms.
         # Regenerate with the original provider input and language, never the ASR output.
-        expected=[_chatterbox_spoken_text(s,_chatterbox_language_id(s,self.language)) for s in sentences]
+        engine=getattr(self,"engine","chatterbox")
+        expected=list(sentences) if engine=="edge" else [_chatterbox_spoken_text(s,_chatterbox_language_id(s,self.language)) for s in sentences]
         # The repair adapter receives spoken text. Bind each unique spoken form
         # to its exact original provider input; reject ambiguous mappings.
         original={}
@@ -53,8 +64,17 @@ class NarrationGate:
                 raise ValueError("Ambiguous spoken-text mapping")
             original[e]=s
         def synth(text,language,path):
+            if engine=="edge":
+                import asyncio
+                from core.voice import _synth_edge, _to_wav
+                mp3=Path(path).with_suffix(".edge.mp3")
+                asyncio.run(_synth_edge(original[text],self.edge_voice,"-5%","+0Hz",mp3))
+                _to_wav(mp3,Path(path))
+                return
             return _synth_chatterbox(original[text],language,path)
         def signature(text,language):
+            if engine=="edge":
+                return hashlib.sha256(json.dumps(["edge-hindi-v1",self.edge_voice,"-5%","+0Hz",original[text]],ensure_ascii=False).encode("utf-8")).hexdigest()
             return _chatterbox_phrase_signature(original[text],language)
         result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
                       self.whisper,self.language,self.root/"repair",synth=synth,signature=signature)
