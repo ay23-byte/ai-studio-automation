@@ -19,10 +19,36 @@ def main():
                "production_certified": False, "video_sync_verified": False}
     try:
         from huggingface_hub import snapshot_download
-        from core.voice import _synth_chatterbox, _chatterbox_spoken_text, _chatterbox_language_id, _speech_chunks
+        from core.voice import _get_chatterbox, _chatterbox_spoken_text, _chatterbox_language_id, _chatterbox_reference_audio, _chatterbox_delivery_options
+        import torch
+        import torchaudio
+
+        def synth_headroom(text, language, path):
+            """Apply linear gain before integer encoding; never mask existing clipping."""
+            model = _get_chatterbox()
+            language_id = _chatterbox_language_id(text, language)
+            options = {"language_id": language_id, "cfg_weight": float(os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"))}
+            options.update(_chatterbox_delivery_options(text))
+            reference = _chatterbox_reference_audio()
+            if reference is not None:
+                options["audio_prompt_path"] = str(reference)
+            audio = model.generate(_chatterbox_spoken_text(text, language_id), **options).detach().cpu()
+            if not audio.numel() or not torch.isfinite(audio).all():
+                raise ValueError("Invalid generated samples")
+            peak = float(audio.abs().max())
+            if peak <= 0:
+                raise ValueError("Silent generated samples")
+            # Reject flat-topped model output rather than hiding upstream clipping.
+            if bool(((audio[..., 1:] == audio[..., :-1]) & (audio[..., 1:].abs() >= 0.999)).any()):
+                raise ValueError("Model produced flat-topped samples")
+            audio = audio * min(1.0, 0.8 / peak)
+            torchaudio.save(str(path), audio, model.sr)
+            return language_id
         from src.narration_phrase_qa import inspect_phrases
         from src.narration_phrase_repair import repair
         from core.voice import _chatterbox_phrase_signature
+        def headroom_signature(text, language):
+            return _chatterbox_phrase_signature(text, language) + ":smoke-headroom-v1"
         from src.narration_speaker_qa import inspect_audio, digest
         from src.narration_mastering import master, _json_safe
         from core.ffmpeg_utils import probe_streams, run, ffmpeg_bin
@@ -33,7 +59,7 @@ def main():
         reference = root / "default-anchor.wav"
         # Generate a longer independent anchor; check actual duration, not text length.
         for attempt in range(3):
-            _synth_chatterbox("The natural world offers many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence. Each new discovery helps us understand the world around us. Learning begins with curiosity and grows through careful observation.", "english", reference)
+            synth_headroom("The natural world offers many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence. Each new discovery helps us understand the world around us. Learning begins with curiosity and grows through careful observation.", "english", reference)
             if 6 <= probe_streams(reference)["duration_seconds"] <= 30:
                 break
         else:
@@ -55,7 +81,13 @@ def main():
                 from core.voice import _sentences
                 for index, sentence in enumerate(_sentences(script)):
                     wav = folder / f"phrase-{index}.wav"
-                    _synth_chatterbox(sentence, language, wav)
+                    for attempt in range(3):
+                        try:
+                            synth_headroom(sentence, language, wav)
+                            break
+                        except ValueError:
+                            if attempt == 2:
+                                raise
                     expected = _chatterbox_spoken_text(sentence, _chatterbox_language_id(sentence, language))
                     if expected in originals and originals[expected] != sentence:
                         raise ValueError("Ambiguous spoken text mapping")
@@ -76,8 +108,8 @@ def main():
                 if lexical["status"] != "PASS":
                     repaired = repair(phrases, whisper, language, folder / "repair",
                         max_attempts=3, inspector=inspect_candidate,
-                        synth=lambda expected, lang, dest: _synth_chatterbox(originals[expected], lang, dest),
-                        signature=lambda expected, lang: _chatterbox_phrase_signature(originals[expected], lang))
+                        synth=lambda expected, lang, dest: synth_headroom(originals[expected], lang, dest),
+                        signature=lambda expected, lang: headroom_signature(originals[expected], lang))
                     result["repair"] = repaired
                     if repaired["status"] == "PASS":
                         ready = folder / "repair" / "accepted"
@@ -95,9 +127,9 @@ def main():
                 args = [ffmpeg_bin(), "-y"]
                 for phrase in phrases:
                     args += ["-i", phrase["audio"]]
-                graph = ";".join(f"[{i}:a]aresample=48000,aformat=channel_layouts=mono[a{i}]" for i in range(len(phrases)))
+                graph = ";".join(f"[{i}:a]aresample=48000,aformat=channel_layouts=mono,volume=0.85[a{i}]" for i in range(len(phrases)))
                 graph += ";" + "".join(f"[a{i}]" for i in range(len(phrases))) + f"concat=n={len(phrases)}:v=0:a=1[out]"
-                run(args + ["-filter_complex", graph, "-map", "[out]", "-c:a", "pcm_s16le", str(joined)], timeout=120)
+                run(args + ["-filter_complex", graph, "-map", "[out]", "-c:a", "pcm_f32le", str(joined)], timeout=120)
                 duration = probe_streams(joined)["duration_seconds"]
                 result["duration_seconds"] = duration
                 result["audio_sha256"] = digest(joined)
