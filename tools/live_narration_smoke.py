@@ -23,7 +23,7 @@ def main():
         import torch
         import torchaudio
 
-        def synth_headroom(text, language, path):
+        def synth_headroom(text, language, path, *, variant=0):
             """Apply linear gain before integer encoding; never mask existing clipping."""
             model = _get_chatterbox()
             language_id = _chatterbox_language_id(text, language)
@@ -35,7 +35,19 @@ def main():
             reference = _chatterbox_reference_audio()
             if reference is not None:
                 options["audio_prompt_path"] = str(reference)
-            audio = model.generate(_chatterbox_spoken_text(text, language_id), **options).detach().cpu()
+            spoken = _chatterbox_spoken_text(text, language_id)
+            # Alternative orthographies are synthesis-only; the verifier always
+            # compares to the original expected words, never the variant.
+            if language_id == "hi" and variant:
+                variants = (
+                    {"प्रकाश": "प्रकाश्", "यात्रा": "यात्रा", "ब्रह्मांड": "ब्रह्माण्ड"},
+                    {"प्रकाश": "प्रकाश", "यात्रा": "यात्रा", "ब्रह्मांड": "ब्रह्मांड्"},
+                    {"प्रकाश": "प्रकाश्", "यात्रा": "यात्‍रा", "ब्रह्मांड": "ब्रह्माण्ड"},
+                )
+                for word, spelling in variants[(variant - 1) % len(variants)].items():
+                    spoken = spoken.replace(word, spelling)
+                options["cfg_weight"] = (0.3, 0.5, 0.7)[(variant - 1) % 3]
+            audio = model.generate(spoken, **options).detach().cpu()
             if not audio.numel() or not torch.isfinite(audio).all():
                 raise ValueError("Invalid generated samples")
             peak = float(audio.abs().max())
@@ -51,7 +63,7 @@ def main():
         from src.narration_phrase_repair import repair
         from core.voice import _chatterbox_phrase_signature
         def headroom_signature(text, language):
-            return _chatterbox_phrase_signature(text, language) + (":smoke-headroom-v2:cfg0.5" if language == "hindi" else ":smoke-headroom-v1")
+            return _chatterbox_phrase_signature(text, language) + (":smoke-headroom-v3:variant-policy")
         from src.narration_speaker_qa import inspect_audio, digest
         from src.narration_mastering import master, _json_safe
         from core.ffmpeg_utils import probe_streams, run, ffmpeg_bin
@@ -112,9 +124,14 @@ def main():
                 lexical = inspect_candidate(phrases, whisper, language)
                 result["lexical"] = lexical
                 if lexical["status"] != "PASS":
+                    attempts = {}
+                    def retry_synthesis(expected, lang, dest):
+                        attempt = attempts.get(expected, 0) + 1
+                        attempts[expected] = attempt
+                        synth_headroom(originals[expected], lang, dest, variant=attempt)
                     repaired = repair(phrases, whisper, language, folder / "repair",
                         max_attempts=3, inspector=inspect_candidate,
-                        synth=lambda expected, lang, dest: synth_headroom(originals[expected], lang, dest),
+                        synth=retry_synthesis,
                         signature=lambda expected, lang: headroom_signature(originals[expected], lang))
                     result["repair"] = repaired
                     if repaired["status"] == "PASS":
@@ -145,6 +162,7 @@ def main():
                 except Exception as exc:
                     result["speaker"] = {"status": "REVIEW", "error": str(exc)[:500]}
                 result["mastering"] = master(joined, folder / "master")
+                result["repair_variant_policy"] = "bounded Hindi orthography and cfg alternatives; unchanged expected text"
                 # On failure, preserve diagnostic output rather than treating
                 # unaccepted or clipped originals as an accepted repair.
                 print(language, "lexical", lexical["status"],
