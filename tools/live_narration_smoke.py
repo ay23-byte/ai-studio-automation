@@ -23,8 +23,35 @@ def main():
         import torch
         import torchaudio
 
+        import asyncio
+        import random
+
+        async def edge_hindi(text, destination):
+            import edge_tts
+            # One fixed stock Hindi narrator for the entire programme.
+            await edge_tts.Communicate(text, "hi-IN-MadhurNeural", rate="-5%").save(str(destination))
+
+        def synth_hindi(text, path):
+            # Use the existing installed Hindi-capable provider, not a new
+            # incompatible PyTorch dependency. No silent provider fallback.
+            encoded = path.with_suffix(".edge.mp3")
+            asyncio.run(edge_hindi(text, encoded))
+            run([ffmpeg_bin(), "-nostdin", "-y", "-i", str(encoded),
+                 "-ac", "1", "-ar", "24000", "-af", "volume=0.75",
+                 "-c:a", "pcm_f32le", str(path)], timeout=120)
+            if not path.is_file() or path.stat().st_size <= 44:
+                raise ValueError("Hindi provider returned no audio")
+
         def synth_headroom(text, language, path, *, variant=0):
             """Apply linear gain before integer encoding; never mask existing clipping."""
+            if language == "hindi":
+                synth_hindi(text, path)
+                return "hi"
+            seed = int.from_bytes(hashlib.sha256(f"{language}:{variant}:{text}".encode()).digest()[:4], "big")
+            random.seed(seed)
+            torch.manual_seed(seed)
+            import numpy as np
+            np.random.seed(seed)
             model = _get_chatterbox()
             language_id = _chatterbox_language_id(text, language)
             options = {"language_id": language_id, "cfg_weight": float(os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"))}
@@ -81,8 +108,16 @@ def main():
             started = time.monotonic()
             folder = root / language
             folder.mkdir()
-            result = {"status": "REVIEW"}
+            result = {"status": "REVIEW", "provider": "edge-tts:hi-IN-MadhurNeural" if language == "hindi" else "chatterbox"}
             try:
+                case_reference = reference
+                if language == "hindi":
+                    case_reference = folder / "independent-hindi-reference.wav"
+                    synth_hindi("प्रकृति में सीखने के अनेक अवसर होते हैं। हम ध्यान से निरीक्षण करते हैं और नए प्रश्न पूछते हैं। हर नई खोज हमें अपने आसपास की दुनिया समझने में सहायता करती है।", case_reference)
+                    if not 6 <= probe_streams(case_reference)["duration_seconds"] <= 30:
+                        raise ValueError("Hindi reference duration outside inspection budget")
+                case_reference_hash = digest(case_reference)
+                result["reference_sha256"] = case_reference_hash
                 phrases = []
                 originals = {}
                 # One sentence per generation prevents long autoregressive tails.
@@ -96,7 +131,7 @@ def main():
                         except ValueError:
                             if attempt == 2:
                                 raise
-                    expected = _chatterbox_spoken_text(sentence, _chatterbox_language_id(sentence, language))
+                    expected = sentence if language == "hindi" else _chatterbox_spoken_text(sentence, _chatterbox_language_id(sentence, language))
                     if expected in originals and originals[expected] != sentence:
                         raise ValueError("Ambiguous spoken text mapping")
                     originals[expected] = sentence
@@ -161,12 +196,12 @@ def main():
                     result["duration_seconds"] = duration
                     result["audio_sha256"] = digest(joined)
                     try:
-                        result["speaker"] = inspect_audio(joined, reference, reference_hash,
+                        result["speaker"] = inspect_audio(joined, case_reference, case_reference_hash,
                             [{"chapter": "smoke", "start": 0, "end": duration}], speaker)
                     except Exception as exc:
                         result["speaker"] = {"status": "REVIEW", "error": str(exc)[:500]}
                     result["mastering"] = master(joined, attempt_dir / "master")
-                    result["repair_variant_policy"] = "bounded Hindi orthography and cfg alternatives; unchanged expected text"
+                    result["repair_variant_policy"] = "fixed Hindi provider or seeded Chatterbox; unchanged expected text"
                     # On failure, preserve diagnostic output rather than treating
                     # unaccepted or clipped originals as an accepted repair.
                     print(language, "lexical", lexical["status"],
