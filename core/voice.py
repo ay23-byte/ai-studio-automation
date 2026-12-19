@@ -465,6 +465,19 @@ def _join(wavs, pauses, out, speed=1.0):
                     "-filter_complex", ";".join(filters), "-map", "[vo]",
                     "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out)], check=True, timeout=render_timeout())
 
+def _chatterbox_device(torch):
+    """Select an available CUDA device or retain the supported CPU path."""
+    requested = os.getenv("CHATTERBOX_DEVICE", "auto").strip().lower()
+    if requested not in {"auto", "cpu", "cuda"}:
+        raise ValueError("CHATTERBOX_DEVICE must be auto, cpu or cuda")
+    if requested == "cpu":
+        return "cpu"
+    available = torch.cuda.is_available()
+    if requested == "cuda" and not available:
+        raise VoiceProviderUnavailable("Chatterbox CUDA requested but CUDA is unavailable")
+    return "cuda" if available else "cpu"
+
+
 def _get_chatterbox():
     global _CHATTERBOX_MODEL
     if _CHATTERBOX_MODEL is None:
@@ -480,16 +493,18 @@ def _get_chatterbox():
             pass
         # PyPI releases of chatterbox-tts may not expose the newer t3_model
         # parameter. Pass it only when the installed version supports it.
+        device = _chatterbox_device(torch)
+        print(f"Chatterbox inference device: {device}", flush=True)
         loader = ChatterboxMultilingualTTS.from_pretrained
         loader_params = inspect.signature(loader).parameters
         if "t3_model" in loader_params:
-            _CHATTERBOX_MODEL = loader(device="cpu", t3_model="v3")
+            _CHATTERBOX_MODEL = loader(device=device, t3_model="v3")
         else:
             print(
                 "Installed Chatterbox version does not support t3_model; "
                 "loading its default multilingual checkpoint."
             )
-            _CHATTERBOX_MODEL = loader(device="cpu")
+            _CHATTERBOX_MODEL = loader(device=device)
     return _CHATTERBOX_MODEL
 
 def _chatterbox_language_id(text, language):
