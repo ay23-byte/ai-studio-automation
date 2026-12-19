@@ -6,9 +6,9 @@ from pathlib import Path
 import time
 
 SCRIPTS = {
-    "english": "Light travels through space. We observe the stars and learn about the universe.",
-    "hindi": "प्रकाश अंतरिक्ष में यात्रा करता है। हम तारों को देखकर ब्रह्मांड के बारे में सीखते हैं।",
-    "hinglish": "आज हम प्रकाश के बारे में जानेंगे। Light travels through space.",
+    "english": "Light travels through space. We observe the stars and learn about the universe. Every observation helps us understand nature. Scientists study the sky and share what they learn.",
+    "hindi": "प्रकाश अंतरिक्ष में यात्रा करता है। हम तारों को देखकर ब्रह्मांड के बारे में सीखते हैं। रात में आकाश साफ दिखाई देता है। हम हर दिन नई बातें सीख सकते हैं।",
+    "hinglish": "आज हम प्रकाश के बारे में जानेंगे। Light travels through space. रात में हम आकाश को देखते हैं। Scientists study stars to understand nature.",
 }
 
 
@@ -21,6 +21,8 @@ def main():
         from huggingface_hub import snapshot_download
         from core.voice import _synth_chatterbox, _chatterbox_spoken_text, _chatterbox_language_id, _speech_chunks
         from src.narration_phrase_qa import inspect_phrases
+        from src.narration_phrase_repair import repair
+        from core.voice import _chatterbox_phrase_signature
         from src.narration_speaker_qa import inspect_audio, digest
         from src.narration_mastering import master
         from core.ffmpeg_utils import probe_streams, run, ffmpeg_bin
@@ -37,13 +39,37 @@ def main():
             result = {"status": "REVIEW"}
             try:
                 phrases = []
-                for index, sentence in enumerate(_speech_chunks(script, language=language)):
+                originals = {}
+                # One sentence per generation prevents long autoregressive tails.
+                from core.voice import _sentences
+                for index, sentence in enumerate(_sentences(script)):
                     wav = folder / f"phrase-{index}.wav"
                     _synth_chatterbox(sentence, language, wav)
-                    phrases.append({"audio": str(wav), "expected": _chatterbox_spoken_text(
-                        sentence, _chatterbox_language_id(sentence, language))})
+                    expected = _chatterbox_spoken_text(sentence, _chatterbox_language_id(sentence, language))
+                    if expected in originals and originals[expected] != sentence:
+                        raise ValueError("Ambiguous spoken text mapping")
+                    originals[expected] = sentence
+                    phrases.append({"audio": str(wav), "expected": expected})
                 lexical = inspect_phrases(phrases, whisper, language)
                 result["lexical"] = lexical
+                if lexical["status"] != "PASS":
+                    repaired = repair(phrases, whisper, language, folder / "repair",
+                        max_attempts=3,
+                        synth=lambda expected, lang, dest: _synth_chatterbox(originals[expected], lang, dest),
+                        signature=lambda expected, lang: _chatterbox_phrase_signature(originals[expected], lang))
+                    result["repair"] = repaired
+                    if repaired["status"] == "PASS":
+                        ready = folder / "repair" / "accepted"
+                        accepted = json.loads((ready / "manifest.json").read_text(encoding="utf-8"))
+                        if len(accepted) != len(phrases):
+                            raise ValueError("Incomplete repaired phrase manifest")
+                        for index, row in enumerate(accepted):
+                            candidate = ready / row["audio"]
+                            if row["phrase_index"] != index or row["expected"] != phrases[index]["expected"] or digest(candidate) != row["audio_sha256"]:
+                                raise ValueError("Repaired phrase evidence mismatch")
+                            phrases[index]["audio"] = str(candidate)
+                        lexical = inspect_phrases(phrases, whisper, language)
+                        result["final_lexical"] = lexical
                 joined = folder / "voice.wav"
                 args = [ffmpeg_bin(), "-y"]
                 for phrase in phrases:
@@ -68,6 +94,7 @@ def main():
                 result["error_type"] = type(exc).__name__
             result["elapsed_seconds"] = round(time.monotonic() - started, 2)
             summary["cases"][language] = result
+            print(f"{language}: {result[\"status\"]}; error={result.get(\"error\", \"none\")}", flush=True)
             (folder / "report.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception as exc:
         summary["provisioning_error"] = str(exc)[:500]
