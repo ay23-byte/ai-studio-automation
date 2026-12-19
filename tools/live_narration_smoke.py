@@ -36,17 +36,16 @@ def main():
             if reference is not None:
                 options["audio_prompt_path"] = str(reference)
             spoken = _chatterbox_spoken_text(text, language_id)
-            # Alternative orthographies are synthesis-only; the verifier always
-            # compares to the original expected words, never the variant.
+            # Keep original words; use natural phrase boundaries and vary
+            # conditioning only across bounded, independently scored attempts.
             if language_id == "hi" and variant:
-                variants = (
-                    {"प्रकाश": "प्रकाश्", "यात्रा": "यात्रा", "ब्रह्मांड": "ब्रह्माण्ड"},
-                    {"प्रकाश": "प्रकाश", "यात्रा": "यात्रा", "ब्रह्मांड": "ब्रह्मांड्"},
-                    {"प्रकाश": "प्रकाश्", "यात्रा": "यात्‍रा", "ब्रह्मांड": "ब्रह्माण्ड"},
-                )
-                for word, spelling in variants[(variant - 1) % len(variants)].items():
-                    spoken = spoken.replace(word, spelling)
                 options["cfg_weight"] = (0.3, 0.5, 0.7)[(variant - 1) % 3]
+                if variant % 3 == 1:
+                    spoken = spoken.replace("ब्रह्मांड", "ब्रह्माण्ड")
+                elif variant % 3 == 2:
+                    spoken = spoken.replace("देखकर ब्रह्मांड", "देखकर, ब्रह्मांड")
+                else:
+                    spoken = spoken.replace("ब्रह्मांड के बारे", "ब्रह्मांड के बारे")
             audio = model.generate(spoken, **options).detach().cpu()
             if not audio.numel() or not torch.isfinite(audio).all():
                 raise ValueError("Invalid generated samples")
@@ -123,12 +122,12 @@ def main():
                     return report
                 lexical = inspect_candidate(phrases, whisper, language)
                 result["lexical"] = lexical
+                attempts = {}
+                def retry_synthesis(expected, lang, dest):
+                    attempt = attempts.get(expected, 0) + 1
+                    attempts[expected] = attempt
+                    synth_headroom(originals[expected], lang, dest, variant=attempt)
                 if lexical["status"] != "PASS":
-                    attempts = {}
-                    def retry_synthesis(expected, lang, dest):
-                        attempt = attempts.get(expected, 0) + 1
-                        attempts[expected] = attempt
-                        synth_headroom(originals[expected], lang, dest, variant=attempt)
                     repaired = repair(phrases, whisper, language, folder / "repair",
                         max_attempts=3, inspector=inspect_candidate,
                         synth=retry_synthesis,
@@ -146,31 +145,72 @@ def main():
                             phrases[index]["audio"] = str(candidate)
                         lexical = inspect_candidate(phrases, whisper, language)
                         result["final_lexical"] = lexical
-                joined = folder / "voice.wav"
-                args = [ffmpeg_bin(), "-y"]
-                for phrase in phrases:
-                    args += ["-i", phrase["audio"]]
-                graph = ";".join(f"[{i}:a]aresample=48000,aformat=channel_layouts=mono,volume=0.85[a{i}]" for i in range(len(phrases)))
-                graph += ";" + "".join(f"[a{i}]" for i in range(len(phrases))) + f"concat=n={len(phrases)}:v=0:a=1[out]"
-                run(args + ["-filter_complex", graph, "-map", "[out]", "-c:a", "pcm_f32le", str(joined)], timeout=120)
-                duration = probe_streams(joined)["duration_seconds"]
-                result["duration_seconds"] = duration
-                result["audio_sha256"] = digest(joined)
-                try:
-                    result["speaker"] = inspect_audio(joined, reference, reference_hash,
-                        [{"chapter": "smoke", "start": 0, "end": duration}], speaker)
-                except Exception as exc:
-                    result["speaker"] = {"status": "REVIEW", "error": str(exc)[:500]}
-                result["mastering"] = master(joined, folder / "master")
-                result["repair_variant_policy"] = "bounded Hindi orthography and cfg alternatives; unchanged expected text"
-                # On failure, preserve diagnostic output rather than treating
-                # unaccepted or clipped originals as an accepted repair.
-                print(language, "lexical", lexical["status"],
-                      "speaker", result["speaker"]["status"],
-                      "master", result["mastering"]["status"], flush=True)
-                if (lexical["status"] == "PASS" and result["speaker"]["status"] == "MATCH"
-                        and result["mastering"]["status"] == "TECHNICAL_PASS"):
-                    result["status"] = "SMOKE_PASS"
+                # Re-run the complete Hindi programme only when the joint gate
+                # fails. Each attempt must pass lexical, speaker and mastering
+                # on its own exact bytes; never combine scores across attempts.
+                result["programme_attempts"] = []
+                for programme_attempt in range(4 if language == "hindi" else 1):
+                    attempt_dir = folder / f"programme-{programme_attempt}"
+                    attempt_dir.mkdir()
+                    if programme_attempt:
+                        candidates = []
+                        for index, sentence in enumerate(_sentences(script)):
+                            wav = attempt_dir / f"phrase-{index}.wav"
+                            for retry in range(3):
+                                try:
+                                    synth_headroom(sentence, language, wav, variant=(programme_attempt + retry - 1) % 3 + 1)
+                                    break
+                                except ValueError:
+                                    if retry == 2:
+                                        raise
+                            expected = _chatterbox_spoken_text(sentence, _chatterbox_language_id(sentence, language))
+                            candidates.append({"audio": str(wav), "expected": expected})
+                        repaired = repair(candidates, whisper, language, attempt_dir / "repair",
+                            max_attempts=3, inspector=inspect_candidate,
+                            synth=retry_synthesis,
+                            signature=lambda expected, lang: headroom_signature(originals[expected], lang))
+                        result["programme_attempts"][-1]["next_repair"] = repaired
+                        if repaired["status"] == "PASS":
+                            ready = attempt_dir / "repair" / "accepted"
+                            accepted = json.loads((ready / "manifest.json").read_text(encoding="utf-8"))
+                            if len(accepted) != len(candidates):
+                                raise ValueError("Incomplete repaired phrase manifest")
+                            for index, row in enumerate(accepted):
+                                candidate = ready / row["audio"]
+                                if row["phrase_index"] != index or row["expected"] != candidates[index]["expected"] or digest(candidate) != row["audio_sha256"]:
+                                    raise ValueError("Repaired phrase evidence mismatch")
+                                candidates[index]["audio"] = str(candidate)
+                        phrases = candidates
+                        lexical = inspect_candidate(phrases, whisper, language)
+                        result["final_lexical"] = lexical
+                    joined = attempt_dir / "voice.wav"
+                    args = [ffmpeg_bin(), "-y"]
+                    for phrase in phrases:
+                        args += ["-i", phrase["audio"]]
+                    graph = ";".join(f"[{i}:a]aresample=48000,aformat=channel_layouts=mono,volume=0.85[a{i}]" for i in range(len(phrases)))
+                    graph += ";" + "".join(f"[a{i}]" for i in range(len(phrases))) + f"concat=n={len(phrases)}:v=0:a=1[out]"
+                    run(args + ["-filter_complex", graph, "-map", "[out]", "-c:a", "pcm_f32le", str(joined)], timeout=120)
+                    duration = probe_streams(joined)["duration_seconds"]
+                    result["duration_seconds"] = duration
+                    result["audio_sha256"] = digest(joined)
+                    try:
+                        result["speaker"] = inspect_audio(joined, reference, reference_hash,
+                            [{"chapter": "smoke", "start": 0, "end": duration}], speaker)
+                    except Exception as exc:
+                        result["speaker"] = {"status": "REVIEW", "error": str(exc)[:500]}
+                    result["mastering"] = master(joined, attempt_dir / "master")
+                    result["repair_variant_policy"] = "bounded Hindi orthography and cfg alternatives; unchanged expected text"
+                    # On failure, preserve diagnostic output rather than treating
+                    # unaccepted or clipped originals as an accepted repair.
+                    print(language, "lexical", lexical["status"],
+                          "speaker", result["speaker"]["status"],
+                          "master", result["mastering"]["status"], flush=True)
+                    if (lexical["status"] == "PASS" and result["speaker"]["status"] == "MATCH"
+                            and result["mastering"]["status"] == "TECHNICAL_PASS"):
+                        result["status"] = "SMOKE_PASS"
+                    result["programme_attempts"].append({"attempt": programme_attempt, "lexical": lexical, "speaker": result["speaker"], "mastering": result["mastering"], "audio_sha256": result["audio_sha256"]})
+                    if result["status"] == "SMOKE_PASS":
+                        break
             except Exception as exc:
                 result["error"] = str(exc)[:500]
                 result["error_type"] = type(exc).__name__
