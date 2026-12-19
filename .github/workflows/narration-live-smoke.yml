@@ -20,8 +20,10 @@ jobs:
       HF_HUB_DISABLE_TELEMETRY: "1"
       PYTHONUNBUFFERED: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install FFmpeg
@@ -36,7 +38,7 @@ jobs:
         run: python -m tools.live_narration_smoke
       - name: Collect evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: narration-live-smoke
           path: live-smoke-results/
