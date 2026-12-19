@@ -34,6 +34,9 @@ def build(narration_text, narration_audio, output, cache, *, vertical=False, com
             from src.code_video_word_integration import read_bundle, localize_words
             scenes = timed_scenes["scenes"]
             words = read_bundle(timed_scenes["timing_bundle"], narration_audio, info["duration_seconds"])
+            from src.code_video_sync_qa import tokens
+            if tokens(narration_text) != tokens(" ".join(row["text"] for row in words)):
+                raise ValueError("Timing bundle words do not match intended narration")
             cues, scene_words = localize_words(scenes, info["duration_seconds"], words, timed_scenes["scene_word_counts"])
         else:
             raise ValueError("Timed scenes require cues, observed words or an audio-bound timing bundle")
