@@ -39,6 +39,10 @@ def main():
         else:
             raise ValueError("Default anchor duration outside ECAPA budget")
         reference_hash = digest(reference)
+        # Condition every language on the same generated checkpoint voice.
+        # This is synthetic audio from the model itself, not a human recording.
+        os.environ["CHATTERBOX_REFERENCE_AUDIO_PATH"] = str(reference.resolve())
+        os.environ["CHATTERBOX_REFERENCE_REQUIRED"] = "1"
         for language, script in SCRIPTS.items():
             started = time.monotonic()
             folder = root / language
@@ -103,6 +107,11 @@ def main():
                 except Exception as exc:
                     result["speaker"] = {"status": "REVIEW", "error": str(exc)[:500]}
                 result["mastering"] = master(joined, folder / "master")
+                # On failure, preserve diagnostic output rather than treating
+                # unaccepted or clipped originals as an accepted repair.
+                print(language, "lexical", lexical["status"],
+                      "speaker", result["speaker"]["status"],
+                      "master", result["mastering"]["status"], flush=True)
                 if (lexical["status"] == "PASS" and result["speaker"]["status"] == "MATCH"
                         and result["mastering"]["status"] == "TECHNICAL_PASS"):
                     result["status"] = "SMOKE_PASS"
