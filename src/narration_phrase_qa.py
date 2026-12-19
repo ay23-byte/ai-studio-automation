@@ -7,19 +7,35 @@ import argparse
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 from core.ffmpeg_utils import probe_streams
 from src.code_video_sync_qa import tokens
 
 
-def score(expected, observed):
+# Standard Hindi anusvara before a consonant of the same articulation class.
+# Do not remove nasalization, vowel length, aspiration, or any other letters.
+_HOMORGANIC_NASALS = (
+    ("ङ", "कखगघ"), ("ञ", "चछजझ"), ("ण", "टठडढ"),
+    ("न", "तथदध"), ("म", "पफबभ"),
+)
+
+
+def _hindi_tokens(text):
+    for nasal, following in _HOMORGANIC_NASALS:
+        text = re.sub(nasal + "्(?=[" + following + "])", "ं", text)
+    return tokens(text)
+
+
+def score(expected, observed, *, language=None):
     """Bounded word alignment; distinguish missing, extra and substituted words."""
     if not isinstance(expected, str) or not isinstance(observed, str):
         raise ValueError("Expected strings")
     if len(expected) > 16000 or len(observed) > 16000:
         raise ValueError("Text budget exceeded")
-    a, b = tokens(expected), tokens(observed)
+    raw_a, raw_b = tokens(expected), tokens(observed)
+    a, b = (_hindi_tokens(expected), _hindi_tokens(observed)) if language in {"hindi", "hinglish"} else (raw_a, raw_b)
     n, m = len(a), len(b)
     if not 1 <= n <= 400 or m > 400:
         raise ValueError("Phrase token budget exceeded or empty reference")
@@ -46,6 +62,9 @@ def score(expected, observed):
     edits.reverse()
     wer=dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
+            "expected_transcript": expected, "observed_transcript": observed,
+            "normalization": "homorganic_nasal_v1" if language in {"hindi", "hinglish"} else "none",
+            "orthographic_normalization_applied": a != raw_a or b != raw_b,
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
             "expected_words":n,"observed_words":m,"edits":edits,
             "missing_words":sum(e["kind"]=="missing" for e in edits),
@@ -92,7 +111,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
             raise ValueError("Total phrase duration exceeds 30 minutes")
         with path.open("rb") as stream:
             digest=hashlib.file_digest(stream,"sha256").hexdigest()
-        row=score(phrase["expected"],recognizer(path))
+        row=score(phrase["expected"],recognizer(path),language=language)
         with path.open("rb") as stream:
             if hashlib.file_digest(stream,"sha256").hexdigest()!=digest:
                 raise ValueError("Phrase audio changed during inspection")

@@ -1,3 +1,4 @@
+import json
 import math
 import shutil
 import tempfile
@@ -26,11 +27,13 @@ class MasteringTests(unittest.TestCase):
             root=Path(tmp)
             audio=root/"voice.wav"
             audio.write_bytes(b"fixture")
-            with patch("src.narration_mastering.probe_streams",return_value={"has_audio":True,"duration_seconds":10}), patch("src.narration_mastering.inspect_narration",return_value={"status":"FAIL"}):
+            with patch("src.narration_mastering.probe_streams",return_value={"has_audio":True,"duration_seconds":10}), patch("src.narration_mastering.inspect_narration",return_value={"status":"FAIL","noise_floor_db":-math.inf}):
                 result=master(audio,root/"out")
             self.assertEqual(result["status"],"REVIEW")
             self.assertFalse((root/"out/master.wav").exists())
             self.assertTrue((root/"out/mastering_report.json").exists())
+            persisted=json.loads((root/"out/mastering_report.json").read_text())
+            self.assertIsNone(persisted["input_noise_screen"]["noise_floor_db"])
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg required")
     def test_real_ffmpeg_mastering(self):

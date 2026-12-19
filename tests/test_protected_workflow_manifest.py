@@ -157,7 +157,18 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         # workflow (unscheduled, no secrets, artifact upload only).
         # resource-exhaustion-drill.yml is the A01-A12 real-render
         # resource-exhaustion drill (unscheduled, no secrets, artifact upload only).
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 47)
+        # PN-010 adds one explicitly audited, unscheduled, artifact-only test.
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 48)
+        smoke = self.manifest["workflows"]["narration-live-smoke.yml"]
+        self.assertEqual(smoke["schedules"], [])
+        self.assertEqual(set(smoke["triggers"]), {"workflow_dispatch", "pull_request"})
+        self.assertEqual(smoke["secrets"], [])
+        self.assertEqual(smoke["variables"], [])
+        self.assertEqual(smoke["upload_lines"], [])
+        self.assertEqual(smoke["artifact_names"], ["narration-live-smoke"])
+        workflow_text = (ROOT / ".github" / "workflows" / "narration-live-smoke.yml").read_text(encoding="utf-8")
+        self.assertIn("contents: read", workflow_text)
+        self.assertIn("persist-credentials: false", workflow_text)
         motion = self.manifest["workflows"]["remotion-render-acceptance.yml"]
         self.assertEqual(motion["schedules"], [])
         self.assertEqual(set(motion["triggers"]), {"workflow_dispatch", "pull_request"})

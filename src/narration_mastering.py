@@ -62,6 +62,20 @@ def _verify(metrics,target,peak):
             metrics["long_silence_count"]==0)
 
 
+def _json_safe(value):
+    """Represent unavailable non-finite diagnostic measurements as null.
+
+    Keep the original numeric values for all technical gate decisions.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 def master(narration,destination,*,music=None,chapters=None,target=-16.,peak=-1.5,lra=9.):
     """Master a narration stem and optional licensed music; never overwrite inputs."""
     if not all(type(x) in (int,float) and math.isfinite(x) for x in (target,peak,lra)) or not -24<=target<=-14 or not -3<=peak<=-1 or not 3<=lra<=15:
@@ -129,6 +143,7 @@ def master(narration,destination,*,music=None,chapters=None,target=-16.,peak=-1.
     except Exception as exc:
         report["error_type"]=type(exc).__name__
         report["error"]=str(exc)[:400]
+    report = _json_safe(report)
     with (destination/"mastering_report.json").open("x",encoding="utf-8") as stream:
         json.dump(report,stream,ensure_ascii=False,indent=2,allow_nan=False)
     return report

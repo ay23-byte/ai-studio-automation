@@ -1,0 +1,46 @@
+name: Narration live smoke
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/live_narration_smoke.py
+      - .github/workflows/narration-live-smoke.yml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TTS_ENGINE: chatterbox
+      CHATTERBOX_DEVICE: cpu
+      ALLOW_CHATTERBOX_ON_CI: "true"
+      CHATTERBOX_REFERENCE_AUDIO_PATH: ""
+      CHATTERBOX_REFERENCE_REQUIRED: "0"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Provision real model dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts faster-whisper speechbrain huggingface-hub
+          python -m pip check
+          python -c "import torch, torchaudio, chatterbox.mtl_tts, faster_whisper; from speechbrain.inference.speaker import EncoderClassifier; print(torch.__version__)"
+      - name: Actual multilingual inference and independent QA
+        run: python -m tools.live_narration_smoke
+      - name: Collect evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: narration-live-smoke
+          path: live-smoke-results/
+          if-no-files-found: warn
+          retention-days: 7
