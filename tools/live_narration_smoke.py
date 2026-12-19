@@ -94,7 +94,7 @@ def main():
                 result["error_type"] = type(exc).__name__
             result["elapsed_seconds"] = round(time.monotonic() - started, 2)
             summary["cases"][language] = result
-            print(f"{language}: {result[\"status\"]}; error={result.get(\"error\", \"none\")}", flush=True)
+            print(language, result["status"], result.get("error", "none"), flush=True)
             (folder / "report.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception as exc:
         summary["provisioning_error"] = str(exc)[:500]
