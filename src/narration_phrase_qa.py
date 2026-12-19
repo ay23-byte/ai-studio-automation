@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -94,6 +95,9 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         engine="local_faster_whisper"
     else:
         engine="injected_test_or_external_recognizer"
+    secondary_path = os.getenv("STUDIO_LOCAL_HINDI_CTC_MODEL", "").strip() if language=="hindi" else ""
+    if secondary_path and engine!="local_faster_whisper":
+        raise ValueError("Secondary ASR requires actual primary recognition")
     rows=[]
     total=0.0
     for index, phrase in enumerate(phrases):
@@ -112,6 +116,15 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         with path.open("rb") as stream:
             digest=hashlib.file_digest(stream,"sha256").hexdigest()
         row=score(phrase["expected"],recognizer(path),language=language)
+        if secondary_path:
+            from src.narration_secondary_asr import transcribe, corroborate
+            primary=dict(row)
+            secondary=score(phrase["expected"],transcribe(path,secondary_path),language=language)
+            row["primary_asr"]=primary
+            row["secondary_asr"]=secondary
+            row["status"],row["consensus_reason"]=corroborate(primary,secondary)
+            if row["status"]!="PASS":
+                row["recommendation"]="review_independent_recognizer_disagreement_or_error"
         with path.open("rb") as stream:
             if hashlib.file_digest(stream,"sha256").hexdigest()!=digest:
                 raise ValueError("Phrase audio changed during inspection")
@@ -121,8 +134,10 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         rows.append(row)
     edits=sum(len(row["edits"]) for row in rows)
     words=sum(row["expected_words"] for row in rows)
-    return {"status":"PASS" if not edits and engine=="local_faster_whisper" else "REVIEW",
+    return {"status":"PASS" if all(row["status"]=="PASS" for row in rows) and engine=="local_faster_whisper" else "REVIEW",
             "language":language,"engine":engine,"phrase_count":len(rows),
+            "secondary_engine":"local_wav2vec2_ctc" if secondary_path else None,
+            "secondary_required":bool(secondary_path),
             "word_error_rate":edits/words,"repair_candidates":[row["phrase_index"] for row in rows
                 if row["status"]=="REVIEW"],"phrases":rows,
             "scope":"lexical_agreement_not_phonetic_accuracy","production_certified":False}
