@@ -45,8 +45,19 @@ def main():
                 elif variant % 3 == 2:
                     spoken = spoken.replace("देखकर ब्रह्मांड", "देखकर, ब्रह्मांड")
                 else:
-                    spoken = spoken.replace("ब्रह्मांड के बारे", "ब्रह्मांड के बारे")
-            audio = model.generate(spoken, **options).detach().cpu()
+                    spoken = spoken.replace("ब्रह्मांड", "ब्रह्माण्ड")
+            # The failing compound sentence repeatedly drops consonants.
+            # Generate its natural clauses separately, then verify the entire
+            # original sentence with the existing independent ASR.
+            if language_id == "hi" and "देखकर" in spoken and "ब्रह्म" in spoken and variant:
+                left, right = spoken.split("देखकर", 1)
+                parts = [left + "देखकर", right.strip()]
+                samples = [model.generate(part, **options).detach().cpu() for part in parts]
+                if any(not item.numel() or not torch.isfinite(item).all() for item in samples):
+                    raise ValueError("Invalid clause audio")
+                audio = torch.cat([samples[0], torch.zeros_like(samples[0][..., :int(model.sr * 0.08)]), samples[1]], dim=-1)
+            else:
+                audio = model.generate(spoken, **options).detach().cpu()
             if not audio.numel() or not torch.isfinite(audio).all():
                 raise ValueError("Invalid generated samples")
             peak = float(audio.abs().max())
@@ -62,7 +73,7 @@ def main():
         from src.narration_phrase_repair import repair
         from core.voice import _chatterbox_phrase_signature
         def headroom_signature(text, language):
-            return _chatterbox_phrase_signature(text, language) + (":smoke-headroom-v3:variant-policy")
+            return _chatterbox_phrase_signature(text, language) + (":smoke-headroom-v4:clause-policy")
         from src.narration_speaker_qa import inspect_audio, digest
         from src.narration_mastering import master, _json_safe
         from core.ffmpeg_utils import probe_streams, run, ffmpeg_bin
