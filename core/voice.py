@@ -205,6 +205,8 @@ def _pause_after(chunk):
         # A short additional settling pause after a dense explanatory phrase.
         if ending in (".", "।", "॥", "?", "؟") and len(phrase.split()) >= 20:
             base += 0.06
+    if os.getenv("TTS_PROSODY_PROFILE", "").strip().lower() == "contextual":
+        base += _contextual_delivery(chunk)[4]
     try:
         scale = float(os.getenv("TTS_PAUSE_SCALE", "1.0") or 1.0)
         scale = max(0.25, min(scale, 1.5)) if math.isfinite(scale) else 1.0
@@ -224,7 +226,12 @@ def _prosody(i, n, sentence):
         pitch = "+1Hz"
     if i == n - 1:
         rate = os.getenv("TTS_CLOSING_RATE", "+3%")
-    if os.getenv("TTS_PROSODY_PROFILE", "").strip().lower() != "documentary":
+    profile = os.getenv("TTS_PROSODY_PROFILE", "").strip().lower()
+    if profile == "contextual":
+        _, _, suggested_rate, suggested_pitch, _ = _contextual_delivery(sentence)
+        explicit_rate = any(os.getenv(key) for key in ("TTS_RATE", "TTS_OPENING_RATE" if i == 0 else "TTS_CLOSING_RATE" if i == n - 1 else "TTS_RATE"))
+        return (rate if explicit_rate else suggested_rate, os.getenv("TTS_PITCH") or suggested_pitch)
+    if profile != "documentary":
         return rate, pitch
     # Explicit provider settings retain priority; only adjust default delivery.
     # Digits and dense explanatory phrases receive a modest slower rate.
@@ -642,9 +649,26 @@ def _chatterbox_spoken_text(text, language_id):
     return _HINDI_LOANWORD_PATTERN.sub(replace, text)
 
 
+def _contextual_delivery(text):
+    """Deterministic delivery cues, not inferred emotional state."""
+    phrase = _phrase_ending(text)
+    if re.search(r"\d", phrase) or len(phrase.split()) >= 20:
+        return "explanation", 0.35, "-5%", "+0Hz", 0.08
+    if phrase.endswith(("?", "؟")):
+        return "question", 0.55, "-2%", "+2Hz", 0.06
+    if phrase.endswith(("...", "…")):
+        return "suspense", 0.55, "-6%", "-1Hz", 0.12
+    if phrase.endswith("!"):
+        return "emphasis", 0.60, "+0%", "+2Hz", 0.04
+    if re.match(r"(?i)^(in conclusion|in summary|therefore|निष्कर्ष|इसलिए|अंत में)(?=\s|[,।:]|$)", phrase):
+        return "conclusion", 0.40, "-4%", "-1Hz", 0.08
+    return "narration", 0.45, "-1%", "+0Hz", 0.0
+
+
 def _chatterbox_delivery_options(text):
     """Opt-in restrained expressiveness; no claim of emotion recognition."""
-    if os.getenv("TTS_PROSODY_PROFILE", "").strip().lower() != "documentary":
+    profile = os.getenv("TTS_PROSODY_PROFILE", "").strip().lower()
+    if profile not in {"documentary", "contextual"}:
         return {}
     phrase = _phrase_ending(text)
     if re.search(r"\d", phrase) or len(phrase.split()) >= 20:
@@ -655,6 +679,8 @@ def _chatterbox_delivery_options(text):
         intensity = 0.60
     else:
         intensity = 0.45
+    if profile == "contextual":
+        intensity = _contextual_delivery(text)[1]
     override = os.getenv("CHATTERBOX_EXAGGERATION", "").strip()
     if override:
         intensity = float(override)
