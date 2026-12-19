@@ -26,16 +26,17 @@ def main():
         import asyncio
         import random
 
-        async def edge_hindi(text, destination):
+        async def edge_hindi(text, destination, *, rate="-5%"):
             import edge_tts
             # One fixed stock Hindi narrator for the entire programme.
-            await edge_tts.Communicate(text, "hi-IN-MadhurNeural", rate="-5%").save(str(destination))
+            await edge_tts.Communicate(text, "hi-IN-MadhurNeural", rate=rate).save(str(destination))
 
-        def synth_hindi(text, path):
+        def synth_hindi(text, path, *, variant=0):
             # Use the existing installed Hindi-capable provider, not a new
             # incompatible PyTorch dependency. No silent provider fallback.
             encoded = path.with_suffix(".edge.mp3")
-            asyncio.run(edge_hindi(text, encoded))
+            rates = ("-5%", "-12%", "0%", "-18%")
+            asyncio.run(edge_hindi(text, encoded, rate=rates[variant % len(rates)]))
             run([ffmpeg_bin(), "-nostdin", "-y", "-i", str(encoded),
                  "-ac", "1", "-ar", "24000", "-af", "volume=0.75",
                  "-c:a", "pcm_f32le", str(path)], timeout=120)
@@ -45,7 +46,7 @@ def main():
         def synth_headroom(text, language, path, *, variant=0):
             """Apply linear gain before integer encoding; never mask existing clipping."""
             if language == "hindi":
-                synth_hindi(text, path)
+                synth_hindi(text, path, variant=variant)
                 return "hi"
             seed = int.from_bytes(hashlib.sha256(f"{language}:{variant}:{text}".encode()).digest()[:4], "big")
             random.seed(seed)
@@ -152,6 +153,7 @@ def main():
                 # Every candidate has its own evidence and immutable expected text.
                 pools = [[] for _ in phrases]
                 result["candidate_evidence"] = []
+                attempted_hashes = [set() for _ in phrases]
                 result["programme_attempts"] = []
                 for programme_attempt in range(4 if language != "english" else 2):
                     attempt_dir = folder / f"programme-{programme_attempt}"
@@ -159,6 +161,7 @@ def main():
                     for index, phrase in enumerate(phrases):
                         expected = phrase["expected"]
                         if programme_attempt == 0:
+                            attempted_hashes[index].add(digest(phrase["audio"]))
                             row = lexical["phrases"][index]
                             if row["status"] == "PASS" and row["audio_sha256"] == digest(phrase["audio"]):
                                 pools[index].append(dict(phrase))
@@ -171,6 +174,11 @@ def main():
                             variant = programme_attempt * 3 + trial + 1
                             try:
                                 synth_headroom(originals[expected], language, candidate, variant=variant)
+                                candidate_hash = digest(candidate)
+                                if candidate_hash in attempted_hashes[index]:
+                                    result["candidate_evidence"].append({"attempt": programme_attempt, "phrase": index, "variant": variant, "status": "DUPLICATE_AUDIO", "audio_sha256": candidate_hash})
+                                    continue
+                                attempted_hashes[index].add(candidate_hash)
                                 item = {"audio": str(candidate), "expected": expected}
                                 checked = inspect_candidate([item], whisper, language)
                                 result["candidate_evidence"].append({"attempt": programme_attempt, "phrase": index, "variant": variant, "qa": checked})
