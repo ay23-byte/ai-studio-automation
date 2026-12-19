@@ -24,13 +24,20 @@ def main():
         from src.narration_phrase_repair import repair
         from core.voice import _chatterbox_phrase_signature
         from src.narration_speaker_qa import inspect_audio, digest
-        from src.narration_mastering import master
+        from src.narration_mastering import master, _json_safe
         from core.ffmpeg_utils import probe_streams, run, ffmpeg_bin
-        whisper = snapshot_download("Systran/faster-whisper-small")
+        from core.audio_quality import inspect_narration
+        whisper = snapshot_download("Systran/faster-whisper-large-v3")
         speaker = snapshot_download("speechbrain/spkrec-ecapa-voxceleb")
         # Use a separate generated default-checkpoint anchor, never a person's recording.
         reference = root / "default-anchor.wav"
-        _synth_chatterbox("The natural world offers many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence.", "english", reference)
+        # Generate a longer independent anchor; check actual duration, not text length.
+        for attempt in range(3):
+            _synth_chatterbox("The natural world offers many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence. Each new discovery helps us understand the world around us. Learning begins with curiosity and grows through careful observation.", "english", reference)
+            if 6 <= probe_streams(reference)["duration_seconds"] <= 30:
+                break
+        else:
+            raise ValueError("Default anchor duration outside ECAPA budget")
         reference_hash = digest(reference)
         for language, script in SCRIPTS.items():
             started = time.monotonic()
@@ -50,11 +57,21 @@ def main():
                         raise ValueError("Ambiguous spoken text mapping")
                     originals[expected] = sentence
                     phrases.append({"audio": str(wav), "expected": expected})
-                lexical = inspect_phrases(phrases, whisper, language)
+                def inspect_candidate(batch, model, lang):
+                    report = inspect_phrases(batch, model, lang)
+                    # Do not accept a lexically correct but clipped phrase.
+                    for row, phrase in zip(report["phrases"], batch):
+                        noise = inspect_narration(phrase["audio"])
+                        row["input_audio_screen"] = noise
+                        if noise["status"] == "FAIL":
+                            row["status"] = "REVIEW"
+                            report["status"] = "REVIEW"
+                    return report
+                lexical = inspect_candidate(phrases, whisper, language)
                 result["lexical"] = lexical
                 if lexical["status"] != "PASS":
                     repaired = repair(phrases, whisper, language, folder / "repair",
-                        max_attempts=3,
+                        max_attempts=3, inspector=inspect_candidate,
                         synth=lambda expected, lang, dest: _synth_chatterbox(originals[expected], lang, dest),
                         signature=lambda expected, lang: _chatterbox_phrase_signature(originals[expected], lang))
                     result["repair"] = repaired
@@ -68,7 +85,7 @@ def main():
                             if row["phrase_index"] != index or row["expected"] != phrases[index]["expected"] or digest(candidate) != row["audio_sha256"]:
                                 raise ValueError("Repaired phrase evidence mismatch")
                             phrases[index]["audio"] = str(candidate)
-                        lexical = inspect_phrases(phrases, whisper, language)
+                        lexical = inspect_candidate(phrases, whisper, language)
                         result["final_lexical"] = lexical
                 joined = folder / "voice.wav"
                 args = [ffmpeg_bin(), "-y"]
@@ -93,14 +110,14 @@ def main():
                 result["error"] = str(exc)[:500]
                 result["error_type"] = type(exc).__name__
             result["elapsed_seconds"] = round(time.monotonic() - started, 2)
-            summary["cases"][language] = result
+            summary["cases"][language] = _json_safe(result)
             print(language, result["status"], result.get("error", "none"), flush=True)
-            (folder / "report.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            (folder / "report.json").write_text(json.dumps(_json_safe(result), ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     except Exception as exc:
         summary["provisioning_error"] = str(exc)[:500]
     finally:
         summary["passed"] = sum(r["status"] == "SMOKE_PASS" for r in summary["cases"].values())
-        (root / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        (root / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     if summary["passed"] != len(SCRIPTS):
         raise SystemExit(2)
 
