@@ -16,7 +16,7 @@ def read_bundle(directory, audio, duration):
         return json.loads(path.read_text(encoding="utf-8"))
     report = read("timing_report.json", 16384)
     words = read("word_timestamps.json", 16000000)
-    if not isinstance(report, dict) or report.get("schema") != 1 or report.get("source") != "edge_tts_word_boundary" or report.get("status") != "PASS":
+    if not isinstance(report, dict) or report.get("schema") != 1 or report.get("source") not in {"edge_tts_word_boundary", "local_whisper_verified_words"} or report.get("status") != "PASS":
         raise ValueError("Unrecognized timing report")
     if not isinstance(words, list) or report.get("word_count") != len(words):
         raise ValueError("Timing report word count mismatch")
@@ -28,6 +28,12 @@ def read_bundle(directory, audio, duration):
             digest.update(chunk)
     if report.get("audio_sha256") != digest.hexdigest():
         raise ValueError("Timing report audio fingerprint mismatch")
+    if report["source"] == "local_whisper_verified_words":
+        from src.narration_word_alignment import validate_words
+        fingerprint = hashlib.sha256(json.dumps(words,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()
+        if report.get("words_sha256") != fingerprint:
+            raise ValueError("Timing word fingerprint mismatch")
+        validate_words(" ".join(row["text"] for row in words), words, duration)
     return words
 
 
