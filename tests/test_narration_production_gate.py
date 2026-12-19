@@ -69,3 +69,38 @@ class ProductionGateTests(unittest.TestCase):
                 self.assertEqual(gate.finalize(audio),out)
             self.assertEqual(gate.report["status"],"TECHNICAL_PASS")
             self.assertFalse(gate.report["production_certified"])
+
+    def test_edge_repair_uses_fixed_voice_and_original_words(self):
+        from unittest.mock import AsyncMock
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=self.gate(root)
+            gate.engine="edge"
+            gate.language="hindi"
+            gate.edge_voice="hi-IN-MadhurNeural"
+            sentence="प्रकाश चलता है।"
+            def fake_repair(phrases, model, language, destination, **kwargs):
+                self.assertEqual(phrases[0]["expected"],sentence)
+                self.assertEqual(kwargs["max_attempts"],3)
+                signature=kwargs["signature"](sentence,language)
+                kwargs["synth"](sentence,language,root/"first.wav")
+                kwargs["synth"](sentence,language,root/"second.wav")
+                self.assertEqual(signature,kwargs["signature"](sentence,language))
+                return {"status":"REVIEW"}
+            with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch("core.voice._synth_edge",new_callable=AsyncMock) as synth, patch("core.voice._to_wav"):
+                with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                    gate.repair_phrases([root/"original.wav"],[sentence])
+                self.assertEqual([call.args[:4] for call in synth.await_args_list],[
+                    (sentence,"hi-IN-MadhurNeural","-12%","+0Hz"),
+                    (sentence,"hi-IN-MadhurNeural","0%","+0Hz")])
+
+    def test_edge_reference_voice_mismatch_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("core.voice._LAST_EDGE_VOICE","hi-IN-MadhurNeural"), patch.dict("os.environ",{"STUDIO_SPEAKER_REFERENCE_VOICE":"hi-IN-SwaraNeural"}):
+                with self.assertRaisesRegex(ValueError,"Reference voice must match"):
+                    NarrationGate(tmp,"hindi","edge")
+
+    def test_other_edge_languages_and_robotic_provider_rejected(self):
+        for language,engine in (("english","edge"),("hinglish","edge"),("hindi","espeak-ng")):
+            with self.assertRaises(ValueError):
+                NarrationGate(".",language,engine)
