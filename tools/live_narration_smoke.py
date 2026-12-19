@@ -36,28 +36,12 @@ def main():
             if reference is not None:
                 options["audio_prompt_path"] = str(reference)
             spoken = _chatterbox_spoken_text(text, language_id)
-            # Keep original words; use natural phrase boundaries and vary
-            # conditioning only across bounded, independently scored attempts.
+            # Keep original words and vary supported generation settings.
             if language_id == "hi" and variant:
-                options["cfg_weight"] = (0.3, 0.5, 0.7)[(variant - 1) % 3]
+                options["cfg_weight"] = (0.25, 0.4, 0.5)[(variant - 1) % 3]
                 if variant % 3 == 1:
                     spoken = spoken.replace("ब्रह्मांड", "ब्रह्माण्ड")
-                elif variant % 3 == 2:
-                    spoken = spoken.replace("देखकर ब्रह्मांड", "देखकर, ब्रह्मांड")
-                else:
-                    spoken = spoken.replace("ब्रह्मांड", "ब्रह्माण्ड")
-            # The failing compound sentence repeatedly drops consonants.
-            # Generate its natural clauses separately, then verify the entire
-            # original sentence with the existing independent ASR.
-            if language_id == "hi" and "देखकर" in spoken and "ब्रह्म" in spoken and variant:
-                left, right = spoken.split("देखकर", 1)
-                parts = [left + "देखकर", right.strip()]
-                samples = [model.generate(part, **options).detach().cpu() for part in parts]
-                if any(not item.numel() or not torch.isfinite(item).all() for item in samples):
-                    raise ValueError("Invalid clause audio")
-                audio = torch.cat([samples[0], torch.zeros_like(samples[0][..., :int(model.sr * 0.08)]), samples[1]], dim=-1)
-            else:
-                audio = model.generate(spoken, **options).detach().cpu()
+            audio = model.generate(spoken, **options).detach().cpu()
             if not audio.numel() or not torch.isfinite(audio).all():
                 raise ValueError("Invalid generated samples")
             peak = float(audio.abs().max())
@@ -70,10 +54,6 @@ def main():
             torchaudio.save(str(path), audio, model.sr)
             return language_id
         from src.narration_phrase_qa import inspect_phrases
-        from src.narration_phrase_repair import repair
-        from core.voice import _chatterbox_phrase_signature
-        def headroom_signature(text, language):
-            return _chatterbox_phrase_signature(text, language) + (":smoke-headroom-v4:clause-policy")
         from src.narration_speaker_qa import inspect_audio, digest
         from src.narration_mastering import master, _json_safe
         from core.ffmpeg_utils import probe_streams, run, ffmpeg_bin
@@ -133,67 +113,43 @@ def main():
                     return report
                 lexical = inspect_candidate(phrases, whisper, language)
                 result["lexical"] = lexical
-                attempts = {}
-                def retry_synthesis(expected, lang, dest):
-                    attempt = attempts.get(expected, 0) + 1
-                    attempts[expected] = attempt
-                    synth_headroom(originals[expected], lang, dest, variant=attempt)
-                if lexical["status"] != "PASS":
-                    repaired = repair(phrases, whisper, language, folder / "repair",
-                        max_attempts=3, inspector=inspect_candidate,
-                        synth=retry_synthesis,
-                        signature=lambda expected, lang: headroom_signature(originals[expected], lang))
-                    result["repair"] = repaired
-                    if repaired["status"] == "PASS":
-                        ready = folder / "repair" / "accepted"
-                        accepted = json.loads((ready / "manifest.json").read_text(encoding="utf-8"))
-                        if len(accepted) != len(phrases):
-                            raise ValueError("Incomplete repaired phrase manifest")
-                        for index, row in enumerate(accepted):
-                            candidate = ready / row["audio"]
-                            if row["phrase_index"] != index or row["expected"] != phrases[index]["expected"] or digest(candidate) != row["audio_sha256"]:
-                                raise ValueError("Repaired phrase evidence mismatch")
-                            phrases[index]["audio"] = str(candidate)
-                        lexical = inspect_candidate(phrases, whisper, language)
-                        result["final_lexical"] = lexical
-                # Re-run the complete Hindi programme only when the joint gate
-                # fails. Each attempt must pass lexical, speaker and mastering
-                # on its own exact bytes; never combine scores across attempts.
+                # Keep successful candidates even if another phrase fails.
+                # Every candidate has its own evidence and immutable expected text.
+                pools = [[] for _ in phrases]
+                result["candidate_evidence"] = []
                 result["programme_attempts"] = []
-                for programme_attempt in range(4 if language == "hindi" else 1):
+                for programme_attempt in range(4 if language != "english" else 2):
                     attempt_dir = folder / f"programme-{programme_attempt}"
                     attempt_dir.mkdir()
-                    if programme_attempt:
-                        candidates = []
-                        for index, sentence in enumerate(_sentences(script)):
-                            wav = attempt_dir / f"phrase-{index}.wav"
-                            for retry in range(3):
-                                try:
-                                    synth_headroom(sentence, language, wav, variant=(programme_attempt + retry - 1) % 3 + 1)
+                    for index, phrase in enumerate(phrases):
+                        expected = phrase["expected"]
+                        if programme_attempt == 0:
+                            row = lexical["phrases"][index]
+                            if row["status"] == "PASS" and row["audio_sha256"] == digest(phrase["audio"]):
+                                pools[index].append(dict(phrase))
+                        # Fill empty pools first; for speaker recovery generate
+                        # alternate candidates without discarding prior passes.
+                        if pools[index] and programme_attempt == 0:
+                            continue
+                        for trial in range(3):
+                            candidate = attempt_dir / f"phrase-{index}-{trial}.wav"
+                            variant = programme_attempt * 3 + trial + 1
+                            try:
+                                synth_headroom(originals[expected], language, candidate, variant=variant)
+                                item = {"audio": str(candidate), "expected": expected}
+                                checked = inspect_candidate([item], whisper, language)
+                                result["candidate_evidence"].append({"attempt": programme_attempt, "phrase": index, "variant": variant, "qa": checked})
+                                if checked["status"] == "PASS" and checked["phrases"][0]["audio_sha256"] == digest(candidate):
+                                    pools[index].append(item)
                                     break
-                                except ValueError:
-                                    if retry == 2:
-                                        raise
-                            expected = _chatterbox_spoken_text(sentence, _chatterbox_language_id(sentence, language))
-                            candidates.append({"audio": str(wav), "expected": expected})
-                        repaired = repair(candidates, whisper, language, attempt_dir / "repair",
-                            max_attempts=3, inspector=inspect_candidate,
-                            synth=retry_synthesis,
-                            signature=lambda expected, lang: headroom_signature(originals[expected], lang))
-                        result["programme_attempts"][-1]["next_repair"] = repaired
-                        if repaired["status"] == "PASS":
-                            ready = attempt_dir / "repair" / "accepted"
-                            accepted = json.loads((ready / "manifest.json").read_text(encoding="utf-8"))
-                            if len(accepted) != len(candidates):
-                                raise ValueError("Incomplete repaired phrase manifest")
-                            for index, row in enumerate(accepted):
-                                candidate = ready / row["audio"]
-                                if row["phrase_index"] != index or row["expected"] != candidates[index]["expected"] or digest(candidate) != row["audio_sha256"]:
-                                    raise ValueError("Repaired phrase evidence mismatch")
-                                candidates[index]["audio"] = str(candidate)
-                        phrases = candidates
-                        lexical = inspect_candidate(phrases, whisper, language)
-                        result["final_lexical"] = lexical
+                            except Exception as exc:
+                                result["candidate_evidence"].append({"attempt": programme_attempt, "phrase": index, "variant": variant, "error": str(exc)[:500]})
+                    if not all(pools):
+                        print(language, "unresolved phrases", [i for i, pool in enumerate(pools) if not pool], flush=True)
+                        continue
+                    phrases = [pool[-1] for pool in pools]
+                    lexical = inspect_candidate(phrases, whisper, language)
+                    result["final_lexical"] = lexical
                     joined = attempt_dir / "voice.wav"
                     args = [ffmpeg_bin(), "-y"]
                     for phrase in phrases:
