@@ -29,6 +29,9 @@ def main():
             language_id = _chatterbox_language_id(text, language)
             options = {"language_id": language_id, "cfg_weight": float(os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"))}
             options.update(_chatterbox_delivery_options(text))
+            # Hindi uses a stronger text-conditioning setting to reduce dropped syllables.
+            if language == "hindi":
+                options["cfg_weight"] = 0.5
             reference = _chatterbox_reference_audio()
             if reference is not None:
                 options["audio_prompt_path"] = str(reference)
@@ -48,7 +51,7 @@ def main():
         from src.narration_phrase_repair import repair
         from core.voice import _chatterbox_phrase_signature
         def headroom_signature(text, language):
-            return _chatterbox_phrase_signature(text, language) + ":smoke-headroom-v1"
+            return _chatterbox_phrase_signature(text, language) + (":smoke-headroom-v2:cfg0.5" if language == "hindi" else ":smoke-headroom-v1")
         from src.narration_speaker_qa import inspect_audio, digest
         from src.narration_mastering import master, _json_safe
         from core.ffmpeg_utils import probe_streams, run, ffmpeg_bin
@@ -59,7 +62,10 @@ def main():
         reference = root / "default-anchor.wav"
         # Generate a longer independent anchor; check actual duration, not text length.
         for attempt in range(3):
-            synth_headroom("The natural world offers many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence. Each new discovery helps us understand the world around us. Learning begins with curiosity and grows through careful observation.", "english", reference)
+            try:
+                synth_headroom("The natural world offers many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence. Each new discovery helps us understand the world around us. Learning begins with curiosity and grows through careful observation.", "english", reference)
+            except ValueError:
+                continue
             if 6 <= probe_streams(reference)["duration_seconds"] <= 30:
                 break
         else:
