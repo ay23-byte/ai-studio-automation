@@ -63,21 +63,27 @@ class NarrationGate:
             if e in original and original[e]!=s:
                 raise ValueError("Ambiguous spoken-text mapping")
             original[e]=s
+        # Recovery varies delivery only; provider, voice and intended words stay fixed.
+        attempts={}
         def synth(text,language,path):
             if engine=="edge":
                 import asyncio
                 from core.voice import _synth_edge, _to_wav
                 mp3=Path(path).with_suffix(".edge.mp3")
-                asyncio.run(_synth_edge(original[text],self.edge_voice,"-5%","+0Hz",mp3))
+                attempt=attempts.get(text,0)
+                rates=("-12%","0%","-18%")
+                attempts[text]=attempt+1
+                asyncio.run(_synth_edge(original[text],self.edge_voice,rates[attempt % len(rates)],"+0Hz",mp3))
                 _to_wav(mp3,Path(path))
                 return
             return _synth_chatterbox(original[text],language,path)
         def signature(text,language):
             if engine=="edge":
-                return hashlib.sha256(json.dumps(["edge-hindi-v1",self.edge_voice,"-5%","+0Hz",original[text]],ensure_ascii=False).encode("utf-8")).hexdigest()
+                return hashlib.sha256(json.dumps(["edge-hindi-v1",self.edge_voice,["-12%","0%","-18%"],"+0Hz",original[text]],ensure_ascii=False).encode("utf-8")).hexdigest()
             return _chatterbox_phrase_signature(original[text],language)
         result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
-                      self.whisper,self.language,self.root/"repair",synth=synth,signature=signature)
+                      self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
+                      max_attempts=3 if engine=="edge" else 2)
         self.report["repair_status"]=result["status"]
         self._write()
         if result["status"]!="PASS":
