@@ -149,13 +149,26 @@ def _recognition_language(text, language):
                        for char in text) else "en"
 
 
+def local_asr_engine(language):
+    mode = os.environ.get("STUDIO_HINGLISH_ASR_ENGINE", "").strip()
+    if mode not in {"", "qwen3"}:
+        raise ValueError("Unknown Hinglish ASR engine")
+    return "local_qwen3_asr" if language == "hinglish" and mode == "qwen3" else "local_faster_whisper"
+
+
 def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=probe_streams):
     """Inspect exact phrase files with a single locally provisioned ASR model."""
     if language not in {"english","hindi","hinglish"}:
         raise ValueError("Unsupported language")
     if not isinstance(phrases,list) or not 1 <= len(phrases) <= 500:
         raise ValueError("Expected 1–500 phrases")
-    if recognizer is None:
+    engine = local_asr_engine(language) if recognizer is None else "injected_test_or_external_recognizer"
+    if engine == "local_qwen3_asr":
+        from src.narration_qwen_asr import transcribe, QWEN_ID
+        model_path=Path(model_path)
+        if not model_path.is_dir():
+            raise ValueError("Local Qwen model required")
+    elif engine == "local_faster_whisper":
         model_path=Path(model_path)
         if not model_path.is_dir():
             raise ValueError("Local Whisper model required")
@@ -170,9 +183,6 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
             segments,_=model.transcribe(str(path), language=recognition_language,
                 condition_on_previous_text=False, beam_size=int(beam))
             return " ".join(segment.text for segment in segments)
-        engine="local_faster_whisper"
-    else:
-        engine="injected_test_or_external_recognizer"
     secondary_path = os.getenv("STUDIO_LOCAL_HINDI_CTC_MODEL", "").strip() if language=="hindi" else ""
     if secondary_path and engine!="local_faster_whisper":
         raise ValueError("Secondary ASR requires actual primary recognition")
@@ -194,9 +204,17 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         with path.open("rb") as stream:
             digest=hashlib.file_digest(stream,"sha256").hexdigest()
         recognition_language=_recognition_language(phrase["expected"],language)
-        observed=recognize_local(path,recognition_language) if engine=="local_faster_whisper" else recognizer(path)
+        detected_language=None
+        if engine=="local_qwen3_asr":
+            observed, detected_language=transcribe(path,model_path)
+        elif engine=="local_faster_whisper":
+            observed=recognize_local(path,recognition_language)
+        else:
+            observed=recognizer(path)
         row=score(phrase["expected"],observed,language=language)
         row["recognition_language"]=recognition_language if engine=="local_faster_whisper" else None
+        if engine=="local_qwen3_asr":
+            row["detected_language"]=detected_language
         if secondary_path:
             from src.narration_secondary_asr import transcribe, corroborate
             primary=dict(row)
@@ -215,9 +233,11 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         rows.append(row)
     edits=sum(len(row["edits"]) for row in rows)
     words=sum(row["expected_words"] for row in rows)
-    return {"status":"PASS" if all(row["status"]=="PASS" for row in rows) and engine=="local_faster_whisper" else "REVIEW",
+    return {"status":"PASS" if all(row["status"]=="PASS" for row in rows) and engine in {"local_faster_whisper", "local_qwen3_asr"} else "REVIEW",
             "language":language,"engine":engine,"phrase_count":len(rows),
-            "recognition_language_policy":"declared_language_or_phrase_script_v1" if engine=="local_faster_whisper" else None,
+            "recognition_language_policy":("declared_language_or_phrase_script_v1" if engine=="local_faster_whisper"
+                                           else "unprompted_auto_language_v1" if engine=="local_qwen3_asr" else None),
+            "asr_model":QWEN_ID if engine=="local_qwen3_asr" else None,
             "beam_size":int(beam) if engine=="local_faster_whisper" else None,
             "secondary_engine":"local_wav2vec2_ctc" if secondary_path else None,
             "secondary_required":bool(secondary_path),
