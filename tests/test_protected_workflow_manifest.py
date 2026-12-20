@@ -191,9 +191,17 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         ])
         matrix_text = (ROOT / ".github" / "workflows" / "narration-duration-acceptance.yml").read_text(encoding="utf-8")
         self.assertIn("contents: read", matrix_text)
-        self.assertIn("fail-fast: false", matrix_text)
-        self.assertIn("minutes: [1, 5, 10, 15, 20, 30]", matrix_text)
-        self.assertIn("language: [english, hindi, hinglish]", matrix_text)
+        # Staged fail-fast reduces wasted runner time on a known failing head,
+        # but both stages and all 18 genuine results are still mandatory.
+        self.assertEqual(matrix_text.count("fail-fast: true"), 2)
+        self.assertIn("minutes: [1]", matrix_text)
+        self.assertIn("minutes: [5, 30, 20, 15, 10]", matrix_text)
+        self.assertEqual(matrix_text.count("language: [english, hindi, hinglish]"), 2)
+        self.assertIn("needs: preflight", matrix_text)
+        self.assertIn("if: needs.preflight.result == 'success'", matrix_text)
+        self.assertIn("needs: [preflight, case]", matrix_text)
+        self.assertIn('test "$PREFLIGHT_RESULT" = success', matrix_text)
+        self.assertIn('test "$MATRIX_RESULT" = success', matrix_text)
         self.assertEqual(matrix_text.count("if-no-files-found: error"), 3)
         motion = self.manifest["workflows"]["remotion-render-acceptance.yml"]
         self.assertEqual(motion["schedules"], [])
