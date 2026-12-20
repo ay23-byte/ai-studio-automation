@@ -835,27 +835,30 @@ def _synth_all_chatterbox(sentences, language, build_dir):
         )
         heartbeat_thread.start()
         try:
-            _synth_chatterbox(sentence, language, temporary)
-        except Exception:
-            temporary.unlink(missing_ok=True)
-            metadata_temporary.unlink(missing_ok=True)
-            raise
-        finally:
-            heartbeat_stop.set()
-            heartbeat_thread.join(timeout=2.0)
-
-        try:
-            duration = _dur(temporary)
-            size_bytes = temporary.stat().st_size
-            if not math.isfinite(duration) or duration < 0.2 or duration > 120.0 or size_bytes < 1024:
-                raise RuntimeError(
-                    f"Chatterbox phrase {i}/{total} produced invalid audio "
-                    f"({duration:.2f}s, {size_bytes} bytes)."
-                )
-            screen = _screen_narration_audio(temporary, label=f"Chatterbox narration phrase {i} of {total}",
-                                             characters=_spoken_characters(sentence))
-            if abs(screen["decoded_seconds"] - duration) > max(0.15, duration * 0.01):
-                raise NarrationIncompleteError(f"Chatterbox narration phrase {i} has inconsistent duration.")
+            # A stochastic decoder can emit a tiny/corrupt clip. Recover the
+            # same immutable phrase, voice and delivery before accepting any
+            # cache entry. Never retry an unavailable provider or change text.
+            for attempt in range(1, 4):
+                temporary.unlink(missing_ok=True)
+                _synth_chatterbox(sentence, language, temporary)
+                try:
+                    duration = _dur(temporary) if temporary.is_file() else 0.0
+                    size_bytes = temporary.stat().st_size if temporary.is_file() else 0
+                    if not math.isfinite(duration) or duration < 0.2 or duration > 120.0 or size_bytes < 1024:
+                        raise NarrationIncompleteError(
+                            f"Chatterbox phrase {i}/{total} produced invalid audio "
+                            f"({duration:.2f}s, {size_bytes} bytes).")
+                    screen = _screen_narration_audio(temporary, label=f"Chatterbox narration phrase {i} of {total}",
+                                                     characters=_spoken_characters(sentence))
+                    if abs(screen["decoded_seconds"] - duration) > max(0.15, duration * 0.01):
+                        raise NarrationIncompleteError(f"Chatterbox narration phrase {i} has inconsistent duration.")
+                    break
+                except (NarrationIncompleteError, subprocess.CalledProcessError, ValueError) as exc:
+                    temporary.unlink(missing_ok=True)
+                    if attempt == 3:
+                        raise
+                    print(f"WARNING: Chatterbox narration {i}/{total}: {exc} "
+                          f"Regenerating unchanged phrase ({attempt + 1}/3).", flush=True)
             digest = _file_sha256(temporary)
             os.replace(temporary, wav)
             metadata_temporary.write_text(
@@ -873,6 +876,9 @@ def _synth_all_chatterbox(sentences, language, build_dir):
             temporary.unlink(missing_ok=True)
             metadata_temporary.unlink(missing_ok=True)
             raise
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=2.0)
 
         elapsed = time.monotonic() - started
         print(
