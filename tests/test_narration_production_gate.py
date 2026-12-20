@@ -3,7 +3,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import patch, Mock
 
 from src.narration_production_gate import NarrationGate
 
@@ -84,7 +85,7 @@ class ProductionGateTests(unittest.TestCase):
                 self.assertEqual(kwargs["max_attempts"],3)
                 signature=kwargs["signature"](sentence,language)
                 kwargs["synth"](sentence,language,root/"first.wav")
-                kwargs["synth"](sentence,language,root/"second.wav")
+                kwargs["synth"](sentence,language,root/"first.wav")
                 self.assertEqual(signature,kwargs["signature"](sentence,language))
                 return {"status":"REVIEW"}
             with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch("core.voice._synth_edge",new_callable=AsyncMock) as synth, patch("core.voice._to_wav"):
@@ -92,7 +93,81 @@ class ProductionGateTests(unittest.TestCase):
                     gate.repair_phrases([root/"original.wav"],[sentence])
                 self.assertEqual([call.args[:4] for call in synth.await_args_list],[
                     (sentence,"hi-IN-MadhurNeural","-12%","+0Hz"),
-                    (sentence,"hi-IN-MadhurNeural","0%","+0Hz")])
+                    (sentence,"hi-IN-MadhurNeural","+0%","+0Hz")])
+
+    def test_hindi_second_retry_synthesizes_complete_sentences_with_valid_rate(self):
+        from unittest.mock import AsyncMock
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=self.gate(root)
+            gate.engine="edge"
+            gate.language="hindi"
+            gate.edge_voice="hi-IN-MadhurNeural"
+            text="प्रकाश चलता है। हम तारों को देखते हैं।"
+            def fake_repair(phrases, model, language, destination, **kwargs):
+                self.assertEqual(phrases[0]["expected"],text)
+                candidate=root/"candidate.wav"
+                kwargs["synth"](text,language,candidate)
+                kwargs["synth"](text,language,candidate)
+                return {"status":"REVIEW"}
+            with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch(
+                    "core.voice._synth_edge",new_callable=AsyncMock) as synth, patch(
+                    "core.voice._to_wav"), patch("core.voice._join") as join:
+                with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                    gate.repair_phrases([root/"original.wav"],[text])
+            self.assertEqual([c.args[:4] for c in synth.await_args_list],[
+                (text,"hi-IN-MadhurNeural","-12%","+0Hz"),
+                ("प्रकाश चलता है।","hi-IN-MadhurNeural","+0%","+0Hz"),
+                ("हम तारों को देखते हैं।","hi-IN-MadhurNeural","+0%","+0Hz")])
+            join.assert_called_once()
+
+    def test_chatterbox_regeneration_uses_distinct_delivery_and_exact_sentences(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=self.gate(root)
+            gate.engine="chatterbox"
+            original="When studying air, observe carefully. Keep a clear record."
+            def fake_repair(phrases, model, language, destination, **kwargs):
+                self.assertEqual(phrases[0]["expected"],original)
+                self.assertEqual(kwargs["max_attempts"],3)
+                identity=kwargs["signature"](original,language)
+                candidate=root/"candidate.wav"
+                kwargs["synth"](original,language,candidate)
+                kwargs["synth"](original,language,candidate)
+                kwargs["synth"](original,language,candidate)
+                self.assertEqual(identity,kwargs["signature"](original,language))
+                return {"status":"REVIEW"}
+            with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch(
+                    "core.voice._chatterbox_phrase_signature",return_value="fixed-identity"), patch(
+                    "core.voice._synth_chatterbox") as synth, patch("core.voice._join") as join:
+                with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                    gate.repair_phrases([root/"original.wav"],[original])
+            self.assertEqual([c.args[0] for c in synth.call_args_list],[
+                original,"When studying air, observe carefully.","Keep a clear record.",
+                "When studying air, observe carefully.","Keep a clear record."])
+            self.assertEqual([c.kwargs["repair_cfg_weight"] for c in synth.call_args_list],
+                             [.50,.65,.65,.40,.40])
+            self.assertEqual(join.call_count,2)
+
+    def test_chatterbox_override_preserves_voice_and_text(self):
+        from core.voice import _synth_chatterbox
+        import sys
+        output=Mock()
+        class Model:
+            sr=24000
+            def generate(self, text, *, language_id, cfg_weight, exaggeration, audio_prompt_path):
+                self.args=(text,language_id,cfg_weight,exaggeration,audio_prompt_path)
+                return output
+        model=Model()
+        with patch("core.voice._get_chatterbox",return_value=model), patch(
+                "core.voice._chatterbox_reference_audio",return_value=Path("reference.wav")), patch.dict(
+                sys.modules,{"torchaudio":SimpleNamespace(save=Mock())}):
+            _synth_chatterbox("Light moves.","english",Path("unused.wav"),
+                              repair_cfg_weight=.65,repair_exaggeration=.40)
+            self.assertEqual(model.args,("Light moves.","en",.65,.40,"reference.wav"))
+            for args in ({"repair_cfg_weight":.65}, {"repair_cfg_weight":.90,"repair_exaggeration":.4}):
+                with self.assertRaises(ValueError):
+                    _synth_chatterbox("Light moves.","english",Path("unused.wav"),**args)
 
     def test_edge_reference_voice_mismatch_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
