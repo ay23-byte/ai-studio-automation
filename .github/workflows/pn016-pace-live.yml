@@ -1,0 +1,48 @@
+name: PN016 isolated Hinglish pace regression
+on:
+  push:
+    branches: [repair/pn016-pace-live-37f3430]
+    paths: [.github/workflows/pn016-pace-live.yml]
+permissions:
+  contents: read
+jobs:
+  hinglish-one-minute:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CHATTERBOX_DEVICE: cpu
+      ALLOW_CHATTERBOX_ON_CI: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Ensure FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          threads=$(nproc)
+          if [ "$threads" -gt 4 ]; then threads=4; fi
+          echo "CHATTERBOX_TORCH_THREADS=$threads" >> "$GITHUB_ENV"
+      - name: Provision identical production voice and QA dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt \
+            chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 \
+            transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
+          python -m pip check
+      - name: Strict real Hinglish one-minute regression
+        run: python -m tools.narration_duration_acceptance case --language hinglish --minutes 1 --output pn016-case
+      - name: Preserve live evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pn016-pace-live-evidence
+          path: pn016-case/
+          if-no-files-found: error
+          retention-days: 7
