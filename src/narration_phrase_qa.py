@@ -31,7 +31,16 @@ _HOMORGANIC_NASALS = (
 # https://www.rekhtadictionary.com/meaning-of-saaf?lang=hi
 # Do not conflate distinct words such as फन and फ़न, or change vowel length,
 # grammatical nasalization, or any other marks. Raw transcripts are retained.
-_HINDI_LEXICAL_SPELLINGS = {"साफ़": "साफ"}
+# The optional य glide and alternate written nasal mark occur in these
+# inflections (IGNOU Hindi orthography unit / Central Hindi Directorate
+# orthography guidance). Keep the nasal and oral inflections DISTINCT.
+# Restrict to listed word forms; never strip nasal marks or change vowels.
+# https://egyankosh.ac.in/bitstream/123456789/29009/1/Unit-30.pdf
+_HINDI_LEXICAL_SPELLINGS = {
+    "साफ़": "साफ",
+    "जाये": "जाए", "जायें": "जाएँ", "जाएं": "जाएँ",
+    "आये": "आए", "आयें": "आएँ", "आएं": "आएँ",
+}
 
 
 # Same spoken technical expression written in different scripts. Match only
