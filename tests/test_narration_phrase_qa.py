@@ -15,6 +15,20 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(result["lexical_score"], 100)
         self.assertFalse(result["phonetic_accuracy_verified"])
 
+    def test_same_inflection_spelling_never_collapses_nasal_contrast(self):
+        for reference, variants in (("जाएँ",("जाएं","जायें")),("आएँ",("आएं","आयें")),
+                                    ("जाए",("जाये",)),("आए",("आये",))):
+            for observed in variants:
+                with self.subTest(reference=reference,observed=observed):
+                    row=score(reference,observed,language="hindi")
+                    self.assertEqual(row["status"],"PASS")
+                    self.assertEqual(row["observed_transcript"],observed)
+                    self.assertEqual(row["edits"],[])
+        for singular,plural in (("जाए","जाएं"),("जाये","जायें"),("आए","आएं"),
+                                 ("आये","आयें"),("सके","सकें"),("ऊर्जा","उर्जा")):
+            self.assertEqual(score(singular,plural,language="hindi")["status"],"REVIEW")
+            self.assertEqual(score(plural,singular,language="hindi")["status"],"REVIEW")
+
     def test_exact_cross_script_hinglish_terms_preserve_raw_evidence(self):
         expected = "light और air को समझें।"
         observed = "लाइट और एयर को समझें।"
