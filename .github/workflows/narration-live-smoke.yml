@@ -4,13 +4,15 @@ on:
   pull_request:
     paths:
       - tools/live_narration_smoke.py
+      - tools/repeated_narration_smoke.py
+      - tests/test_repeated_narration_smoke.py
       - .github/workflows/narration-live-smoke.yml
 permissions:
   contents: read
 jobs:
   smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     env:
       TTS_ENGINE: chatterbox
       CHATTERBOX_DEVICE: cpu
@@ -34,13 +36,37 @@ jobs:
           python -m pip install --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts faster-whisper speechbrain huggingface-hub
           python -m pip check
           python -c "import torch, torchaudio, chatterbox.mtl_tts, faster_whisper; from speechbrain.inference.speaker import EncoderClassifier; print(torch.__version__)"
-      - name: Actual multilingual inference and independent QA
-        run: python -m tools.live_narration_smoke
-      - name: Collect evidence
+      - name: Three ordered multilingual inference runs and independent QA
+        run: python -m tools.repeated_narration_smoke
+      - name: Collect independent evidence for repeat 1
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: narration-live-smoke
-          path: live-smoke-results/
-          if-no-files-found: warn
+          name: narration-live-smoke-repeat-1
+          path: repeated-smoke-results/repeat-1/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Collect independent evidence for repeat 2
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: narration-live-smoke-repeat-2
+          path: repeated-smoke-results/repeat-2/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Collect independent evidence for repeat 3
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: narration-live-smoke-repeat-3
+          path: repeated-smoke-results/repeat-3/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Collect aggregate acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: narration-live-smoke-aggregate
+          path: repeated-smoke-results/aggregate.json
+          if-no-files-found: error
           retention-days: 7
