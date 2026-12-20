@@ -24,10 +24,20 @@ _HOMORGANIC_NASALS = (
 )
 
 
+# Attested same-lexeme spellings, not a general nukta-stripping rule.
+# Hindwi's entry for स्पष्ट uses both साफ and साफ़ in the same sense:
+# https://www.hindwi.org/hindi-dictionary/meaning-of-spasht
+# Rekhta documents साफ़ as the headword:
+# https://www.rekhtadictionary.com/meaning-of-saaf?lang=hi
+# Do not conflate distinct words such as फन and फ़न, or change vowel length,
+# grammatical nasalization, or any other marks. Raw transcripts are retained.
+_HINDI_LEXICAL_SPELLINGS = {"साफ़": "साफ"}
+
+
 def _hindi_tokens(text):
     for nasal, following in _HOMORGANIC_NASALS:
         text = re.sub(nasal + "्(?=[" + following + "])", "ं", text)
-    return tokens(text)
+    return [_HINDI_LEXICAL_SPELLINGS.get(word, word) for word in tokens(text)]
 
 
 def score(expected, observed, *, language=None):
@@ -38,6 +48,13 @@ def score(expected, observed, *, language=None):
         raise ValueError("Text budget exceeded")
     raw_a, raw_b = tokens(expected), tokens(observed)
     a, b = (_hindi_tokens(expected), _hindi_tokens(observed)) if language in {"hindi", "hinglish"} else (raw_a, raw_b)
+    lexical_spellings = []
+    if language in {"hindi", "hinglish"}:
+        for side, words in (("expected", raw_a), ("observed", raw_b)):
+            for index, word in enumerate(words):
+                if word in _HINDI_LEXICAL_SPELLINGS:
+                    lexical_spellings.append({"side":side, "token_index":index,
+                                              "original":word, "canonical":_HINDI_LEXICAL_SPELLINGS[word]})
     n, m = len(a), len(b)
     if not 1 <= n <= 400 or m > 400:
         raise ValueError("Phrase token budget exceeded or empty reference")
@@ -65,7 +82,8 @@ def score(expected, observed, *, language=None):
     wer=dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
             "expected_transcript": expected, "observed_transcript": observed,
-            "normalization": "homorganic_nasal_v1" if language in {"hindi", "hinglish"} else "none",
+            "normalization": "homorganic_nasal_and_attested_spelling_v2" if language in {"hindi", "hinglish"} else "none",
+            "lexical_spelling_equivalences": lexical_spellings,
             "orthographic_normalization_applied": a != raw_a or b != raw_b,
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
             "expected_words":n,"observed_words":m,"edits":edits,
