@@ -1,0 +1,42 @@
+name: PN016 independent CTC acoustic diagnosis
+on:
+  push:
+    branches: [repair/pn016-acoustic-probe-37f3430]
+    paths: [.github/workflows/pn016-ctc-probe.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install independent acoustic recognizer
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install -r requirements-ci.txt transformers==5.2.0 huggingface-hub==1.33.0
+          python -m pip check
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-1
+          run-id: 50641473974
+          github-token: ${{ github.token }}
+          path: archived
+      - name: Measure relative nasal acoustic evidence of actual clips
+        run: python -m tools.pn016_ctc_probe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-ctc-scores
+          path: ctc-diagnostic/
+          if-no-files-found: error
+          retention-days: 7
