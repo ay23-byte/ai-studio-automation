@@ -102,13 +102,15 @@ ENGINES = {"english": "chatterbox", "hindi": "edge", "hinglish": "chatterbox"}
 # Choose the recognizer by language before inspecting any programme audio.
 # The published Hindi model is fine-tuned on Hindi speech; no reference text
 # or ASR outcome is supplied to the recognizer. Other cases keep their model.
+from src.narration_qwen_asr import QWEN_ID, QWEN_MODEL, QWEN_REVISION
+
 GENERAL_ASR = "Systran/faster-whisper-large-v3"
 HINDI_ASR = "ARTPARK-IISc/whisper-large-v3-vaani-hindi"
 HINDI_ASR_REVISION = "63b5cc7c542373350b6be1d8f8823291dce54b26"
 
 
 def primary_asr_id(language):
-    return f"{HINDI_ASR}@{HINDI_ASR_REVISION}" if language == "hindi" else GENERAL_ASR
+    return QWEN_ID if language == "hinglish" else f"{HINDI_ASR}@{HINDI_ASR_REVISION}" if language == "hindi" else GENERAL_ASR
 
 
 # The live 4.9.4 converter rejected --load_as_float16. Keep only options
@@ -130,6 +132,9 @@ def check_hindi_converter():
 
 def provision_primary_asr(language, root, download):
     """Prepare a fixed local model; never choose the decoder by its score."""
+    if language == "hinglish":
+        return download(QWEN_MODEL, revision=QWEN_REVISION,
+                        allow_patterns=["*.json", "*.safetensors", "merges.txt"])
     if language != "hindi":
         return download(GENERAL_ASR)
     # Convert official safetensors locally rather than trusting a third-party
@@ -230,6 +235,8 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
             gate.get("mastering_status"), gate.get("audio_sha256")) != (
             "TECHNICAL_PASS", "PASS", "MATCH", "TECHNICAL_PASS", digest(audio)):
         raise ValueError("Strict production narration gates did not all pass")
+    if language == "hinglish" and (gate.get("lexical_asr_engine"), gate.get("lexical_asr_model")) != ("local_qwen3_asr", QWEN_ID):
+        raise ValueError("Hinglish acceptance requires the pinned independent Qwen ASR")
     if language == "hindi":
         if (not valid_selection(hindi_selection)
                 or report.get("voice") != hindi_selection["voice"]
@@ -278,7 +285,8 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         # Never let environmental pronunciation overrides change the
         # immutable acceptance script. The Hindi voice/decoder configuration
         # is selected before programme synthesis, and frozen across durations.
-        os.environ.update(TTS_PRONUNCIATION_MAP="{}")
+        os.environ.update(TTS_PRONUNCIATION_MAP="{}",
+                          STUDIO_HINGLISH_ASR_ENGINE="qwen3" if language=="hinglish" else "")
         hindi_selection = None
         primary_model = None
         voice_options = {}
@@ -362,7 +370,10 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         script = corpus(language, minutes, production_rate)
         (evidence/"script.txt").write_text(script, encoding="utf-8")
         result["script_words"] = len(script.split())
-        os.environ.update(STUDIO_LOCAL_WHISPER_MODEL=primary_model or provision_primary_asr(language, root, snapshot_download),
+        model_dir = primary_model or provision_primary_asr(language, root, snapshot_download)
+        model_key = "STUDIO_LOCAL_QWEN_ASR_MODEL" if language=="hinglish" else "STUDIO_LOCAL_WHISPER_MODEL"
+        os.environ[model_key] = model_dir
+        os.environ.update(
                           STUDIO_LOCAL_SPEAKER_MODEL=snapshot_download("speechbrain/spkrec-ecapa-voxceleb"),
                           STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
                           STUDIO_SPEAKER_REFERENCE_SHA256=digest(reference),
