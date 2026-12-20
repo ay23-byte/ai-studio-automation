@@ -110,18 +110,35 @@ def primary_asr_id(language):
     return f"{HINDI_ASR}@{HINDI_ASR_REVISION}" if language == "hindi" else GENERAL_ASR
 
 
+# The live 4.9.4 converter rejected --load_as_float16. Keep only options
+# supported by its actual CLI, and verify the installed interface before
+# spending bandwidth/download time on the checkpoint.
+_CONVERTER = "ct2-transformers-converter"
+_CONVERTER_OPTIONS = {"--model", "--output_dir", "--quantization", "--copy_files"}
+
+
+def check_hindi_converter():
+    response = subprocess.run([_CONVERTER, "--help"], check=True, capture_output=True,
+                              text=True, timeout=30)
+    help_text = response.stdout + response.stderr
+    flags = set(re.findall(r"--[A-Za-z][A-Za-z0-9_-]*", help_text))
+    missing = sorted(_CONVERTER_OPTIONS - flags)
+    if missing or not re.search(r"\bint8\b", help_text):
+        raise RuntimeError(f"Installed Hindi ASR converter is incompatible: missing {missing or ['int8']}")
+
+
 def provision_primary_asr(language, root, download):
     """Prepare a fixed local model; never choose the decoder by its score."""
     if language != "hindi":
         return download(GENERAL_ASR)
     # Convert official safetensors locally rather than trusting a third-party
     # converted binary. Use an isolated process to release conversion memory.
+    check_hindi_converter()
     source = Path(download(HINDI_ASR, revision=HINDI_ASR_REVISION,
                            allow_patterns=["*.json", "*.txt", "*.safetensors"]))
     converted = Path(root)/"hindi-whisper-ct2"
-    subprocess.run(["ct2-transformers-converter", "--model", str(source),
+    subprocess.run([_CONVERTER, "--model", str(source),
                     "--output_dir", str(converted), "--quantization", "int8",
-                    "--load_as_float16",
                     "--copy_files", "preprocessor_config.json"], check=True, timeout=1800)
     # The pinned model has vocab/merges but no tokenizer.json. Serialize its
     # own fast tokenizer so faster-whisper never needs a network fallback.
