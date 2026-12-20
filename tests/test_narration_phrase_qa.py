@@ -15,6 +15,37 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(result["lexical_score"], 100)
         self.assertFalse(result["phonetic_accuracy_verified"])
 
+    def test_exact_cross_script_hinglish_terms_preserve_raw_evidence(self):
+        expected = "light और air को समझें।"
+        observed = "लाइट और एयर को समझें।"
+        report = score(expected, observed, language="hinglish")
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["word_error_rate"], 0)
+        self.assertEqual(report["expected_transcript"], expected)
+        self.assertEqual(report["observed_transcript"], observed)
+        self.assertEqual(report["lexical_script_equivalences"], [
+            {"reference_index": 0, "observed_index": 0, "expected": "light", "observed": "लाइट"},
+            {"reference_index": 2, "observed_index": 2, "expected": "air", "observed": "एयर"}])
+        self.assertFalse(report["phonetic_accuracy_verified"])
+        for wrong in ("लाइट्स और एयर को समझें।", "लाइट और एर को समझें।",
+                      "लाइट और एयर को समझे।", "लाइट और को समझें।",
+                      "लाइट और एयर और एयर को समझें।"):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(score(expected, wrong, language="hinglish")["status"], "REVIEW")
+        for lang in ("hindi", "english"):
+            self.assertEqual(score(expected, observed, language=lang)["status"], "REVIEW")
+        self.assertEqual(score("light moves", "लाइट moves", language="hinglish")["status"], "REVIEW")
+        self.assertEqual(score("लाइट को समझें", "light को समझें", language="hinglish")["status"], "REVIEW")
+
+    def test_archived_hinglish_spelling_is_not_a_pronunciation_override(self):
+        expected = "light को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।"
+        observed = "लाइट को समझने के लिए पहले ध्यान से निरिक्षन करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।"
+        report = score(expected, observed, language="hinglish")
+        self.assertEqual(report["status"], "REVIEW")
+        self.assertEqual(report["edits"], [{"kind": "substitution", "reference_index": 8,
+                                         "expected": "निरीक्षण", "observed": "निरिक्षन"}])
+        self.assertEqual(len(report["lexical_script_equivalences"]), 1)
+
     def test_missing_extra_and_incorrect(self):
         self.assertEqual(score("light moves fast", "light fast")["missing_words"], 1)
         self.assertEqual(score("light moves", "light moves fast")["extra_words"], 1)
