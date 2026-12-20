@@ -8,9 +8,14 @@ from core.ffmpeg_utils import ffmpeg_bin
 
 @lru_cache(maxsize=1)
 def _load(model_dir):
-    from transformers import AutoProcessor, Wav2Vec2ForCTC
-    processor = AutoProcessor.from_pretrained(model_dir, local_files_only=True, trust_remote_code=False)
-    model = Wav2Vec2ForCTC.from_pretrained(model_dir, local_files_only=True)
+    from transformers import Wav2Vec2Processor, Wav2Vec2ForCTC
+    # Use the plain CTC processor, not an automatically selected processor
+    # with an external language model. The latter expects logits rather
+    # than greedy token IDs. Load only local weights, never remote code.
+    processor = Wav2Vec2Processor.from_pretrained(model_dir, local_files_only=True,
+                                                  trust_remote_code=False)
+    model = Wav2Vec2ForCTC.from_pretrained(model_dir, local_files_only=True,
+                                         weights_only=True)
     model.eval()
     return processor, model
 
