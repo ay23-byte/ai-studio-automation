@@ -24,10 +24,11 @@ def _text_hash(text):
 
 def repair(phrases, model, language, destination, *, max_attempts=2,
            synth=None, signature=None, inspector=inspect_phrases):
-    if type(max_attempts) is not int or not 0 <= max_attempts <= 3:
-        raise ValueError("Repair attempts must be between zero and three")
     if language not in {"english","hindi","hinglish"}:
         raise ValueError("Unsupported language")
+    limit=4 if language=="hindi" else 3
+    if type(max_attempts) is not int or not 0 <= max_attempts <= limit:
+        raise ValueError(f"Repair attempts must be between zero and {limit} for {language}")
     if not isinstance(phrases,list) or not 1<=len(phrases)<=500:
         raise ValueError("Expected 1–500 phrases")
     if synth is None or signature is None:
@@ -139,7 +140,7 @@ def main():
     for name in ("manifest","model","output"):
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--language",choices=["english","hindi","hinglish"],required=True)
-    p.add_argument("--max-attempts",type=int,choices=range(4),default=2)
+    p.add_argument("--max-attempts",type=int,choices=range(5),default=2)
     a=p.parse_args()
     if a.manifest.stat().st_size>2000000:
         p.error("Manifest exceeds budget")
