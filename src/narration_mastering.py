@@ -118,25 +118,55 @@ def master(narration,destination,*,music=None,chapters=None,target=-16.,peak=-1.
                        "[v][duck]amix=inputs=2:duration=first:normalize=0[out]")
                 _run(["-y","-i",str(narration),"-stream_loop","-1","-i",str(music),
                       "-filter_complex",graph,"-map","[out]","-t",str(duration),"-c:a","pcm_f32le",str(pre)])
-            measured=_measure(pre,target,peak,lra)
-            report["premaster_measurement"]=measured
-            filt=(f"loudnorm=I={target}:TP={peak}:LRA={lra}:measured_I={measured['input_i']}:"
-                  f"measured_TP={measured['input_tp']}:measured_LRA={measured['input_lra']}:"
-                  f"measured_thresh={measured['input_thresh']}:offset={measured['target_offset']}:linear=true")
-            _run(["-y","-i",str(pre),"-map","0:a:0","-af",filt,"-ar","48000","-ac","1","-c:a","pcm_s24le",str(candidate)])
-            qa=inspect_audio(candidate,target_lufs=target,true_peak_target=peak,lra_target=lra)
-            report["output_qa"]=qa
-            # Keep chapter levels as measured evidence, not automatic destructive gain edits.
-            for row in ranges:
-                m=_measure(candidate,target,peak,lra,start=row["start"],end=row["end"])
-                report["chapters"].append(dict(row,integrated_lufs=m["input_i"],true_peak_dbfs=m["input_tp"]))
-            levels=[row["integrated_lufs"] for row in report["chapters"]]
-            report["chapter_loudness_spread_lu"]=max(levels)-min(levels)
-            if (qa["status"] not in {"PASS","REVIEW"} or not _verify(qa["metrics"],target,peak)
-                or report["chapter_loudness_spread_lu"]>3.0
-                or abs(probe_streams(candidate)["duration_seconds"]-duration)>.1
-                or [_digest(p) for p in sources]!=hashes):
-                raise ValueError("Mastering output did not satisfy technical limits")
+            # A loudnorm pass can meet its internal ceiling yet overshoot
+            # after resampling/encoding. Retry from the immutable premaster,
+            # never from a previously normalized candidate. Acceptance always
+            # uses the caller's original targets and independent measurements.
+            processing_peak=peak
+            report["normalization_attempts"]=[]
+            for attempt in range(1,4):
+                measured=_measure(pre,target,processing_peak,lra)
+                report["premaster_measurement"]=measured
+                filt=(f"loudnorm=I={target}:TP={processing_peak}:LRA={lra}:measured_I={measured['input_i']}:"
+                      f"measured_TP={measured['input_tp']}:measured_LRA={measured['input_lra']}:"
+                      f"measured_thresh={measured['input_thresh']}:offset={measured['target_offset']}:linear=true")
+                _run(["-y","-i",str(pre),"-map","0:a:0","-af",filt,"-ar","48000","-ac","1","-c:a","pcm_s24le",str(candidate)])
+                qa=inspect_audio(candidate,target_lufs=target,true_peak_target=peak,lra_target=lra)
+                report["output_qa"]=qa
+                report["processing_true_peak_target"]=processing_peak
+                report["chapters"]=[]
+                # Keep chapter levels as measured evidence, not destructive gain edits.
+                for row in ranges:
+                    m=_measure(candidate,target,peak,lra,start=row["start"],end=row["end"])
+                    report["chapters"].append(dict(row,integrated_lufs=m["input_i"],true_peak_dbfs=m["input_tp"]))
+                levels=[row["integrated_lufs"] for row in report["chapters"]]
+                report["chapter_loudness_spread_lu"]=max(levels)-min(levels)
+                duration_out=probe_streams(candidate)["duration_seconds"]
+                metrics=qa["metrics"]
+                actual_peak=metrics.get("true_peak_dbfs")
+                other_checks=(qa["status"] in {"PASS","REVIEW"}
+                              and report["chapter_loudness_spread_lu"]<=3.0
+                              and math.isfinite(duration_out) and abs(duration_out-duration)<=.1
+                              and [_digest(p) for p in sources]==hashes)
+                accepted=other_checks and _verify(metrics,target,peak)
+                report["normalization_attempts"].append({
+                    "attempt":attempt,"processing_true_peak_target":processing_peak,
+                    "output_qa":qa,"chapter_loudness_spread_lu":report["chapter_loudness_spread_lu"],
+                    "duration_seconds":duration_out,"accepted":accepted})
+                if accepted:
+                    break
+                # Only a finite, isolated peak overshoot is recoverable here.
+                # Do not retry away clipping, silence, loudness, chapter, timing
+                # or source-integrity failures. The real ceiling stays unchanged.
+                if (not other_checks or type(actual_peak) not in (int,float)
+                    or not math.isfinite(actual_peak) or actual_peak<=peak+.1
+                    or not _verify(metrics,target,actual_peak) or attempt==3):
+                    raise ValueError("Mastering output did not satisfy technical limits")
+                # Compensate for the measured overshoot plus 0.15 dB margin.
+                next_peak=round(max(-6.0,processing_peak-(actual_peak-peak)-.15),2)
+                if next_peak>=processing_peak:
+                    raise ValueError("Mastering peak recovery exhausted")
+                processing_peak=next_peak
             report["output_sha256"]=_digest(candidate)
             candidate.replace(destination/"master.wav")
             report["status"]="TECHNICAL_PASS"
