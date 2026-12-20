@@ -4,10 +4,12 @@ on:
   pull_request:
     paths:
       - tools/narration_duration_acceptance.py
+      - tools/narration_hindi_qualification.py
       - core/voice.py
       - src/narration_*.py
       - tests/test_chatterbox_invalid_audio_recovery.py
       - tests/test_narration_duration_acceptance.py
+      - tests/test_narration_hindi_qualification.py
       - .github/workflows/narration-duration-acceptance.yml
 permissions:
   contents: read
@@ -20,8 +22,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
-      # Any one-minute failure already rules out overall acceptance.
-      fail-fast: true
+      # Retain all three short independent diagnoses. Only the long
+      # matrix is fail-fast; no longer case runs on a failed preflight.
+      fail-fast: false
       max-parallel: 3
       matrix:
         minutes: [1]
@@ -57,11 +60,22 @@ jobs:
             chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 \
             transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
           python -m pip check
+      - name: Load same-run Hindi preflight qualification for longer cases
+        if: matrix.language == 'hindi' && matrix.minutes != 1
+        uses: actions/download-artifact@v8
+        with:
+          name: pn016-summary-hindi-1
+          path: hindi-preflight
       - name: Run strict production narration for requested duration
         env:
           CASE_LANGUAGE: ${{ matrix.language }}
           CASE_MINUTES: ${{ matrix.minutes }}
-        run: python -m tools.narration_duration_acceptance case --language "$CASE_LANGUAGE" --minutes "$CASE_MINUTES" --output pn016-case
+        run: |
+          args=()
+          if [ "$CASE_LANGUAGE" = hindi ] && [ "$CASE_MINUTES" != 1 ]; then
+            args+=(--hindi-preflight hindi-preflight/case.json)
+          fi
+          python -m tools.narration_duration_acceptance case --language "$CASE_LANGUAGE" --minutes "$CASE_MINUTES" --output pn016-case "${args[@]}"
       - name: Preserve audio and independent QA evidence
         if: always()
         uses: actions/upload-artifact@v7
