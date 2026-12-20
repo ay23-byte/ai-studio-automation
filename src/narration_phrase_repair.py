@@ -51,6 +51,8 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
     history=[]
     accepted=[]
     unresolved=[]
+    rejected_audio=[]
+    rejected_audio_limit=12
     def check(candidate, expected):
         digest=_hash(candidate)
         report=inspector([{"audio":str(candidate),"expected":expected}],model,language)
@@ -69,6 +71,8 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
         for index,(source,expected,identity) in enumerate(inputs):
             candidate=stage/f"{index:04d}.wav"
             records=[]
+            last_checked=stage/f"{index:04d}.rejected.wav"
+            last_checked_evidence=None
             history.append({"phrase_index":index,"synthesis_identity":identity,"attempts":records})
             try:
                 shutil.copyfile(source,candidate)
@@ -77,7 +81,16 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                         raise ValueError("Synthesis identity changed")
                     if attempt:
                         candidate.unlink(missing_ok=True)
-                        synth(expected,language,candidate)
+                        try:
+                            synth(expected,language,candidate)
+                        except Exception as exc:
+                            # A transient provider error must not discard the
+                            # remaining bounded candidates; identity/evidence
+                            # failures below still fail closed immediately.
+                            records.append({"attempt":attempt,"stage":"synthesis","error":type(exc).__name__})
+                            if signature(expected,language)!=identity:
+                                raise ValueError("Synthesis identity changed")
+                            continue
                     if signature(expected,language)!=identity:
                         raise ValueError("Synthesis identity changed")
                     ok, evidence, digest=check(candidate,expected)
@@ -86,11 +99,21 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                         accepted.append({"phrase_index":index,"expected":expected,
                                          "audio":candidate.name,"audio_sha256":digest})
                         break
+                    if len(rejected_audio)<rejected_audio_limit:
+                        shutil.copyfile(candidate,last_checked)
+                        last_checked_evidence={"attempt":attempt,"audio_sha256":digest}
                 else:
                     unresolved.append(index)
             except Exception as exc:
                 records.append({"error":type(exc).__name__})
                 unresolved.append(index)
+            if index in unresolved and last_checked_evidence is not None and last_checked.is_file():
+                if _hash(last_checked)==last_checked_evidence["audio_sha256"]:
+                    folder=destination/"rejected"
+                    folder.mkdir(exist_ok=True)
+                    name=f"{index:04d}.wav"
+                    shutil.move(str(last_checked),folder/name)
+                    rejected_audio.append(dict(last_checked_evidence,phrase_index=index,audio=f"rejected/{name}"))
         status="REVIEW" if unresolved else "PASS"
         if status=="PASS":
             for row in accepted:
@@ -105,6 +128,7 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
     report={"status":status,"scope":"independent_lexical_phrase_repair",
             "production_certified":False,"max_attempts":max_attempts,
             "unresolved":unresolved,"history":history,
+            "rejected_audio":rejected_audio,"rejected_audio_sample_limit":rejected_audio_limit,
             "speaker_identity_verified":False}
     (destination/"repair_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     return report
