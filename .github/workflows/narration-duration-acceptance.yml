@@ -60,6 +60,15 @@ jobs:
             chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 \
             transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
           python -m pip check
+      - name: Install pinned independent Hinglish decoder in isolated Python
+        if: matrix.language == 'hinglish'
+        run: |
+          decoder="$RUNNER_TEMP/pn016-qwen"
+          python -m venv "$decoder"
+          "$decoder/bin/pip" install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          "$decoder/bin/pip" install qwen-asr==0.0.6 transformers==4.57.6
+          "$decoder/bin/pip" check
+          echo "STUDIO_QWEN_ASR_PYTHON=$decoder/bin/python" >> "$GITHUB_ENV"
       - name: Load same-run Hindi preflight qualification for longer cases
         if: matrix.language == 'hindi' && matrix.minutes != 1
         uses: actions/download-artifact@v8
