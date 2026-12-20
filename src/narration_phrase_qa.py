@@ -5,6 +5,7 @@ No model download, provider fallback, transcript rewriting or publishing.
 """
 import argparse
 import hashlib
+from functools import lru_cache
 import json
 import math
 import os
@@ -75,6 +76,13 @@ def score(expected, observed, *, language=None):
             "phonetic_accuracy_verified":False}
 
 
+@lru_cache(maxsize=1)
+def _load_local_whisper(resolved_directory):
+    """Reuse one locally provisioned model within a process; never cache transcripts."""
+    from faster_whisper import WhisperModel
+    return WhisperModel(resolved_directory, device="cpu", compute_type="int8", local_files_only=True)
+
+
 def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=probe_streams):
     """Inspect exact phrase files with a single locally provisioned ASR model."""
     if language not in {"english","hindi","hinglish"}:
@@ -85,9 +93,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         model_path=Path(model_path)
         if not model_path.is_dir():
             raise ValueError("Local Whisper model required")
-        from faster_whisper import WhisperModel
-        model=WhisperModel(str(model_path.resolve()),device="cpu",
-                           compute_type="int8",local_files_only=True)
+        model=_load_local_whisper(str(model_path.resolve()))
         def recognizer(path):
             segments,_=model.transcribe(str(path), language={"english":"en","hindi":"hi",
                 "hinglish":None}[language], condition_on_previous_text=False)
