@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 48,
+    "protected_workflow_count": 49,
     "protected_config_count": 3
   },
   "schedules": {
@@ -133,6 +133,9 @@
     "offline-presenter-render-${{ matrix.gender }}",
     "openvino-ltx-ai-video-review",
     "phase1-reliability-evidence-${{ github.run_id }}",
+    "pn016-duration-verdict",
+    "pn016-evidence-${{ matrix.language }}-${{ matrix.minutes }}",
+    "pn016-summary-${{ matrix.language }}-${{ matrix.minutes }}",
     "private-release-${{ github.run_id }}",
     "remotion-render-acceptance-${{ github.run_id }}",
     "renderer-acceptance-${{ github.run_id }}",
@@ -180,6 +183,7 @@
     ".github/workflows/make_shorts.yml": "75abaa5e1569e99b8f16f7dbe54be6dbef49952999eaaf1d7f104035c0e1d792",
     ".github/workflows/manual-live-documentary-e2e.yml": "df1a06e4e83686e95711c88c72cad61ecbbf6964dc6d510f00a8196b1a1d7f0a",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
+    ".github/workflows/narration-duration-acceptance.yml": "6f771665652fd77eded0b3c0af5884d75f180a8c86a6baeddb12207cf556296f",
     ".github/workflows/narration-live-smoke.yml": "7126e3d9d56f57cdd3ce4ba150667d7b1cb4b366be7a95fd85e98978da32fb27",
     ".github/workflows/news-script-draft.yml": "a270fcc86e2772c56bfd7167ca325918206dee7cf491749c92b304ebcef626b2",
     ".github/workflows/news-short-one-click.yml": "d04ec365323d86fbb5f82fb0ebdccdd601a487fae1a8b3929ae18b480355e30e",
@@ -1854,6 +1858,39 @@
       ],
       "timeout_minutes": [
         "2"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
+    "narration-duration-acceptance.yml": {
+      "sha256": "6f771665652fd77eded0b3c0af5884d75f180a8c86a6baeddb12207cf556296f",
+      "display_name": "Narration duration acceptance",
+      "on_sha256": "811bd75dd16ff8054b0cbbe767486dbded7a9ab1aa72b38838a84eb3f266f1e0",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "pn016-duration-verdict",
+        "pn016-evidence-${{ matrix.language }}-${{ matrix.minutes }}",
+        "pn016-summary-${{ matrix.language }}-${{ matrix.minutes }}"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/download-artifact@v8",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v7"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "10",
+        "360"
       ],
       "privacy_lines": [],
       "upload_lines": []
