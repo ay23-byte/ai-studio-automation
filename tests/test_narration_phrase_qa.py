@@ -109,3 +109,31 @@ class PhraseQATests(unittest.TestCase):
             ctor.assert_called_once_with(str(Path(tmp).resolve()), device="cpu",
                                          compute_type="int8", local_files_only=True)
             self.assertEqual(model.transcribe.call_count, 3)
+
+    def test_hinglish_routes_by_script_not_automatic_language_detection(self):
+        from src.narration_phrase_qa import _recognition_language
+        _load_local_whisper.cache_clear()
+        self.addCleanup(_load_local_whisper.cache_clear)
+        mock_model = Mock()
+        mock_model.transcribe.side_effect = [
+            ([SimpleNamespace(text="Light moves.")], None),
+            ([SimpleNamespace(text="कल्पना करें।")], None),
+            ([SimpleNamespace(text="लाइट को समझें।")], None),
+            ([SimpleNamespace(text="सकें।")], None),
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules,
+                {"faster_whisper": SimpleNamespace(WhisperModel=Mock(return_value=mock_model))}):
+            audio=Path(tmp)/"phrase.wav"
+            audio.write_bytes(b"fixture")
+            texts=["Light moves.", "कल्पना करें।", "लाइट को समझें।", "सके।"]
+            report=inspect_phrases([{"audio":str(audio),"expected":t} for t in texts],tmp,"hinglish",
+                probe=lambda _: {"has_audio":True,"duration_seconds":2})
+            self.assertEqual([c.kwargs["language"] for c in mock_model.transcribe.call_args_list],
+                ["en","hi","hi","hi"])
+            self.assertEqual([r["recognition_language"] for r in report["phrases"]],["en","hi","hi","hi"])
+            self.assertEqual(report["repair_candidates"],[3])
+            self.assertEqual(report["status"],"REVIEW")
+            for c in mock_model.transcribe.call_args_list:
+                self.assertEqual(set(c.kwargs),{"language","condition_on_previous_text","beam_size"})
+            self.assertEqual(_recognition_language("air के पाठ में","hinglish"),"hi")
+            self.assertEqual(_recognition_language("air moves","hinglish"),"en")
