@@ -165,10 +165,18 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(smoke["secrets"], [])
         self.assertEqual(smoke["variables"], [])
         self.assertEqual(smoke["upload_lines"], [])
-        self.assertEqual(smoke["artifact_names"], ["narration-live-smoke"])
+        self.assertEqual(smoke["artifact_names"], [
+            "narration-live-smoke-aggregate",
+            "narration-live-smoke-repeat-1",
+            "narration-live-smoke-repeat-2",
+            "narration-live-smoke-repeat-3",
+        ])
+        self.assertEqual(smoke["timeout_minutes"], ["240"])
         workflow_text = (ROOT / ".github" / "workflows" / "narration-live-smoke.yml").read_text(encoding="utf-8")
         self.assertIn("contents: read", workflow_text)
         self.assertIn("persist-credentials: false", workflow_text)
+        self.assertIn("run: python -m tools.repeated_narration_smoke", workflow_text)
+        self.assertEqual(workflow_text.count("if-no-files-found: error"), 4)
         motion = self.manifest["workflows"]["remotion-render-acceptance.yml"]
         self.assertEqual(motion["schedules"], [])
         self.assertEqual(set(motion["triggers"]), {"workflow_dispatch", "pull_request"})
