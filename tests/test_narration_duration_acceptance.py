@@ -146,7 +146,7 @@ class DurationAcceptanceTests(unittest.TestCase):
         self.assertEqual(longer["if"], "needs.preflight.result == 'success'")
         self.assertEqual(preflight["steps"], longer["steps"])
         self.assertEqual(preflight["env"], longer["env"])
-        self.assertTrue(preflight["strategy"]["fail-fast"])
+        self.assertFalse(preflight["strategy"]["fail-fast"])
         self.assertTrue(longer["strategy"]["fail-fast"])
         self.assertEqual(longer["strategy"]["max-parallel"], 6)
         cases = [(language, minute) for job in (preflight, longer)
@@ -161,6 +161,11 @@ class DurationAcceptanceTests(unittest.TestCase):
         self.assertIn('test "$PREFLIGHT_RESULT" = success', gate["run"])
         self.assertIn('test "$MATRIX_RESULT" = success', gate["run"])
         self.assertEqual(config["permissions"], {"contents": "read"})
+        load = next(step for step in longer["steps"] if step.get("name", "").startswith("Load same-run"))
+        self.assertEqual(load["with"]["name"], "pn016-summary-hindi-1")
+        self.assertEqual(load["if"], "matrix.language == 'hindi' && matrix.minutes != 1")
+        self.assertIn("hindi-preflight/case.json", next(step["run"] for step in longer["steps"]
+                            if step.get("name", "").startswith("Run strict")))
 
     def test_invalid_calibration_or_duration_refused(self):
         for language, minutes, rate in (("english", 2, 150), ("hindi", 1, 0), ("invalid", 1, 150)):
@@ -168,12 +173,17 @@ class DurationAcceptanceTests(unittest.TestCase):
                 corpus(language, minutes, rate)
 
     def fixture_row(self, language, minutes):
-        return {"language": language, "minutes": minutes, "status": "PASS",
+        row = {"language": language, "minutes": minutes, "status": "PASS",
                 "provider": ENGINES[language], "duration_seconds": minutes*60,
                 "primary_asr_model": primary_asr_id(language),
                 "production_certified": False, "video_sync_verified": False,
                 "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
                 "audio_sha256": hashlib.sha256(f"{language}-{minutes}".encode()).hexdigest()}
+        if language == "hindi":
+            row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "beam_size": 5,
+                                        "policy": "hindi-contrast-sentence-v1"},
+                       hindi_qualification_sha256="a"*64)
+        return row
 
     def test_aggregate_does_not_accept_missing_or_failed_cases(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -189,8 +199,14 @@ class DurationAcceptanceTests(unittest.TestCase):
             wrong_model["primary_asr_model"] = GENERAL_ASR
             hindi_path = root/"pn016-summary-hindi-1"/"case.json"
             write(hindi_path, wrong_model)
-            self.assertEqual(aggregate(root)["passed"], 17)
+            self.assertEqual(aggregate(root)["passed"], 12)
             write(hindi_path, self.fixture_row("hindi", 1))
+            wrong_voice = self.fixture_row("hindi", 5)
+            wrong_voice["hindi_selection"]["voice"] = "hi-IN-SwaraNeural"
+            wrong_voice_path = root/"pn016-summary-hindi-5"/"case.json"
+            write(wrong_voice_path, wrong_voice)
+            self.assertEqual(aggregate(root)["passed"], 17)
+            write(wrong_voice_path, self.fixture_row("hindi", 5))
             path = root/"pn016-summary-hindi-30"/"case.json"
             bad = self.fixture_row("hindi", 30)
             bad["duration_seconds"] = 300
@@ -216,6 +232,41 @@ class DurationAcceptanceTests(unittest.TestCase):
             report["strict_narration_qa"]["speaker_status"] = "REVIEW"
             with self.assertRaises(ValueError):
                 verify_case(report, "english", 1, script, audio, 60, [(0,60,script)])
+
+    def test_hindi_long_case_requires_preflight_before_provider_use(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ), patch.dict(sys.modules, {
+                "huggingface_hub": SimpleNamespace(snapshot_download=Mock()),
+                "core.voice": SimpleNamespace(synthesise=Mock())}):
+            with patch("tools.narration_duration_acceptance.provision_primary_asr") as provision:
+                result = execute_case("hindi", 5, Path(temp)/"case")
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn("Successful same-run Hindi preflight", result["error"])
+                provision.assert_not_called()
+
+    def test_hindi_voice_and_complete_timing_text_are_enforced(self):
+        with tempfile.TemporaryDirectory() as temp:
+            audio = Path(temp)/"voice.wav"
+            audio.write_bytes(b"audio fixture")
+            script = "प्रकाश चलता है।"
+            identity = hashlib.sha256(audio.read_bytes()).hexdigest()
+            voice = "hi-IN-SwaraNeural"
+            selection = {"voice": voice, "beam_size": 1, "policy": "hindi-contrast-sentence-v1"}
+            report = {"actual_engine": "edge", "requested_engine": "edge",
+                      "language": "hindi", "fallback_reason": None, "audio_sha256": identity,
+                      "text_sha256": hashlib.sha256(script.encode()).hexdigest(), "chunk_count": 1,
+                      "voice": voice, "configured_voice": voice, "voice_changed": False,
+                      "strict_narration_qa": {"status": "TECHNICAL_PASS", "repair_status": "PASS",
+                        "speaker_status": "MATCH", "mastering_status": "TECHNICAL_PASS",
+                        "audio_sha256": identity, "reference_voice": voice}}
+            self.assertEqual(verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
+                                        hindi_selection=selection)["lexical"], "PASS")
+            with self.assertRaisesRegex(ValueError, "complete immutable script"):
+                verify_case(report, "hindi", 1, script, audio, 60, [(0,60,"प्रकाश")],
+                            hindi_selection=selection)
+            report["voice"] = "hi-IN-MadhurNeural"
+            with self.assertRaisesRegex(ValueError, "prequalified fixed voice"):
+                verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
+                            hindi_selection=selection)
 
     def test_exact_audio_hash_is_required(self):
         with tempfile.TemporaryDirectory() as temp:
