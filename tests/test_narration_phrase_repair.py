@@ -75,6 +75,36 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(result["status"],"REVIEW")
         self.assertEqual(len(calls),1)
 
+    def test_hindi_fourth_candidate_still_requires_exact_lexical_evidence(self):
+        from src.narration_phrase_qa import score
+        expected="वह साफ विवरण रख सके।"
+        observed_bad="वह साफ़ विवरण रख सकें।"
+        observed_good="वह साफ़ विवरण रख सके।"
+        for resolved in (False,True):
+            with self.subTest(resolved=resolved), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                original=root/"original.wav"
+                original.write_bytes(observed_bad.encode())
+                calls=[]
+                def synth(text,language,path):
+                    self.assertEqual(text,expected)
+                    calls.append(text)
+                    path.write_bytes((observed_good if resolved and len(calls)==4 else observed_bad).encode())
+                def inspect(phrases,model,language):
+                    path=Path(phrases[0]["audio"])
+                    row=score(phrases[0]["expected"],path.read_text(),language=language)
+                    row.update(audio_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                               expected_sha256=hashlib.sha256(phrases[0]["expected"].encode()).hexdigest())
+                    return {"engine":"local_faster_whisper","status":row["status"],"phrases":[row]}
+                result=repair([{"audio":str(original),"expected":expected}],None,"hindi",root/"result",
+                              max_attempts=4,synth=synth,signature=lambda *args:"fixed",inspector=inspect)
+                self.assertEqual(len(calls),4)
+                self.assertEqual(result["status"],"PASS" if resolved else "REVIEW")
+                self.assertEqual((root/"result/accepted/manifest.json").is_file(),resolved)
+                self.assertEqual(original.read_text(),observed_bad)
+
     def test_invalid_retry_budget(self):
         with self.assertRaises(ValueError):
             repair([],None,"english","unused",max_attempts=4)
+        with self.assertRaises(ValueError):
+            repair([],None,"hindi","unused",max_attempts=5)
