@@ -13,7 +13,7 @@ from pathlib import Path
 
 from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
     aggregate, corpus, corpus_sentences, execute_case, verify_case, write, primary_asr_id,
-    provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
+    prepare_reference, provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
     QWEN_MODEL, QWEN_REVISION, QWEN_ID)
 
 
@@ -51,6 +51,53 @@ class DurationAcceptanceTests(unittest.TestCase):
         mixed = corpus("hinglish", 1, 150)
         self.assertRegex(mixed, r"[अ-ह]")
         self.assertRegex(mixed, r"[A-Za-z]")
+
+    def test_reference_retries_actual_overlength_without_trimming(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            evidence=root/"evidence"
+            evidence.mkdir()
+            calls=[]
+            def synth(text, folder, *, language):
+                calls.append(text)
+                folder.mkdir()
+                wav=folder/"voice.wav"
+                wav.write_bytes(text.encode())
+                write(folder/"narration_synthesis_report.json",
+                    {"actual_engine":"chatterbox","fallback_reason":None,
+                     "text_sha256":hashlib.sha256(text.encode()).hexdigest(),
+                     "audio_sha256":hashlib.sha256(wav.read_bytes()).hexdigest()})
+                return wav,[]
+            def probe(path):
+                return {"duration_seconds":31.173 if len(calls)==1 else 12.0}
+            result={}
+            selected=prepare_reference("hinglish",root,evidence,"chatterbox",{},synth,probe,result)
+            self.assertEqual(len(calls),2)
+            self.assertLess(len(calls[1].split()),len(calls[0].split()))
+            self.assertEqual(result["calibration_duration_seconds"],12)
+            self.assertFalse(result["reference_candidates"][0]["selected"])
+            self.assertTrue(result["reference_candidates"][1]["selected"])
+            self.assertEqual((evidence/"reference.wav").read_bytes(),selected.read_bytes())
+            self.assertEqual((evidence/"reference-candidates/01/reference.wav").read_bytes(),calls[0].encode())
+            self.assertEqual((evidence/"reference_script.txt").read_text(),calls[1])
+            self.assertEqual(result["reference_sha256"],hashlib.sha256(selected.read_bytes()).hexdigest())
+
+    def test_reference_rejects_hash_or_provider_mismatch_without_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            evidence=root/"evidence"
+            evidence.mkdir()
+            def synth(text, folder, *, language):
+                folder.mkdir()
+                wav=folder/"voice.wav"
+                wav.write_bytes(text.encode())
+                write(folder/"narration_synthesis_report.json",
+                      {"actual_engine":"chatterbox","fallback_reason":None,
+                       "text_sha256":"wrong","audio_sha256":"wrong"})
+                return wav,[]
+            with self.assertRaisesRegex(ValueError,"wrong provider, voice, text or audio"):
+                prepare_reference("hinglish",root,evidence,"chatterbox",{},synth,
+                                  lambda _:{"duration_seconds":31},{})
 
     def test_early_corpus_failure_retains_calibration_and_diagnostics(self):
         def fake_synthesis(script, folder, *, language):
