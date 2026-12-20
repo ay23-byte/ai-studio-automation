@@ -12,7 +12,7 @@ import yaml
 from pathlib import Path
 
 from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
-    aggregate, corpus, execute_case, verify_case, write, primary_asr_id,
+    aggregate, corpus, corpus_sentences, execute_case, verify_case, write, primary_asr_id,
     provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION)
 
 
@@ -32,12 +32,15 @@ class DurationAcceptanceTests(unittest.TestCase):
         # rate boundaries; the original 150 WPM test missed the live failure.
         for language in LANGUAGES:
             for minutes in MINUTES:
-                for rate in (65, 150, 208.08419038507535, 230, 260):
+                for rate in (58, 63.30449461911795, 65, 150, 208.08419038507535, 230, 260):
                     with self.subTest(language=language, minutes=minutes, rate=rate):
                         text = corpus(language, minutes, rate)
                         target = int(minutes*rate*.95)
-                        self.assertGreaterEqual(len(text.split()), target)
-                        self.assertLess(len(text.split()), target+40)
+                        self.assertLess(abs(len(text.split())-target), 24)
+                        # Only a contiguous prefix is allowed, not cherry-picking
+                        # around any difficult pronunciation.
+                        self.assertEqual(text, " ".join(list(corpus_sentences(language))[:len(
+                            re.split(r"(?<=[।!?])\s+|(?<=[.!?])\s+", text))]))
                         sentences = re.split(r"(?<=[।!?])\s+|(?<=[.!?])\s+", text)
                         self.assertEqual(len(sentences), len(set(sentences)))
                         # Production _speech_chunks groups complete sentences.
@@ -54,7 +57,9 @@ class DurationAcceptanceTests(unittest.TestCase):
             ref = folder/"voice.wav"
             ref.write_bytes(b"fixture reference")
             write(folder/"narration_synthesis_report.json",
-                  {"actual_engine": "chatterbox", "fallback_reason": None})
+                  {"actual_engine": "chatterbox", "fallback_reason": None,
+                   "text_sha256": hashlib.sha256(script.encode()).hexdigest(),
+                   "audio_sha256": hashlib.sha256(ref.read_bytes()).hexdigest()})
             return ref, []
 
         downloader = Mock()
@@ -73,6 +78,9 @@ class DurationAcceptanceTests(unittest.TestCase):
             self.assertEqual(result["calibration_duration_seconds"], 8.4)
             self.assertTrue((root/"evidence/reference.wav").is_file())
             self.assertTrue((root/"evidence/reference_synthesis_report.json").is_file())
+            self.assertTrue((root/"evidence/production_calibration.wav").is_file())
+            self.assertTrue((root/"evidence/production_calibration_report.json").is_file())
+            self.assertGreater(result["production_calibration_words_per_minute"], 0)
             self.assertEqual(json.loads((root/"evidence/case_diagnostic.json").read_text()), result)
             self.assertEqual(json.loads((root/"case.json").read_text()), result)
             downloader.assert_not_called()
