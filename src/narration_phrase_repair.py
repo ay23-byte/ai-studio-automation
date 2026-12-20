@@ -23,7 +23,10 @@ def _text_hash(text):
 
 
 def repair(phrases, model, language, destination, *, max_attempts=2,
-           synth=None, signature=None, inspector=inspect_phrases):
+           synth=None, signature=None, inspector=inspect_phrases,
+           stop_on_unresolved=False):
+    if type(stop_on_unresolved) is not bool:
+        raise ValueError("Expected a boolean stop policy")
     if language not in {"english","hindi","hinglish"}:
         raise ValueError("Unsupported language")
     limit=4 if language=="hindi" else 3
@@ -52,6 +55,7 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
     history=[]
     accepted=[]
     unresolved=[]
+    uninspected=[]
     rejected_audio=[]
     rejected_audio_limit=12
     def check(candidate, expected):
@@ -115,7 +119,14 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                     name=f"{index:04d}.wav"
                     shutil.move(str(last_checked),folder/name)
                     rejected_audio.append(dict(last_checked_evidence,phrase_index=index,audio=f"rejected/{name}"))
-        status="REVIEW" if unresolved else "PASS"
+            # Once a phrase is irreparable, the complete programme cannot
+            # pass. Do not spend minutes/hours repairing later phrases.
+            # Explicitly record every remaining uninspected phrase; no batch
+            # containing an uninspected or unresolved phrase may be accepted.
+            if stop_on_unresolved and index in unresolved:
+                uninspected=list(range(index+1,len(inputs)))
+                break
+        status="PASS" if not unresolved and not uninspected and len(accepted)==len(inputs) else "REVIEW"
         if status=="PASS":
             for row in accepted:
                 if _hash(stage/row["audio"])!=row["audio_sha256"]:
@@ -128,7 +139,8 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
             (ready/"manifest.json").write_text(json.dumps(accepted,ensure_ascii=False,indent=2),encoding="utf-8")
     report={"status":status,"scope":"independent_lexical_phrase_repair",
             "production_certified":False,"max_attempts":max_attempts,
-            "unresolved":unresolved,"history":history,
+            "unresolved":unresolved,"uninspected":uninspected,
+            "stop_on_unresolved":stop_on_unresolved,"history":history,
             "rejected_audio":rejected_audio,"rejected_audio_sample_limit":rejected_audio_limit,
             "speaker_identity_verified":False}
     (destination/"repair_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
