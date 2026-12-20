@@ -1,0 +1,260 @@
+"""PN-016: real production narration duration acceptance, never a release action.
+
+A controlled synthetic teaching corpus tests speech, not factual/media acceptance.
+Each case uses core.voice.synthesise with its actual strict production gate.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+
+LANGUAGES = ("english", "hindi", "hinglish")
+MINUTES = (1, 5, 10, 15, 20, 30)
+TOPICS = (
+    ("light", "प्रकाश"), ("sound", "ध्वनि"), ("motion", "गति"),
+    ("heat", "ऊष्मा"), ("energy", "ऊर्जा"), ("water", "जल"),
+    ("air", "वायु"), ("plants", "पौधे"), ("stars", "तारे"),
+    ("gravity", "गुरुत्वाकर्षण"), ("waves", "तरंगें"), ("time", "समय"),
+    ("electricity", "विद्युत"), ("magnets", "चुंबक"), ("materials", "पदार्थ"),
+    ("the ocean", "महासागर"), ("the sky", "आकाश"), ("the moon", "चंद्रमा"),
+    ("the Earth", "पृथ्वी"), ("the atmosphere", "वायुमंडल"),
+    ("the climate", "जलवायु"), ("the Solar System", "सौरमंडल"),
+    ("measurement", "मापन"), ("the laboratory", "प्रयोगशाला"),
+)
+PATTERNS = (
+    ("To understand {t}, begin with a careful observation and write down exactly what you notice.",
+     "{t} को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।"),
+    ("A useful question about {t} helps us distinguish an observation from a possible explanation.",
+     "{t} के बारे में एक अच्छा प्रश्न हमें अवलोकन और संभावित व्याख्या में अंतर करना सिखाता है।"),
+    ("When studying {t}, compare the results with earlier observations before you draw a conclusion.",
+     "{t} का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।"),
+    ("Keep a clear record of your observations of {t}, so that another student can review them.",
+     "{t} के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"),
+    ("Imagine explaining {t} to a younger student. Which example would help make the idea clear?",
+     "कल्पना करें कि आप किसी छोटे विद्यार्थी को {t} समझा रहे हैं। कौन सा उदाहरण उसकी सहायता करेगा?"),
+    ("Our understanding of {t} improves when we notice uncertainty and consider alternative explanations.",
+     "{t} की समझ तब बेहतर होती है जब हम अनिश्चितता पहचानते हैं और दूसरी व्याख्याओं पर विचार करते हैं।"),
+    ("In a lesson about {t}, a simple drawing can help connect the words to the observation.",
+     "{t} के पाठ में एक सरल चित्र शब्दों को अवलोकन से जोड़ने में हमारी सहायता कर सकता है।"),
+    ("A discussion about {t} should separate what we know from what we still need to investigate.",
+     "{t} पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।"),
+    ("Pause for a moment and consider how you would describe {t} without using unfamiliar technical words.",
+     "एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना आप {t} का वर्णन कैसे करेंगे।"),
+    ("For a study of {t}, organize your notes in a logical order and check the details again.",
+     "{t} के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।"),
+    ("If a classmate asks about {t}, listen to the question before choosing an example or an explanation.",
+     "यदि कोई सहपाठी {t} पर प्रश्न पूछे तो उदाहरण या व्याख्या चुनने से पहले उसका प्रश्न ध्यान से सुनें।"),
+    ("As you explore {t}, explain why a prediction differs from a result that was directly observed.",
+     "{t} के अध्ययन में समझाएँ कि कोई पूर्वानुमान प्रत्यक्ष रूप से देखे गए परिणाम से कैसे अलग होता है।"),
+    ("A thoughtful review of {t} includes checking whether we interpreted the evidence correctly.",
+     "{t} की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।"),
+    ("For a presentation about {t}, establish the main idea before adding examples and supporting details.",
+     "{t} पर प्रस्तुति में उदाहरण और सहायक विवरण जोड़ने से पहले मुख्य विचार को स्पष्ट करें।"),
+    ("A learner exploring {t} can ask a precise question and then explain how evidence could answer it.",
+     "{t} को समझने वाला विद्यार्थी सटीक प्रश्न पूछ सकता है और बता सकता है कि प्रमाण उसका उत्तर कैसे देंगे।"),
+    ("At the end of a lesson about {t}, summarize the key ideas in your own words.",
+     "{t} का पाठ पूरा करने के बाद मुख्य विचारों का सार अपने शब्दों में बताइए।"),
+)
+ANCHOR = {
+    "english": "The natural world gives us many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence. Every discovery helps us understand the world around us.",
+    "hindi": "प्रकृति हमें सीखने के अनेक अवसर देती है। हम ध्यान से निरीक्षण करते हैं और नए प्रश्न पूछते हैं। हर नई खोज हमें अपने आसपास की दुनिया समझने में सहायता करती है।",
+    "hinglish": "आज हम प्रकृति से सीखने के बारे में बात करेंगे। Every observation helps us understand the world. हम ध्यान से निरीक्षण करते हैं। Scientists ask questions and examine the evidence.",
+}
+ENGINES = {"english": "chatterbox", "hindi": "edge", "hinglish": "chatterbox"}
+
+
+def corpus(language, minutes, words_per_minute):
+    if language not in LANGUAGES or minutes not in MINUTES or not 65 <= words_per_minute <= 260:
+        raise ValueError("Invalid duration case or calibration rate")
+    # Aim below the 1800-second strict gate ceiling; never pad, loop or stretch.
+    target = int(minutes * words_per_minute * .95)
+    sentences, count = [], 0
+    for row in range(len(TOPICS)):
+        for index, pattern in enumerate(PATTERNS):
+            topic_index = (row + index) % len(TOPICS)
+            topic = TOPICS[topic_index]
+            # Vary sentence structures; test both language IDs as well as
+            # in-sentence Hindi/English scientific vocabulary in Hinglish.
+            variant = int(language == "hindi" or (language == "hinglish" and (index + row) % 2 == 0))
+            mixed_term = language == "hinglish" and variant == 1 and (index + topic_index) % 3 == 0
+            text = pattern[variant].format(t=topic[0 if mixed_term else variant])
+            if not sentences or count < target:
+                sentences.append(text)
+                count += len(text.split())
+            else:
+                return " ".join(sentences)
+    if count < target:
+        raise ValueError("Controlled corpus is too small for calibrated target")
+    return " ".join(sentences)
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)+"\n", encoding="utf-8")
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_case(report, language, minutes, script, audio, duration, timings):
+    if (report.get("actual_engine") != ENGINES[language]
+            or report.get("requested_engine") != ENGINES[language]
+            or report.get("language") != language
+            or report.get("fallback_reason") is not None
+            or report.get("text_sha256") != hashlib.sha256(script.encode()).hexdigest()
+            or report.get("audio_sha256") != digest(audio)):
+        raise ValueError("Provider, immutable script or audio evidence mismatch")
+    gate = report.get("strict_narration_qa") or {}
+    if (gate.get("status"), gate.get("repair_status"), gate.get("speaker_status"),
+            gate.get("mastering_status"), gate.get("audio_sha256")) != (
+            "TECHNICAL_PASS", "PASS", "MATCH", "TECHNICAL_PASS", digest(audio)):
+        raise ValueError("Strict production narration gates did not all pass")
+    target = minutes * 60
+    if not math.isfinite(duration) or not .9 * target <= duration <= min(1.1 * target, 1800):
+        raise ValueError(f"Measured narration duration {duration:.2f}s outside acceptance for {target}s")
+    if not timings or len(timings) != report.get("chunk_count"):
+        raise ValueError("Missing repaired-phrase timing coverage")
+    end = 0.0
+    for start, stop, text in timings:
+        if not (math.isfinite(start) and math.isfinite(stop)
+                and start >= end - .001 and stop > start and text.strip()):
+            raise ValueError("Non-monotonic or invalid phrase timings")
+        end = stop
+    if abs(end - duration) > max(.35, duration*.01):
+        raise ValueError("Phrase timings do not cover the actual narration")
+    return {"audio_sha256": digest(audio), "duration_seconds": duration,
+            "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
+            "provider": ENGINES[language]}
+
+
+def execute_case(language, minutes, root):
+    root.mkdir(parents=True, exist_ok=False)
+    evidence = root / "evidence"
+    evidence.mkdir()
+    result = {"language": language, "minutes": minutes, "status": "FAIL",
+              "scope": "controlled_full_duration_production_narration",
+              "production_certified": False, "video_sync_verified": False,
+              "human_listening_review_required": True,
+              "secondary_asr_verified": False}
+    try:
+        from huggingface_hub import snapshot_download
+        from core.voice import synthesise
+        from core.ffmpeg_utils import probe_streams
+        os.environ.update(TTS_ENGINE=ENGINES[language], TTS_REQUIRE_ENGINE=ENGINES[language],
+                          TTS_PROSODY_PROFILE="contextual", STUDIO_STRICT_NARRATION_QA="0",
+                          CHATTERBOX_REFERENCE_AUDIO_PATH="", CHATTERBOX_REFERENCE_REQUIRED="0",
+                          CHATTERBOX_CACHE_DIR="", NVIDIA_TTS_ENABLED="0", TTS_REJECT_ROBOTIC_FALLBACK="1")
+        if language == "hindi":
+            os.environ.update(TTS_VOICE="hi-IN-MadhurNeural", STUDIO_SPEAKER_REFERENCE_VOICE="hi-IN-MadhurNeural")
+        reference, _ = synthesise(ANCHOR[language], root/"reference", language=language)
+        ref_report = read(root/"reference"/"narration_synthesis_report.json")
+        if (ref_report.get("actual_engine") != ENGINES[language]
+                or ref_report.get("fallback_reason") is not None
+                or (language == "hindi" and ref_report.get("voice") != "hi-IN-MadhurNeural")):
+            raise ValueError("Calibration anchor used wrong provider or voice")
+        ref_duration = probe_streams(reference)["duration_seconds"]
+        if not 6 <= ref_duration <= 30:
+            raise ValueError("Calibration anchor outside independent speaker inspection budget")
+        rate = 60 * len(ANCHOR[language].split()) / ref_duration
+        script = corpus(language, minutes, rate)
+        (evidence/"script.txt").write_text(script, encoding="utf-8")
+        shutil.copyfile(reference, evidence/"reference.wav")
+        os.environ.update(STUDIO_LOCAL_WHISPER_MODEL=snapshot_download("Systran/faster-whisper-large-v3"),
+                          STUDIO_LOCAL_SPEAKER_MODEL=snapshot_download("speechbrain/spkrec-ecapa-voxceleb"),
+                          STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
+                          STUDIO_SPEAKER_REFERENCE_SHA256=digest(reference),
+                          STUDIO_STRICT_NARRATION_QA="1")
+        if language != "hindi":
+            os.environ.update(CHATTERBOX_REFERENCE_AUDIO_PATH=str(reference.resolve()),
+                              CHATTERBOX_REFERENCE_REQUIRED="1")
+        result.update(calibration_words_per_minute=rate, script_words=len(script.split()),
+                      reference_sha256=digest(reference))
+        build = root/"production"
+        audio, timings = synthesise(script, build, language=language)
+        report = read(build/"narration_synthesis_report.json")
+        measured = probe_streams(audio)["duration_seconds"]
+        result.update(verify_case(report, language, minutes, script, audio, measured, timings))
+        shutil.copyfile(audio, evidence/"voice.wav")
+        shutil.copyfile(build/"narration_synthesis_report.json", evidence/"narration_synthesis_report.json")
+        write(evidence/"timings.json", timings)
+        result["status"] = "PASS"
+    except Exception as exc:
+        result["error"] = f"{type(exc).__name__}: {exc}"[:500]
+    finally:
+        # Preserve independent gate evidence even when a case fails.
+        for folder in (root/"production").glob("narration-qa-*"):
+            for relative in ("gate.json", "speaker.json", "repair/repair_report.json",
+                             "repair/accepted/manifest.json", "master/mastering_report.json"):
+                path = folder/relative
+                if path.is_file():
+                    target = evidence/folder.name/relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, target)
+        write(root/"case.json", result)
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+    return result
+
+
+def aggregate(root):
+    rows = []
+    seen_audio = set()
+    for language in LANGUAGES:
+        for minutes in MINUTES:
+            path = root/f"pn016-summary-{language}-{minutes}"/"case.json"
+            try:
+                row = read(path)
+                target = minutes * 60
+                duration = row.get("duration_seconds", 0)
+                if (row.get("language") != language or row.get("minutes") != minutes
+                        or row.get("status") != "PASS" or row.get("production_certified") is not False
+                        or row.get("video_sync_verified") is not False
+                        or row.get("provider") != ENGINES[language]
+                        or (row.get("lexical"), row.get("speaker"), row.get("mastering")) !=
+                           ("PASS", "MATCH", "TECHNICAL_PASS")
+                        or not isinstance(duration, (int, float))
+                        or not .9*target <= duration <= min(1.1*target, 1800)
+                        or not re.fullmatch(r"[0-9a-f]{64}", row.get("audio_sha256", ""))):
+                    raise ValueError("Case missing required live evidence")
+                if row["audio_sha256"] in seen_audio:
+                    raise ValueError("Duplicate programme audio across duration cases")
+                seen_audio.add(row["audio_sha256"])
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                row = {"language": language, "minutes": minutes, "status": "FAIL", "error": str(exc)[:500]}
+            rows.append(row)
+    passed = sum(r["status"] == "PASS" for r in rows)
+    return {"task": "PN-016", "status": "PASS" if passed == 18 else "FAIL",
+            "passed": passed, "required": 18, "cases": rows,
+            "production_certified": False, "video_sync_verified": False}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    case = sub.add_parser("case")
+    case.add_argument("--language", choices=LANGUAGES, required=True)
+    case.add_argument("--minutes", type=int, choices=MINUTES, required=True)
+    case.add_argument("--output", type=Path, required=True)
+    combine = sub.add_parser("aggregate")
+    combine.add_argument("--input", type=Path, required=True)
+    combine.add_argument("--output", type=Path, required=True)
+    a = parser.parse_args()
+    if a.command == "case":
+        report = execute_case(a.language, a.minutes, a.output)
+    else:
+        report = aggregate(a.input)
+        write(a.output, report)
+    return 0 if report["status"] == "PASS" else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
