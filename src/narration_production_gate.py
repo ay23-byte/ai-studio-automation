@@ -19,6 +19,36 @@ def digest(path):
         return hashlib.file_digest(stream,"sha256").hexdigest()
 
 
+# Split only at natural Hindi clause boundaries. This is a delivery variation,
+# not an edit of the intended words. A complete sentence or an incomplete
+# clause too short to sound natural is otherwise left intact.
+_HINDI_CLAUSE_STARTS = frozenset({
+    "ताकि", "क्योंकि", "जिससे", "जबकि", "लेकिन", "परंतु", "परन्तु",
+    "मगर", "इसलिए", "हालाँकि", "हालांकि",
+})
+
+
+def _hindi_clause_parts(sentences):
+    parts=[]
+    for sentence in sentences:
+        words=sentence.split(" ")
+        if any(not word for word in words):
+            parts.append(sentence)
+            continue
+        # One bounded split per sentence, keeping at least five words on
+        # either side. Prefer a connective over a punctuation-only boundary.
+        valid=range(5,len(words)-4)
+        cuts=[i for i in valid if words[i].strip(",:;") in _HINDI_CLAUSE_STARTS]
+        if not cuts:
+            cuts=[i for i in valid if words[i-1].endswith((",", ";"))]
+        if not cuts:
+            parts.append(sentence)
+            continue
+        cut=min(cuts,key=lambda i: (abs(len(words)-2*i),i))
+        parts.extend((" ".join(words[:cut])," ".join(words[cut:])))
+    return parts
+
+
 class NarrationGate:
     def __init__(self, build_dir, language, engine):
         if engine not in {"chatterbox", "edge"} or (engine == "edge" and language != "hindi"):
@@ -69,14 +99,17 @@ class NarrationGate:
         # by independent ASR, not only its easier component sentences.
         from core.voice import _sentences, _join
         attempts={}
-        edge_rates=("-12%", "+0%", "-18%")
+        edge_rates=("-12%", "+0%", "-18%", "-6%")
+        # Only explicit Hindi Edge gets the additional clause-level recovery;
+        # already-passing phrases never pay for it, and Chatterbox stays at 3.
+        max_attempts=4 if engine=="edge" else 3
         chatterbox_delivery=((0.50, 0.35), (0.65, 0.40), (0.40, 0.30))
 
         def synth(text,language,path):
             key=(text,str(path))
             attempt=attempts.get(key,0)
             attempts[key]=attempt+1
-            if attempt >= 3:
+            if attempt >= max_attempts:
                 raise ValueError("Narration repair exhausted")
             source=original[text]
             def generate(part, output):
@@ -94,6 +127,8 @@ class NarrationGate:
                     _synth_chatterbox(part,language,output,
                                       repair_cfg_weight=cfg,repair_exaggeration=exaggeration)
             parts=_sentences(source)
+            if engine=="edge" and attempt==3 and " ".join(parts)==source:
+                parts=_hindi_clause_parts(parts)
             if attempt == 0 or len(parts) <= 1 or " ".join(parts) != source:
                 # Never drop punctuation/words or split a source that cannot
                 # be reconstructed byte-for-byte.
@@ -110,15 +145,19 @@ class NarrationGate:
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v2","whole_then_sentences","strict-original-text"]
+            policy=["bounded-phrase-repair-v3","strict-original-text",max_attempts,
+                    "whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"]
             if engine=="edge":
                 identity=[self.edge_voice,edge_rates,"+0Hz",original[text]]
             else:
                 identity=[_chatterbox_phrase_signature(original[text],language),chatterbox_delivery]
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
+        self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"
+        self.report["repair_max_attempts"]=max_attempts
+        self._write()
         result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
                       self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
-                      max_attempts=3)
+                      max_attempts=max_attempts)
         self.report["repair_status"]=result["status"]
         self._write()
         if result["status"]!="PASS":
