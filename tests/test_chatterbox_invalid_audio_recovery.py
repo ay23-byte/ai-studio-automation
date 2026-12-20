@@ -59,3 +59,13 @@ class ChatterboxInvalidAudioRecoveryTests(unittest.TestCase):
             with self.assertRaises(VoiceProviderUnavailable):
                 _synth_all_chatterbox(["Light moves."], "english", Path(tmp))
             gen.assert_called_once()
+
+    def test_native_script_science_loanwords_preserve_lexical_plan(self):
+        from core.voice import _chatterbox_spoken_text, _chatterbox_language_id
+        source="light और air के पाठ में sound और heat समझें।"
+        expected="लाइट और एयर के पाठ में साउंड और हीट समझें।"
+        self.assertEqual(_chatterbox_language_id(source,"hinglish"),"hi")
+        self.assertEqual(_chatterbox_spoken_text(source,"hi"),expected)
+        self.assertEqual(_chatterbox_spoken_text("Light and air.","en"),"Light and air.")
+        self.assertEqual(_chatterbox_spoken_text("https://air.example/ light_sensor air2", "hi"),
+                         "https://air.example/ light_sensor air2")
