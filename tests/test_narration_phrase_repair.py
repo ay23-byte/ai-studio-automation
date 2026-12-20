@@ -108,3 +108,27 @@ class RepairTests(unittest.TestCase):
             repair([],None,"english","unused",max_attempts=4)
         with self.assertRaises(ValueError):
             repair([],None,"hindi","unused",max_attempts=5)
+
+    def test_production_fail_fast_preserves_rejection_and_never_accepts_uninspected_audio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            wav=root/"source.wav"
+            wav.write_bytes(b"fixture")
+            calls=[]
+            def inspect(phrases,model,language):
+                text=phrases[0]["expected"]
+                calls.append(text)
+                return {"status":"REVIEW","engine":"local_faster_whisper","phrases":[{
+                    "status":"REVIEW","edits":[{"kind":"missing"}],"word_error_rate":1,
+                    "audio_sha256":hashlib.sha256(Path(phrases[0]["audio"]).read_bytes()).hexdigest(),
+                    "expected_sha256":hashlib.sha256(text.encode()).hexdigest()}]}
+            result=repair([{"audio":str(wav),"expected":t} for t in ("first","second","third")],
+                          None,"english",root/"result",max_attempts=1,
+                          synth=lambda text,lang,path:path.write_bytes(b"fixture"),
+                          signature=lambda *args:"fixed",inspector=inspect,stop_on_unresolved=True)
+            self.assertEqual(calls,["first","first"])
+            self.assertEqual(result["status"],"REVIEW")
+            self.assertEqual(result["unresolved"],[0])
+            self.assertEqual(result["uninspected"],[1,2])
+            self.assertFalse((root/"result/accepted").exists())
+            self.assertTrue((root/"result/rejected/0000.wav").is_file())
