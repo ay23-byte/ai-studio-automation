@@ -9,7 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
-from tools.narration_hindi_qualification import qualify, valid_selection
+from tools.narration_hindi_qualification import qualify, valid_selection, provider_for_voice, diagnose_failed_contrasts
 import re
 import shutil
 import subprocess
@@ -196,8 +196,11 @@ def digest(path):
 
 
 def verify_case(report, language, minutes, script, audio, duration, timings, *, hindi_selection=None):
-    if (report.get("actual_engine") != ENGINES[language]
-            or report.get("requested_engine") != ENGINES[language]
+    if language == "hindi" and not valid_selection(hindi_selection):
+        raise ValueError("Hindi narration requires its qualified configuration")
+    provider = provider_for_voice(hindi_selection["voice"]) if language == "hindi" else ENGINES[language]
+    if (report.get("actual_engine") != provider
+            or report.get("requested_engine") != provider
             or report.get("language") != language
             or report.get("fallback_reason") is not None
             or report.get("text_sha256") != hashlib.sha256(script.encode()).hexdigest()
@@ -213,7 +216,7 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
                 or report.get("voice") != hindi_selection["voice"]
                 or report.get("configured_voice") != hindi_selection["voice"]
                 or report.get("voice_changed") is not False
-                or gate.get("reference_voice") != hindi_selection["voice"]):
+                or gate.get("reference_voice") != (hindi_selection["voice"] if provider == "edge" else None)):
             raise ValueError("Hindi narration did not use its prequalified fixed voice")
     target = minutes * 60
     if not math.isfinite(duration) or not .9 * target <= duration <= min(1.1 * target, 1800):
@@ -232,7 +235,7 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
         raise ValueError("Phrase timings do not cover the actual narration")
     return {"audio_sha256": digest(audio), "duration_seconds": duration,
             "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
-            "provider": ENGINES[language]}
+            "provider": provider}
 
 
 def execute_case(language, minutes, root, *, hindi_preflight=None):
@@ -260,6 +263,7 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         hindi_selection = None
         primary_model = None
         voice_options = {}
+        provider = ENGINES[language]
         if language == "hindi":
             if minutes != 1:
                 preflight = read(Path(hindi_preflight)) if hindi_preflight else {}
@@ -274,17 +278,21 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
             if minutes == 1:
                 if hindi_preflight is not None:
                     raise ValueError("One-minute preflight must qualify fresh audio")
-                hindi_selection = qualify(primary_model, evidence/"hindi-qualification")
+                hindi_selection = qualify(primary_model, evidence/"hindi-qualification",
+                                            diagnostic=diagnose_failed_contrasts)
                 qualification_hash = digest(evidence/"hindi-qualification"/"qualification.json")
             result.update(hindi_selection=hindi_selection, hindi_qualification_sha256=qualification_hash)
             selected_voice = hindi_selection["voice"]
-            os.environ.update(TTS_VOICE=selected_voice, STUDIO_SPEAKER_REFERENCE_VOICE=selected_voice,
+            provider = provider_for_voice(selected_voice)
+            os.environ.update(TTS_ENGINE=provider, TTS_REQUIRE_ENGINE=provider,
+                              TTS_VOICE=selected_voice if provider == "edge" else "",
+                              STUDIO_SPEAKER_REFERENCE_VOICE=selected_voice if provider == "edge" else "",
                               STUDIO_HINDI_ASR_BEAM_SIZE=str(hindi_selection["beam_size"]))
             voice_options = {"gender": "female" if selected_voice == "hi-IN-SwaraNeural" else "male",
                              "sentence_chunks": True}
         reference, _ = synthesise(ANCHOR[language], root/"reference", language=language, **voice_options)
         ref_report = read(root/"reference"/"narration_synthesis_report.json")
-        if (ref_report.get("actual_engine") != ENGINES[language]
+        if (ref_report.get("actual_engine") != provider
                 or ref_report.get("fallback_reason") is not None
                 or (language == "hindi" and (ref_report.get("voice") != hindi_selection["voice"]
                     or ref_report.get("voice_changed") is not False))):
@@ -360,7 +368,7 @@ def aggregate(root):
                 if (row.get("language") != language or row.get("minutes") != minutes
                         or row.get("status") != "PASS" or row.get("production_certified") is not False
                         or row.get("video_sync_verified") is not False
-                        or row.get("provider") != ENGINES[language]
+                        or (language != "hindi" and row.get("provider") != ENGINES[language])
                         or row.get("primary_asr_model") != primary_asr_id(language)
                         or (row.get("lexical"), row.get("speaker"), row.get("mastering")) !=
                            ("PASS", "MATCH", "TECHNICAL_PASS")
@@ -373,6 +381,8 @@ def aggregate(root):
                     qualification_hash = row.get("hindi_qualification_sha256", "")
                     if not valid_selection(selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
                         raise ValueError("Missing qualified Hindi voice/decoder evidence")
+                    if row.get("provider") != provider_for_voice(selection["voice"]):
+                        raise ValueError("Hindi case used an unqualified provider")
                     identity = (selection, qualification_hash)
                     if minutes == 1:
                         hindi_qualification = identity
