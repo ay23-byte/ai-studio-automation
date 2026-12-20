@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+from tools.narration_hindi_qualification import qualify, valid_selection
 import re
 import shutil
 import subprocess
@@ -194,7 +195,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_case(report, language, minutes, script, audio, duration, timings):
+def verify_case(report, language, minutes, script, audio, duration, timings, *, hindi_selection=None):
     if (report.get("actual_engine") != ENGINES[language]
             or report.get("requested_engine") != ENGINES[language]
             or report.get("language") != language
@@ -207,6 +208,13 @@ def verify_case(report, language, minutes, script, audio, duration, timings):
             gate.get("mastering_status"), gate.get("audio_sha256")) != (
             "TECHNICAL_PASS", "PASS", "MATCH", "TECHNICAL_PASS", digest(audio)):
         raise ValueError("Strict production narration gates did not all pass")
+    if language == "hindi":
+        if (not valid_selection(hindi_selection)
+                or report.get("voice") != hindi_selection["voice"]
+                or report.get("configured_voice") != hindi_selection["voice"]
+                or report.get("voice_changed") is not False
+                or gate.get("reference_voice") != hindi_selection["voice"]):
+            raise ValueError("Hindi narration did not use its prequalified fixed voice")
     target = minutes * 60
     if not math.isfinite(duration) or not .9 * target <= duration <= min(1.1 * target, 1800):
         raise ValueError(f"Measured narration duration {duration:.2f}s outside acceptance for {target}s")
@@ -218,6 +226,8 @@ def verify_case(report, language, minutes, script, audio, duration, timings):
                 and start >= end - .001 and stop > start and text.strip()):
             raise ValueError("Non-monotonic or invalid phrase timings")
         end = stop
+    if " ".join(text for _, _, text in timings) != " ".join(script.split()):
+        raise ValueError("Phrase timings do not preserve the complete immutable script")
     if abs(end - duration) > max(.35, duration*.01):
         raise ValueError("Phrase timings do not cover the actual narration")
     return {"audio_sha256": digest(audio), "duration_seconds": duration,
@@ -225,7 +235,7 @@ def verify_case(report, language, minutes, script, audio, duration, timings):
             "provider": ENGINES[language]}
 
 
-def execute_case(language, minutes, root):
+def execute_case(language, minutes, root, *, hindi_preflight=None):
     root.mkdir(parents=True, exist_ok=False)
     evidence = root / "evidence"
     evidence.mkdir()
@@ -243,13 +253,41 @@ def execute_case(language, minutes, root):
                           TTS_PROSODY_PROFILE="contextual", STUDIO_STRICT_NARRATION_QA="0",
                           CHATTERBOX_REFERENCE_AUDIO_PATH="", CHATTERBOX_REFERENCE_REQUIRED="0",
                           CHATTERBOX_CACHE_DIR="", NVIDIA_TTS_ENABLED="0", TTS_REJECT_ROBOTIC_FALLBACK="1")
+        # Never let environmental pronunciation overrides change the
+        # immutable acceptance script. The Hindi voice/decoder configuration
+        # is selected before programme synthesis, and frozen across durations.
+        os.environ.update(TTS_PRONUNCIATION_MAP="{}")
+        hindi_selection = None
+        primary_model = None
+        voice_options = {}
         if language == "hindi":
-            os.environ.update(TTS_VOICE="hi-IN-MadhurNeural", STUDIO_SPEAKER_REFERENCE_VOICE="hi-IN-MadhurNeural")
-        reference, _ = synthesise(ANCHOR[language], root/"reference", language=language)
+            if minutes != 1:
+                preflight = read(Path(hindi_preflight)) if hindi_preflight else {}
+                if (preflight.get("language"), preflight.get("minutes"), preflight.get("status"),
+                        preflight.get("primary_asr_model")) != ("hindi", 1, "PASS", primary_asr_id("hindi")):
+                    raise ValueError("Successful same-run Hindi preflight is required")
+                hindi_selection = preflight.get("hindi_selection")
+                qualification_hash = preflight.get("hindi_qualification_sha256", "")
+                if not valid_selection(hindi_selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
+                    raise ValueError("Invalid Hindi preflight qualification")
+            primary_model = provision_primary_asr(language, root, snapshot_download)
+            if minutes == 1:
+                if hindi_preflight is not None:
+                    raise ValueError("One-minute preflight must qualify fresh audio")
+                hindi_selection = qualify(primary_model, evidence/"hindi-qualification")
+                qualification_hash = digest(evidence/"hindi-qualification"/"qualification.json")
+            result.update(hindi_selection=hindi_selection, hindi_qualification_sha256=qualification_hash)
+            selected_voice = hindi_selection["voice"]
+            os.environ.update(TTS_VOICE=selected_voice, STUDIO_SPEAKER_REFERENCE_VOICE=selected_voice,
+                              STUDIO_HINDI_ASR_BEAM_SIZE=str(hindi_selection["beam_size"]))
+            voice_options = {"gender": "female" if selected_voice == "hi-IN-SwaraNeural" else "male",
+                             "sentence_chunks": True}
+        reference, _ = synthesise(ANCHOR[language], root/"reference", language=language, **voice_options)
         ref_report = read(root/"reference"/"narration_synthesis_report.json")
         if (ref_report.get("actual_engine") != ENGINES[language]
                 or ref_report.get("fallback_reason") is not None
-                or (language == "hindi" and ref_report.get("voice") != "hi-IN-MadhurNeural")):
+                or (language == "hindi" and (ref_report.get("voice") != hindi_selection["voice"]
+                    or ref_report.get("voice_changed") is not False))):
             raise ValueError("Calibration anchor used wrong provider or voice")
         # Preserve calibration evidence before sizing the script so an early
         # corpus failure still has a real reference, report and measured rate.
@@ -266,7 +304,7 @@ def execute_case(language, minutes, root):
         script = corpus(language, minutes, rate)
         (evidence/"script.txt").write_text(script, encoding="utf-8")
         result["script_words"] = len(script.split())
-        os.environ.update(STUDIO_LOCAL_WHISPER_MODEL=provision_primary_asr(language, root, snapshot_download),
+        os.environ.update(STUDIO_LOCAL_WHISPER_MODEL=primary_model or provision_primary_asr(language, root, snapshot_download),
                           STUDIO_LOCAL_SPEAKER_MODEL=snapshot_download("speechbrain/spkrec-ecapa-voxceleb"),
                           STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
                           STUDIO_SPEAKER_REFERENCE_SHA256=digest(reference),
@@ -275,10 +313,11 @@ def execute_case(language, minutes, root):
             os.environ.update(CHATTERBOX_REFERENCE_AUDIO_PATH=str(reference.resolve()),
                               CHATTERBOX_REFERENCE_REQUIRED="1")
         build = root/"production"
-        audio, timings = synthesise(script, build, language=language)
+        audio, timings = synthesise(script, build, language=language, **voice_options)
         report = read(build/"narration_synthesis_report.json")
         measured = probe_streams(audio)["duration_seconds"]
-        result.update(verify_case(report, language, minutes, script, audio, measured, timings))
+        result.update(verify_case(report, language, minutes, script, audio, measured, timings,
+                                  hindi_selection=hindi_selection))
         shutil.copyfile(audio, evidence/"voice.wav")
         shutil.copyfile(build/"narration_synthesis_report.json", evidence/"narration_synthesis_report.json")
         write(evidence/"timings.json", timings)
@@ -310,6 +349,7 @@ def execute_case(language, minutes, root):
 def aggregate(root):
     rows = []
     seen_audio = set()
+    hindi_qualification = None
     for language in LANGUAGES:
         for minutes in MINUTES:
             path = root/f"pn016-summary-{language}-{minutes}"/"case.json"
@@ -328,6 +368,16 @@ def aggregate(root):
                         or not .9*target <= duration <= min(1.1*target, 1800)
                         or not re.fullmatch(r"[0-9a-f]{64}", row.get("audio_sha256", ""))):
                     raise ValueError("Case missing required live evidence")
+                if language == "hindi":
+                    selection = row.get("hindi_selection")
+                    qualification_hash = row.get("hindi_qualification_sha256", "")
+                    if not valid_selection(selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
+                        raise ValueError("Missing qualified Hindi voice/decoder evidence")
+                    identity = (selection, qualification_hash)
+                    if minutes == 1:
+                        hindi_qualification = identity
+                    elif identity != hindi_qualification:
+                        raise ValueError("Hindi duration changed its preflight voice/decoder")
                 if row["audio_sha256"] in seen_audio:
                     raise ValueError("Duplicate programme audio across duration cases")
                 seen_audio.add(row["audio_sha256"])
@@ -347,12 +397,13 @@ def main():
     case.add_argument("--language", choices=LANGUAGES, required=True)
     case.add_argument("--minutes", type=int, choices=MINUTES, required=True)
     case.add_argument("--output", type=Path, required=True)
+    case.add_argument("--hindi-preflight", type=Path)
     combine = sub.add_parser("aggregate")
     combine.add_argument("--input", type=Path, required=True)
     combine.add_argument("--output", type=Path, required=True)
     a = parser.parse_args()
     if a.command == "case":
-        report = execute_case(a.language, a.minutes, a.output)
+        report = execute_case(a.language, a.minutes, a.output, hindi_preflight=a.hindi_preflight)
     else:
         report = aggregate(a.input)
         write(a.output, report)
