@@ -16,22 +16,22 @@ concurrency:
   group: pn016-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  case:
+  preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 45
     strategy:
-      fail-fast: false
+      # Any one-minute failure already rules out overall acceptance.
+      fail-fast: true
       max-parallel: 3
       matrix:
-        # Prioritize all short multilingual cases before expensive longer cases.
-        minutes: [1, 5, 10, 15, 20, 30]
+        minutes: [1]
         language: [english, hindi, hinglish]
-    env:
+    env: &case_env
       CHATTERBOX_DEVICE: cpu
       ALLOW_CHATTERBOX_ON_CI: "true"
       HF_HUB_DISABLE_TELEMETRY: "1"
       PYTHONUNBUFFERED: "1"
-    steps:
+    steps: &case_steps
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -39,11 +39,23 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+      - name: Match narration threads to the actual runner
+        run: |
+          threads=$(nproc)
+          if [ "$threads" -gt 4 ]; then threads=4; fi
+          echo "CHATTERBOX_TORCH_THREADS=$threads" >> "$GITHUB_ENV"
+          echo "Using $threads Chatterbox CPU threads"
       - name: Provision real voice and independent QA dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts faster-whisper speechbrain huggingface-hub
+          # Keep the ASR/converter interface reproducible across all cases.
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt \
+            chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 \
+            transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
           python -m pip check
       - name: Run strict production narration for requested duration
         env:
@@ -66,8 +78,24 @@ jobs:
           path: pn016-case/case.json
           if-no-files-found: error
           retention-days: 7
+  case:
+    needs: preflight
+    if: needs.preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      # Once any longer case fails, a complete PASS is no longer possible.
+      # Stop sibling jobs; the aggregate still treats absent cases as failures.
+      fail-fast: true
+      max-parallel: 6
+      matrix:
+        # Start a short-duration set alongside the longest expensive cases.
+        minutes: [5, 30, 20, 15, 10]
+        language: [english, hindi, hinglish]
+    env: *case_env
+    steps: *case_steps
   aggregate:
-    needs: case
+    needs: [preflight, case]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -84,10 +112,14 @@ jobs:
           path: pn016-summaries
           merge-multiple: false
       - name: Require all 18 duration results and no failed matrix job
+        if: always()
         env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
           MATRIX_RESULT: ${{ needs.case.result }}
         run: |
+          mkdir -p pn016-summaries
           python -m tools.narration_duration_acceptance aggregate --input pn016-summaries --output pn016-aggregate.json
+          test "$PREFLIGHT_RESULT" = success
           test "$MATRIX_RESULT" = success
       - name: Archive matrix verdict
         if: always()
