@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, Mock
 
-from src.narration_production_gate import NarrationGate
+from src.narration_production_gate import NarrationGate, _hindi_clause_parts
 
 
 class ProductionGateTests(unittest.TestCase):
@@ -82,7 +82,7 @@ class ProductionGateTests(unittest.TestCase):
             sentence="प्रकाश चलता है।"
             def fake_repair(phrases, model, language, destination, **kwargs):
                 self.assertEqual(phrases[0]["expected"],sentence)
-                self.assertEqual(kwargs["max_attempts"],3)
+                self.assertEqual(kwargs["max_attempts"],4)
                 signature=kwargs["signature"](sentence,language)
                 kwargs["synth"](sentence,language,root/"first.wav")
                 kwargs["synth"](sentence,language,root/"first.wav")
@@ -120,6 +120,45 @@ class ProductionGateTests(unittest.TestCase):
                 ("प्रकाश चलता है।","hi-IN-MadhurNeural","+0%","+0Hz"),
                 ("हम तारों को देखते हैं।","hi-IN-MadhurNeural","+0%","+0Hz")])
             join.assert_called_once()
+
+    def test_final_hindi_retry_uses_complete_natural_clause_text(self):
+        from unittest.mock import AsyncMock
+        first="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।"
+        second="ऊष्मा के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"
+        original=first+" "+second
+        intended=[first,"ऊष्मा के अवलोकनों का साफ विवरण रखें","ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"]
+        self.assertEqual(_hindi_clause_parts([first,second]),intended)
+        self.assertEqual(" ".join(intended),original)
+        self.assertEqual(_hindi_clause_parts(["वह पढ़ता है ताकि सीखे।"]),["वह पढ़ता है ताकि सीखे।"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=self.gate(root)
+            gate.engine="edge"
+            gate.language="hindi"
+            gate.edge_voice="hi-IN-MadhurNeural"
+            def fake_repair(phrases, model, language, destination, **kwargs):
+                self.assertEqual(phrases[0]["expected"],original)
+                self.assertEqual(kwargs["max_attempts"],4)
+                identity=kwargs["signature"](original,language)
+                candidate=root/"candidate.wav"
+                for _ in range(4):
+                    kwargs["synth"](original,language,candidate)
+                self.assertEqual(identity,kwargs["signature"](original,language))
+                with self.assertRaisesRegex(ValueError,"repair exhausted"):
+                    kwargs["synth"](original,language,candidate)
+                return {"status":"REVIEW"}
+            with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch(
+                    "core.voice._synth_edge",new_callable=AsyncMock) as synth, patch(
+                    "core.voice._to_wav"), patch("core.voice._join") as join:
+                with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                    gate.repair_phrases([root/"original.wav"],[original])
+            calls=[c.args[:4] for c in synth.await_args_list]
+            self.assertEqual([c[0] for c in calls],[original,first,second,first,second,*intended])
+            self.assertEqual([c[2] for c in calls],["-12%","+0%","+0%","-18%","-18%","-6%","-6%","-6%"])
+            self.assertTrue(all(c[1]=="hi-IN-MadhurNeural" and c[3]=="+0Hz" for c in calls))
+            self.assertEqual(join.call_count,3)
+            self.assertEqual(gate.report["repair_max_attempts"],4)
+            self.assertEqual(gate.report["repair_status"],"REVIEW")
 
     def test_chatterbox_regeneration_uses_distinct_delivery_and_exact_sentences(self):
         with tempfile.TemporaryDirectory() as tmp:
