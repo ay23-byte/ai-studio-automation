@@ -63,27 +63,62 @@ class NarrationGate:
             if e in original and original[e]!=s:
                 raise ValueError("Ambiguous spoken-text mapping")
             original[e]=s
-        # Recovery varies delivery only; provider, voice and intended words stay fixed.
+        # Each bounded candidate retains the original provider, speaker and words.
+        # Try stronger text conditioning, shorter complete sentences and varied
+        # delivery. The whole reconstructed original phrase is still checked
+        # by independent ASR, not only its easier component sentences.
+        from core.voice import _sentences, _join
         attempts={}
+        edge_rates=("-12%", "+0%", "-18%")
+        chatterbox_delivery=((0.50, 0.35), (0.65, 0.40), (0.40, 0.30))
+
         def synth(text,language,path):
-            if engine=="edge":
-                import asyncio
-                from core.voice import _synth_edge, _to_wav
-                mp3=Path(path).with_suffix(".edge.mp3")
-                attempt=attempts.get(text,0)
-                rates=("-12%","0%","-18%")
-                attempts[text]=attempt+1
-                asyncio.run(_synth_edge(original[text],self.edge_voice,rates[attempt % len(rates)],"+0Hz",mp3))
-                _to_wav(mp3,Path(path))
+            key=(text,str(path))
+            attempt=attempts.get(key,0)
+            attempts[key]=attempt+1
+            if attempt >= 3:
+                raise ValueError("Narration repair exhausted")
+            source=original[text]
+            def generate(part, output):
+                if engine=="edge":
+                    import asyncio
+                    from core.voice import _synth_edge, _to_wav
+                    mp3=Path(output).with_suffix(".edge.mp3")
+                    try:
+                        asyncio.run(_synth_edge(part,self.edge_voice,edge_rates[attempt],"+0Hz",mp3))
+                        _to_wav(mp3,Path(output))
+                    finally:
+                        mp3.unlink(missing_ok=True)
+                else:
+                    cfg, exaggeration=chatterbox_delivery[attempt]
+                    _synth_chatterbox(part,language,output,
+                                      repair_cfg_weight=cfg,repair_exaggeration=exaggeration)
+            parts=_sentences(source)
+            if attempt == 0 or len(parts) <= 1 or " ".join(parts) != source:
+                # Never drop punctuation/words or split a source that cannot
+                # be reconstructed byte-for-byte.
+                generate(source, path)
                 return
-            return _synth_chatterbox(original[text],language,path)
+            with tempfile.TemporaryDirectory(dir=Path(path).parent) as work:
+                wavs=[]
+                for i, part in enumerate(parts):
+                    item=Path(work)/f"{i:03d}.wav"
+                    generate(part,item)
+                    wavs.append(item)
+                # Standard narration join with a normal inter-sentence pause;
+                # no duration stretching or reference text substitution.
+                _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
+
         def signature(text,language):
+            policy=["bounded-phrase-repair-v2","whole_then_sentences","strict-original-text"]
             if engine=="edge":
-                return hashlib.sha256(json.dumps(["edge-hindi-v1",self.edge_voice,["-12%","0%","-18%"],"+0Hz",original[text]],ensure_ascii=False).encode("utf-8")).hexdigest()
-            return _chatterbox_phrase_signature(original[text],language)
+                identity=[self.edge_voice,edge_rates,"+0Hz",original[text]]
+            else:
+                identity=[_chatterbox_phrase_signature(original[text],language),chatterbox_delivery]
+            return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
         result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
                       self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
-                      max_attempts=3 if engine=="edge" else 2)
+                      max_attempts=3)
         self.report["repair_status"]=result["status"]
         self._write()
         if result["status"]!="PASS":
