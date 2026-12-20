@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import unicodedata
 import torch
 from huggingface_hub import snapshot_download
 from qwen_asr import Qwen3ASRModel
@@ -29,8 +30,12 @@ POLICIES={
 
 def input_text(text, policy):
     mapping=POLICIES[policy]
-    return re.sub(r"(?<![\w\u0900-\u097f])(?:जाएँ|आएँ)(?![\w\u0900-\u097f])",
-                  lambda m:mapping[m[0]],text)
+    def is_word(ch): return ch=="_" or unicodedata.category(ch)[0] in "LMN"
+    def replace(m):
+        left=m.start()>0 and is_word(text[m.start()-1])
+        right=m.end()<len(text) and is_word(text[m.end()])
+        return m[0] if left or right else mapping[m[0]]
+    return re.sub(r"जाएँ|आएँ",replace,text)
 
 def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 
