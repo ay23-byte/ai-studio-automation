@@ -112,9 +112,15 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         if not model_path.is_dir():
             raise ValueError("Local Whisper model required")
         model=_load_local_whisper(str(model_path.resolve()))
+        # A fixed, contrast-qualified configuration may be set before
+        # Hindi production. No reference transcript is provided to ASR and
+        # we never choose the best decoding per programme phrase.
+        beam = os.getenv("STUDIO_HINDI_ASR_BEAM_SIZE", "5") if language == "hindi" else "5"
+        if beam not in {"1", "5"}:
+            raise ValueError("Unsupported Hindi ASR beam size")
         def recognizer(path):
             segments,_=model.transcribe(str(path), language={"english":"en","hindi":"hi",
-                "hinglish":None}[language], condition_on_previous_text=False)
+                "hinglish":None}[language], condition_on_previous_text=False, beam_size=int(beam))
             return " ".join(segment.text for segment in segments)
         engine="local_faster_whisper"
     else:
@@ -160,6 +166,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
     words=sum(row["expected_words"] for row in rows)
     return {"status":"PASS" if all(row["status"]=="PASS" for row in rows) and engine=="local_faster_whisper" else "REVIEW",
             "language":language,"engine":engine,"phrase_count":len(rows),
+            "beam_size":int(beam) if engine=="local_faster_whisper" else None,
             "secondary_engine":"local_wav2vec2_ctc" if secondary_path else None,
             "secondary_required":bool(secondary_path),
             "word_error_rate":edits/words,"repair_candidates":[row["phrase_index"] for row in rows
