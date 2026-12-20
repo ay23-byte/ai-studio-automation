@@ -13,7 +13,8 @@ from pathlib import Path
 
 from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
     aggregate, corpus, corpus_sentences, execute_case, verify_case, write, primary_asr_id,
-    provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION)
+    provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
+    QWEN_MODEL, QWEN_REVISION, QWEN_ID)
 
 
 # Real CTranslate2 4.9.4 CLI usage from failed job 156241428451.
@@ -121,7 +122,10 @@ class DurationAcceptanceTests(unittest.TestCase):
                 for language in ("english", "hinglish"):
                     self.assertEqual(provision_primary_asr(language, root, downloader), str(source))
                 self.assertEqual(converter.call_count, 2)
-                self.assertEqual([call.args[0] for call in downloader.call_args_list], [GENERAL_ASR, GENERAL_ASR])
+                self.assertEqual([call.args[0] for call in downloader.call_args_list], [GENERAL_ASR, QWEN_MODEL])
+                self.assertEqual(downloader.call_args_list[1].kwargs,
+                    {"revision":QWEN_REVISION, "allow_patterns":["*.json","*.safetensors","merges.txt"]})
+                self.assertEqual(primary_asr_id("hinglish"), QWEN_ID)
                 self.assertNotEqual(primary_asr_id("hindi"), primary_asr_id("english"))
 
     def test_hindi_conversion_failure_never_falls_back(self):
@@ -245,6 +249,25 @@ class DurationAcceptanceTests(unittest.TestCase):
             report["strict_narration_qa"]["speaker_status"] = "REVIEW"
             with self.assertRaises(ValueError):
                 verify_case(report, "english", 1, script, audio, 60, [(0,60,script)])
+
+    def test_hinglish_acceptance_rejects_wrong_primary_asr(self):
+        with tempfile.TemporaryDirectory() as temp:
+            audio=Path(temp)/"voice.wav"
+            audio.write_bytes(b"fixture")
+            script="light को समझें।"
+            d=hashlib.sha256(audio.read_bytes()).hexdigest()
+            report={"actual_engine":"chatterbox","requested_engine":"chatterbox","language":"hinglish",
+                    "fallback_reason":None,"audio_sha256":d,"text_sha256":hashlib.sha256(script.encode()).hexdigest(),
+                    "chunk_count":1,"strict_narration_qa":{"status":"TECHNICAL_PASS","repair_status":"PASS",
+                    "speaker_status":"MATCH","mastering_status":"TECHNICAL_PASS","audio_sha256":d,
+                    "lexical_asr_engine":"local_qwen3_asr","lexical_asr_model":QWEN_ID}}
+            self.assertEqual(verify_case(report,"hinglish",1,script,audio,60,[(0,60,script)])["lexical"],"PASS")
+            for key,val in (("lexical_asr_engine","local_faster_whisper"),("lexical_asr_model","wrong")):
+                original=report["strict_narration_qa"][key]
+                report["strict_narration_qa"][key]=val
+                with self.assertRaises(ValueError):
+                    verify_case(report,"hinglish",1,script,audio,60,[(0,60,script)])
+                report["strict_narration_qa"][key]=original
 
     def test_hindi_long_case_requires_preflight_before_provider_use(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ), patch.dict(sys.modules, {
