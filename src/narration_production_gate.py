@@ -154,10 +154,11 @@ class NarrationGate:
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
         self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"
         self.report["repair_max_attempts"]=max_attempts
+        self.report["stop_on_unresolved"]=True
         self._write()
         result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
                       self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
-                      max_attempts=max_attempts)
+                      max_attempts=max_attempts,stop_on_unresolved=True)
         self.report["repair_status"]=result["status"]
         self._write()
         if result["status"]!="PASS":
