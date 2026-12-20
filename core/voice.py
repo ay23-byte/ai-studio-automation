@@ -1110,10 +1110,20 @@ def narration_playback_speed(engine=None):
     return _playback_speed(selected or "chatterbox")
 
 
-def synthesise(text, build_dir, language="hindi", gender="male"):
+def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False):
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
-    original_chunks = _speech_chunks(text, language=language)
+    # Explicit controlled Hindi Edge policy: synthesize and independently
+    # verify each full sentence rather than rejoining before recognition.
+    # No text or pronunciation change and other callers retain the default.
+    if sentence_chunks:
+        if language != "hindi" or os.getenv("TTS_ENGINE", "").strip().lower() != "edge":
+            raise ValueError("Sentence-boundary narration is only enabled for explicit Hindi Edge")
+        original_chunks = _sentences(text)
+        if " ".join(original_chunks) != " ".join(str(text).split()):
+            raise ValueError("Sentence segmentation did not preserve the full script")
+    else:
+        original_chunks = _speech_chunks(text, language=language)
     sentences = [_apply_pronunciation_map(chunk) for chunk in original_chunks]
     if not sentences:
         raise ValueError("No narration text was provided.")
