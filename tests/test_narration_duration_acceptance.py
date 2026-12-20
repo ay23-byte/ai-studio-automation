@@ -1,25 +1,69 @@
 """PN-016 offline verification tests; not a substitute for the real matrix."""
 import hashlib
+import json
+import os
+import re
+import sys
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 import tempfile
 import unittest
 from pathlib import Path
 
 from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
-    aggregate, corpus, verify_case, write)
+    aggregate, corpus, execute_case, verify_case, write)
 
 
 class DurationAcceptanceTests(unittest.TestCase):
     def test_all_cases_have_sized_nonempty_distinct_sentences(self):
+        # Include the actual faster English calibration and both supported
+        # rate boundaries; the original 150 WPM test missed the live failure.
         for language in LANGUAGES:
             for minutes in MINUTES:
-                with self.subTest(language=language, minutes=minutes):
-                    text = corpus(language, minutes, 150)
-                    self.assertGreaterEqual(len(text.split()), int(minutes*150*.95))
-                    self.assertLess(len(text.split()), minutes*150*.95+40)
-                    self.assertTrue(text)
+                for rate in (65, 150, 208.08419038507535, 230, 260):
+                    with self.subTest(language=language, minutes=minutes, rate=rate):
+                        text = corpus(language, minutes, rate)
+                        target = int(minutes*rate*.95)
+                        self.assertGreaterEqual(len(text.split()), target)
+                        self.assertLess(len(text.split()), target+40)
+                        sentences = re.split(r"(?<=[।!?])\s+|(?<=[.!?])\s+", text)
+                        self.assertEqual(len(sentences), len(set(sentences)))
+                        # Production _speech_chunks groups complete sentences.
+                        # Keep the conservative upper bound within the actual
+                        # phrase-repair acceptance budget of 500 phrases.
+                        self.assertLessEqual(len(sentences), 500)
         mixed = corpus("hinglish", 1, 150)
         self.assertRegex(mixed, r"[अ-ह]")
         self.assertRegex(mixed, r"[A-Za-z]")
+
+    def test_early_corpus_failure_retains_calibration_and_diagnostics(self):
+        def fake_synthesis(script, folder, *, language):
+            folder.mkdir()
+            ref = folder/"voice.wav"
+            ref.write_bytes(b"fixture reference")
+            write(folder/"narration_synthesis_report.json",
+                  {"actual_engine": "chatterbox", "fallback_reason": None})
+            return ref, []
+
+        downloader = Mock()
+        modules = {
+            "huggingface_hub": SimpleNamespace(snapshot_download=downloader),
+            "core.voice": SimpleNamespace(synthesise=fake_synthesis),
+            "core.ffmpeg_utils": SimpleNamespace(probe_streams=lambda _: {"duration_seconds": 8.4}),
+        }
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, modules), patch.dict(os.environ), patch(
+                "tools.narration_duration_acceptance.corpus", side_effect=ValueError("fixture corpus failure")):
+            root = Path(temp)/"case"
+            result = execute_case("english", 30, root)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertIn("fixture corpus failure", result["error"])
+            self.assertGreater(result["calibration_words_per_minute"], 200)
+            self.assertEqual(result["calibration_duration_seconds"], 8.4)
+            self.assertTrue((root/"evidence/reference.wav").is_file())
+            self.assertTrue((root/"evidence/reference_synthesis_report.json").is_file())
+            self.assertEqual(json.loads((root/"evidence/case_diagnostic.json").read_text()), result)
+            self.assertEqual(json.loads((root/"case.json").read_text()), result)
+            downloader.assert_not_called()
 
     def test_invalid_calibration_or_duration_refused(self):
         for language, minutes, rate in (("english", 2, 150), ("hindi", 1, 0), ("invalid", 1, 150)):
