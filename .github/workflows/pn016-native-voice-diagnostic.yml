@@ -1,0 +1,100 @@
+name: PN016 native voice control diagnostic
+on:
+  push:
+    branches: [repair/pn016-native-voice-37f3430]
+    paths: [.github/workflows/pn016-native-voice-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  synthesize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Provision pinned offline native voice
+        run: |
+          python -m venv /tmp/pn016-native-env
+          /tmp/pn016-native-env/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          /tmp/pn016-native-env/bin/pip install transformers==5.2.0 huggingface-hub==1.33.0 safetensors sentencepiece numpy soundfile "misaki[en]>=0.9.4" espeakng-loader phonemizer-fork "spacy>=3.8" num2words
+          /tmp/pn016-native-env/bin/python -m spacy download en_core_web_sm
+          mkdir -p /tmp/pn016-native-runtime
+          /tmp/pn016-native-env/bin/hf download Oomni/mithi-v2-flash --revision 1fc0dd68496a2483508ec764d310146c41ff90be --local-dir /tmp/pn016-native-runtime/model --exclude "assets/*"
+          python -m tools.pn016_native_replay prompts /tmp/pn016-native-runtime/prompts.json
+          cp tools/pn016_native_synthesize.py /tmp/pn016-native-runtime/synthesize.py
+          mkdir /tmp/pn016-native-runtime/native-wavs /tmp/pn016-native-runtime/home
+          sudo chown nobody:nogroup /tmp/pn016-native-runtime/native-wavs /tmp/pn016-native-runtime/home
+          chmod -R a+rX /tmp/pn016-native-runtime/model /tmp/pn016-native-env
+      - name: Generate fixed stock-voice samples offline as unprivileged user
+        timeout-minutes: 7
+        run: |
+          cd /tmp/pn016-native-runtime
+          sudo unshare --net -- runuser -u nobody -- env -i HOME=/tmp/pn016-native-runtime/home PATH=/tmp/pn016-native-env/bin:/usr/bin:/bin HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=4 /tmp/pn016-native-env/bin/python -u synthesize.py /tmp/pn016-native-runtime
+      - name: Collect only bounded regular WAV sample files
+        if: always()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          import stat
+          src=Path("/tmp/pn016-native-runtime/native-wavs")
+          for voice in ("satvik","charvi"):
+              for i in range(15):
+                  p=src/voice/f"{i:02d}.wav"
+                  if not p.exists():
+                      continue
+                  if p.is_symlink() or not stat.S_ISREG(p.lstat().st_mode) or not 64<=p.stat().st_size<=8*1024*1024:
+                      raise ValueError("Unexpected output")
+                  dest=Path("native-wavs")/voice/p.name
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copyfile(p,dest)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-native-wavs
+          path: native-wavs/
+          if-no-files-found: error
+          retention-days: 7
+  decode:
+    needs: synthesize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [vaani, multilingual]
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "4"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-native-wavs
+          path: native-wavs
+      - name: Install fixed independent decoder
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install faster-whisper==1.2.1 ctranslate2==4.9.4 transformers==5.2.0 huggingface-hub==1.33.0
+      - name: Decode exact generated samples without reference prompts
+        run: python -m tools.pn016_native_replay decode ${{ matrix.model }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-native-report-${{ matrix.model }}
+          path: native-evidence/
+          if-no-files-found: error
+          retention-days: 7
