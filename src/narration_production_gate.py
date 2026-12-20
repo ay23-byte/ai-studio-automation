@@ -63,7 +63,10 @@ class NarrationGate:
             if os.environ.get("STUDIO_SPEAKER_REFERENCE_VOICE") != self.edge_voice:
                 raise ValueError("Reference voice must match the selected Hindi provider voice")
         self.language=language
-        self.whisper=Path(os.environ["STUDIO_LOCAL_WHISPER_MODEL"]).resolve()
+        from src.narration_phrase_qa import local_asr_engine
+        self.asr_engine=local_asr_engine(language)
+        model_key="STUDIO_LOCAL_QWEN_ASR_MODEL" if self.asr_engine=="local_qwen3_asr" else "STUDIO_LOCAL_WHISPER_MODEL"
+        self.whisper=Path(os.environ[model_key]).resolve()
         self.speaker=Path(os.environ["STUDIO_LOCAL_SPEAKER_MODEL"]).resolve()
         self.reference=Path(os.environ["STUDIO_SPEAKER_REFERENCE"]).resolve()
         self.reference_hash=os.environ["STUDIO_SPEAKER_REFERENCE_SHA256"]
@@ -74,7 +77,11 @@ class NarrationGate:
         self.root=Path(tempfile.mkdtemp(prefix="narration-qa-",dir=build_dir))
         self.report={"status":"REVIEW","production_certified":False,
                      "engine":engine,"reference_voice":self.edge_voice,
+                     "lexical_asr_engine":self.asr_engine,
                      "scope":"lexical_speaker_similarity_and_technical_mastering"}
+        if self.asr_engine=="local_qwen3_asr":
+            from src.narration_qwen_asr import QWEN_ID
+            self.report["lexical_asr_model"]=QWEN_ID
         self._write()
 
     def _write(self):
@@ -156,9 +163,14 @@ class NarrationGate:
         self.report["repair_max_attempts"]=max_attempts
         self.report["stop_on_unresolved"]=True
         self._write()
-        result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
-                      self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
-                      max_attempts=max_attempts,stop_on_unresolved=True)
+        try:
+            result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
+                          self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
+                          max_attempts=max_attempts,stop_on_unresolved=True)
+        finally:
+            if getattr(self,"asr_engine",None)=="local_qwen3_asr":
+                from src.narration_qwen_asr import close_worker
+                close_worker()
         self.report["repair_status"]=result["status"]
         self._write()
         if result["status"]!="PASS":
