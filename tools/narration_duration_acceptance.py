@@ -35,8 +35,8 @@ PATTERNS = (
      "{t} का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।"),
     ("Keep a clear record of your observations of {t}, so that another student can review them.",
      "{t} के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"),
-    ("Imagine explaining {t} to a younger student. Which example would help make the idea clear?",
-     "कल्पना करें कि आप किसी छोटे विद्यार्थी को {t} समझा रहे हैं। कौन सा उदाहरण उसकी सहायता करेगा?"),
+    ("Imagine explaining {t} to a younger student, and choose an example that would help make the idea clear.",
+     "कल्पना करें कि आप किसी छोटे विद्यार्थी को {t} समझा रहे हैं और उसकी सहायता के लिए एक उपयोगी उदाहरण चुनिए।"),
     ("Our understanding of {t} improves when we notice uncertainty and consider alternative explanations.",
      "{t} की समझ तब बेहतर होती है जब हम अनिश्चितता पहचानते हैं और दूसरी व्याख्याओं पर विचार करते हैं।"),
     ("In a lesson about {t}, a simple drawing can help connect the words to the observation.",
@@ -60,6 +60,35 @@ PATTERNS = (
     ("At the end of a lesson about {t}, summarize the key ideas in your own words.",
      "{t} का पाठ पूरा करने के बाद मुख्य विचारों का सार अपने शब्दों में बताइए।"),
 )
+# Extra original, topic-bound sentences are used only after the initial
+# corpus is exhausted. This keeps short-case sizing stable while supplying
+# enough distinct words for the fastest allowed 30-minute calibration.
+EXTENDED_PATTERNS = (
+    ("Before presenting a conclusion about {t}, explain how your observations were collected, which details were significant, and what questions you would investigate next.",
+     "{t} पर निष्कर्ष प्रस्तुत करने से पहले समझाइए कि अवलोकन कैसे किए गए, कौन से विवरण महत्वपूर्ण थे और आप आगे किन प्रश्नों की जाँच करना चाहेंगे।"),
+    ("To prepare a clear explanation of {t}, arrange the ideas in a meaningful sequence, connect each example to the central question, and review the supporting evidence.",
+     "{t} की स्पष्ट व्याख्या तैयार करने के लिए विचारों को उचित क्रम में रखें, हर उदाहरण को मुख्य प्रश्न से जोड़ें और सहायक प्रमाणों की समीक्षा करें।"),
+    ("In a classroom discussion of {t}, ask each participant to describe one observation, explain the reasoning behind an interpretation, and consider a different point of view.",
+     "{t} पर कक्षा में चर्चा करते समय हर विद्यार्थी से एक अवलोकन बताने, अपनी व्याख्या के पीछे का तर्क समझाने और किसी अलग दृष्टिकोण पर विचार करने को कहें।"),
+    ("While making a diagram about {t}, choose labels carefully, explain what each part represents, and check that the illustration communicates the same meaning as your written description.",
+     "{t} के बारे में चित्र बनाते समय संकेतों को सावधानी से चुनिए, हर भाग का अर्थ समझाइए और जाँचिए कि चित्र तथा लिखित विवरण एक ही विचार व्यक्त करते हैं।"),
+    ("When you encounter an unfamiliar statement about {t}, identify the main claim, look for the source of its evidence, and distinguish a reliable explanation from an unsupported guess.",
+     "{t} के बारे में कोई अपरिचित कथन मिलने पर उसके मुख्य दावे को पहचानें, प्रमाण का स्रोत खोजें और विश्वसनीय व्याख्या को बिना आधार के अनुमान से अलग करें।"),
+    ("At the beginning of a practical lesson on {t}, record the question you want to answer and decide which observations will help you evaluate the possible explanations.",
+     "{t} पर व्यावहारिक पाठ शुरू करते समय वह प्रश्न लिखें जिसका उत्तर पाना चाहते हैं और तय करें कि कौन से अवलोकन संभावित व्याख्याओं का मूल्यांकन करने में सहायक होंगे।"),
+    ("An explanation of {t} becomes easier to follow when you define important terms in plain language, provide a relevant illustration, and connect the details to the original question.",
+     "{t} की व्याख्या समझना आसान हो जाता है जब महत्वपूर्ण शब्दों की सरल परिभाषा दी जाती है, उचित उदाहरण प्रस्तुत किया जाता है और विवरण मूल प्रश्न से जोड़े जाते हैं।"),
+    ("If you are reviewing notes about {t} after a lesson, check whether every conclusion has a clear reason and identify the questions that remain unanswered.",
+     "{t} का पाठ पूरा करने के बाद नोट्स की समीक्षा करते समय जाँचिए कि हर निष्कर्ष का स्पष्ट कारण है या नहीं और उन प्रश्नों को पहचानिए जिनका उत्तर अभी नहीं मिला।"),
+    ("For a collaborative investigation of {t}, agree on the terms you will use, compare explanations fairly, and document the evidence that supports or challenges each idea.",
+     "{t} की सामूहिक जाँच के लिए उपयोग किए जाने वाले शब्दों पर सहमति बनाएं, व्याख्याओं की निष्पक्ष तुलना करें और प्रत्येक विचार के पक्ष या विपक्ष में प्रमाण लिखें।"),
+    ("When planning a demonstration of {t}, state the purpose clearly, describe what the audience should notice, and explain how the observed result relates to the original question.",
+     "{t} का प्रदर्शन तैयार करते समय उद्देश्य स्पष्ट बताइए, समझाइए कि दर्शकों को किन बातों पर ध्यान देना है और परिणाम का मूल प्रश्न से संबंध बताइए।"),
+    ("To reflect on your study of {t}, consider which ideas became clearer, which observations raised new questions, and which explanations would benefit from additional evidence.",
+     "{t} के अध्ययन पर विचार करते समय सोचिए कि कौन से विचार स्पष्ट हुए, किन अवलोकनों ने नए प्रश्न उठाए और किन व्याख्याओं के लिए अधिक प्रमाण चाहिए।"),
+    ("A careful summary of {t} should bring together the main observations, the reasoning used to interpret them, and the limits that still apply to your conclusion.",
+     "{t} के सावधानीपूर्ण सार में मुख्य अवलोकन, उनकी व्याख्या के लिए इस्तेमाल किया गया तर्क और निष्कर्ष पर लागू होने वाली सीमाएँ एक साथ स्पष्ट होनी चाहिए।"),
+)
 ANCHOR = {
     "english": "The natural world gives us many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence. Every discovery helps us understand the world around us.",
     "hindi": "प्रकृति हमें सीखने के अनेक अवसर देती है। हम ध्यान से निरीक्षण करते हैं और नए प्रश्न पूछते हैं। हर नई खोज हमें अपने आसपास की दुनिया समझने में सहायता करती है।",
@@ -74,20 +103,21 @@ def corpus(language, minutes, words_per_minute):
     # Aim below the 1800-second strict gate ceiling; never pad, loop or stretch.
     target = int(minutes * words_per_minute * .95)
     sentences, count = [], 0
-    for row in range(len(TOPICS)):
-        for index, pattern in enumerate(PATTERNS):
-            topic_index = (row + index) % len(TOPICS)
-            topic = TOPICS[topic_index]
-            # Vary sentence structures; test both language IDs as well as
-            # in-sentence Hindi/English scientific vocabulary in Hinglish.
-            variant = int(language == "hindi" or (language == "hinglish" and (index + row) % 2 == 0))
-            mixed_term = language == "hinglish" and variant == 1 and (index + topic_index) % 3 == 0
-            text = pattern[variant].format(t=topic[0 if mixed_term else variant])
-            if not sentences or count < target:
-                sentences.append(text)
-                count += len(text.split())
-            else:
-                return " ".join(sentences)
+    for bank in (PATTERNS, EXTENDED_PATTERNS):
+        for row in range(len(TOPICS)):
+            for index, pattern in enumerate(bank):
+                topic_index = (row + index) % len(TOPICS)
+                topic = TOPICS[topic_index]
+                # Vary sentence structures; exercise both language IDs and
+                # in-sentence Hindi/English vocabulary in Hinglish.
+                variant = int(language == "hindi" or (language == "hinglish" and (index + row) % 2 == 0))
+                mixed_term = language == "hinglish" and variant == 1 and (index + topic_index) % 3 == 0
+                text = pattern[variant].format(t=topic[0 if mixed_term else variant])
+                if not sentences or count < target:
+                    sentences.append(text)
+                    count += len(text.split())
+                else:
+                    return " ".join(sentences)
     if count < target:
         raise ValueError("Controlled corpus is too small for calibrated target")
     return " ".join(sentences)
@@ -162,13 +192,21 @@ def execute_case(language, minutes, root):
                 or ref_report.get("fallback_reason") is not None
                 or (language == "hindi" and ref_report.get("voice") != "hi-IN-MadhurNeural")):
             raise ValueError("Calibration anchor used wrong provider or voice")
+        # Preserve calibration evidence before sizing the script so an early
+        # corpus failure still has a real reference, report and measured rate.
+        shutil.copyfile(reference, evidence/"reference.wav")
+        shutil.copyfile(root/"reference"/"narration_synthesis_report.json",
+                        evidence/"reference_synthesis_report.json")
         ref_duration = probe_streams(reference)["duration_seconds"]
         if not 6 <= ref_duration <= 30:
             raise ValueError("Calibration anchor outside independent speaker inspection budget")
         rate = 60 * len(ANCHOR[language].split()) / ref_duration
+        result.update(calibration_words_per_minute=rate,
+                      calibration_duration_seconds=ref_duration,
+                      reference_sha256=digest(reference))
         script = corpus(language, minutes, rate)
         (evidence/"script.txt").write_text(script, encoding="utf-8")
-        shutil.copyfile(reference, evidence/"reference.wav")
+        result["script_words"] = len(script.split())
         os.environ.update(STUDIO_LOCAL_WHISPER_MODEL=snapshot_download("Systran/faster-whisper-large-v3"),
                           STUDIO_LOCAL_SPEAKER_MODEL=snapshot_download("speechbrain/spkrec-ecapa-voxceleb"),
                           STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
@@ -177,8 +215,6 @@ def execute_case(language, minutes, root):
         if language != "hindi":
             os.environ.update(CHATTERBOX_REFERENCE_AUDIO_PATH=str(reference.resolve()),
                               CHATTERBOX_REFERENCE_REQUIRED="1")
-        result.update(calibration_words_per_minute=rate, script_words=len(script.split()),
-                      reference_sha256=digest(reference))
         build = root/"production"
         audio, timings = synthesise(script, build, language=language)
         report = read(build/"narration_synthesis_report.json")
@@ -200,6 +236,9 @@ def execute_case(language, minutes, root):
                     target = evidence/folder.name/relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, target)
+        # An actual failure stays a failure, but every started case provides
+        # diagnostic evidence even if no programme audio was generated.
+        write(evidence/"case_diagnostic.json", result)
         write(root/"case.json", result)
     print(json.dumps(result, ensure_ascii=False), flush=True)
     return result
