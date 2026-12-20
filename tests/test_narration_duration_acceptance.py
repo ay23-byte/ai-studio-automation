@@ -8,11 +8,22 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import tempfile
 import unittest
+import yaml
 from pathlib import Path
 
 from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
     aggregate, corpus, execute_case, verify_case, write, primary_asr_id,
     provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION)
+
+
+# Real CTranslate2 4.9.4 CLI usage from failed job 156241428451.
+# It does NOT accept --load_as_float16; a mock that accepts every command
+# would miss the exact failure seen after downloading the checkpoint.
+CONVERTER_HELP = """usage: ct2-transformers-converter [-h] --model MODEL
+ [--activation_scales ACTIVATION_SCALES] [--copy_files COPY_FILES [COPY_FILES ...]]
+ [--revision REVISION] [--low_cpu_mem_usage] [--trust_remote_code] --output_dir OUTPUT_DIR
+ [--vocab_mapping VOCAB_MAPPING] [--quantization {int8,int8_float32,int8_float16,int8_bfloat16,int16,float16,bfloat16,float32}]
+ [--force] [--dry-run] [--report REPORT]"""
 
 
 class DurationAcceptanceTests(unittest.TestCase):
@@ -77,7 +88,14 @@ class DurationAcceptanceTests(unittest.TestCase):
             loader = Mock(return_value=tokenizer)
             def convert(cmd, **kwargs):
                 self.assertEqual(cmd[0], "ct2-transformers-converter")
+                if cmd[1:] == ["--help"]:
+                    self.assertEqual(kwargs, {"check": True, "timeout": 30,
+                                             "capture_output": True, "text": True})
+                    return SimpleNamespace(stdout=CONVERTER_HELP, stderr="")
                 self.assertEqual(kwargs, {"check": True, "timeout": 1800})
+                self.assertEqual({flag for flag in cmd[1:] if flag.startswith("--")},
+                                 {"--model", "--output_dir", "--quantization", "--copy_files"})
+                self.assertNotIn("--load_as_float16", cmd)
                 self.assertEqual(cmd[cmd.index("--model")+1], str(source))
                 output = Path(cmd[cmd.index("--output_dir")+1])
                 output.mkdir()
@@ -94,17 +112,55 @@ class DurationAcceptanceTests(unittest.TestCase):
                 downloader.reset_mock()
                 for language in ("english", "hinglish"):
                     self.assertEqual(provision_primary_asr(language, root, downloader), str(source))
-                self.assertEqual(converter.call_count, 1)
+                self.assertEqual(converter.call_count, 2)
                 self.assertEqual([call.args[0] for call in downloader.call_args_list], [GENERAL_ASR, GENERAL_ASR])
                 self.assertNotEqual(primary_asr_id("hindi"), primary_asr_id("english"))
 
     def test_hindi_conversion_failure_never_falls_back(self):
         with tempfile.TemporaryDirectory() as temp:
             downloader = Mock(return_value=temp)
-            with patch("tools.narration_duration_acceptance.subprocess.run", side_effect=RuntimeError("conversion failed")):
+            with patch("tools.narration_duration_acceptance.subprocess.run", side_effect=[
+                    SimpleNamespace(stdout=CONVERTER_HELP, stderr=""), RuntimeError("conversion failed")]):
                 with self.assertRaisesRegex(RuntimeError, "conversion failed"):
                     provision_primary_asr("hindi", Path(temp), downloader)
             self.assertEqual(downloader.call_count, 1)
+
+    def test_bad_converter_cli_fails_before_large_download(self):
+        with tempfile.TemporaryDirectory() as temp:
+            downloader = Mock()
+            with patch("tools.narration_duration_acceptance.subprocess.run",
+                       return_value=SimpleNamespace(stdout="usage: --model --output_dir", stderr="")) as run:
+                with self.assertRaisesRegex(RuntimeError, "converter is incompatible"):
+                    provision_primary_asr("hindi", Path(temp), downloader)
+            downloader.assert_not_called()
+            run.assert_called_once_with(["ct2-transformers-converter", "--help"],
+                                        check=True, capture_output=True, text=True, timeout=30)
+
+    def test_duration_workflow_gates_all_long_cases_on_real_preflight(self):
+        config = yaml.safe_load((Path(__file__).resolve().parents[1]/
+                                 ".github/workflows/narration-duration-acceptance.yml").read_text())
+        jobs = config["jobs"]
+        preflight, longer, verdict = jobs["preflight"], jobs["case"], jobs["aggregate"]
+        self.assertEqual(preflight["strategy"]["matrix"]["minutes"], [1])
+        self.assertEqual(longer["needs"], "preflight")
+        self.assertEqual(longer["if"], "needs.preflight.result == 'success'")
+        self.assertEqual(preflight["steps"], longer["steps"])
+        self.assertEqual(preflight["env"], longer["env"])
+        self.assertTrue(preflight["strategy"]["fail-fast"])
+        self.assertTrue(longer["strategy"]["fail-fast"])
+        self.assertEqual(longer["strategy"]["max-parallel"], 6)
+        cases = [(language, minute) for job in (preflight, longer)
+                 for language in job["strategy"]["matrix"]["language"]
+                 for minute in job["strategy"]["matrix"]["minutes"]]
+        self.assertEqual(len(cases), 18)
+        self.assertEqual(set(cases), {(language, minute) for language in LANGUAGES for minute in MINUTES})
+        self.assertEqual(set(verdict["needs"]), {"preflight", "case"})
+        self.assertEqual(verdict["if"], "always()")
+        gate = next(step for step in verdict["steps"] if step.get("name","").startswith("Require all 18"))
+        self.assertIn("narration_duration_acceptance aggregate", gate["run"])
+        self.assertIn('test "$PREFLIGHT_RESULT" = success', gate["run"])
+        self.assertIn('test "$MATRIX_RESULT" = success', gate["run"])
+        self.assertEqual(config["permissions"], {"contents": "read"})
 
     def test_invalid_calibration_or_duration_refused(self):
         for language, minutes, rate in (("english", 2, 150), ("hindi", 1, 0), ("invalid", 1, 150)):
