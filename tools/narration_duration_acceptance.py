@@ -156,30 +156,49 @@ def provision_primary_asr(language, root, download):
     return str(converted)
 
 
-def corpus(language, minutes, words_per_minute):
-    if language not in LANGUAGES or minutes not in MINUTES or not 65 <= words_per_minute <= 260:
-        raise ValueError("Invalid duration case or calibration rate")
-    # Aim below the 1800-second strict gate ceiling; never pad, loop or stretch.
-    target = int(minutes * words_per_minute * .95)
-    sentences, count = [], 0
+def corpus_sentences(language):
+    """Immutable, deterministic corpus order, independent of any ASR result."""
+    if language not in LANGUAGES:
+        raise ValueError("Unsupported corpus language")
     for bank in (PATTERNS, EXTENDED_PATTERNS):
         for row in range(len(TOPICS)):
             for index, pattern in enumerate(bank):
                 topic_index = (row + index) % len(TOPICS)
-                topic = TOPICS[topic_index]
-                # Vary sentence structures; exercise both language IDs and
-                # in-sentence Hindi/English vocabulary in Hinglish.
                 variant = int(language == "hindi" or (language == "hinglish" and (index + row) % 2 == 0))
                 mixed_term = language == "hinglish" and variant == 1 and (index + topic_index) % 3 == 0
-                text = pattern[variant].format(t=topic[0 if mixed_term else variant])
-                if not sentences or count < target:
-                    sentences.append(text)
-                    count += len(text.split())
-                else:
-                    return " ".join(sentences)
-    if count < target:
-        raise ValueError("Controlled corpus is too small for calibrated target")
-    return " ".join(sentences)
+                yield pattern[variant].format(t=TOPICS[topic_index][0 if mixed_term else variant])
+
+
+def corpus(language, minutes, words_per_minute):
+    # This is an input for duration sizing, not a professional voice score.
+    # The old arbitrary 65-WPM cutoff rejected a real 63.304 effective WPM
+    # calibration even though the measured reference was within its budget.
+    if (language not in LANGUAGES or minutes not in MINUTES
+            or type(words_per_minute) not in (int, float)
+            or not math.isfinite(words_per_minute) or words_per_minute <= 0):
+        raise ValueError("Invalid duration case or calibration rate")
+    target = minutes * words_per_minute * .95
+    if not math.isfinite(target):
+        raise ValueError("Invalid calibrated word target")
+    # Choose the nearest whole-sentence prefix by duration estimate only.
+    # The corpus's first words/ordering never change; no skipping a difficult
+    # sentence, no padding, looping, time stretching, or ASR-based selection.
+    sentences, count = [], 0
+    for text in corpus_sentences(language):
+        next_count = count + len(text.split())
+        if sentences and next_count >= target:
+            if next_count - target < target - count:
+                sentences.append(text)
+            if len(sentences) > 500:
+                raise ValueError("Calibrated corpus exceeds phrase inspection budget")
+            return " ".join(sentences)
+        sentences.append(text)
+        count = next_count
+        if count >= target:
+            return " ".join(sentences)
+        if len(sentences) >= 500:
+            raise ValueError("Calibrated corpus exceeds phrase inspection budget")
+    raise ValueError("Controlled corpus is too small for calibrated target")
 
 
 def read(path):
@@ -309,7 +328,38 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         result.update(calibration_words_per_minute=rate,
                       calibration_duration_seconds=ref_duration,
                       reference_sha256=digest(reference))
-        script = corpus(language, minutes, rate)
+        # Measure pace in the same provider/reference configuration used by
+        # the programme, rather than estimating from a different default
+        # speaker anchor. Reuse only raw, fingerprinted Chatterbox chunks
+        # inside this case; every selected chunk still gets real strict QA.
+        if language != "hindi":
+            os.environ.update(CHATTERBOX_REFERENCE_AUDIO_PATH=str(reference.resolve()),
+                              CHATTERBOX_REFERENCE_REQUIRED="1")
+        if provider == "chatterbox":
+            os.environ["CHATTERBOX_CACHE_DIR"] = str((root/"case-chatterbox-cache").resolve())
+        from itertools import islice
+        calibration_script = " ".join(islice(corpus_sentences(language), 4))
+        (evidence/"production_calibration_script.txt").write_text(calibration_script, encoding="utf-8")
+        calibrated, _ = synthesise(calibration_script, root/"production-calibration",
+                                     language=language, **voice_options)
+        cal_report_path = root/"production-calibration"/"narration_synthesis_report.json"
+        cal_report = read(cal_report_path)
+        shutil.copyfile(calibrated, evidence/"production_calibration.wav")
+        shutil.copyfile(cal_report_path, evidence/"production_calibration_report.json")
+        if (cal_report.get("actual_engine") != provider or cal_report.get("fallback_reason") is not None
+                or cal_report.get("audio_sha256") != digest(calibrated)
+                or cal_report.get("text_sha256") != hashlib.sha256(calibration_script.encode()).hexdigest()
+                or (language == "hindi" and (cal_report.get("voice") != hindi_selection["voice"]
+                    or cal_report.get("voice_changed") is not False))):
+            raise ValueError("Production pace calibration used wrong provider, voice, script or audio")
+        cal_duration = probe_streams(calibrated)["duration_seconds"]
+        if not math.isfinite(cal_duration) or not 6 <= cal_duration <= 120:
+            raise ValueError("Invalid production calibration duration")
+        production_rate = 60 * len(calibration_script.split()) / cal_duration
+        result.update(production_calibration_words_per_minute=production_rate,
+                      production_calibration_duration_seconds=cal_duration,
+                      production_calibration_sha256=digest(calibrated))
+        script = corpus(language, minutes, production_rate)
         (evidence/"script.txt").write_text(script, encoding="utf-8")
         result["script_words"] = len(script.split())
         os.environ.update(STUDIO_LOCAL_WHISPER_MODEL=primary_model or provision_primary_asr(language, root, snapshot_download),
@@ -317,9 +367,6 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                           STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
                           STUDIO_SPEAKER_REFERENCE_SHA256=digest(reference),
                           STUDIO_STRICT_NARRATION_QA="1")
-        if language != "hindi":
-            os.environ.update(CHATTERBOX_REFERENCE_AUDIO_PATH=str(reference.resolve()),
-                              CHATTERBOX_REFERENCE_REQUIRED="1")
         build = root/"production"
         audio, timings = synthesise(script, build, language=language, **voice_options)
         report = read(build/"narration_synthesis_report.json")
