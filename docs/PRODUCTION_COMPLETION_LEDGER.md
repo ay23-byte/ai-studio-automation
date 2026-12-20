@@ -284,3 +284,9 @@ Documentary end-to-end proof and the open documentary pull requests (#86, #87, #
 Phase 3; a fixed-packet news Short end-to-end test and #37 in Phase 5; a real private upload
 with privacy read-back and #154 in Phase 6; dashboard tests and the operator documents in
 Phase 7. Long-form automatic resume; job summaries on the manual review/upload workflows.
+
+## PN-015 — Repeated multilingual live acceptance (PR #546, pending)
+
+- Prior single baseline live run [50523231349](https://github.com/ay23-byte/ai-studio-automation/actions/runs/50523231349) passed actual English, Hindi and Hinglish lexical, ECAPA speaker and technical mastering checks. Artifact [17325100283](https://github.com/ay23-byte/ai-studio-automation/actions/runs/50523231349/artifacts/17325100283) downloaded and inspected: all three final programme/master audio hashes match reports; FFprobe measured master durations 10.280 s, 18.264 s, 11.240 s respectively.
+- Gap: a single successful smoke run does not prove three consecutive runs. Added `tools/repeated_narration_smoke.py` and eight offline regression tests; local tests passed. The new gate performs three sequential fresh subprocesses with repeat indices 1–3, records failures without skipping later repeats, requires all nine cases and checks each final narration/master hash against independently generated QA evidence. The workflow must upload three separate repeat packages plus an aggregate report. Seeded English/Hinglish programme duplicates fail; Hindi invokes the existing fixed stock Edge provider afresh rather than claiming unsupported client-side seeding.
+- Acceptance: **IMPLEMENTED / LIVE REPEATS PENDING**. Only the prior baseline is live-verified. The repeated workflow must run on the PR's final head; no full-duration, human listening, audiovisual or production-release certification is claimed.

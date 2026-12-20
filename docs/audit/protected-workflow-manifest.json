@@ -117,7 +117,10 @@
     "longform-review-package",
     "longform-voice-audition",
     "manim-renderer-smoke-${{ github.run_id }}",
-    "narration-live-smoke",
+    "narration-live-smoke-aggregate",
+    "narration-live-smoke-repeat-1",
+    "narration-live-smoke-repeat-2",
+    "narration-live-smoke-repeat-3",
     "nemotron-api-smoke-${{ github.run_id }}",
     "news-review-mp4-issue-${{ inputs.issue_number }}",
     "news-script-draft-${{ inputs.script_run_id }}",
@@ -177,7 +180,7 @@
     ".github/workflows/make_shorts.yml": "75abaa5e1569e99b8f16f7dbe54be6dbef49952999eaaf1d7f104035c0e1d792",
     ".github/workflows/manual-live-documentary-e2e.yml": "df1a06e4e83686e95711c88c72cad61ecbbf6964dc6d510f00a8196b1a1d7f0a",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
-    ".github/workflows/narration-live-smoke.yml": "0a2377adcf43c597846fe407af8d7142015185ccb909f35150291e4ebd73d4a7",
+    ".github/workflows/narration-live-smoke.yml": "7126e3d9d56f57cdd3ce4ba150667d7b1cb4b366be7a95fd85e98978da32fb27",
     ".github/workflows/news-script-draft.yml": "a270fcc86e2772c56bfd7167ca325918206dee7cf491749c92b304ebcef626b2",
     ".github/workflows/news-short-one-click.yml": "d04ec365323d86fbb5f82fb0ebdccdd601a487fae1a8b3929ae18b480355e30e",
     ".github/workflows/news-short-review-render.yml": "82f34eb2d19cbdecf8e6c80be70b968f1aafadef7e8a8fb777a56e885575d610",
@@ -1856,9 +1859,9 @@
       "upload_lines": []
     },
     "narration-live-smoke.yml": {
-      "sha256": "0a2377adcf43c597846fe407af8d7142015185ccb909f35150291e4ebd73d4a7",
+      "sha256": "7126e3d9d56f57cdd3ce4ba150667d7b1cb4b366be7a95fd85e98978da32fb27",
       "display_name": "Narration live smoke",
-      "on_sha256": "d902afd7ef571302a7f9098a78caaf7daa3bb987ef738785f986e914903daf96",
+      "on_sha256": "842240a99dc39f743a74b063c0dbb847710298cb0eea1194f60e19bb2caf1097",
       "triggers": [
         "workflow_dispatch",
         "pull_request"
@@ -1868,7 +1871,10 @@
       "secrets": [],
       "variables": [],
       "artifact_names": [
-        "narration-live-smoke"
+        "narration-live-smoke-aggregate",
+        "narration-live-smoke-repeat-1",
+        "narration-live-smoke-repeat-2",
+        "narration-live-smoke-repeat-3"
       ],
       "actions": [
         "actions/checkout@v7",
@@ -1879,7 +1885,7 @@
         "ubuntu-24.04"
       ],
       "timeout_minutes": [
-        "120"
+        "240"
       ],
       "privacy_lines": [],
       "upload_lines": []

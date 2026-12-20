@@ -14,9 +14,12 @@ SCRIPTS = {
 
 def main():
     root = Path("live-smoke-results")
+    repeat_index = int(os.getenv("STUDIO_SMOKE_REPEAT_INDEX", "0"))
+    if not 0 <= repeat_index <= 3:
+        raise ValueError("Invalid smoke repeat index")
     root.mkdir(exist_ok=False)
     summary = {"scope": "live_short_smoke_not_full_acceptance", "cases": {},
-               "production_certified": False, "video_sync_verified": False}
+               "production_certified": False, "video_sync_verified": False, "repeat_index": repeat_index}
     try:
         from huggingface_hub import snapshot_download
         from core.voice import _get_chatterbox, _chatterbox_spoken_text, _chatterbox_language_id, _chatterbox_reference_audio, _chatterbox_delivery_options
@@ -48,7 +51,7 @@ def main():
             if language == "hindi":
                 synth_hindi(text, path, variant=variant)
                 return "hi"
-            seed = int.from_bytes(hashlib.sha256(f"{language}:{variant}:{text}".encode()).digest()[:4], "big")
+            seed = int.from_bytes(hashlib.sha256((f"{language}:{variant}:{text}" if repeat_index == 0 else f"{repeat_index}:{language}:{variant}:{text}").encode()).digest()[:4], "big")
             random.seed(seed)
             torch.manual_seed(seed)
             import numpy as np
@@ -127,7 +130,7 @@ def main():
                     wav = folder / f"phrase-{index}.wav"
                     for attempt in range(3):
                         try:
-                            synth_headroom(sentence, language, wav)
+                            synth_headroom(sentence, language, wav, variant=attempt)
                             break
                         except ValueError:
                             if attempt == 2:
