@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 
 from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
-    aggregate, corpus, execute_case, verify_case, write)
+    aggregate, corpus, execute_case, verify_case, write, primary_asr_id,
+    provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION)
 
 
 class DurationAcceptanceTests(unittest.TestCase):
@@ -65,6 +66,46 @@ class DurationAcceptanceTests(unittest.TestCase):
             self.assertEqual(json.loads((root/"case.json").read_text()), result)
             downloader.assert_not_called()
 
+    def test_hindi_model_is_fixed_before_any_recognition(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root/"source"
+            source.mkdir()
+            downloader = Mock(return_value=str(source))
+            tokenizer = SimpleNamespace(is_fast=True, backend_tokenizer=SimpleNamespace(
+                save=lambda path: Path(path).write_text("{}")))
+            loader = Mock(return_value=tokenizer)
+            def convert(cmd, **kwargs):
+                self.assertEqual(cmd[0], "ct2-transformers-converter")
+                self.assertEqual(kwargs, {"check": True, "timeout": 1800})
+                self.assertEqual(cmd[cmd.index("--model")+1], str(source))
+                output = Path(cmd[cmd.index("--output_dir")+1])
+                output.mkdir()
+                for name in ("model.bin", "config.json", "preprocessor_config.json"):
+                    (output/name).write_bytes(b"test")
+            with patch.dict(sys.modules, {"transformers": SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=loader))}), patch(
+                    "tools.narration_duration_acceptance.subprocess.run", side_effect=convert) as converter:
+                result = provision_primary_asr("hindi", root, downloader)
+                self.assertTrue((Path(result)/"tokenizer.json").is_file())
+                downloader.assert_called_once_with(HINDI_ASR, revision=HINDI_ASR_REVISION,
+                                                    allow_patterns=["*.json", "*.txt", "*.safetensors"])
+                loader.assert_called_once_with(str(source), use_fast=True, local_files_only=True,
+                                               trust_remote_code=False)
+                downloader.reset_mock()
+                for language in ("english", "hinglish"):
+                    self.assertEqual(provision_primary_asr(language, root, downloader), str(source))
+                self.assertEqual(converter.call_count, 1)
+                self.assertEqual([call.args[0] for call in downloader.call_args_list], [GENERAL_ASR, GENERAL_ASR])
+                self.assertNotEqual(primary_asr_id("hindi"), primary_asr_id("english"))
+
+    def test_hindi_conversion_failure_never_falls_back(self):
+        with tempfile.TemporaryDirectory() as temp:
+            downloader = Mock(return_value=temp)
+            with patch("tools.narration_duration_acceptance.subprocess.run", side_effect=RuntimeError("conversion failed")):
+                with self.assertRaisesRegex(RuntimeError, "conversion failed"):
+                    provision_primary_asr("hindi", Path(temp), downloader)
+            self.assertEqual(downloader.call_count, 1)
+
     def test_invalid_calibration_or_duration_refused(self):
         for language, minutes, rate in (("english", 2, 150), ("hindi", 1, 0), ("invalid", 1, 150)):
             with self.assertRaises(ValueError):
@@ -73,6 +114,7 @@ class DurationAcceptanceTests(unittest.TestCase):
     def fixture_row(self, language, minutes):
         return {"language": language, "minutes": minutes, "status": "PASS",
                 "provider": ENGINES[language], "duration_seconds": minutes*60,
+                "primary_asr_model": primary_asr_id(language),
                 "production_certified": False, "video_sync_verified": False,
                 "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
                 "audio_sha256": hashlib.sha256(f"{language}-{minutes}".encode()).hexdigest()}
@@ -87,6 +129,12 @@ class DurationAcceptanceTests(unittest.TestCase):
                     folder.mkdir()
                     write(folder/"case.json", self.fixture_row(lang, mins))
             self.assertEqual(aggregate(root)["passed"], 18)
+            wrong_model = self.fixture_row("hindi", 1)
+            wrong_model["primary_asr_model"] = GENERAL_ASR
+            hindi_path = root/"pn016-summary-hindi-1"/"case.json"
+            write(hindi_path, wrong_model)
+            self.assertEqual(aggregate(root)["passed"], 17)
+            write(hindi_path, self.fixture_row("hindi", 1))
             path = root/"pn016-summary-hindi-30"/"case.json"
             bad = self.fixture_row("hindi", 30)
             bad["duration_seconds"] = 300
