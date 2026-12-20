@@ -1,0 +1,91 @@
+name: Narration duration acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/narration_duration_acceptance.py
+      - tests/test_narration_duration_acceptance.py
+      - .github/workflows/narration-duration-acceptance.yml
+permissions:
+  contents: read
+jobs:
+  case:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        language: [english, hindi, hinglish]
+        minutes: [1, 5, 10, 15, 20, 30]
+    env:
+      CHATTERBOX_DEVICE: cpu
+      ALLOW_CHATTERBOX_ON_CI: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Provision real voice and independent QA dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts faster-whisper speechbrain huggingface-hub
+          python -m pip check
+      - name: Run strict production narration for requested duration
+        env:
+          CASE_LANGUAGE: ${{ matrix.language }}
+          CASE_MINUTES: ${{ matrix.minutes }}
+        run: python -m tools.narration_duration_acceptance case --language "$CASE_LANGUAGE" --minutes "$CASE_MINUTES" --output pn016-case
+      - name: Preserve audio and independent QA evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pn016-evidence-${{ matrix.language }}-${{ matrix.minutes }}
+          path: pn016-case/evidence/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve immutable case result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pn016-summary-${{ matrix.language }}-${{ matrix.minutes }}
+          path: pn016-case/case.json
+          if-no-files-found: error
+          retention-days: 7
+  aggregate:
+    needs: case
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pn016-summary-*
+          path: pn016-summaries
+          merge-multiple: false
+      - name: Require all 18 duration results and no failed matrix job
+        env:
+          MATRIX_RESULT: ${{ needs.case.result }}
+        run: |
+          python -m tools.narration_duration_acceptance aggregate --input pn016-summaries --output pn016-aggregate.json
+          test "$MATRIX_RESULT" = success
+      - name: Archive matrix verdict
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pn016-duration-verdict
+          path: pn016-aggregate.json
+          if-no-files-found: error
+          retention-days: 7
