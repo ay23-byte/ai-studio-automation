@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from tools.narration_hindi_qualification import CONTROLS, VOICES, qualify
+from tools.narration_hindi_qualification import (CONTROLS, VOICES, qualify,
+    diagnose_failed_contrasts, DIAGNOSTIC_CTC, DIAGNOSTIC_CTC_REVISION)
 from src.narration_phrase_qa import score, inspect_phrases
 from core.voice import synthesise, VoiceProviderUnavailable
 
@@ -43,16 +44,20 @@ class HindiQualificationTests(unittest.TestCase):
                 self.assertEqual((selected["voice"], selected["beam_size"]), passing)
             else:
                 with self.assertRaisesRegex(ValueError, "No Hindi voice/decoder passed"):
-                    qualify(Path(temp), root, synth=synth, inspect=inspect)
+                    qualify(Path(temp), root, synth=synth, inspect=inspect,
+                            diagnostic=lambda _: {"status": "PASS", "scope": "test cannot override"})
             self.assertEqual(os.environ["STUDIO_HINDI_ASR_BEAM_SIZE"], "5")
             result = json.loads((root/"qualification.json").read_text())
             self.assertEqual(result["status"], "PASS" if passing else "FAIL")
+            if not passing:
+                self.assertEqual(result["independent_ctc_diagnostic"]["status"], "PASS")
+                self.assertIsNone(result["selection"])
             return calls, decoded, result
 
     def test_predeclared_calibration_can_select_other_voice_before_programme(self):
         calls, decoded, report = self.execute(passing=(VOICES[1], 1))
         self.assertEqual(len(calls), 8)
-        self.assertEqual(decoded, [(voice, beam) for voice in VOICES for beam in (5, 1)])
+        self.assertEqual(decoded, [(voice, beam) for voice in VOICES[:2] for beam in (5, 1)])
         self.assertEqual([row["status"] for row in report["candidates"]], ["FAIL"]*3+["PASS"])
         self.assertTrue(all(row["status"] == "REVIEW" for row in report["candidates"][-1]["negative_controls"]))
 
@@ -63,7 +68,7 @@ class HindiQualificationTests(unittest.TestCase):
 
     def test_systematic_wrong_inflection_cannot_qualify(self):
         _, decoded, result = self.execute()
-        self.assertEqual(len(decoded), 4)
+        self.assertEqual(len(decoded), 2*len(VOICES))
         self.assertIsNone(result["selection"])
 
     def test_duplicate_audio_cannot_qualify(self):
@@ -84,6 +89,23 @@ class HindiQualificationTests(unittest.TestCase):
             self.assertEqual(len(chunks), 2)
             self.assertEqual(" ".join(chunks), script)
             self.assertTrue(chunks[-1].endswith("सके।"))
+
+    def test_pinned_independent_ctc_keeps_raw_audio_and_both_scores(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root/VOICES[0]
+            folder.mkdir()
+            path = folder/"0.wav"
+            path.write_bytes(b"original")
+            download = Mock(return_value=str(root))
+            recognize = Mock(return_value=CONTROLS[1])
+            evidence = diagnose_failed_contrasts(root, download=download, recognize=recognize)
+            self.assertEqual(evidence["scope"], "diagnostic_only_no_acceptance_override")
+            download.assert_called_once_with(DIAGNOSTIC_CTC, revision=DIAGNOSTIC_CTC_REVISION,
+                                             allow_patterns=["*.json", "pytorch_model.bin"])
+            recognize.assert_called_once_with(path, str(root))
+            self.assertEqual(evidence["rows"][0]["positive"]["status"], "REVIEW")
+            self.assertEqual(evidence["rows"][0]["negative"]["status"], "PASS")
 
     def test_beam_is_fixed_and_recognizer_never_receives_expected_text(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {
