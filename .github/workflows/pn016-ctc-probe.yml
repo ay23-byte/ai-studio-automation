@@ -22,6 +22,7 @@ jobs:
           python-version: "3.11"
       - name: Install independent acoustic recognizer
         run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
           python -m pip install -r requirements-ci.txt transformers==5.2.0 huggingface-hub==1.33.0
           python -m pip check
