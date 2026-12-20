@@ -264,6 +264,78 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
             "provider": provider}
 
 
+# Reference length is a speaker-encoder constraint, NOT a programme duration
+# constraint. Select only by measured duration from fixed, complete anchor
+# sentences. Retain every candidate and never trim/stretch an audio file.
+_SHORT_REFERENCE = {
+    "english": "The natural world gives us many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence.",
+    "hindi": "प्रकृति हमें सीखने के अनेक अवसर देती है। हम ध्यान से निरीक्षण करते हैं और नए प्रश्न पूछते हैं।",
+    "hinglish": "आज हम प्रकृति से सीखने के बारे में बात करेंगे। Every observation helps us understand the world.",
+}
+_REFERENCE_EXTENSION = {
+    "english": "We record each result and think carefully about what it means.",
+    "hindi": "हम हर परिणाम को लिखते हैं और उसके अर्थ पर विचार करते हैं।",
+    "hinglish": "हम हर परिणाम लिखते हैं। We learn by comparing the evidence.",
+}
+_VERY_SHORT_REFERENCE = {
+    "english": "We observe the world and ask questions about what we discover.",
+    "hindi": "हम ध्यान से प्रकृति का निरीक्षण करते हैं और नए प्रश्न पूछते हैं।",
+    "hinglish": "आज हम प्रकृति को समझेंगे। We learn from observations.",
+}
+
+
+def prepare_reference(language, root, evidence, provider, voice_options, synth, probe,
+                      result, *, hindi_selection=None):
+    # First attempt the shorter bilingual anchor: the actual previous
+    # 30-word Hinglish reference exceeded 30s (run 50653781063).
+    text = _SHORT_REFERENCE[language] if language == "hinglish" else ANCHOR[language]
+    attempted = set()
+    attempts = []
+    result["reference_candidates"] = attempts
+    for index in range(3):
+        if text in attempted:
+            break
+        attempted.add(text)
+        folder = root / ("reference" if index == 0 else f"reference-{index+1}")
+        dest = evidence / "reference-candidates" / f"{index+1:02d}"
+        dest.mkdir(parents=True)
+        (dest/"script.txt").write_text(text, encoding="utf-8")
+        audio, _ = synth(text, folder, language=language, **voice_options)
+        report_path = folder/"narration_synthesis_report.json"
+        report = read(report_path)
+        shutil.copyfile(audio, dest/"reference.wav")
+        shutil.copyfile(report_path, dest/"narration_synthesis_report.json")
+        duration = probe(audio)["duration_seconds"]
+        row = {"candidate":index+1, "seconds":duration if math.isfinite(duration) else None,
+               "words":len(text.split()), "text_sha256":hashlib.sha256(text.encode()).hexdigest(),
+               "audio_sha256":digest(audio), "selected":False}
+        attempts.append(row)
+        if (report.get("actual_engine") != provider or report.get("fallback_reason") is not None
+                or report.get("audio_sha256") != row["audio_sha256"]
+                or report.get("text_sha256") != row["text_sha256"]
+                or (language == "hindi" and (report.get("voice") != hindi_selection["voice"]
+                    or report.get("voice_changed") is not False))):
+            raise ValueError("Calibration anchor used wrong provider, voice, text or audio")
+        if math.isfinite(duration) and 6 <= duration <= 30:
+            row["selected"]=True
+            shutil.copyfile(audio, evidence/"reference.wav")
+            shutil.copyfile(report_path, evidence/"reference_synthesis_report.json")
+            shutil.copyfile(dest/"script.txt", evidence/"reference_script.txt")
+            result.update(calibration_words_per_minute=60*len(text.split())/duration,
+                          calibration_duration_seconds=duration,
+                          reference_sha256=row["audio_sha256"])
+            return audio
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid calibration reference audio")
+        if duration > 30:
+            text = next((t for t in (_SHORT_REFERENCE[language],_VERY_SHORT_REFERENCE[language])
+                         if t not in attempted and len(t.split()) < len(text.split())),text)
+        else:
+            text = next((t for t in (ANCHOR[language],ANCHOR[language]+" "+_REFERENCE_EXTENSION[language])
+                         if t not in attempted and len(t.split()) > len(text.split())),text)
+    raise ValueError("All bounded calibration anchors outside independent speaker inspection budget")
+
+
 def execute_case(language, minutes, root, *, hindi_preflight=None):
     root.mkdir(parents=True, exist_ok=False)
     evidence = root / "evidence"
@@ -317,25 +389,9 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                               STUDIO_HINDI_ASR_BEAM_SIZE=str(hindi_selection["beam_size"]))
             voice_options = {"gender": "female" if selected_voice == "hi-IN-SwaraNeural" else "male",
                              "sentence_chunks": True}
-        reference, _ = synthesise(ANCHOR[language], root/"reference", language=language, **voice_options)
-        ref_report = read(root/"reference"/"narration_synthesis_report.json")
-        if (ref_report.get("actual_engine") != provider
-                or ref_report.get("fallback_reason") is not None
-                or (language == "hindi" and (ref_report.get("voice") != hindi_selection["voice"]
-                    or ref_report.get("voice_changed") is not False))):
-            raise ValueError("Calibration anchor used wrong provider or voice")
-        # Preserve calibration evidence before sizing the script so an early
-        # corpus failure still has a real reference, report and measured rate.
-        shutil.copyfile(reference, evidence/"reference.wav")
-        shutil.copyfile(root/"reference"/"narration_synthesis_report.json",
-                        evidence/"reference_synthesis_report.json")
-        ref_duration = probe_streams(reference)["duration_seconds"]
-        if not 6 <= ref_duration <= 30:
-            raise ValueError("Calibration anchor outside independent speaker inspection budget")
-        rate = 60 * len(ANCHOR[language].split()) / ref_duration
-        result.update(calibration_words_per_minute=rate,
-                      calibration_duration_seconds=ref_duration,
-                      reference_sha256=digest(reference))
+        reference = prepare_reference(language, root, evidence, provider, voice_options,
+                                      synthesise, probe_streams, result,
+                                      hindi_selection=hindi_selection)
         # Measure pace in the same provider/reference configuration used by
         # the programme, rather than estimating from a different default
         # speaker anchor. Reuse only raw, fingerprinted Chatterbox chunks
