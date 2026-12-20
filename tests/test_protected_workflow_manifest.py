@@ -188,12 +188,16 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
             "pn016-duration-verdict",
             "pn016-evidence-${{ matrix.language }}-${{ matrix.minutes }}",
             "pn016-summary-${{ matrix.language }}-${{ matrix.minutes }}",
+            "pn016-summary-hindi-1",
         ])
         matrix_text = (ROOT / ".github" / "workflows" / "narration-duration-acceptance.yml").read_text(encoding="utf-8")
         self.assertIn("contents: read", matrix_text)
         # Staged fail-fast reduces wasted runner time on a known failing head,
         # but both stages and all 18 genuine results are still mandatory.
-        self.assertEqual(matrix_text.count("fail-fast: true"), 2)
+        self.assertEqual(matrix_text.count("fail-fast: true"), 1)
+        self.assertEqual(matrix_text.count("fail-fast: false"), 1)
+        self.assertIn("name: pn016-summary-hindi-1", matrix_text)
+        self.assertIn("--hindi-preflight hindi-preflight/case.json", matrix_text)
         self.assertIn("minutes: [1]", matrix_text)
         self.assertIn("minutes: [5, 30, 20, 15, 10]", matrix_text)
         self.assertEqual(matrix_text.count("language: [english, hindi, hinglish]"), 2)
