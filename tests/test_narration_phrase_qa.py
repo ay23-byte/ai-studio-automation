@@ -1,8 +1,11 @@
+import sys
 import tempfile
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 import unittest
 from pathlib import Path
 
-from src.narration_phrase_qa import score, inspect_phrases
+from src.narration_phrase_qa import score, inspect_phrases, _load_local_whisper
 
 
 class PhraseQATests(unittest.TestCase):
@@ -57,3 +60,21 @@ class PhraseQATests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect_phrases([{"audio":str(audio),"expected":"light"}],None,"english",
                     recognizer=recognize,probe=lambda _: {"has_audio":True,"duration_seconds":1})
+
+    def test_reuse_local_model_but_recognize_every_phrase(self):
+        _load_local_whisper.cache_clear()
+        self.addCleanup(_load_local_whisper.cache_clear)
+        model = Mock()
+        model.transcribe.return_value = ([SimpleNamespace(text="light moves")], None)
+        ctor = Mock(return_value=model)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+                sys.modules, {"faster_whisper": SimpleNamespace(WhisperModel=ctor)}):
+            source = Path(tmp)/"phrase.wav"
+            source.write_bytes(b"fixture")
+            phrase = [{"audio": str(source), "expected": "light moves"}]
+            probe = lambda _: {"has_audio": True, "duration_seconds": 2}
+            for _ in range(3):
+                self.assertEqual(inspect_phrases(phrase, tmp, "english", probe=probe)["status"], "PASS")
+            ctor.assert_called_once_with(str(Path(tmp).resolve()), device="cpu",
+                                         compute_type="int8", local_files_only=True)
+            self.assertEqual(model.transcribe.call_count, 3)
