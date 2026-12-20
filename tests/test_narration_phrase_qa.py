@@ -21,6 +21,37 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("light moves", "light stops")["incorrect_words"], 1)
         self.assertEqual(score("light moves", "light stops")["lexical_score"], 50)
 
+    def test_attested_hindi_spelling_preserves_lexical_meaning(self):
+        for language in ("hindi","hinglish"):
+            for expected, observed in (("साफ","साफ़"),("साफ़","साफ"),("साफ","साफ़")):
+                row=score(expected,observed,language=language)
+                self.assertEqual(row["status"],"PASS")
+                self.assertEqual(row["edits"],[])
+                self.assertEqual(row["expected_transcript"],expected)
+                self.assertEqual(row["observed_transcript"],observed)
+                self.assertTrue(row["lexical_spelling_equivalences"])
+                self.assertFalse(row["phonetic_accuracy_verified"])
+        # Never strip nukta generally, collapse inflections, or remove vowel
+        # length or nasalization in the name of stabilizing ASR.
+        for a,b in (("फन","फ़न"),("सके","सकें"),("विवरण","विवर्ण"),
+                    ("ऊष्मा","उष्मा"),("गति","गती"),("बंद","बाद")):
+            with self.subTest(a=a,b=b):
+                self.assertEqual(score(a,b,language="hindi")["status"],"REVIEW")
+        self.assertEqual(score("साफ","साफ़",language="english")["status"],"REVIEW")
+
+    def test_actual_failed_hindi_candidate_still_requires_repair(self):
+        # Actual final rejected transcript from job 156246525402.
+        expected="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें। ऊष्मा के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"
+        observed="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें ऊष्मा के अवलोकनों का साफ़ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सकें"
+        result=score(expected,observed,language="hindi")
+        self.assertEqual(result["status"],"REVIEW")
+        self.assertEqual(result["word_error_rate"],1/32)
+        self.assertEqual(result["edits"],[{"kind":"substitution","reference_index":31,
+                                         "expected":"सके","observed":"सकें"}])
+        corrected=score(expected,observed.replace("सकें","सके"),language="hindi")
+        self.assertEqual(corrected["status"],"PASS")
+        self.assertFalse(corrected["phonetic_accuracy_verified"])
+
     def test_empty_recognition(self):
         result = score("प्रकाश चलता है", "")
         self.assertEqual(result["missing_words"], 3)
