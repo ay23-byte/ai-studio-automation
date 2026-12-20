@@ -1,0 +1,55 @@
+name: PN016 independent multilingual decoder replay
+on:
+  push:
+    branches: [repair/pn016-multilingual-replay-37f3430]
+    paths: [.github/workflows/pn016-multilingual-replay.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0.6B, 1.7B]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+      PROBE_MODEL: ${{ matrix.model }}
+      OMP_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install independent ASR in isolated environment
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          python -m pip install qwen-asr==0.0.6 transformers==4.57.6 edge-tts
+          python -m pip check
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-1
+          run-id: 50641473974
+          github-token: ${{ github.token }}
+          path: hindi-archive
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-pace-live-evidence
+          run-id: 50644343448
+          github-token: ${{ github.token }}
+          path: hinglish-archive
+      - name: Decode archived audio and fresh fixed voice controls
+        run: python -m tools.pn016_multilingual_replay
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-multilingual-replay-${{ matrix.model }}
+          path: qwen-evidence/
+          if-no-files-found: error
+          retention-days: 7
