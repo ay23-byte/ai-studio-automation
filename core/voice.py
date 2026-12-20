@@ -580,10 +580,16 @@ def chatterbox_reference_fingerprint():
 
 # Spell common loanwords and initialisms for Chatterbox's Hindi token.
 # Keep the original script for subtitle alignment and the English token for English phrases.
-CHATTERBOX_PRONUNCIATION_VERSION = "3"
+CHATTERBOX_PRONUNCIATION_VERSION = "4"
 _HINDI_LOANWORDS = {
     "quantum": "क्वांटम", "physics": "फ़िज़िक्स", "technology": "टेक्नोलॉजी",
-    "sensor": "सेंसर", "sensors": "सेंसर्स", "satellite": "सैटेलाइट",
+    # Common science loanwords: explicitly plan the Hindi-script spoken form.
+    # Original authored text and captions are not rewritten.
+    "light": "लाइट", "air": "एयर", "sound": "साउंड", "motion": "मोशन",
+    "heat": "हीट", "water": "वॉटर", "plant": "प्लांट", "plants": "प्लांट्स",
+    "force": "फ़ोर्स", "mass": "मास", "speed": "स्पीड", "pressure": "प्रेशर",
+    "temperature": "टेम्परेचर", "science": "साइंस", "sensor": "सेंसर",
+    "sensors": "सेंसर्स", "satellite": "सैटेलाइट",
     "satellites": "सैटेलाइट्स", "mission": "मिशन", "launch": "लॉन्च",
     "data": "डेटा", "energy": "एनर्जी", "electron": "इलेक्ट्रॉन",
     "electrons": "इलेक्ट्रॉन्स", "frequency": "फ़्रीक्वेंसी", "laser": "लेज़र",
