@@ -30,6 +30,7 @@ jobs:
         run: |
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             bash scripts/ci/install_media_tools.sh
+            export PATH="$RUNNER_TEMP/studio-ci-media/bin:$PATH"
           fi
           command -v ffmpeg
           command -v ffprobe
