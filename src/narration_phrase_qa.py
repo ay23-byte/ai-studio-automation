@@ -101,6 +101,22 @@ def _load_local_whisper(resolved_directory):
     return WhisperModel(resolved_directory, device="cpu", compute_type="int8", local_files_only=True)
 
 
+def _recognition_language(text, language):
+    """Route only by the declared language/script, never by ASR score.
+
+    Hinglish contains Devanagari and English. Automatic language detection
+    has actually returned Urdu script for a Hindi phrase. Match the
+    production Chatterbox language routing and never send expected words
+    or choose among recognitions based on the expected transcription.
+    """
+    if language == "english":
+        return "en"
+    if language == "hindi":
+        return "hi"
+    return "hi" if any("\u0900" <= char <= "\u097f" and char.isalpha()
+                       for char in text) else "en"
+
+
 def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=probe_streams):
     """Inspect exact phrase files with a single locally provisioned ASR model."""
     if language not in {"english","hindi","hinglish"}:
@@ -118,9 +134,9 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         beam = os.getenv("STUDIO_HINDI_ASR_BEAM_SIZE", "5") if language == "hindi" else "5"
         if beam not in {"1", "5"}:
             raise ValueError("Unsupported Hindi ASR beam size")
-        def recognizer(path):
-            segments,_=model.transcribe(str(path), language={"english":"en","hindi":"hi",
-                "hinglish":None}[language], condition_on_previous_text=False, beam_size=int(beam))
+        def recognize_local(path, recognition_language):
+            segments,_=model.transcribe(str(path), language=recognition_language,
+                condition_on_previous_text=False, beam_size=int(beam))
             return " ".join(segment.text for segment in segments)
         engine="local_faster_whisper"
     else:
@@ -145,7 +161,10 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
             raise ValueError("Total phrase duration exceeds 30 minutes")
         with path.open("rb") as stream:
             digest=hashlib.file_digest(stream,"sha256").hexdigest()
-        row=score(phrase["expected"],recognizer(path),language=language)
+        recognition_language=_recognition_language(phrase["expected"],language)
+        observed=recognize_local(path,recognition_language) if engine=="local_faster_whisper" else recognizer(path)
+        row=score(phrase["expected"],observed,language=language)
+        row["recognition_language"]=recognition_language if engine=="local_faster_whisper" else None
         if secondary_path:
             from src.narration_secondary_asr import transcribe, corroborate
             primary=dict(row)
@@ -166,6 +185,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
     words=sum(row["expected_words"] for row in rows)
     return {"status":"PASS" if all(row["status"]=="PASS" for row in rows) and engine=="local_faster_whisper" else "REVIEW",
             "language":language,"engine":engine,"phrase_count":len(rows),
+            "recognition_language_policy":"declared_language_or_phrase_script_v1" if engine=="local_faster_whisper" else None,
             "beam_size":int(beam) if engine=="local_faster_whisper" else None,
             "secondary_engine":"local_wav2vec2_ctc" if secondary_path else None,
             "secondary_required":bool(secondary_path),
