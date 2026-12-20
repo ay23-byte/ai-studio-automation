@@ -67,7 +67,13 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
         row=rows[0]
         if row.get("audio_sha256")!=digest or _hash(candidate)!=digest or row.get("expected_sha256")!=_text_hash(expected):
             raise ValueError("Inspection evidence mismatch")
-        ok=(report.get("status")=="PASS" and report.get("engine")=="local_faster_whisper"
+        from src.narration_phrase_qa import local_asr_engine
+        expected_engine=local_asr_engine(language)
+        if expected_engine=="local_qwen3_asr":
+            from src.narration_qwen_asr import QWEN_ID
+            if report.get("asr_model")!=QWEN_ID:
+                raise ValueError("Qwen ASR model fingerprint mismatch")
+        ok=(report.get("status")=="PASS" and report.get("engine")==expected_engine
             and row.get("status")=="PASS" and row.get("word_error_rate")==0
             and row.get("edits")==[])
         return ok, report, digest
