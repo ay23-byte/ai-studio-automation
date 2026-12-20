@@ -236,6 +236,10 @@ def execute_case(language, minutes, root):
                     target = evidence/folder.name/relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, target)
+        for folder in (root/"production").glob("narration-qa-*"):
+            rejected=folder/"repair"/"rejected"
+            if rejected.is_dir():
+                shutil.copytree(rejected,evidence/folder.name/"repair"/"rejected")
         # An actual failure stays a failure, but every started case provides
         # diagnostic evidence even if no programme audio was generated.
         write(evidence/"case_diagnostic.json", result)
