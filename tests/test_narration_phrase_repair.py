@@ -7,7 +7,7 @@ from src.narration_phrase_repair import repair
 
 
 class RepairTests(unittest.TestCase):
-    def exercise(self, fail=False, bad_identity=False):
+    def exercise(self, fail=False, bad_identity=False, transient_error=False):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             a,b=root/"a.wav",root/"b.wav"
@@ -16,6 +16,8 @@ class RepairTests(unittest.TestCase):
             calls=[]
             def synth(text, language, path):
                 calls.append((text,language))
+                if transient_error and len(calls)==1:
+                    raise RuntimeError("temporary synthesis outage")
                 path.write_bytes(b"bad" if fail else b"fixed")
             def signature(text,language):
                 return "changed" if bad_identity and calls else "fixed-voice:"+text
@@ -41,6 +43,10 @@ class RepairTests(unittest.TestCase):
                 self.assertTrue((out/"accepted/manifest.json").is_file())
             else:
                 self.assertFalse((out/"accepted").exists())
+                for row in result["rejected_audio"]:
+                    rejected=out/row["audio"]
+                    self.assertTrue(rejected.is_file())
+                    self.assertEqual(hashlib.sha256(rejected.read_bytes()).hexdigest(),row["audio_sha256"])
             return result,calls
 
     def test_only_defective_phrase_regenerated(self):
@@ -53,7 +59,16 @@ class RepairTests(unittest.TestCase):
         result,calls=self.exercise(fail=True)
         self.assertEqual(result["status"],"REVIEW")
         self.assertEqual(result["unresolved"],[1])
+        self.assertEqual(len(result["rejected_audio"]),1)
+        self.assertEqual(result["rejected_audio"][0]["phrase_index"],1)
         self.assertEqual(len(calls),2)
+
+    def test_transient_synthesis_failure_does_not_abort_remaining_budget(self):
+        result,calls=self.exercise(transient_error=True)
+        self.assertEqual(result["status"],"PASS")
+        self.assertEqual(len(calls),2)
+        self.assertEqual(result["history"][1]["attempts"][1]["stage"],"synthesis")
+        self.assertEqual(result["history"][1]["attempts"][1]["error"],"RuntimeError")
 
     def test_changed_speaker_configuration_rejected(self):
         result,calls=self.exercise(bad_identity=True)
