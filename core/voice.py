@@ -689,7 +689,16 @@ def _chatterbox_delivery_options(text):
     return {"exaggeration": intensity}
 
 
-def _synth_chatterbox(text, language, path):
+def _synth_chatterbox(text, language, path, *, repair_cfg_weight=None, repair_exaggeration=None):
+    """Generate immutable text; bounded explicit delivery overrides are for QA repair only."""
+    if (repair_cfg_weight is None) != (repair_exaggeration is None):
+        raise ValueError("Both repair delivery settings must be provided together")
+    if repair_cfg_weight is not None and (
+            type(repair_cfg_weight) not in (int, float)
+            or type(repair_exaggeration) not in (int, float)
+            or not 0.25 <= repair_cfg_weight <= 0.75
+            or not 0.25 <= repair_exaggeration <= 0.75):
+        raise ValueError("Repair delivery settings outside accepted bounds")
     import torchaudio
     model = _get_chatterbox()
     language_id = _chatterbox_language_id(text, language)
@@ -699,6 +708,9 @@ def _synth_chatterbox(text, language, path):
         "cfg_weight": float(os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3")),
     }
     delivery = _chatterbox_delivery_options(text)
+    if repair_cfg_weight is not None:
+        generation_options["cfg_weight"] = repair_cfg_weight
+        delivery = dict(delivery, exaggeration=repair_exaggeration)
     if delivery:
         parameters = inspect.signature(model.generate).parameters
         if "exaggeration" not in parameters:
