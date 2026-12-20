@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 
 LANGUAGES = ("english", "hindi", "hinglish")
@@ -97,6 +98,46 @@ ANCHOR = {
 ENGINES = {"english": "chatterbox", "hindi": "edge", "hinglish": "chatterbox"}
 
 
+# Choose the recognizer by language before inspecting any programme audio.
+# The published Hindi model is fine-tuned on Hindi speech; no reference text
+# or ASR outcome is supplied to the recognizer. Other cases keep their model.
+GENERAL_ASR = "Systran/faster-whisper-large-v3"
+HINDI_ASR = "ARTPARK-IISc/whisper-large-v3-vaani-hindi"
+HINDI_ASR_REVISION = "63b5cc7c542373350b6be1d8f8823291dce54b26"
+
+
+def primary_asr_id(language):
+    return f"{HINDI_ASR}@{HINDI_ASR_REVISION}" if language == "hindi" else GENERAL_ASR
+
+
+def provision_primary_asr(language, root, download):
+    """Prepare a fixed local model; never choose the decoder by its score."""
+    if language != "hindi":
+        return download(GENERAL_ASR)
+    # Convert official safetensors locally rather than trusting a third-party
+    # converted binary. Use an isolated process to release conversion memory.
+    source = Path(download(HINDI_ASR, revision=HINDI_ASR_REVISION,
+                           allow_patterns=["*.json", "*.txt", "*.safetensors"]))
+    converted = Path(root)/"hindi-whisper-ct2"
+    subprocess.run(["ct2-transformers-converter", "--model", str(source),
+                    "--output_dir", str(converted), "--quantization", "int8",
+                    "--load_as_float16",
+                    "--copy_files", "preprocessor_config.json"], check=True, timeout=1800)
+    # The pinned model has vocab/merges but no tokenizer.json. Serialize its
+    # own fast tokenizer so faster-whisper never needs a network fallback.
+    from transformers import AutoTokenizer
+    tokenizer = AutoTokenizer.from_pretrained(str(source), use_fast=True,
+                                               local_files_only=True, trust_remote_code=False)
+    if not tokenizer.is_fast:
+        raise ValueError("Hindi ASR model requires its local fast tokenizer")
+    tokenizer.backend_tokenizer.save(str(converted/"tokenizer.json"))
+    for name in ("model.bin", "config.json", "tokenizer.json", "preprocessor_config.json"):
+        path = converted/name
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing local Hindi ASR asset: {name}")
+    return str(converted)
+
+
 def corpus(language, minutes, words_per_minute):
     if language not in LANGUAGES or minutes not in MINUTES or not 65 <= words_per_minute <= 260:
         raise ValueError("Invalid duration case or calibration rate")
@@ -175,7 +216,8 @@ def execute_case(language, minutes, root):
               "scope": "controlled_full_duration_production_narration",
               "production_certified": False, "video_sync_verified": False,
               "human_listening_review_required": True,
-              "secondary_asr_verified": False}
+              "secondary_asr_verified": False,
+              "primary_asr_model": primary_asr_id(language)}
     try:
         from huggingface_hub import snapshot_download
         from core.voice import synthesise
@@ -207,7 +249,7 @@ def execute_case(language, minutes, root):
         script = corpus(language, minutes, rate)
         (evidence/"script.txt").write_text(script, encoding="utf-8")
         result["script_words"] = len(script.split())
-        os.environ.update(STUDIO_LOCAL_WHISPER_MODEL=snapshot_download("Systran/faster-whisper-large-v3"),
+        os.environ.update(STUDIO_LOCAL_WHISPER_MODEL=provision_primary_asr(language, root, snapshot_download),
                           STUDIO_LOCAL_SPEAKER_MODEL=snapshot_download("speechbrain/spkrec-ecapa-voxceleb"),
                           STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
                           STUDIO_SPEAKER_REFERENCE_SHA256=digest(reference),
@@ -262,6 +304,7 @@ def aggregate(root):
                         or row.get("status") != "PASS" or row.get("production_certified") is not False
                         or row.get("video_sync_verified") is not False
                         or row.get("provider") != ENGINES[language]
+                        or row.get("primary_asr_model") != primary_asr_id(language)
                         or (row.get("lexical"), row.get("speaker"), row.get("mastering")) !=
                            ("PASS", "MATCH", "TECHNICAL_PASS")
                         or not isinstance(duration, (int, float))
