@@ -112,6 +112,27 @@ class PhraseQATests(unittest.TestCase):
                 recognizer=lambda _: "light moves",
                 probe=lambda _: {"has_audio":True,"duration_seconds":2})["status"], "REVIEW")
 
+    def test_pinned_hinglish_qwen_uses_only_audio_not_reference(self):
+        from src.narration_qwen_asr import QWEN_ID
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",
+                {"STUDIO_HINGLISH_ASR_ENGINE":"qwen3"}), patch(
+                "src.narration_qwen_asr.transcribe", return_value=("लाइट को समझें।","Hindi")) as decode:
+            audio=Path(tmp)/"a.wav"
+            audio.write_bytes(b"fixture")
+            report=inspect_phrases([{"audio":str(audio),"expected":"light को समझें।"}],tmp,"hinglish",
+                probe=lambda _: {"has_audio":True,"duration_seconds":2})
+            self.assertEqual(report["engine"],"local_qwen3_asr")
+            self.assertEqual(report["asr_model"],QWEN_ID)
+            self.assertEqual(report["status"],"PASS")
+            decode.assert_called_once_with(audio,Path(tmp))
+            self.assertEqual(report["recognition_language_policy"],"unprompted_auto_language_v1")
+            self.assertEqual(report["phrases"][0]["detected_language"],"Hindi")
+            self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"light को समझे।"}],tmp,"hinglish",
+                probe=lambda _: {"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
+            self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"light को समझें।"}],tmp,"hinglish",
+                recognizer=lambda _: "लाइट को समझें।",
+                probe=lambda _: {"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
+
     def test_changed_audio_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             audio = Path(tmp)/"phrase.wav"
