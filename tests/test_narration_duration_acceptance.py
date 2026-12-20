@@ -181,7 +181,7 @@ class DurationAcceptanceTests(unittest.TestCase):
                 "audio_sha256": hashlib.sha256(f"{language}-{minutes}".encode()).hexdigest()}
         if language == "hindi":
             row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "beam_size": 5,
-                                        "policy": "hindi-contrast-sentence-v1"},
+                                        "policy": "hindi-contrast-sentence-v2"},
                        hindi_qualification_sha256="a"*64)
         return row
 
@@ -205,6 +205,11 @@ class DurationAcceptanceTests(unittest.TestCase):
             wrong_voice["hindi_selection"]["voice"] = "hi-IN-SwaraNeural"
             wrong_voice_path = root/"pn016-summary-hindi-5"/"case.json"
             write(wrong_voice_path, wrong_voice)
+            self.assertEqual(aggregate(root)["passed"], 17)
+            write(wrong_voice_path, self.fixture_row("hindi", 5))
+            changed_provider = self.fixture_row("hindi", 5)
+            changed_provider["provider"] = "chatterbox"
+            write(wrong_voice_path, changed_provider)
             self.assertEqual(aggregate(root)["passed"], 17)
             write(wrong_voice_path, self.fixture_row("hindi", 5))
             path = root/"pn016-summary-hindi-30"/"case.json"
@@ -250,7 +255,7 @@ class DurationAcceptanceTests(unittest.TestCase):
             script = "प्रकाश चलता है।"
             identity = hashlib.sha256(audio.read_bytes()).hexdigest()
             voice = "hi-IN-SwaraNeural"
-            selection = {"voice": voice, "beam_size": 1, "policy": "hindi-contrast-sentence-v1"}
+            selection = {"voice": voice, "beam_size": 1, "policy": "hindi-contrast-sentence-v2"}
             report = {"actual_engine": "edge", "requested_engine": "edge",
                       "language": "hindi", "fallback_reason": None, "audio_sha256": identity,
                       "text_sha256": hashlib.sha256(script.encode()).hexdigest(), "chunk_count": 1,
@@ -265,6 +270,16 @@ class DurationAcceptanceTests(unittest.TestCase):
                             hindi_selection=selection)
             report["voice"] = "hi-IN-MadhurNeural"
             with self.assertRaisesRegex(ValueError, "prequalified fixed voice"):
+                verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
+                            hindi_selection=selection)
+            alternative = {"voice": "Chatterbox multilingual default speaker", "beam_size": 5,
+                           "policy": "hindi-contrast-sentence-v2"}
+            report.update(actual_engine="chatterbox", requested_engine="chatterbox",
+                          voice=alternative["voice"], configured_voice=alternative["voice"])
+            report["strict_narration_qa"]["reference_voice"] = None
+            self.assertEqual(verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
+                                        hindi_selection=alternative)["provider"], "chatterbox")
+            with self.assertRaises(ValueError):
                 verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
                             hindi_selection=selection)
 
