@@ -158,7 +158,7 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         # resource-exhaustion-drill.yml is the A01-A12 real-render
         # resource-exhaustion drill (unscheduled, no secrets, artifact upload only).
         # PN-010 adds one explicitly audited, unscheduled, artifact-only test.
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 48)
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 49)
         smoke = self.manifest["workflows"]["narration-live-smoke.yml"]
         self.assertEqual(smoke["schedules"], [])
         self.assertEqual(set(smoke["triggers"]), {"workflow_dispatch", "pull_request"})
@@ -177,6 +177,24 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", workflow_text)
         self.assertIn("run: python -m tools.repeated_narration_smoke", workflow_text)
         self.assertEqual(workflow_text.count("if-no-files-found: error"), 4)
+        # PN-016: the full duration matrix is unscheduled and artifact-only.
+        matrix = self.manifest["workflows"]["narration-duration-acceptance.yml"]
+        self.assertEqual(matrix["schedules"], [])
+        self.assertEqual(set(matrix["triggers"]), {"workflow_dispatch", "pull_request"})
+        self.assertEqual(matrix["secrets"], [])
+        self.assertEqual(matrix["variables"], [])
+        self.assertEqual(matrix["upload_lines"], [])
+        self.assertEqual(matrix["artifact_names"], [
+            "pn016-duration-verdict",
+            "pn016-evidence-${{ matrix.language }}-${{ matrix.minutes }}",
+            "pn016-summary-${{ matrix.language }}-${{ matrix.minutes }}",
+        ])
+        matrix_text = (ROOT / ".github" / "workflows" / "narration-duration-acceptance.yml").read_text(encoding="utf-8")
+        self.assertIn("contents: read", matrix_text)
+        self.assertIn("fail-fast: false", matrix_text)
+        self.assertIn("minutes: [1, 5, 10, 15, 20, 30]", matrix_text)
+        self.assertIn("language: [english, hindi, hinglish]", matrix_text)
+        self.assertEqual(matrix_text.count("if-no-files-found: error"), 3)
         motion = self.manifest["workflows"]["remotion-render-acceptance.yml"]
         self.assertEqual(motion["schedules"], [])
         self.assertEqual(set(motion["triggers"]), {"workflow_dispatch", "pull_request"})
