@@ -4,10 +4,17 @@ on:
   pull_request:
     paths:
       - tools/narration_duration_acceptance.py
+      - core/voice.py
+      - src/narration_*.py
+      - tests/test_chatterbox_invalid_audio_recovery.py
       - tests/test_narration_duration_acceptance.py
       - .github/workflows/narration-duration-acceptance.yml
 permissions:
   contents: read
+# Superseded PR heads must not keep consuming multi-hour matrix runners.
+concurrency:
+  group: pn016-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   case:
     runs-on: ubuntu-24.04
@@ -16,8 +23,9 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        language: [english, hindi, hinglish]
+        # Prioritize all short multilingual cases before expensive longer cases.
         minutes: [1, 5, 10, 15, 20, 30]
+        language: [english, hindi, hinglish]
     env:
       CHATTERBOX_DEVICE: cpu
       ALLOW_CHATTERBOX_ON_CI: "true"
@@ -35,7 +43,7 @@ jobs:
       - name: Provision real voice and independent QA dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts faster-whisper speechbrain huggingface-hub
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts faster-whisper speechbrain huggingface-hub
           python -m pip check
       - name: Run strict production narration for requested duration
         env:
