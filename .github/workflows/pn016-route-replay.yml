@@ -1,0 +1,43 @@
+name: PN016 fixed-language ASR archive replay
+on:
+  push:
+    branches: [repair/pn016-route-replay-37f3430]
+    paths: [.github/workflows/pn016-route-replay.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install existing pinned speech recognizer
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python -m pip install faster-whisper==1.2.1 ctranslate2==4.9.4 huggingface-hub==1.33.0
+          python -m pip check
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-pace-live-evidence
+          run-id: 50644343448
+          github-token: ${{ github.token }}
+          path: archived
+      - name: Replay fixed Hindi and English recognition routing
+        timeout-minutes: 8
+        run: python -m tools.pn016_route_replay
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-route-replay
+          path: route-evidence/
+          if-no-files-found: error
+          retention-days: 7
