@@ -101,6 +101,52 @@ class PhraseQATests(unittest.TestCase):
                       observed.replace("विवरण", "विचार")):
             self.assertEqual(score(expected, wrong, language="hindi")["status"], "REVIEW")
 
+    def test_archived_infinitive_word_boundary_is_not_a_spoken_word_error(self):
+        expected = "पौधे पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।"
+        observed = expected.replace("जाँचने", "जांच ने")
+        result = score(expected, observed, language="hindi")
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["word_error_rate"], 0)
+        self.assertEqual(result["observed_transcript"], observed)
+        self.assertEqual(result["expected_transcript"], expected)
+        self.assertEqual(result["observed_words"], result["expected_words"]+1)
+        self.assertEqual(result["lexically_aligned_observed_words"],result["expected_words"])
+        self.assertEqual(result["lexical_boundary_equivalences"], [{
+            "reference_index":9, "observed_index":9, "expected":"जाँचने",
+            "observed_tokens":["जांच","ने"], "canonical":"जाँचने",
+            "policy":"hindi_oblique_infinitive_modal_v1",
+        }])
+        self.assertFalse(result["phonetic_accuracy_verified"])
+
+    def test_infinitive_segmentation_is_contextual_never_blanket_joining(self):
+        expected="आगे पढ़ने लायक पुस्तकें चुनना चाहिए।"
+        observed="आगे पढ़ ने लायक पुस्तकें चुनना चाहिए।"
+        self.assertEqual(score(expected,observed,language="hindi")["status"],"PASS")
+        for wrong in (
+            observed.replace("चुनना","खोजना"),
+            observed.replace("पुस्तकें","पुस्तके"),
+            observed.replace("पढ़ ने","पढ़। ने"),
+            observed.replace("पढ़ ने","पढ़ ना"),
+            observed.replace("पढ़ ने","पढ़ ने ने"),
+            observed.replace("आगे","पीछे"),
+        ):
+            self.assertEqual(score(expected,wrong,language="hindi")["status"],"REVIEW")
+        # The independent ergative particle must never be fused. Also
+        # reject merging across punctuated clauses or without modal context.
+        for left,right in (
+            ("जाँचने योग्य प्रश्न मिले।","जांच ने योग्य प्रश्न मिले।"),
+            ("आगे जाँचने योग्य प्रश्न चुने।","आगे जांच ने योग्य प्रश्न चुने।"),
+            ("आगे जाँचने योग्य प्रश्न रखना चाहिए।","आगे जांच ने। योग्य प्रश्न रखना चाहिए।"),
+            ("आगे जाँचने योग्य प्रश्न रखना चाहिए।","आगे जांच ने योग्य प्रश्न। रखना चाहिए।"),
+            ("जाँचने रिपोर्ट बनाई।","जाँच ने रिपोर्ट बनाई।"),
+            ("रामने योग्य प्रश्न चुने।","राम ने योग्य प्रश्न चुने।"),
+        ):
+            row=score(left,right,language="hindi")
+            self.assertEqual(row["status"],"REVIEW")
+            self.assertEqual(row["lexical_boundary_equivalences"],[])
+        self.assertEqual(score(expected,observed,language="english")["status"],"REVIEW")
+        self.assertEqual(score(expected,observed,language="hinglish")["status"],"REVIEW")
+
     def test_actual_failed_hindi_candidate_still_requires_repair(self):
         # Actual final rejected transcript from job 156246525402.
         expected="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें। ऊष्मा के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"
