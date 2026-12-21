@@ -274,3 +274,40 @@ class ProductionGateTests(unittest.TestCase):
         for language,engine in (("english","edge"),("hinglish","edge"),("hindi","espeak-ng")):
             with self.assertRaises(ValueError):
                 NarrationGate(".",language,engine)
+
+    def test_hinglish_edge_requires_fixed_voice_decoder_and_bounded_repairs(self):
+        from core.voice import _edge_voice_candidates
+        import os
+        voice = "hi-IN-MadhurNeural"
+        with tempfile.TemporaryDirectory() as tmp:
+            reference = Path(tmp)/"reference.wav"
+            reference.write_bytes(b"speaker")
+            env = dict(TTS_VOICE=voice, STUDIO_SPEAKER_REFERENCE_VOICE=voice,
+                       STUDIO_HINGLISH_EDGE_POLICY="madhur-mixed-v1",
+                       STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="nasal-mark",
+                       STUDIO_HINGLISH_ASR_ENGINE="qwen3", STUDIO_LOCAL_QWEN_ASR_MODEL=tmp,
+                       STUDIO_LOCAL_SPEAKER_MODEL=tmp, STUDIO_SPEAKER_REFERENCE=str(reference),
+                       STUDIO_SPEAKER_REFERENCE_SHA256=hashlib.sha256(b"speaker").hexdigest())
+            with patch.dict(os.environ, env), patch("core.voice._LAST_EDGE_VOICE", voice):
+                self.assertEqual(_edge_voice_candidates("hinglish","male"), [voice])
+                for key in ("TTS_VOICE","STUDIO_SPEAKER_REFERENCE_VOICE","STUDIO_HINGLISH_ASR_ENGINE",
+                            "STUDIO_HINGLISH_EDGE_POLICY","STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"):
+                    with patch.dict(os.environ,{key:""}), self.assertRaises(ValueError):
+                        NarrationGate(tmp,"hinglish","edge")
+                gate = NarrationGate(tmp,"hinglish","edge")
+                self.assertEqual(gate.report["reference_voice"], voice)
+                sentence = "the sky को समझें।"
+                def fake_repair(phrases, model, language, dest, **kwargs):
+                    self.assertEqual(phrases[0]["expected"], sentence)
+                    self.assertEqual(kwargs["max_attempts"], 3)
+                    for _ in range(3):
+                        kwargs["synth"](sentence,language,Path(tmp)/"candidate.wav")
+                    with patch.dict(os.environ,{"STUDIO_HINGLISH_EDGE_POLICY":""}), self.assertRaises(ValueError):
+                        kwargs["signature"](sentence,language)
+                    return {"status":"REVIEW"}
+                with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch(
+                        "src.narration_production_gate.synth_hindi_edge_candidate") as candidate:
+                    with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                        gate.repair_phrases([Path(tmp)/"original.wav"], [sentence])
+                    self.assertEqual([c.args[:3] for c in candidate.call_args_list],
+                                     [(sentence,voice,i) for i in (1,2,3)])

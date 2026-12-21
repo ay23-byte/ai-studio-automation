@@ -1,6 +1,6 @@
 """Opt-in production narration quality gate for the existing voice engine.
 
-Chatterbox and explicit Hindi Edge narration are supported. No provider fallback or publication action.
+Chatterbox, explicit Hindi Edge and fixed Hinglish Edge narration are supported. No provider fallback or publication action.
 """
 import hashlib
 import json
@@ -100,14 +100,18 @@ def synth_hindi_edge_candidate(source, voice, attempt, output):
 
 class NarrationGate:
     def __init__(self, build_dir, language, engine):
-        if engine not in {"chatterbox", "edge"} or (engine == "edge" and language != "hindi"):
-            raise ValueError("Strict narration QA supports Chatterbox or explicit Hindi Edge narration")
+        from src.narration_hindi_pronunciation import HINGLISH_POLICY, fixed_hinglish_voice
+        if engine not in {"chatterbox", "edge"} or (engine == "edge" and language not in {"hindi", "hinglish"}):
+            raise ValueError("Unsupported strict narration provider or language")
+        mixed = engine == "edge" and language == "hinglish"
         self.engine=engine
         self.edge_voice=None
         if engine == "edge":
             from core.voice import _LAST_EDGE_VOICE
             if _LAST_EDGE_VOICE not in {"hi-IN-MadhurNeural", "hi-IN-SwaraNeural"}:
                 raise ValueError("Strict Hindi Edge QA requires a known Hindi stock narrator")
+            if mixed and not fixed_hinglish_voice(_LAST_EDGE_VOICE):
+                raise ValueError("Strict Hinglish Edge requires a fixed narrator and pronunciation policy")
             self.edge_voice=_LAST_EDGE_VOICE
             if os.environ.get("STUDIO_SPEAKER_REFERENCE_VOICE") != self.edge_voice:
                 raise ValueError("Reference voice must match the selected Hindi provider voice")
@@ -115,6 +119,8 @@ class NarrationGate:
         self.language=language
         from src.narration_phrase_qa import local_asr_engine
         self.asr_engine=local_asr_engine(language)
+        if mixed and self.asr_engine != "local_qwen3_asr":
+            raise ValueError("Fixed Hinglish Edge requires independent Qwen ASR")
         model_key="STUDIO_LOCAL_QWEN_ASR_MODEL" if self.asr_engine=="local_qwen3_asr" else "STUDIO_LOCAL_WHISPER_MODEL"
         self.whisper=Path(os.environ[model_key]).resolve()
         self.speaker=Path(os.environ["STUDIO_LOCAL_SPEAKER_MODEL"]).resolve()
@@ -128,6 +134,7 @@ class NarrationGate:
         self.report={"status":"REVIEW","production_certified":False,
                      "engine":engine,"reference_voice":self.edge_voice,
                      "lexical_asr_engine":self.asr_engine,"hindi_pronunciation_policy":self.hindi_pronunciation_policy,
+                     "hinglish_edge_policy":HINGLISH_POLICY if mixed else None,
                      "scope":"lexical_speaker_similarity_and_technical_mastering"}
         if self.asr_engine=="local_qwen3_asr":
             from src.narration_qwen_asr import QWEN_ID
@@ -159,7 +166,7 @@ class NarrationGate:
         edge_rates=HINDI_EDGE_REPAIR_RATES
         # Only explicit Hindi Edge gets the additional clause-level recovery;
         # already-passing phrases never pay for it, and Chatterbox stays at 3.
-        max_attempts=4 if engine=="edge" else 3
+        max_attempts=4 if engine=="edge" and self.language=="hindi" else 3
         chatterbox_delivery=((0.50, 0.35), (0.65, 0.40), (0.40, 0.30))
 
         def synth(text,language,path):
@@ -170,7 +177,9 @@ class NarrationGate:
                 raise ValueError("Narration repair exhausted")
             source=original[text]
             if engine=="edge":
-                synth_hindi_edge_candidate(source,self.edge_voice,attempt,path)
+                # Mixed speech starts at -6%, so skip that duplicate candidate.
+                candidate = attempt + 1 if language == "hinglish" else attempt
+                synth_hindi_edge_candidate(source,self.edge_voice,candidate,path)
                 return
             def generate(part, output):
                 cfg, exaggeration=chatterbox_delivery[attempt]
@@ -202,6 +211,11 @@ class NarrationGate:
                 if pronunciation_policy!=getattr(self,"hindi_pronunciation_policy",pronunciation_policy):
                     raise ValueError("Fixed Hindi pronunciation policy changed")
                 identity=[self.edge_voice,edge_rates,"+0Hz",pronunciation_policy,original[text]]
+                if self.language == "hinglish":
+                    from src.narration_hindi_pronunciation import HINGLISH_POLICY, fixed_hinglish_voice
+                    if not fixed_hinglish_voice(self.edge_voice):
+                        raise ValueError("Fixed Hinglish voice policy changed")
+                    identity.append(HINGLISH_POLICY)
             else:
                 identity=[_chatterbox_phrase_signature(original[text],language),chatterbox_delivery]
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()

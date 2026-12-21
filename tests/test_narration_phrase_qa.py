@@ -68,6 +68,8 @@ class PhraseQATests(unittest.TestCase):
         for en, hi, wrong in (("electricity", "इलेक्ट्रिसिटी", "विद्युत"),
                               ("stars", "स्टार्स", "स्टार्ट्स"),
                               ("materials", "मटेरियल्स", "मटेरियल"),
+                              ("measurement", "मेजरमेंट", "मापन"),
+                              ("measurement", "मेजरमेंट", "मेजरमेंट्स"),
                               ("waves", "वेव्स", "वेव")):
             self.assertEqual(score(en+" पर चर्चा करें।", hi+" पर चर्चा करें।", language="hinglish")["status"], "PASS")
             self.assertEqual(score(en+" पर चर्चा करें।", wrong+" पर चर्चा करें।", language="hinglish")["status"], "REVIEW")

@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+from src.narration_hindi_pronunciation import HINGLISH_POLICY, HINGLISH_VOICE
 from tools.narration_hindi_qualification import qualify_qwen, valid_qwen_selection, provider_for_voice
 import re
 import shutil
@@ -97,7 +98,7 @@ ANCHOR = {
     "hindi": "प्रकृति हमें सीखने के अनेक अवसर देती है। हम ध्यान से निरीक्षण करते हैं और नए प्रश्न पूछते हैं। हर नई खोज हमें अपने आसपास की दुनिया समझने में सहायता करती है।",
     "hinglish": "आज हम प्रकृति से सीखने के बारे में बात करेंगे। Every observation helps us understand the world. हम ध्यान से निरीक्षण करते हैं। Scientists ask questions and examine the evidence.",
 }
-ENGINES = {"english": "chatterbox", "hindi": "edge", "hinglish": "chatterbox"}
+ENGINES = {"english": "chatterbox", "hindi": "edge", "hinglish": "edge"}
 
 
 # Choose the recognizer by language before inspecting any programme audio.
@@ -287,6 +288,14 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def verify_hinglish_voice(report):
+    if (report.get("voice") != HINGLISH_VOICE or report.get("configured_voice") != HINGLISH_VOICE
+            or report.get("voice_changed") is not False
+            or report.get("hinglish_edge_policy") != HINGLISH_POLICY
+            or report.get("hindi_pronunciation_policy") != "nasal-mark"):
+        raise ValueError("Hinglish narration changed its fixed narrator or pronunciation policy")
+
+
 def verify_narration_evidence(report, language, script, audio, duration, timings, *, hindi_selection=None):
     if language == "hindi" and not valid_qwen_selection(hindi_selection):
         raise ValueError("Hindi narration requires its qualified configuration")
@@ -305,6 +314,12 @@ def verify_narration_evidence(report, language, script, audio, duration, timings
         raise ValueError("Strict production narration gates did not all pass")
     if language in {"hindi","hinglish"} and (gate.get("lexical_asr_engine"), gate.get("lexical_asr_model")) != ("local_qwen3_asr", QWEN_ID):
         raise ValueError("Hindi/Hinglish acceptance requires the pinned independent Qwen ASR")
+    if language == "hinglish":
+        verify_hinglish_voice(report)
+        if (gate.get("reference_voice") != HINGLISH_VOICE
+                or gate.get("hinglish_edge_policy") != HINGLISH_POLICY
+                or gate.get("hindi_pronunciation_policy") != "nasal-mark"):
+            raise ValueError("Hinglish gate must use the fixed speaker reference and policy")
     if language == "hindi":
         if (not valid_qwen_selection(hindi_selection)
                 or report.get("voice") != hindi_selection["voice"]
@@ -389,7 +404,8 @@ def verify_reference_lexical(audio,timings,text,language,model,evidence):
             target=evidence/f"{i:03d}.wav"
             with wave.open(str(target),"wb") as dest:
                 dest.setparams(params);dest.writeframes(pcm)
-            intended=_chatterbox_spoken_text(phrase,_chatterbox_language_id(phrase,language))
+            intended = phrase if ENGINES[language] == "edge" else _chatterbox_spoken_text(
+                phrase, _chatterbox_language_id(phrase,language))
             inputs.append({"audio":str(target),"expected":intended})
             end=stop
     if abs(end-params.nframes/rate)>.35:
@@ -448,6 +464,8 @@ def prepare_reference(language, root, evidence, provider, voice_options, synth, 
                     or report.get("voice_changed") is not False
                     or report.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]))):
             raise ValueError("Calibration anchor used wrong provider, voice, text or audio")
+        if language == "hinglish" and provider == "edge":
+            verify_hinglish_voice(report)
         if not math.isfinite(duration) or duration <= 0:
             raise ValueError("Invalid calibration reference audio")
         wpm=60*len(text.split())/duration
@@ -698,7 +716,7 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         os.environ.update(TTS_PRONUNCIATION_MAP="{}",
                           STUDIO_HINGLISH_ASR_ENGINE="qwen3" if language=="hinglish" else "",
                           STUDIO_HINDI_ASR_ENGINE="qwen3" if language=="hindi" else "",
-                          STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="")
+                          STUDIO_HINGLISH_EDGE_POLICY="", STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="")
         hindi_selection = None
         primary_model = None
         voice_options = {}
@@ -738,6 +756,12 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         # Hindi was provisioned above before fresh voice qualification.
         if language == "hinglish":
             primary_model = provision_matrix_asr(language, root, snapshot_download)
+            os.environ.update(TTS_VOICE=HINGLISH_VOICE, STUDIO_SPEAKER_REFERENCE_VOICE=HINGLISH_VOICE,
+                              STUDIO_HINGLISH_EDGE_POLICY=HINGLISH_POLICY,
+                              STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="nasal-mark",
+                              TTS_RATE="-6%", TTS_OPENING_RATE="-6%", TTS_CLOSING_RATE="-6%", TTS_PITCH="+0Hz")
+            voice_options = {"gender": "male", "sentence_chunks": True}
+            result.update(hinglish_voice=HINGLISH_VOICE, hinglish_edge_policy=HINGLISH_POLICY)
         reference = prepare_reference(language, root, evidence, provider, voice_options,
                                       synthesise, probe_streams, result,
                                       hindi_selection=hindi_selection,
@@ -746,7 +770,7 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         # the programme, rather than estimating from a different default
         # speaker anchor. Reuse only raw, fingerprinted Chatterbox chunks
         # inside this case; every selected chunk still gets real strict QA.
-        if language != "hindi":
+        if provider == "chatterbox" and language != "hindi":
             os.environ.update(CHATTERBOX_REFERENCE_AUDIO_PATH=str(reference.resolve()),
                               CHATTERBOX_REFERENCE_REQUIRED="1")
         if provider == "chatterbox":
@@ -767,6 +791,8 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                     or cal_report.get("voice_changed") is not False
                     or cal_report.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]))):
             raise ValueError("Production pace calibration used wrong provider, voice, script or audio")
+        if language == "hinglish":
+            verify_hinglish_voice(cal_report)
         cal_duration = probe_streams(calibrated)["duration_seconds"]
         if not math.isfinite(cal_duration) or not 6 <= cal_duration <= 120:
             raise ValueError("Invalid production calibration duration")
@@ -831,6 +857,9 @@ def aggregate(root):
                     raise ValueError("Case missing required live evidence")
                 if minutes == 1 and language in INDIC_REGRESSION and not valid_indic_regression(row,language):
                     raise ValueError("Missing real historical Indic regression evidence")
+                if language == "hinglish" and (row.get("hinglish_voice"), row.get("hinglish_edge_policy")) != (
+                        HINGLISH_VOICE, HINGLISH_POLICY):
+                    raise ValueError("Missing fixed Hinglish narrator evidence")
                 if language == "hindi":
                     selection = row.get("hindi_selection")
                     qualification_hash = row.get("hindi_qualification_sha256", "")
