@@ -25,7 +25,7 @@ class PhraseQATests(unittest.TestCase):
                     self.assertEqual(row["observed_transcript"],observed)
                     self.assertEqual(row["edits"],[])
         for singular,plural in (("जाए","जाएं"),("जाये","जायें"),("आए","आएं"),
-                                 ("आये","आयें"),("सके","सकें"),("ऊर्जा","उर्जा"),("ऊष्मा","उष्मा"),("समझाए","समझाएं"),("तरंगे","तरंगें"),("जाँचने","जांच ने")):
+                                 ("आये","आयें"),("सके","सकें"),("ऊर्जा","उर्जा"),("कुल","कूल"),("समझाए","समझाएं"),("तरंगे","तरंगें"),("जाँचने","जांच ने")):
             self.assertEqual(score(singular,plural,language="hindi")["status"],"REVIEW")
             self.assertEqual(score(plural,singular,language="hindi")["status"],"REVIEW")
 
@@ -68,7 +68,7 @@ class PhraseQATests(unittest.TestCase):
 
     def test_attested_hindi_spelling_preserves_lexical_meaning(self):
         for language in ("hindi","hinglish"):
-            for expected, observed in (("साफ","साफ़"),("साफ़","साफ"),("साफ","साफ़")):
+            for expected, observed in (("साफ","साफ़"),("साफ़","साफ"),("साफ","साफ़"),("ऊष्मा","उष्मा"),("उष्मा","ऊष्मा")):
                 row=score(expected,observed,language=language)
                 self.assertEqual(row["status"],"PASS")
                 self.assertEqual(row["edits"],[])
@@ -79,10 +79,27 @@ class PhraseQATests(unittest.TestCase):
         # Never strip nukta generally, collapse inflections, or remove vowel
         # length or nasalization in the name of stabilizing ASR.
         for a,b in (("फन","फ़न"),("सके","सकें"),("विवरण","विवर्ण"),
-                    ("ऊष्मा","उष्मा"),("गति","गती"),("बंद","बाद")):
+                    ("कुल","कूल"),("गति","गती"),("बंद","बाद")):
             with self.subTest(a=a,b=b):
                 self.assertEqual(score(a,b,language="hindi")["status"],"REVIEW")
         self.assertEqual(score("साफ","साफ़",language="english")["status"],"REVIEW")
+
+    def test_archived_heat_spelling_is_lexical_only(self):
+        # Actual raw independent Qwen transcript, job 156535306707: five
+        # new recordings all contained the dictionary-attested spelling.
+        expected = "ऊष्मा के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"
+        observed = "उष्मा के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"
+        row = score(expected, observed, language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["word_error_rate"], 0)
+        self.assertEqual(row["observed_transcript"], observed)
+        self.assertEqual(row["lexical_spelling_equivalences"], [
+            {"side": "observed", "token_index": 0, "original": "उष्मा", "canonical": "ऊष्मा"}])
+        self.assertFalse(row["phonetic_accuracy_verified"])
+        # Still reject an additional changed word or nasal inflection.
+        for wrong in (observed.replace("सके", "सकें"), observed.replace("उष्मा", "उषा"),
+                      observed.replace("विवरण", "विचार")):
+            self.assertEqual(score(expected, wrong, language="hindi")["status"], "REVIEW")
 
     def test_actual_failed_hindi_candidate_still_requires_repair(self):
         # Actual final rejected transcript from job 156246525402.
