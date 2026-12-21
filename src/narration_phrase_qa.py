@@ -51,7 +51,9 @@ _HINDI_LEXICAL_SPELLINGS = {
     "आये": "आए", "आयें": "आएँ", "आएं": "आएँ",
     "समझायें":"समझाएँ", "समझाएं":"समझाएँ",
     "सीमायें":"सीमाएँ", "सीमाएं":"सीमाएँ",
-    "जांच":"जाँच", "जांचें":"जाँचें", "जांचने":"जाँचने",
+    # Hindwi documents जांचना and uses जाँचना for the same verb.
+    # https://www.hindwi.org/hindi-dictionary/meaning-of-jaanchna
+    "जांच":"जाँच", "जांचें":"जाँचें", "जांचने":"जाँचने", "जांचना":"जाँचना",
 }
 
 
@@ -186,8 +188,8 @@ def score(expected, observed, *, language=None):
     wer=dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
             "expected_transcript": expected, "observed_transcript": observed,
-            "normalization": ("homorganic_nasal_attested_spelling_and_exact_script_v4" if language == "hinglish"
-                              else "homorganic_nasal_attested_spelling_and_infinitive_boundary_v4" if language == "hindi" else "none"),
+            "normalization": ("homorganic_nasal_attested_spelling_and_exact_script_v5" if language == "hinglish"
+                              else "homorganic_nasal_attested_spelling_and_infinitive_boundary_v5" if language == "hindi" else "none"),
             "lexical_spelling_equivalences": lexical_spellings,
             "lexical_script_equivalences": script_equivalences,
             "lexical_boundary_equivalences": boundary_equivalences,

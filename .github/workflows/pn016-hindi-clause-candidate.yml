@@ -1,0 +1,187 @@
+name: Hindi archived decoder and clause repair candidate
+on:
+  push:
+    branches: [diagnostic/pn016-hindi-root-cause-7070b95]
+    paths: [.github/workflows/pn016-hindi-clause-candidate.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archived-audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        precision: [bfloat16, float32]
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-5
+          run-id: 50746200129
+          github-token: ${{ github.token }}
+          path: rejected
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-1
+          run-id: 50746200129
+          github-token: ${{ github.token }}
+          path: control
+      - name: Provision fixed Qwen model
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          python -m pip install qwen-asr==0.0.6 transformers==4.57.6 huggingface-hub==0.36.2
+          python -m tools.narration_model_cache
+      - name: Decode actual failed recordings and controls without script conditioning
+        env:
+          PRECISION: ${{ matrix.precision }}
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import json, os, hashlib, wave
+          from pathlib import Path
+          import torch
+          from qwen_asr import Qwen3ASRModel
+          from tools.narration_model_cache import provision_qwen
+          modelpath=provision_qwen(offline=True)
+          torch.set_num_threads(4)
+          torch.set_num_interop_threads(1)
+          model=Qwen3ASRModel.from_pretrained(modelpath,dtype=getattr(torch,os.environ["PRECISION"]),device_map="cpu",max_inference_batch_size=1,max_new_tokens=192,attn_implementation="eager")
+          root=Path("evidence")
+          qualification=json.loads((Path("control")/"hindi-qualification"/"qualification.json").read_text())
+          scripts=qualification["controls"]
+          audio_controls=Path("control")/"hindi-qualification"/"hi-IN-SwaraNeural-nasal-mark"
+          repair=next(Path("rejected").glob("narration-qa-*/repair/repair_report.json"))
+          report=json.loads(repair.read_text())
+          examples=[("control-"+str(i),audio_controls/f"{i}.wav",text) for i,text in enumerate(scripts)]
+          for row in report["history"]:
+              i=row["phrase_index"]
+              if i in report["unresolved"]:
+                  text=row["attempts"][0]["qa"]["phrases"][0]["expected_transcript"]
+                  examples.append((f"rejected-{i}",repair.parent/"rejected"/f"{i:04d}.wav",text))
+          rows=[]
+          for name,path,expected in examples:
+              # Preserve waveform PCM; optional 0.35s silence at both
+              # boundaries is an independent decoder-view variation only.
+              padded=root/f"{name}-padded.wav"
+              with wave.open(str(path),"rb") as w:
+                  params=w.getparams()
+                  pcm=w.readframes(params.nframes)
+              silence=b"\x00"*int(params.framerate*.35)*params.nchannels*params.sampwidth
+              with wave.open(str(padded),"wb") as w:
+                  w.setparams(params);w.writeframes(silence+pcm+silence)
+              for mode,lang,view in (("declared","Hindi",path),("auto",None,path),("declared-padded","Hindi",padded)):
+                  result=model.transcribe(audio=str(view),language=lang)[0]
+                  row={"name":name,"expected":expected,"precision":os.environ["PRECISION"],"mode":mode,"observed":result.text,"language":result.language,"source_sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+                  rows.append(row)
+                  (root/"recognition.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+                  print(name,mode,result.text,flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hindi-archived-decoder-${{ matrix.precision }}
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
+  clause-repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+      STUDIO_HINDI_ASR_ENGINE: qwen3
+      STUDIO_HINDI_TTS_PRONUNCIATION_POLICY: nasal-mark
+      TTS_PRONUNCIATION_MAP: "{}"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-5
+          run-id: 50746200129
+          github-token: ${{ github.token }}
+          path: rejected
+      - name: Install actual production voice and independent decoder
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
+          decoder="$RUNNER_TEMP/pn016-qwen"
+          python -m venv "$decoder"
+          "$decoder/bin/pip" install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          "$decoder/bin/pip" install qwen-asr==0.0.6 transformers==4.57.6
+          "$decoder/bin/pip" check
+          echo "STUDIO_QWEN_ASR_PYTHON=$decoder/bin/python" >> "$GITHUB_ENV"
+          python -m tools.narration_model_cache
+      - name: Verify exact full rejected texts with real clause delivery
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import asyncio,json,hashlib
+          from pathlib import Path
+          from core.voice import _synth_edge,_to_wav,_join
+          from src.narration_production_gate import _hindi_clause_parts
+          from src.narration_phrase_qa import inspect_phrases
+          from tools.narration_model_cache import provision_qwen
+          root=Path("evidence")
+          model=provision_qwen(offline=True)
+          repair=next(Path("rejected").glob("narration-qa-*/repair/repair_report.json"))
+          report=json.loads(repair.read_text())
+          results=[]
+          def synth(parts,folder,rate):
+              folder.mkdir(parents=True,exist_ok=True)
+              wavs=[]
+              for n,part in enumerate(parts):
+                  mp3=folder/f"{n}.mp3";wav=mp3.with_suffix(".wav")
+                  asyncio.run(_synth_edge(part,"hi-IN-SwaraNeural",rate,"+0Hz",mp3))
+                  _to_wav(mp3,wav);mp3.unlink(missing_ok=True);wavs.append(wav)
+              path=folder/"joined.wav"
+              _join(wavs,[.12]*(len(wavs)-1)+[0.0],path)
+              return path
+          for row in report["history"]:
+              i=row["phrase_index"]
+              if i not in report["unresolved"]: continue
+              text=row["attempts"][0]["qa"]["phrases"][0]["expected_transcript"]
+              source=repair.parent/"rejected"/f"{i:04d}.wav"
+              cases=[("archived",None,source)]
+              parts=_hindi_clause_parts([text])
+              assert " ".join(parts)==text
+              if len(parts)>1:
+                  cases.append(("production-clause",parts,synth(parts,root/f"{i}-clause","-6%")))
+              # Additional diagnostic of a natural fronted adjunct, not
+              # production behavior or a reference-text substitution.
+              words=text.split()
+              cut=next((k for k in range(4,min(9,len(words)-4))
+                        if words[k-1] in {"में","लिए","समय"}),None)
+              if cut:
+                  variant=[" ".join(words[:cut])]+_hindi_clause_parts([" ".join(words[cut:])])
+                  assert " ".join(variant)==text
+                  cases.append(("adjunct-clause",variant,synth(variant,root/f"{i}-adjunct","-6%")))
+              for mode,parts,path in cases:
+                  qa=inspect_phrases([{"audio":str(path),"expected":text}],model,"hindi")
+                  results.append({"phrase":i,"mode":mode,"parts":parts,"qa":qa})
+                  (root/"results.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
+                  print(i,mode,qa["status"],qa["phrases"][0]["observed_transcript"],flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-real-clause-repair-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7

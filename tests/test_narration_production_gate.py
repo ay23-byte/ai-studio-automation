@@ -136,6 +136,22 @@ class ProductionGateTests(unittest.TestCase):
                 ("हम तारों को देखते हैं।","hi-IN-MadhurNeural","+0%","+0Hz")])
             join.assert_called_once()
 
+    def test_archived_five_minute_sentences_now_have_real_clause_recovery(self):
+        pairs = [
+            ("विद्युत की विचारपूर्ण समीक्षा में यह जाँचना शामिल है", "कि हमने प्रमाण की सही व्याख्या की है या नहीं।"),
+            ("ध्वनि को समझने के लिए पहले ध्यान से निरीक्षण करें", "और अपने अनुभव को स्पष्ट शब्दों में लिखें।"),
+            ("तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें", "और सभी विवरण फिर से जाँचें।"),
+            ("चुंबकों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है", "कि हमने प्रमाण की सही व्याख्या की है या नहीं।"),
+        ]
+        for left,right in pairs:
+            original=left+" "+right
+            self.assertEqual(_hindi_clause_parts([original]),[left,right])
+            self.assertEqual(" ".join(_hindi_clause_parts([original])),original)
+        # Do not split noun coordination that only looks like a clause.
+        for text in ("हम ध्यान से लंबी पुस्तक और छोटी कहानी का अध्ययन करते हैं।",
+                     "वह कहता है कि सीखे।"):
+            self.assertEqual(_hindi_clause_parts([text]),[text])
+
     def test_final_hindi_retry_uses_complete_natural_clause_text(self):
         from unittest.mock import AsyncMock
         first="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।"

@@ -101,6 +101,20 @@ class PhraseQATests(unittest.TestCase):
                       observed.replace("विवरण", "विचार")):
             self.assertEqual(score(expected, wrong, language="hindi")["status"], "REVIEW")
 
+    def test_archived_infinitive_spellings_preserve_lexeme_not_real_substitutions(self):
+        expected="चुंबकों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।"
+        observed=expected.replace("जाँचना","जांचना")
+        row=score(expected,observed,language="hindi")
+        self.assertEqual(row["status"],"PASS")
+        self.assertEqual(row["observed_transcript"],observed)
+        self.assertEqual(row["word_error_rate"],0)
+        self.assertFalse(row["phonetic_accuracy_verified"])
+        # Real failed programme words remain mandatory, never accepted as
+        # spelling variants or rewritten to match the expected transcript.
+        for a,b in (("विद्युत","विद्यत"),("ध्वनि","द्वानी"),
+                    ("तार्किक","तार के"),("तरंगें","तरंगे"),("जाँचना","जानना")):
+            self.assertEqual(score("यह "+a+" है।","यह "+b+" है।",language="hindi")["status"],"REVIEW")
+
     def test_archived_infinitive_word_boundary_is_not_a_spoken_word_error(self):
         expected = "पौधे पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।"
         observed = expected.replace("जाँचने", "जांच ने")

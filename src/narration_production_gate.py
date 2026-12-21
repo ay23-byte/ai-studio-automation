@@ -28,6 +28,16 @@ _HINDI_CLAUSE_STARTS = frozenset({
 })
 
 
+# A complement marker कि and a coordinated clause और are natural
+# delivery boundaries only after a finite predication. Unlike a blanket
+# split around और, this leaves noun/adjective coordination undisturbed.
+_HINDI_FINITE_ENDINGS = frozenset({
+    "है", "हैं", "था", "थी", "थे", "थीं", "करें", "रखें", "लिखें",
+    "चुनें", "देखें", "बताएँ", "बताएं", "सुनें", "समझें", "जाँचें",
+    "जांचें", "पढ़ें", "कीजिए", "रखिए", "लिखिए", "बताइए",
+})
+
+
 def _hindi_clause_parts(sentences):
     parts=[]
     for sentence in sentences:
@@ -38,7 +48,9 @@ def _hindi_clause_parts(sentences):
         # One bounded split per sentence, keeping at least five words on
         # either side. Prefer a connective over a punctuation-only boundary.
         valid=range(5,len(words)-4)
-        cuts=[i for i in valid if words[i].strip(",:;") in _HINDI_CLAUSE_STARTS]
+        cuts=[i for i in valid if words[i].strip(",:;") in _HINDI_CLAUSE_STARTS
+              or (words[i].strip(",:;") in {"कि", "और"}
+                  and words[i-1].strip(",:;") in _HINDI_FINITE_ENDINGS)]
         if not cuts:
             cuts=[i for i in valid if words[i-1].endswith((",", ";"))]
         if not cuts:
@@ -153,7 +165,7 @@ class NarrationGate:
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v3","strict-original-text",max_attempts,
+            policy=["bounded-phrase-repair-v4","strict-original-text",max_attempts,
                     "whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"]
             if engine=="edge":
                 policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
