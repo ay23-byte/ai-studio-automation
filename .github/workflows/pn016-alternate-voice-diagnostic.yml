@@ -1,0 +1,88 @@
+name: Hindi alternate fixed voice diagnostic
+on:
+  push:
+    branches: [diagnostic/pn016-alternate-voice-7070b95]
+    paths: [.github/workflows/pn016-alternate-voice-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  real-audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+      STUDIO_HINDI_ASR_ENGINE: qwen3
+      TTS_PROSODY_PROFILE: contextual
+      TTS_PRONUNCIATION_MAP: "{}"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Provision the pinned independent Qwen decoder and voice dependencies
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
+          decoder="$RUNNER_TEMP/pn016-qwen"
+          python -m venv "$decoder"
+          "$decoder/bin/pip" install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          "$decoder/bin/pip" install qwen-asr==0.0.6 transformers==4.57.6
+          "$decoder/bin/pip" check
+          echo "STUDIO_QWEN_ASR_PYTHON=$decoder/bin/python" >> "$GITHUB_ENV"
+      - name: Measure each original qualification contrast and disputed phrase in the alternate stock voice
+        env:
+          HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import asyncio, json, os
+          from pathlib import Path
+          from core.voice import _synth_edge, _to_wav, _prosody
+          from src.narration_phrase_qa import inspect_phrases, score
+          from src.narration_hindi_pronunciation import POLICIES, provider_text
+          from tools.narration_hindi_qualification import QWEN_CONTROLS
+          from tools.narration_model_cache import provision_qwen
+          model=provision_qwen()
+          root=Path("evidence")
+          texts=list(QWEN_CONTROLS)+[
+              "हम आगे तरंगें समझा रहे हैं।",
+              "कल्पना करें कि आप किसी छोटे विद्यार्थी को तरंगें समझा रहे हैं।",
+              "हम आगे तरंगे समझा रहे हैं।",
+              "उन तरंगों को देखें।",
+              "विद्युत की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+              "विद्युत ऊर्जा के बारे में स्पष्ट शब्दों में बताइए।",
+              "फिर हमें ठीक से समझाए।",
+              "फिर हमें ठीक से समझाएँ।"]
+          for policy in POLICIES:
+              os.environ["STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"]=policy
+              folder=root/policy
+              folder.mkdir()
+              rows=[]
+              for i,text in enumerate(texts):
+                  mp3=folder/f"{i:02d}.mp3"
+                  wav=mp3.with_suffix(".wav")
+                  rate,pitch=_prosody(i,len(texts),text)
+                  awaitable=_synth_edge(text,"hi-IN-MadhurNeural",rate,pitch,mp3)
+                  asyncio.run(awaitable)
+                  _to_wav(mp3,wav)
+                  mp3.unlink(missing_ok=True)
+                  qa=inspect_phrases([{"audio":str(wav),"expected":text}],model,"hindi")
+                  row={"index":i,"expected":text,"spoken_input":provider_text(text,policy),"qa":qa}
+                  if i<len(QWEN_CONTROLS):
+                      row["negative_control"]=score(QWEN_CONTROLS[i^1],qa["phrases"][0]["observed_transcript"],language="hindi")
+                  rows.append(row)
+                  (folder/"result.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+                  print(policy,i,qa["status"],qa["phrases"][0]["observed_transcript"],flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-alternate-fixed-voice-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
