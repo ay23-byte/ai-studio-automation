@@ -192,10 +192,10 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         ])
         matrix_text = (ROOT / ".github" / "workflows" / "narration-duration-acceptance.yml").read_text(encoding="utf-8")
         self.assertIn("contents: read", matrix_text)
-        # Staged fail-fast reduces wasted runner time on a known failing head,
-        # but all three duration stages and all 18 genuine results are mandatory.
-        self.assertEqual(matrix_text.count("fail-fast: true"), 1)
-        self.assertEqual(matrix_text.count("fail-fast: false"), 2)
+        # Short gates protect the expensive stage. Once a stage starts,
+        # retain every case result and require all 18 in the aggregate.
+        self.assertNotIn("fail-fast: true", matrix_text)
+        self.assertEqual(matrix_text.count("fail-fast: false"), 3)
         self.assertNotIn("actions/cache/", matrix_text)
         self.assertIn('STUDIO_QWEN_CACHE_ONLY: "0"', matrix_text)
         self.assertIn("test \"$FIVE_MINUTE_RESULT\" = success", matrix_text)

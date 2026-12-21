@@ -365,6 +365,7 @@ class DurationAcceptanceTests(unittest.TestCase):
         self.assertEqual(preflight["env"]["STUDIO_QWEN_CACHE_ONLY"], "0")
         self.assertNotIn("runner.", json.dumps(preflight.get("env", {})))
         for stage in (preflight, five, longer):
+            self.assertEqual(stage["env"]["STUDIO_PN016_FULL_SCAN"],"1")
             self.assertFalse(any("actions/cache" in step.get("uses", "") for step in stage["steps"]))
             case_step = next(step for step in stage["steps"]
                              if step.get("name") == "Run strict production narration for requested duration")
@@ -382,7 +383,7 @@ class DurationAcceptanceTests(unittest.TestCase):
         self.assertEqual(preflight["steps"], longer["steps"])
         self.assertEqual(preflight["env"], longer["env"])
         self.assertFalse(preflight["strategy"]["fail-fast"])
-        self.assertTrue(longer["strategy"]["fail-fast"])
+        self.assertFalse(longer["strategy"]["fail-fast"])
         self.assertEqual(longer["strategy"]["max-parallel"], 6)
         cases = [(language, minute) for job in (preflight, five, longer)
                  for language in job["strategy"]["matrix"]["language"]
@@ -463,6 +464,13 @@ class DurationAcceptanceTests(unittest.TestCase):
                     folder.mkdir()
                     write(folder/"case.json", self.fixture_row(lang, mins))
             self.assertEqual(aggregate(root)["passed"], 18)
+            failed_path = root/"pn016-summary-hinglish-20"/"case.json"
+            write(failed_path, {"language":"hinglish","minutes":20,"status":"FAIL","error":"unresolved=[93, 121]"})
+            verdict = aggregate(root)
+            self.assertEqual(verdict["passed"], 17)
+            self.assertEqual(verdict["status"], "FAIL")
+            self.assertIn("unresolved=[93, 121]", [c.get("error") for c in verdict["cases"]])
+            write(failed_path, self.fixture_row("hinglish",20))
             mixed = root/"pn016-summary-hinglish-5"/"case.json"
             for key, value in (("hinglish_voice","hi-IN-SwaraNeural"), ("hinglish_edge_policy",None),
                                ("provider","chatterbox")):

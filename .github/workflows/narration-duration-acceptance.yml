@@ -32,6 +32,8 @@ jobs:
         minutes: [1]
         language: [english, hindi, hinglish]
     env: &case_env
+      # Inspect the complete programme even when an earlier repair fails.
+      STUDIO_PN016_FULL_SCAN: "1"
       CHATTERBOX_DEVICE: cpu
       ALLOW_CHATTERBOX_ON_CI: "true"
       HF_HUB_DISABLE_TELEMETRY: "1"
@@ -130,9 +132,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     strategy:
-      # Once any longer case fails, a complete PASS is no longer possible.
-      # Stop sibling jobs; the aggregate still treats absent cases as failures.
-      fail-fast: true
+      # Keep the evidence from all 12 long cases. A single rejected
+      # phrase must not cancel the other 11 independent inspections.
+      fail-fast: false
       max-parallel: 6
       matrix:
         # Only launch multi-hour cases once all six short cases pass.
