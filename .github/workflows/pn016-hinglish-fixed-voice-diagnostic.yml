@@ -1,0 +1,79 @@
+name: Exact Hinglish fixed narrator qualification diagnostic
+on:
+  push:
+    branches: [diagnostic/pn016-voice-qualification-89ed9ed]
+    paths: [.github/workflows/pn016-hinglish-fixed-voice-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [hi-IN-MadhurNeural, hi-IN-SwaraNeural]
+    env:
+      VOICE: ${{ matrix.voice }}
+      PYTHONUNBUFFERED: "1"
+      STUDIO_HINGLISH_ASR_ENGINE: qwen3
+      STUDIO_HINDI_TTS_PRONUNCIATION_POLICY: nasal-mark
+      TTS_PRONUNCIATION_MAP: "{}"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Provision actual TTS and pinned independent decoder
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          python -m pip install qwen-asr==0.0.6 transformers==4.57.6 huggingface-hub==0.36.2 httpx==0.28.1 edge-tts python-dotenv pillow numpy pydantic
+          python -m tools.narration_model_cache
+          echo "STUDIO_QWEN_ASR_PYTHON=$(which python)" >> "$GITHUB_ENV"
+      - name: Screen all original historical Hinglish sentences and English-Hindi controls
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import asyncio,os,json
+          from pathlib import Path
+          from core.voice import _synth_edge,_to_wav,_join
+          from src.narration_phrase_qa import inspect_phrases,score
+          from tools.narration_model_cache import provision_qwen
+          from tools.narration_duration_acceptance import INDIC_REGRESSION
+          root=Path("evidence")
+          model=provision_qwen(offline=True)
+          voice=os.environ["VOICE"]
+          examples=list(INDIC_REGRESSION["hinglish"])+[
+              "Every observation helps us understand the world.",
+              "आज हम प्रकृति से सीखने के बारे में बात करेंगे।",
+              "light और sound के बारे में आप क्या जानते हैं?",
+              "हम तीन stars देख रहे हैं।",
+              "हम तीन star देख रहे हैं।",
+              "the sky को ध्यान से देखिए।"
+          ]
+          rows=[]
+          for i,text in enumerate(examples):
+              folder=root/f"{i:02d}";folder.mkdir()
+              mp3=folder/"voice.mp3"
+              wav=folder/"voice.wav"
+              asyncio.run(_synth_edge(text,voice,"-6%","+0Hz",mp3))
+              _to_wav(mp3,wav);mp3.unlink()
+              qa=inspect_phrases([{"audio":str(wav),"expected":text}],model,"hinglish")
+              row={"phrase":i,"text":text,"voice":voice,"qa":qa}
+              if i in (10,11):
+                  row["opposite_control"]=score(examples[21-i],qa["phrases"][0]["observed_transcript"],language="hinglish")
+              rows.append(row)
+              (root/"results.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+              print(i,qa["status"],qa["phrases"][0]["observed_transcript"],flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-hinglish-fixed-${{ matrix.voice }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
