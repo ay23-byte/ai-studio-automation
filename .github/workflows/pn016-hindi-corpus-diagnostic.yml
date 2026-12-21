@@ -1,0 +1,90 @@
+name: Hindi corpus focused audio diagnostic
+on:
+  push:
+    branches: [diagnostic/pn016-hindi-corpus-abe9643]
+    paths: [.github/workflows/pn016-hindi-corpus-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [stock, conjunct, alternate]
+    env:
+      CHATTERBOX_DEVICE: cpu
+      ALLOW_CHATTERBOX_ON_CI: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+      STUDIO_HINDI_ASR_ENGINE: qwen3
+      STUDIO_HINDI_TTS_PRONUNCIATION_POLICY: nasal-mark
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
+          decoder="$RUNNER_TEMP/pn016-qwen"
+          python -m venv "$decoder"
+          "$decoder/bin/pip" install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          "$decoder/bin/pip" install qwen-asr==0.0.6 transformers==4.57.6
+          echo "STUDIO_QWEN_ASR_PYTHON=$decoder/bin/python" >> "$GITHUB_ENV"
+      - name: Independent exact audio inspection of complete first corpus row and targeted contrasts
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+        run: |
+          mkdir -p diagnostic
+          python - <<'PY'
+          import asyncio, hashlib, itertools, json, os
+          from pathlib import Path
+          from core.voice import _synth_edge, _to_wav, _prosody
+          from src.narration_qwen_asr import QWEN_MODEL,QWEN_REVISION,close_worker
+          from src.narration_phrase_qa import inspect_phrases
+          from tools.narration_duration_acceptance import corpus_sentences
+          from huggingface_hub import snapshot_download
+          model=snapshot_download(QWEN_MODEL,revision=QWEN_REVISION,allow_patterns=["*.json","*.safetensors","merges.txt"])
+          mode=os.environ["PROBE_MODE"]
+          variants={
+              "stock":{},
+              "conjunct":{"ऊष्मा":"ऊष्‌मा","जाँचने":"जांचने","तरंगें":"तरंगेँ","समझाएँ":"समझायें"},
+              "alternate":{"ऊष्मा":"ऊश्मा","जाँचने":"जाँचना".replace("ना","ने"),"तरंगें":"तरंगें","समझाएँ":"समझायें"},
+          }[mode]
+          rows=[]
+          root=Path("diagnostic")
+          sentences=list(itertools.islice(corpus_sentences("hindi"),16))
+          sentences+=["यह कुल संख्या है।","यह कूल हवा है।","आज दिन बहुत अच्छा है।","वह दीन और असहाय है।","उन तरंगों को देखें।","वह प्रश्न की जाँच करने लगा।"]
+          for i,expected in enumerate(sentences):
+              for variant,replacement in variants.items():
+                  if variant in expected: break
+              if mode!="stock" and i<16 and not any(v in expected for v in variants): continue
+              spoken=expected
+              for variant,replacement in variants.items(): spoken=spoken.replace(variant,replacement)
+              mp3=root/f"{i:02}.mp3"; wav=mp3.with_suffix(".wav")
+              try:
+                  rate,pitch=_prosody(i,len(sentences),expected)
+                  asyncio.run(_synth_edge(spoken,"hi-IN-SwaraNeural",rate,pitch,mp3))
+                  _to_wav(mp3,wav)
+                  qa=inspect_phrases([{"audio":str(wav),"expected":expected}],model,"hindi")
+                  row={"index":i,"spoken_input":spoken,"qa":qa}
+              except Exception as exc:
+                  row={"index":i,"spoken_input":spoken,"error":repr(exc)}
+              rows.append(row)
+              (root/"report.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+              print(json.dumps(row,ensure_ascii=False),flush=True)
+          close_worker()
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-hindi-probe-${{ matrix.mode }}
+          path: diagnostic
+          if-no-files-found: error
+          retention-days: 7
