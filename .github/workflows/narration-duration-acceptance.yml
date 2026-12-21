@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
-      # Retain all three short independent diagnoses. Only the long
-      # matrix is fail-fast; no longer case runs on a failed preflight.
+      # Retain all three short independent diagnoses. No longer case
+      # runs on a failed one-minute preflight.
       fail-fast: false
       max-parallel: 3
       matrix:
@@ -101,9 +101,25 @@ jobs:
           path: pn016-case/case.json
           if-no-files-found: error
           retention-days: 7
-  case:
+  five_minute:
     needs: preflight
     if: needs.preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      # Five-minute programmes expose many more lexical, duration and
+      # speaker/mastering issues without launching multi-hour jobs.
+      # Retain all three outcomes, even if one fails.
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        minutes: [5]
+        language: [english, hindi, hinglish]
+    env: *case_env
+    steps: *case_steps
+  case:
+    needs: [preflight, five_minute]
+    if: needs.preflight.result == 'success' && needs.five_minute.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     strategy:
@@ -112,13 +128,13 @@ jobs:
       fail-fast: true
       max-parallel: 6
       matrix:
-        # Start a short-duration set alongside the longest expensive cases.
-        minutes: [5, 30, 20, 15, 10]
+        # Only launch multi-hour cases once all six short cases pass.
+        minutes: [30, 20, 15, 10]
         language: [english, hindi, hinglish]
     env: *case_env
     steps: *case_steps
   aggregate:
-    needs: [preflight, case]
+    needs: [preflight, five_minute, case]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -138,11 +154,13 @@ jobs:
         if: always()
         env:
           PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          FIVE_MINUTE_RESULT: ${{ needs.five_minute.result }}
           MATRIX_RESULT: ${{ needs.case.result }}
         run: |
           mkdir -p pn016-summaries
           python -m tools.narration_duration_acceptance aggregate --input pn016-summaries --output pn016-aggregate.json
           test "$PREFLIGHT_RESULT" = success
+          test "$FIVE_MINUTE_RESULT" = success
           test "$MATRIX_RESULT" = success
       - name: Archive matrix verdict
         if: always()
