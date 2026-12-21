@@ -213,21 +213,20 @@ class DurationAcceptanceTests(unittest.TestCase):
         jobs = config["jobs"]
         preflight, five, longer, verdict = jobs["preflight"], jobs["five_minute"], jobs["case"], jobs["aggregate"]
         self.assertEqual(preflight["strategy"]["matrix"]["minutes"], [1])
-        self.assertEqual(preflight["needs"], "model_cache")
-        self.assertEqual(preflight["env"]["STUDIO_QWEN_CACHE_ONLY"],"1")
-        warm = jobs["model_cache"]
-        save = next(step for step in warm["steps"] if step.get("uses")=="actions/cache/save@v5")
-        restore = next(step for step in preflight["steps"] if step.get("uses")=="actions/cache/restore@v5")
-        self.assertEqual(save["with"]["key"],restore["with"]["key"])
-        self.assertEqual(save["with"]["path"],restore["with"]["path"])
-        self.assertIn(QWEN_REVISION,save["with"]["key"])
-        # runner context is valid in step env/with, NOT job-level env.
-        self.assertNotIn("runner.",json.dumps(warm.get("env",{})))
-        self.assertNotIn("runner.",json.dumps(preflight.get("env",{})))
-        warm_step=next(step for step in warm["steps"] if step.get("name")=="Provision and verify pinned public checkpoint")
-        case_step=next(step for step in preflight["steps"] if step.get("name")=="Run strict production narration for requested duration")
-        self.assertEqual(warm_step["env"]["HF_HUB_CACHE"],case_step["env"]["HF_HUB_CACHE"])
-        self.assertEqual(restore["with"]["path"],warm_step["env"]["HF_HUB_CACHE"]+"/models--Qwen--Qwen3-ASR-1.7B")
+        self.assertNotIn("needs", preflight)
+        self.assertNotIn("model_cache", jobs)
+        # The actual shared-cache transport restored metadata only. A
+        # matrix case must provision missing pinned shards on its runner;
+        # neither cache-hit metadata nor cache availability is acceptance.
+        self.assertEqual(preflight["env"]["STUDIO_QWEN_CACHE_ONLY"], "0")
+        self.assertNotIn("runner.", json.dumps(preflight.get("env", {})))
+        for stage in (preflight, five, longer):
+            self.assertFalse(any("actions/cache" in step.get("uses", "") for step in stage["steps"]))
+            case_step = next(step for step in stage["steps"]
+                             if step.get("name") == "Run strict production narration for requested duration")
+            self.assertEqual(case_step["env"]["HF_HUB_CACHE"],
+                             "${{ runner.temp }}/pn016-model-hub")
+            self.assertIn("tools.narration_duration_acceptance case", case_step["run"])
         self.assertEqual(five["strategy"]["matrix"]["minutes"], [5])
         self.assertEqual(five["needs"], "preflight")
         self.assertEqual(five["if"], "needs.preflight.result == 'success'")
@@ -246,11 +245,10 @@ class DurationAcceptanceTests(unittest.TestCase):
                  for minute in job["strategy"]["matrix"]["minutes"]]
         self.assertEqual(len(cases), 18)
         self.assertEqual(set(cases), {(language, minute) for language in LANGUAGES for minute in MINUTES})
-        self.assertEqual(set(verdict["needs"]), {"model_cache", "preflight", "five_minute", "case"})
+        self.assertEqual(set(verdict["needs"]), {"preflight", "five_minute", "case"})
         self.assertEqual(verdict["if"], "always()")
         gate = next(step for step in verdict["steps"] if step.get("name","").startswith("Require all 18"))
         self.assertIn("narration_duration_acceptance aggregate", gate["run"])
-        self.assertIn('test "$MODEL_CACHE_RESULT" = success', gate["run"])
         self.assertIn('test "$PREFLIGHT_RESULT" = success', gate["run"])
         self.assertIn('test "$FIVE_MINUTE_RESULT" = success', gate["run"])
         self.assertIn('test "$MATRIX_RESULT" = success', gate["run"])
@@ -351,6 +349,27 @@ class DurationAcceptanceTests(unittest.TestCase):
                     verify_case(report,"hinglish",1,script,audio,60,[(0,60,script)])
                 report["strict_narration_qa"][key]=original
 
+    def test_indic_missing_model_fails_before_any_synthesis(self):
+        for language in ("hindi", "hinglish"):
+            with self.subTest(language=language), tempfile.TemporaryDirectory() as temp:
+                synth = Mock()
+                modules = {
+                    "huggingface_hub": SimpleNamespace(snapshot_download=Mock()),
+                    "core.voice": SimpleNamespace(synthesise=synth),
+                    "core.ffmpeg_utils": SimpleNamespace(probe_streams=Mock()),
+                }
+                with patch.dict(sys.modules, modules), patch.dict(os.environ), patch(
+                        "tools.narration_duration_acceptance.provision_matrix_asr",
+                        side_effect=RuntimeError("missing pinned model shard")) as provision:
+                    root = Path(temp)/"case"
+                    result = execute_case(language, 1, root)
+                    provision.assert_called_once()
+                    synth.assert_not_called()
+                    self.assertEqual(result["status"], "FAIL")
+                    self.assertIn("missing pinned model shard", result["error"])
+                    self.assertEqual(json.loads((root/"case.json").read_text()), result)
+                    self.assertEqual(json.loads((root/"evidence/case_diagnostic.json").read_text()), result)
+
     def test_hindi_long_case_requires_preflight_before_provider_use(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ), patch.dict(sys.modules, {
                 "huggingface_hub": SimpleNamespace(snapshot_download=Mock()),
@@ -401,9 +420,10 @@ class DurationAcceptanceTests(unittest.TestCase):
         downloader=Mock(return_value="/fixture")
         qwen=Mock(return_value="/pinned")
         for language in ("hindi","hinglish"):
-            with patch.dict(os.environ,{"STUDIO_QWEN_CACHE_ONLY":"1"}):
-                self.assertEqual(provision_matrix_asr(language,Path("."),downloader,qwen=qwen),"/pinned")
-            qwen.assert_called_with(offline=True)
+            for cache_only in ("0", "1"):
+                with patch.dict(os.environ, {"STUDIO_QWEN_CACHE_ONLY": cache_only}):
+                    self.assertEqual(provision_matrix_asr(language, Path("."), downloader, qwen=qwen), "/pinned")
+                qwen.assert_called_with(offline=cache_only == "1")
             downloader.assert_not_called()
             self.assertEqual(primary_asr_id(language),QWEN_ID)
 

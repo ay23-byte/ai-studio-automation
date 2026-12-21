@@ -1,7 +1,8 @@
 """Provision the pinned public speech models without a Hub metadata storm.
 
-CI warms the Qwen cache once, then all Indic matrix cases consume that
-verified local snapshot. This is model provisioning, never acceptance.
+Each Indic CI runner provisions the exact pinned Qwen files locally.
+A GitHub cache hit is not proof that multi-GB model shards were restored.
+This is model provisioning, never acceptance.
 """
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -127,6 +128,7 @@ def provision_qwen(*, offline=False, download=None, verify=verify_qwen_snapshot,
         except (LocalEntryNotFoundError, FileNotFoundError):
             if offline:
                 raise RuntimeError(f"Shared pinned Qwen cache is incomplete: {filename}") from None
+            print(f"Fetching missing pinned Qwen asset: {filename}", flush=True)
             path = retry(lambda: fetch(False))
         if path.name != filename or path.parent.name != QWEN_REVISION:
             raise ValueError("Unexpected model file location or revision")
@@ -134,7 +136,9 @@ def provision_qwen(*, offline=False, download=None, verify=verify_qwen_snapshot,
             root = path.parent
         elif root != path.parent:
             raise ValueError("Model files did not resolve to one pinned snapshot")
-    return verify(root)
+    verified = verify(root)
+    print(f"Verified all {len(QWEN_FILES)} pinned Qwen assets on this runner: {QWEN_REVISION}", flush=True)
+    return verified
 
 
 if __name__ == "__main__":

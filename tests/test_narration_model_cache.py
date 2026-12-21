@@ -84,6 +84,49 @@ class ModelCacheTests(unittest.TestCase):
                 provision_qwen(offline=True,download=download,verify=verify)
             self.assertTrue(all(c["local_files_only"] for c in calls))
 
+    def test_incomplete_metadata_only_restore_fetches_missing_shards_and_verifies_bytes(self):
+        errors=ModuleType("huggingface_hub.errors")
+        errors.LocalEntryNotFoundError=type("LocalEntryNotFoundError",(Exception,),{})
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"huggingface_hub.errors":errors}):
+            cache=Path(temp)
+            root=cache/"snapshots"/QWEN_REVISION
+            root.mkdir(parents=True)
+            blobs=cache/"blobs"
+            blobs.mkdir()
+            payloads={filename: filename.encode() for filename in QWEN_FILES}
+            payloads["model.safetensors.index.json"]=json.dumps({
+                "weight_map":{str(i):f for i,f in enumerate(QWEN_SHARD_SHA256)}
+            }).encode()
+            hashes={f:hashlib.sha256(payloads[f]).hexdigest() for f in QWEN_SHARD_SHA256}
+            # Reproduce real run 50741011418: tokenizer/config bytes and
+            # snapshot entries exist but both weight targets are missing.
+            for filename in QWEN_FILES:
+                target=blobs/filename
+                (root/filename).symlink_to(target)
+                if filename not in hashes:
+                    target.write_bytes(payloads[filename])
+            calls=[]
+            def download(**kw):
+                name=kw["filename"]
+                path=root/name
+                calls.append((name,kw["local_files_only"]))
+                if kw["local_files_only"] and not path.is_file():
+                    raise errors.LocalEntryNotFoundError()
+                if not kw["local_files_only"]:
+                    (blobs/name).write_bytes(payloads[name])
+                return str(path)
+            verify=lambda directory: verify_qwen_snapshot(directory,shard_hashes=hashes)
+            self.assertTrue((root/next(iter(hashes))).is_symlink())
+            with self.assertRaisesRegex(RuntimeError,"cache is incomplete"):
+                provision_qwen(offline=True,download=download,verify=verify)
+            calls.clear()
+            self.assertEqual(provision_qwen(offline=False,download=download,verify=verify,
+                                             retry=lambda fn:fn()),str(root.resolve()))
+            self.assertEqual({f for f,local in calls if not local},set(hashes))
+            calls.clear()
+            self.assertEqual(provision_qwen(offline=True,download=download,verify=verify),str(root.resolve()))
+            self.assertTrue(all(local for _,local in calls))
+
     def test_pinned_snapshot_requires_every_asset_and_real_shard_hashes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/QWEN_REVISION

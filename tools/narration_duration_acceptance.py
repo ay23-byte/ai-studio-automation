@@ -420,6 +420,11 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                               STUDIO_HINDI_TTS_PRONUNCIATION_POLICY=hindi_selection["pronunciation_policy"])
             voice_options = {"gender": "female" if selected_voice == "hi-IN-SwaraNeural" else "male",
                              "sentence_chunks": True}
+        # Resolve the same exact pinned Qwen files on this runner before
+        # any expensive Hinglish reference/calibration synthesis, too.
+        # Hindi was provisioned above before fresh voice qualification.
+        if language == "hinglish":
+            primary_model = provision_matrix_asr(language, root, snapshot_download)
         reference = prepare_reference(language, root, evidence, provider, voice_options,
                                       synthesise, probe_streams, result,
                                       hindi_selection=hindi_selection)
