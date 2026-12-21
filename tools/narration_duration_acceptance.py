@@ -161,10 +161,11 @@ def provision_primary_asr(language, root, download):
     return str(converted)
 
 
-def provision_matrix_asr(language, root, download):
+def provision_matrix_asr(language, root, download, *, qwen=None):
     if language in {"hindi","hinglish"}:
-        return download(QWEN_MODEL, revision=QWEN_REVISION,
-                        allow_patterns=["*.json","*.safetensors","merges.txt"])
+        from tools.narration_model_cache import provision_qwen
+        qwen = qwen or provision_qwen
+        return qwen(offline=os.environ.get("STUDIO_QWEN_CACHE_ONLY") == "1")
     return provision_primary_asr(language,root,download)
 
 
@@ -373,7 +374,10 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
               "secondary_asr_verified": False,
               "primary_asr_model": primary_asr_id(language)}
     try:
-        from huggingface_hub import snapshot_download
+        from huggingface_hub import snapshot_download as hub_snapshot
+        from tools.narration_model_cache import retry_hub
+        def snapshot_download(*args, **kwargs):
+            return retry_hub(lambda: hub_snapshot(*args, **kwargs))
         from core.voice import synthesise
         from core.ffmpeg_utils import probe_streams
         os.environ.update(TTS_ENGINE=ENGINES[language], TTS_REQUIRE_ENGINE=ENGINES[language],
