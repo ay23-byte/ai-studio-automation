@@ -28,7 +28,6 @@ jobs:
     timeout-minutes: 40
     env:
       HF_HUB_DISABLE_TELEMETRY: "1"
-      HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,6 +42,8 @@ jobs:
           path: ${{ runner.temp }}/pn016-model-hub/models--Qwen--Qwen3-ASR-1.7B
           key: pn016-qwen3-asr-1.7b-7278e1e70fe206f11671096ffdd38061171dd6e5-official-v1
       - name: Provision and verify pinned public checkpoint
+        env:
+          HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
         run: |
           python -m pip install --no-cache-dir --retries 3 --timeout 120 huggingface-hub==1.33.0
           python -m tools.narration_model_cache
@@ -75,7 +76,6 @@ jobs:
       CHATTERBOX_DEVICE: cpu
       ALLOW_CHATTERBOX_ON_CI: "true"
       HF_HUB_DISABLE_TELEMETRY: "1"
-      HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
       STUDIO_QWEN_CACHE_ONLY: "1"
       PYTHONUNBUFFERED: "1"
     steps: &case_steps
@@ -129,6 +129,7 @@ jobs:
         env:
           CASE_LANGUAGE: ${{ matrix.language }}
           CASE_MINUTES: ${{ matrix.minutes }}
+          HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
         run: |
           args=()
           if [ "$CASE_LANGUAGE" = hindi ] && [ "$CASE_MINUTES" != 1 ]; then
