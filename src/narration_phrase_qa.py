@@ -40,6 +40,9 @@ _HINDI_LEXICAL_SPELLINGS = {
     "साफ़": "साफ",
     "जाये": "जाए", "जायें": "जाएँ", "जाएं": "जाएँ",
     "आये": "आए", "आयें": "आएँ", "आएं": "आएँ",
+    "समझायें":"समझाएँ", "समझाएं":"समझाएँ",
+    "सीमायें":"सीमाएँ", "सीमाएं":"सीमाएँ",
+    "जांच":"जाँच", "जांचें":"जाँचें", "जांचने":"जाँचने",
 }
 
 
@@ -159,10 +162,11 @@ def _recognition_language(text, language):
 
 
 def local_asr_engine(language):
-    mode = os.environ.get("STUDIO_HINGLISH_ASR_ENGINE", "").strip()
+    key={"hindi":"STUDIO_HINDI_ASR_ENGINE","hinglish":"STUDIO_HINGLISH_ASR_ENGINE"}.get(language)
+    mode=os.environ.get(key,"").strip() if key else ""
     if mode not in {"", "qwen3"}:
-        raise ValueError("Unknown Hinglish ASR engine")
-    return "local_qwen3_asr" if language == "hinglish" and mode == "qwen3" else "local_faster_whisper"
+        raise ValueError("Unknown local narration ASR engine")
+    return "local_qwen3_asr" if mode=="qwen3" else "local_faster_whisper"
 
 
 def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=probe_streams):
@@ -193,7 +197,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
                 condition_on_previous_text=False, beam_size=int(beam))
             return " ".join(segment.text for segment in segments)
     secondary_path = os.getenv("STUDIO_LOCAL_HINDI_CTC_MODEL", "").strip() if language=="hindi" else ""
-    if secondary_path and engine!="local_faster_whisper":
+    if secondary_path and engine not in {"local_faster_whisper","local_qwen3_asr"}:
         raise ValueError("Secondary ASR requires actual primary recognition")
     rows=[]
     total=0.0
@@ -215,7 +219,8 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         recognition_language=_recognition_language(phrase["expected"],language)
         detected_language=None
         if engine=="local_qwen3_asr":
-            observed, detected_language=transcribe(path,model_path)
+            observed, detected_language=(transcribe(path,model_path,language="Hindi") if language=="hindi"
+                                         else transcribe(path,model_path))
         elif engine=="local_faster_whisper":
             observed=recognize_local(path,recognition_language)
         else:
@@ -245,7 +250,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
     return {"status":"PASS" if all(row["status"]=="PASS" for row in rows) and engine in {"local_faster_whisper", "local_qwen3_asr"} else "REVIEW",
             "language":language,"engine":engine,"phrase_count":len(rows),
             "recognition_language_policy":("declared_language_or_phrase_script_v1" if engine=="local_faster_whisper"
-                                           else "unprompted_auto_language_v1" if engine=="local_qwen3_asr" else None),
+                                           else ("unprompted_declared_hindi_v1" if language=="hindi" else "unprompted_auto_language_v1") if engine=="local_qwen3_asr" else None),
             "asr_model":QWEN_ID if engine=="local_qwen3_asr" else None,
             "beam_size":int(beam) if engine=="local_faster_whisper" else None,
             "secondary_engine":"local_wav2vec2_ctc" if secondary_path else None,
