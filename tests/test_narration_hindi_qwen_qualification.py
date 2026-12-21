@@ -1,0 +1,55 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from src.narration_hindi_pronunciation import provider_text
+from src.narration_phrase_qa import score
+from src.narration_qwen_asr import QWEN_ID
+from tools.narration_hindi_qualification import QWEN_CONTROLS, qualify_qwen, valid_qwen_selection
+
+
+class FixedHindiQualificationTests(unittest.TestCase):
+    def test_pronunciation_keeps_oral_ending_and_exact_word_boundaries(self):
+        self.assertEqual(provider_text("जाए, जाएँ और आए, आएँ।", "glide-nasal"),
+                         "जाए, जायें और आए, आयें।")
+        self.assertEqual(provider_text("जाए, जाएँ और आए, आएँ।", "nasal-mark"),
+                         "जाए, जाएं और आए, आएं।")
+        self.assertEqual(provider_text("समझाएँ जाएँगी आ जाएँ।","glide-nasal"),
+                         "समझायें जाएँगी आ जायें।")
+        self.assertEqual(provider_text("समझाए समझाएँ सीमाएँ","nasal-mark"),"समझाए समझाएं सीमाएं")
+        with self.assertRaises(ValueError):
+            provider_text("जाएँ","wrong")
+
+    def test_all_eight_positive_and_negative_controls_required(self):
+        def synth(text,voice,path):
+            path.write_bytes((voice+provider_text(text,os.environ["STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"])).encode())
+        def inspect(phrases, model, language):
+            rows=[]
+            for phrase in phrases:
+                i=QWEN_CONTROLS.index(phrase["expected"])
+                observed=phrase["expected"]
+                if bad and i==7:
+                    observed=QWEN_CONTROLS[6]
+                row=score(phrase["expected"],observed,language="hindi")
+                row.update(audio_sha256=hashlib.sha256(Path(phrase["audio"]).read_bytes()).hexdigest(),
+                           expected_sha256=hashlib.sha256(phrase["expected"].encode()).hexdigest())
+                rows.append(row)
+            return {"engine":"local_qwen3_asr","asr_model":QWEN_ID,"recognition_language_policy":"unprompted_declared_hindi_v1",
+                    "status":"PASS" if all(r["status"]=="PASS" for r in rows) else "REVIEW","phrases":rows}
+        for bad in (True,False):
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{"STUDIO_HINDI_ASR_ENGINE":"","STUDIO_HINDI_TTS_PRONUNCIATION_POLICY":""}):
+                path=Path(tmp)/"qualification"
+                if bad:
+                    with self.assertRaisesRegex(ValueError,"eight real contrasts"):
+                        qualify_qwen("model",path,synth=synth,inspect=inspect)
+                else:
+                    self.assertTrue(valid_qwen_selection(qualify_qwen("model",path,synth=synth,inspect=inspect)))
+                self.assertEqual(json.loads((path/"qualification.json").read_text())["status"],"FAIL" if bad else "PASS")
+                self.assertEqual(os.environ["STUDIO_HINDI_ASR_ENGINE"],"")
+                self.assertEqual(os.environ["STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"],"")
+
+if __name__=="__main__":
+    unittest.main()
