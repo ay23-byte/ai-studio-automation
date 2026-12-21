@@ -76,6 +76,37 @@ def _hindi_tokens(text):
     return [_HINDI_LEXICAL_SPELLINGS.get(word, word) for word in tokens(text)]
 
 
+# Hindi oblique infinitives attach ने to the verb stem. योग्य/लायक
+# take that infinitive (Central Hindi Directorate, Certificate Course,
+# lessons 13–16, section 3.4, printed page 229).
+# https://www.chdpublication.education.gov.in/ebook/syllabus/Hindi_Certificate_Course-2019/lesson/Hindi%20Certificate%20Course%20Lessons-13-16.pdf#page=44
+#
+# ASR can incorrectly put a space before ने without changing any spoken
+# lexical material. Only consider a small known stem inventory, following
+# आगे and preceding योग्य/लायक, within an infinitive + चाहिए modal clause.
+# This excludes the independent ergative particle ने in ordinary sentences.
+# A 1-to-2 alignment is allowed only when BOTH transcriptions have that
+# grammatical context, every grapheme agrees after existing spelling
+# normalization, and all surrounding tokens independently align.
+_INFINITIVE_STEMS = ("जाँच", "जांच", "पढ़", "लिख", "देख", "समझ", "कर")
+
+
+def _modal_infinitive_positions(text, *, split):
+    stem = "|".join(re.escape(word) for word in _INFINITIVE_STEMS)
+    separator = r"[ \t]+" if split else ""
+    pattern = re.compile(r"(?<!\S)आगे[ \t]+(?P<stem>" + stem
+                         + ")" + separator + r"ने[ \t]+(?:योग्य|लायक)(?=[ \t]+)")
+    result = set()
+    for match in pattern.finditer(text):
+        # Require the modal in this same unbroken clause. Do not erase
+        # punctuation or cross sentence/phrase boundaries to join tokens.
+        clause = re.split(r"[।.!?;,:\n]", text[match.end():], maxsplit=1)[0]
+        words = tokens(clause)
+        if len(words) >= 2 and words[-1] == "चाहिए" and words[-2].endswith("ना") and len(words[-2]) > 2:
+            result.add(len(tokens(text[:match.start("stem")])))
+    return result
+
+
 def score(expected, observed, *, language=None):
     """Bounded word alignment; distinguish missing, extra and substituted words."""
     if not isinstance(expected, str) or not isinstance(observed, str):
@@ -104,16 +135,37 @@ def score(expected, observed, *, language=None):
         return left == right or (script_allowed and
                                  _HINGLISH_SCRIPT_FORMS.get(left) == right)
 
+    # Do not globally concatenate Hindi tokens. Permit only the
+    # documented contextual lexical alignment, and retain the original ASR
+    # token indices and raw words for audit.
+    ref_infinitives = _modal_infinitive_positions(expected, split=False) if language == "hindi" else set()
+    obs_infinitives = _modal_infinitive_positions(observed, split=True) if language == "hindi" else set()
+
+    def matches_infinitive(i, j):
+        return (i > 0 and j >= 2 and i-1 in ref_infinitives and j-2 in obs_infinitives
+                and b[j-1] == "ने" and a[i-1] == b[j-2] + b[j-1])
+
     dp = [list(range(m+1))] + [[i]+[0]*m for i in range(1,n+1)]
     for i in range(1,n+1):
         for j in range(1,m+1):
             dp[i][j] = min(dp[i-1][j]+1, dp[i][j-1]+1,
                            dp[i-1][j-1]+(not matches(a[i-1], b[j-1])))
+            if matches_infinitive(i, j):
+                dp[i][j] = min(dp[i][j], dp[i-1][j-2])
     i,j=n,m
     edits=[]
     script_equivalences=[]
+    boundary_equivalences=[]
     while i or j:
-        if i and j and dp[i][j]==dp[i-1][j-1]+(not matches(a[i-1], b[j-1])):
+        if matches_infinitive(i, j) and dp[i][j] == dp[i-1][j-2]:
+            boundary_equivalences.append({
+                "reference_index":i-1, "observed_index":j-2,
+                "expected":raw_a[i-1], "observed_tokens":raw_b[j-2:j],
+                "canonical":a[i-1], "policy":"hindi_oblique_infinitive_modal_v1",
+            })
+            i-=1
+            j-=2
+        elif i and j and dp[i][j]==dp[i-1][j-1]+(not matches(a[i-1], b[j-1])):
             if not matches(a[i-1], b[j-1]):
                 edits.append({"kind":"substitution","reference_index":i-1,
                               "expected":a[i-1],"observed":b[j-1]})
@@ -130,16 +182,19 @@ def score(expected, observed, *, language=None):
             j-=1
     edits.reverse()
     script_equivalences.reverse()
+    boundary_equivalences.reverse()
     wer=dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
             "expected_transcript": expected, "observed_transcript": observed,
             "normalization": ("homorganic_nasal_attested_spelling_and_exact_script_v4" if language == "hinglish"
-                              else "homorganic_nasal_and_attested_spelling_v3" if language == "hindi" else "none"),
+                              else "homorganic_nasal_attested_spelling_and_infinitive_boundary_v4" if language == "hindi" else "none"),
             "lexical_spelling_equivalences": lexical_spellings,
             "lexical_script_equivalences": script_equivalences,
-            "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences),
+            "lexical_boundary_equivalences": boundary_equivalences,
+            "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
-            "expected_words":n,"observed_words":m,"edits":edits,
+            "expected_words":n,"observed_words":m,
+            "lexically_aligned_observed_words":m-len(boundary_equivalences),"edits":edits,
             "missing_words":sum(e["kind"]=="missing" for e in edits),
             "incorrect_words":sum(e["kind"]=="substitution" for e in edits),
             "extra_words":sum(e["kind"]=="extra" for e in edits),
