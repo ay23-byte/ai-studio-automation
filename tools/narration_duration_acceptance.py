@@ -168,8 +168,20 @@ def provision_matrix_asr(language, root, download):
     return provision_primary_asr(language,root,download)
 
 
+# Fixed grammar, never an ASR-conditioned choice. The English topic
+# list contains five plural nouns, and Hindi uses different direct/oblique
+# plural forms before a postposition (Central Hindi Directorate lesson
+# 5–8, §2.1). Retain every topic, template and order; the direct plural
+# remains present in the direct-object template.
+# https://www.chdpublication.education.gov.in/ebook/syllabus/Hindi_Certificate_Course-2019/lesson/Hindi%20Certificate%20Course%20Lessons-05-08.pdf#page=60
+_HINDI_PLURAL_OBLIQUE = {
+    "पौधे":"पौधों", "तारे":"तारों", "तरंगें":"तरंगों",
+    "चुंबक":"चुंबकों", "पदार्थ":"पदार्थों",
+}
+
+
 def corpus_sentences(language):
-    """Immutable, deterministic corpus order, independent of any ASR result."""
+    """Deterministic grammatical corpus order, independent of ASR results."""
     if language not in LANGUAGES:
         raise ValueError("Unsupported corpus language")
     for bank in (PATTERNS, EXTENDED_PATTERNS):
@@ -178,7 +190,11 @@ def corpus_sentences(language):
                 topic_index = (row + index) % len(TOPICS)
                 variant = int(language == "hindi" or (language == "hinglish" and (index + row) % 2 == 0))
                 mixed_term = language == "hinglish" and variant == 1 and (index + topic_index) % 3 == 0
-                yield pattern[variant].format(t=TOPICS[topic_index][0 if mixed_term else variant])
+                template = pattern[variant]
+                topic = TOPICS[topic_index][0 if mixed_term else variant]
+                if variant == 1 and re.search(r"\{t\} (?:को|के|का|की|पर|से|में|तक)(?: |$)", template):
+                    topic = _HINDI_PLURAL_OBLIQUE.get(topic, topic)
+                yield template.format(t=topic)
 
 
 def corpus(language, minutes, words_per_minute):
@@ -193,8 +209,8 @@ def corpus(language, minutes, words_per_minute):
     if not math.isfinite(target):
         raise ValueError("Invalid calibrated word target")
     # Choose the nearest whole-sentence prefix by duration estimate only.
-    # The corpus's first words/ordering never change; no skipping a difficult
-    # sentence, no padding, looping, time stretching, or ASR-based selection.
+    # The fixed grammar-aware corpus ordering never changes at runtime; no
+    # skipping a difficult sentence, padding, looping, stretching, or ASR selection.
     sentences, count = [], 0
     for text in corpus_sentences(language):
         next_count = count + len(text.split())
