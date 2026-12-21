@@ -161,3 +161,97 @@ def qualify(model, evidence, *, synth=None, inspect=None, diagnostic=None):
             os.environ.pop("STUDIO_HINDI_ASR_BEAM_SIZE", None)
         else:
             os.environ["STUDIO_HINDI_ASR_BEAM_SIZE"] = original_beam
+
+# Fixed candidate policy: Qwen always receives only audio and the declared
+# Hindi language. Determine one stock voice/input policy before any programme
+# text, and additionally require four unseen minimal-contrast sentences.
+QWEN_HOLDOUT = (
+    "इस तरह हर प्रश्न का जवाब दे सके।", "इस तरह हर प्रश्न का जवाब दे सकें।",
+    "फिर समय पर लौट आए।", "फिर समय पर लौट आएँ।",
+)
+QWEN_CONTROLS = CONTROLS + QWEN_HOLDOUT
+QWEN_VOICES = ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural")
+QWEN_POLICY = "hindi-fixed-qwen-nasal-v3"
+
+
+def valid_qwen_selection(selection):
+    from src.narration_hindi_pronunciation import POLICIES
+    from src.narration_qwen_asr import QWEN_ID
+    return (isinstance(selection,dict) and selection.get("voice") in QWEN_VOICES
+            and selection.get("policy")==QWEN_POLICY
+            and selection.get("pronunciation_policy") in POLICIES
+            and selection.get("asr_model")==QWEN_ID
+            and selection.get("recognition_language")=="Hindi")
+
+
+def qualify_qwen(model, evidence, *, synth=None, inspect=None):
+    from src.narration_phrase_qa import inspect_phrases, score
+    from src.narration_qwen_asr import QWEN_ID
+    from src.narration_hindi_pronunciation import POLICIES, provider_text
+    if synth is None:
+        from core.voice import _synth_edge, _to_wav, _prosody
+        def synth(text,voice,path):
+            rate,pitch=_prosody(0,1,text)
+            mp3=path.with_suffix(".mp3")
+            try:
+                asyncio.run(_synth_edge(text,voice,rate,pitch,mp3))
+                _to_wav(mp3,path)
+            finally:
+                mp3.unlink(missing_ok=True)
+    inspect=inspect or inspect_phrases
+    evidence=Path(evidence)
+    evidence.mkdir(parents=True,exist_ok=False)
+    report={"status":"FAIL","scope":"fixed_voice_independent_contrast_not_matrix_acceptance",
+            "controls":list(QWEN_CONTROLS),"candidates":[],"selection":None,"asr_model":QWEN_ID}
+    keys=("STUDIO_HINDI_ASR_ENGINE","STUDIO_HINDI_TTS_PRONUNCIATION_POLICY")
+    prior={key:os.environ.get(key) for key in keys}
+    try:
+        os.environ[keys[0]]="qwen3"
+        for voice in QWEN_VOICES:
+            for policy in POLICIES:
+                os.environ[keys[1]]=policy
+                folder=evidence/f"{voice}-{policy}"
+                folder.mkdir()
+                candidate={"voice":voice,"pronunciation_policy":policy,"status":"FAIL",
+                           "spoken_input":[provider_text(t,policy) for t in QWEN_CONTROLS]}
+                report["candidates"].append(candidate)
+                try:
+                    paths=[folder/f"{i}.wav" for i in range(len(QWEN_CONTROLS))]
+                    for path,text in zip(paths,QWEN_CONTROLS):
+                        synth(text,voice,path)
+                    hashes=[digest(path) for path in paths]
+                    if len(set(hashes))!=len(hashes):
+                        raise ValueError("Duplicate minimal-contrast audio")
+                    qa=inspect([{"audio":str(p),"expected":t} for p,t in zip(paths,QWEN_CONTROLS)],model,"hindi")
+                    candidate["qa"]=qa
+                    rows=qa.get("phrases",[])
+                    if (qa.get("engine")!="local_qwen3_asr" or qa.get("asr_model")!=QWEN_ID
+                            or qa.get("recognition_language_policy")!="unprompted_declared_hindi_v1"
+                            or len(rows)!=len(paths)):
+                        raise ValueError("Wrong decoder or incomplete independent evidence")
+                    negatives=[]
+                    for i,row in enumerate(rows):
+                        if (row.get("audio_sha256")!=hashes[i] or digest(paths[i])!=hashes[i]
+                                or row.get("expected_sha256")!=hashlib.sha256(QWEN_CONTROLS[i].encode()).hexdigest()):
+                            raise ValueError("Contrast fingerprint mismatch")
+                        negatives.append(score(QWEN_CONTROLS[i^1],row["observed_transcript"],language="hindi"))
+                    candidate["negative_controls"]=negatives
+                    if (qa.get("status")=="PASS" and all(r.get("status")=="PASS" and r.get("word_error_rate")==0
+                                and r.get("edits")==[] for r in rows)
+                            and all(r["status"]=="REVIEW" and r["edits"] for r in negatives)):
+                        candidate["status"]="PASS"
+                        selection={"voice":voice,"policy":QWEN_POLICY,"pronunciation_policy":policy,
+                                   "asr_model":QWEN_ID,"recognition_language":"Hindi"}
+                        report.update(status="PASS",selection=selection)
+                        return selection
+                except Exception as exc:
+                    candidate["error"]=str(exc)[:300]
+        raise ValueError("No fixed Hindi voice/pronunciation policy distinguished all eight real contrasts")
+    finally:
+        (evidence/"qualification.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False)+"\n",
+                                                  encoding="utf-8")
+        for key,value in prior.items():
+            if value is None:
+                os.environ.pop(key,None)
+            else:
+                os.environ[key]=value
