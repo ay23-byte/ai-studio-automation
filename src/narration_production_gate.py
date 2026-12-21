@@ -165,11 +165,11 @@ class NarrationGate:
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
         self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"
         self.report["repair_max_attempts"]=max_attempts
-        # A short programme is inexpensive to inspect end-to-end. Keep
+        # A short/medium programme is bounded enough to inspect end-to-end. Keep
         # every unresolved phrase in a single diagnostic rather than
         # consuming a separate CI cycle for each new first failure.
         # Long programmes still fail fast to limit wasted synthesis/ASR time.
-        stop_on_unresolved=len(sentences)>16
+        stop_on_unresolved=len(sentences)>80
         self.report["stop_on_unresolved"]=stop_on_unresolved
         self._write()
         try:
