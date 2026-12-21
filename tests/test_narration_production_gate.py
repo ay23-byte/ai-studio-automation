@@ -107,7 +107,7 @@ class ProductionGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"phrase QA failed"):
                     gate.repair_phrases([root/"original.wav"],[sentence])
                 self.assertEqual([call.args[:4] for call in synth.await_args_list],[
-                    (sentence,"hi-IN-MadhurNeural","-12%","+0Hz"),
+                    (sentence,"hi-IN-MadhurNeural","-6%","+0Hz"),
                     (sentence,"hi-IN-MadhurNeural","+0%","+0Hz")])
 
     def test_hindi_second_retry_synthesizes_complete_sentences_with_valid_rate(self):
@@ -131,7 +131,7 @@ class ProductionGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"phrase QA failed"):
                     gate.repair_phrases([root/"original.wav"],[text])
             self.assertEqual([c.args[:4] for c in synth.await_args_list],[
-                (text,"hi-IN-MadhurNeural","-12%","+0Hz"),
+                (text,"hi-IN-MadhurNeural","-6%","+0Hz"),
                 ("प्रकाश चलता है।","hi-IN-MadhurNeural","+0%","+0Hz"),
                 ("हम तारों को देखते हैं।","hi-IN-MadhurNeural","+0%","+0Hz")])
             join.assert_called_once()
@@ -151,6 +151,24 @@ class ProductionGateTests(unittest.TestCase):
         for text in ("हम ध्यान से लंबी पुस्तक और छोटी कहानी का अध्ययन करते हैं।",
                      "वह कहता है कि सीखे।"):
             self.assertEqual(_hindi_clause_parts([text]),[text])
+
+    def test_last_edge_delivery_never_repeats_unsplit_minus_six(self):
+        from src.narration_production_gate import synth_hindi_edge_candidate
+        from unittest.mock import AsyncMock
+        voice = "hi-IN-MadhurNeural"
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "core.voice._synth_edge", new_callable=AsyncMock) as edge, patch(
+                "core.voice._to_wav"), patch("core.voice._join") as join:
+            for i in range(4):
+                synth_hindi_edge_candidate("energy", voice, i, Path(tmp)/"candidate.wav")
+            self.assertEqual([c.args[2] for c in edge.await_args_list], ["-6%", "+0%", "-18%", "-12%"])
+            join.assert_not_called()
+            phrase = "तो उदाहरण या व्याख्या चुनने से पहले उसका प्रश्न ध्यान से सुनें।"
+            synth_hindi_edge_candidate(phrase, voice, 3, Path(tmp)/"candidate.wav")
+            parts = [c.args[0] for c in edge.await_args_list[4:]]
+            self.assertEqual(parts, ["तो उदाहरण या व्याख्या चुनने से पहले", "उसका प्रश्न ध्यान से सुनें।"])
+            self.assertEqual(" ".join(parts), phrase)
+            join.assert_called_once()
 
     def test_final_hindi_retry_uses_complete_natural_clause_text(self):
         from unittest.mock import AsyncMock
@@ -185,7 +203,7 @@ class ProductionGateTests(unittest.TestCase):
                     gate.repair_phrases([root/"original.wav"],[original])
             calls=[c.args[:4] for c in synth.await_args_list]
             self.assertEqual([c[0] for c in calls],[original,first,second,first,second,*intended])
-            self.assertEqual([c[2] for c in calls],["-12%","+0%","+0%","-18%","-18%","-6%","-6%","-6%"])
+            self.assertEqual([c[2] for c in calls],["-6%","+0%","+0%","-18%","-18%","-6%","-6%","-6%"])
             self.assertTrue(all(c[1]=="hi-IN-MadhurNeural" and c[3]=="+0Hz" for c in calls))
             self.assertEqual(join.call_count,3)
             self.assertEqual(gate.report["repair_max_attempts"],4)
@@ -219,6 +237,31 @@ class ProductionGateTests(unittest.TestCase):
                              [.50,.65,.65,.40,.40])
             self.assertEqual(join.call_count,2)
 
+    def test_hinglish_final_repair_has_natural_clause_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=self.gate(root)
+            gate.engine="chatterbox"
+            gate.language="hinglish"
+            first="the sky को समझने वाला विद्यार्थी सटीक प्रश्न पूछ सकता है"
+            second="और बता सकता है कि प्रमाण उसका उत्तर कैसे देंगे।"
+            original=first+" "+second
+            self.assertEqual(_hindi_clause_parts([original]),[first,second])
+            def fake_repair(phrases, model, language, destination, **kwargs):
+                self.assertEqual(kwargs["max_attempts"],3)
+                candidate=root/"candidate.wav"
+                for _ in range(3):
+                    kwargs["synth"](phrases[0]["expected"],language,candidate)
+                return {"status":"REVIEW"}
+            with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch(
+                    "core.voice._chatterbox_phrase_signature",return_value="fixed-identity"), patch(
+                    "core.voice._synth_chatterbox") as synth, patch("core.voice._join") as join:
+                with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                    gate.repair_phrases([root/"original.wav"],[original])
+            self.assertEqual([c.args[0] for c in synth.call_args_list],[original,original,first,second])
+            self.assertEqual(join.call_count,1)
+            self.assertEqual(gate.report["repair_max_attempts"],3)
+
     def test_chatterbox_override_preserves_voice_and_text(self):
         from core.voice import _synth_chatterbox
         import sys
@@ -249,3 +292,40 @@ class ProductionGateTests(unittest.TestCase):
         for language,engine in (("english","edge"),("hinglish","edge"),("hindi","espeak-ng")):
             with self.assertRaises(ValueError):
                 NarrationGate(".",language,engine)
+
+    def test_hinglish_edge_requires_fixed_voice_decoder_and_bounded_repairs(self):
+        from core.voice import _edge_voice_candidates
+        import os
+        voice = "hi-IN-MadhurNeural"
+        with tempfile.TemporaryDirectory() as tmp:
+            reference = Path(tmp)/"reference.wav"
+            reference.write_bytes(b"speaker")
+            env = dict(TTS_VOICE=voice, STUDIO_SPEAKER_REFERENCE_VOICE=voice,
+                       STUDIO_HINGLISH_EDGE_POLICY="madhur-mixed-v2",
+                       STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="nasal-mark",
+                       STUDIO_HINGLISH_ASR_ENGINE="qwen3", STUDIO_LOCAL_QWEN_ASR_MODEL=tmp,
+                       STUDIO_LOCAL_SPEAKER_MODEL=tmp, STUDIO_SPEAKER_REFERENCE=str(reference),
+                       STUDIO_SPEAKER_REFERENCE_SHA256=hashlib.sha256(b"speaker").hexdigest())
+            with patch.dict(os.environ, env), patch("core.voice._LAST_EDGE_VOICE", voice):
+                self.assertEqual(_edge_voice_candidates("hinglish","male"), [voice])
+                for key in ("TTS_VOICE","STUDIO_SPEAKER_REFERENCE_VOICE","STUDIO_HINGLISH_ASR_ENGINE",
+                            "STUDIO_HINGLISH_EDGE_POLICY","STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"):
+                    with patch.dict(os.environ,{key:""}), self.assertRaises(ValueError):
+                        NarrationGate(tmp,"hinglish","edge")
+                gate = NarrationGate(tmp,"hinglish","edge")
+                self.assertEqual(gate.report["reference_voice"], voice)
+                sentence = "the sky को समझें।"
+                def fake_repair(phrases, model, language, dest, **kwargs):
+                    self.assertEqual(phrases[0]["expected"], sentence)
+                    self.assertEqual(kwargs["max_attempts"], 3)
+                    for _ in range(3):
+                        kwargs["synth"](sentence,language,Path(tmp)/"candidate.wav")
+                    with patch.dict(os.environ,{"STUDIO_HINGLISH_EDGE_POLICY":""}), self.assertRaises(ValueError):
+                        kwargs["signature"](sentence,language)
+                    return {"status":"REVIEW"}
+                with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch(
+                        "src.narration_production_gate.synth_hindi_edge_candidate") as candidate:
+                    with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                        gate.repair_phrases([Path(tmp)/"original.wav"], [sentence])
+                    self.assertEqual([c.args[:3] for c in candidate.call_args_list],
+                                     [(sentence,voice,i) for i in (1,2,3)])

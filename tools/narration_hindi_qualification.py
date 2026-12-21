@@ -171,7 +171,9 @@ QWEN_HOLDOUT = (
 )
 QWEN_CONTROLS = CONTROLS + QWEN_HOLDOUT
 
-QWEN_VOICES = ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural")
+# Measured real audio run 50770013284: Madhur passed all four historical
+# sentences and all eight positive + opposite-negative controls at -6%.
+QWEN_VOICES = ("hi-IN-MadhurNeural", "hi-IN-SwaraNeural")
 QWEN_POLICY = "hindi-fixed-qwen-nasal-v4"
 
 
@@ -185,14 +187,14 @@ def valid_qwen_selection(selection):
             and selection.get("recognition_language")=="Hindi")
 
 
-def qualify_qwen(model, evidence, *, synth=None, inspect=None):
+def qualify_qwen(model, evidence, *, synth=None, inspect=None, stress_probe=None):
     from src.narration_phrase_qa import inspect_phrases, score
     from src.narration_qwen_asr import QWEN_ID
     from src.narration_hindi_pronunciation import POLICIES, provider_text
     if synth is None:
-        from core.voice import _synth_edge, _to_wav, _prosody
+        from core.voice import _synth_edge, _to_wav
         def synth(text,voice,path):
-            rate,pitch=_prosody(0,1,text)
+            rate,pitch="-6%","+0Hz"
             mp3=path.with_suffix(".mp3")
             try:
                 asyncio.run(_synth_edge(text,voice,rate,pitch,mp3))
@@ -206,6 +208,9 @@ def qualify_qwen(model, evidence, *, synth=None, inspect=None):
             "controls":list(QWEN_CONTROLS),"candidates":[],"selection":None,"asr_model":QWEN_ID}
     keys=("STUDIO_HINDI_ASR_ENGINE","STUDIO_HINDI_TTS_PRONUNCIATION_POLICY")
     prior={key:os.environ.get(key) for key in keys}
+    # The same voice and identical transformed stress text need not be
+    # resynthesized merely because a different nasal policy is considered.
+    stress_cache={}
     try:
         os.environ[keys[0]]="qwen3"
         for voice in QWEN_VOICES:
@@ -217,6 +222,19 @@ def qualify_qwen(model, evidence, *, synth=None, inspect=None):
                            "spoken_input":[provider_text(t,policy) for t in QWEN_CONTROLS]}
                 report["candidates"].append(candidate)
                 try:
+                    if stress_probe is not None:
+                        stress_key=stress_probe.identity(voice,policy)
+                        if stress_key in stress_cache:
+                            stress=stress_cache[stress_key]
+                            candidate["historical_stress_reused"]=True
+                        else:
+                            stress=stress_probe(model,voice,policy,folder/"historical-stress")
+                            stress_cache[stress_key]=stress
+                        candidate["historical_stress"]=stress
+                        if stress.get("status")!="PASS":
+                            continue
+                        if not isinstance(stress.get("report_sha256"),str) or len(stress["report_sha256"])!=64:
+                            raise ValueError("Incomplete historical stress evidence")
                     paths=[folder/f"{i}.wav" for i in range(len(QWEN_CONTROLS))]
                     for path,text in zip(paths,QWEN_CONTROLS):
                         synth(text,voice,path)
@@ -243,11 +261,14 @@ def qualify_qwen(model, evidence, *, synth=None, inspect=None):
                         candidate["status"]="PASS"
                         selection={"voice":voice,"policy":QWEN_POLICY,"pronunciation_policy":policy,
                                    "asr_model":QWEN_ID,"recognition_language":"Hindi"}
+                        if stress_probe is not None:
+                            selection["historical_stress_sha256"]=stress["report_sha256"]
                         report.update(status="PASS",selection=selection)
                         return selection
                 except Exception as exc:
                     candidate["error"]=str(exc)[:300]
-        raise ValueError("No fixed Hindi voice/pronunciation policy distinguished all eight real contrasts")
+        raise ValueError("No fixed Hindi voice/pronunciation policy distinguished all eight real contrasts"+
+                         (" and passed the original historical stress sentences" if stress_probe is not None else ""))
     finally:
         (evidence/"qualification.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False)+"\n",
                                                   encoding="utf-8")

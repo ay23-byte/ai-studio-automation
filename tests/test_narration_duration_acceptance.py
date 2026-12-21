@@ -15,7 +15,8 @@ from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
     aggregate, corpus, corpus_sentences, execute_case, verify_case, write, primary_asr_id,
     prepare_reference, provision_matrix_asr, provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
     QWEN_MODEL, QWEN_REVISION, QWEN_ID, DurationOutOfRange, resized_corpus,
-    produce_duration_programme, MAX_DURATION_ATTEMPTS)
+    produce_duration_programme, MAX_DURATION_ATTEMPTS, INDIC_REGRESSION,
+    verify_indic_regression, valid_indic_regression, verify_reference_lexical)
 
 
 # Real CTranslate2 4.9.4 CLI usage from failed job 156241428451.
@@ -53,6 +54,96 @@ class DurationAcceptanceTests(unittest.TestCase):
         self.assertRegex(mixed, r"[अ-ह]")
         self.assertRegex(mixed, r"[A-Za-z]")
 
+    def test_mixed_script_boundaries_preserve_every_word_and_keep_phrase_budget(self):
+        from core.voice import _sentences
+        from src.narration_hindi_pronunciation import hinglish_phrases
+        from src.narration_phrase_qa import score
+
+        stress = list(INDIC_REGRESSION["hinglish"])
+        parts = hinglish_phrases(stress)
+        self.assertEqual(parts[:-4], stress[:-2])
+        self.assertEqual(parts[-4], "energy")
+        self.assertEqual(" ".join(parts[-4:-2]), stress[-2])
+        self.assertEqual(" ".join(parts), " ".join(stress))
+        self.assertEqual(parts[-2], "the sky")
+        self.assertEqual(" ".join(parts[-2:]), stress[-1])
+        for wrong in ("sky", "the ski", "दस्ताई", "दिस्काई", "तो स्काई", "दस काये"):
+            self.assertEqual(score(parts[-2], wrong, language="hinglish")["status"], "REVIEW")
+        self.assertEqual(hinglish_phrases(["हम the Earth को देखते हैं।", "Observe the sky."]),
+                         ["हम", "the Earth", "को देखते हैं।", "Observe the sky."])
+        prompt = "एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना आप the sky का वर्णन कैसे करेंगे।"
+        pieces = hinglish_phrases([prompt])
+        self.assertEqual(pieces, ["एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना", "आप",
+                                  "the sky", "का वर्णन कैसे करेंगे।"])
+        self.assertEqual(" ".join(pieces), prompt)
+        for wrong in ("आ", ""):
+            self.assertEqual(score("आप", wrong, language="hinglish")["status"], "REVIEW")
+        for minutes in MINUTES:
+            for rate in (58, 150, 208, 260):
+                text = corpus("hinglish", minutes, rate)
+                phrases = hinglish_phrases(_sentences(text))
+                self.assertLessEqual(len(phrases), 500)
+                self.assertTrue(all(phrases))
+                self.assertEqual(" ".join(phrases), text)
+
+    def test_failed_five_minute_inputs_reach_real_provider_boundary_unchanged(self):
+        from core.voice import synthesise, NarrationIncompleteError
+        from src.narration_phrase_qa import score
+        from src.narration_hindi_pronunciation import HINGLISH_POLICY, HINGLISH_VOICE
+        from tools.narration_duration_acceptance import HindiHistoricalVoiceScreen
+
+        env = dict(TTS_ENGINE="edge", TTS_REQUIRE_ENGINE="edge", TTS_VOICE=HINGLISH_VOICE,
+                   STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="nasal-mark", TTS_PRONUNCIATION_MAP="{}")
+        for language, index, expected in (
+            ("hindi", 26, ["यदि कोई सहपाठी समय पर प्रश्न पूछे",
+                           "तो उदाहरण या व्याख्या चुनने से पहले उसका प्रश्न ध्यान से सुनें।"]),
+            ("hinglish", 34, ["energy",
+                              "का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।"]),
+        ):
+            text = list(corpus_sentences(language))[index]
+            self.assertIn(text, INDIC_REGRESSION[language])
+            self.assertEqual(" ".join(expected), text)
+            env["STUDIO_HINGLISH_EDGE_POLICY"] = HINGLISH_POLICY if language == "hinglish" else ""
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env), patch(
+                    "core.voice._synth_all_edge", return_value=[]) as edge:
+                with self.assertRaises(NarrationIncompleteError):
+                    synthesise(text, Path(tmp), language=language, sentence_chunks=True)
+                self.assertEqual(edge.call_args.args[0], expected)
+            if language == "hindi":
+                self.assertEqual(list(HindiHistoricalVoiceScreen.texts[-2:]), expected)
+                self.assertEqual(score(expected[1], expected[1].replace("सुनें", "सुने"),
+                                       language=language)["status"], "REVIEW")
+            else:
+                for wrong in ("ईनर्जी", "ऊर्जा", ""):
+                    self.assertEqual(score(expected[0], wrong, language=language)["status"], "REVIEW")
+
+    def test_conditional_boundaries_preserve_all_durations_and_short_clauses(self):
+        from core.voice import _sentences
+        from src.narration_hindi_pronunciation import conditional_phrases
+        unchanged = ["यदि बारिश हो तो लौटें।", "वह तो समय पर आता है।",
+                     "अगर वह समय पर आए तो हम तो बात करेंगे।"]
+        self.assertEqual(conditional_phrases(unchanged), unchanged)
+        for minutes in MINUTES:
+            for rate in (58, 150, 208, 260):
+                text = corpus("hindi", minutes, rate)
+                chunks = conditional_phrases(_sentences(text))
+                self.assertLessEqual(len(chunks), 500)
+                self.assertTrue(all(chunks))
+                self.assertEqual(" ".join(chunks), text)
+
+    def test_mixed_provider_spelling_never_changes_english_or_lexical_target(self):
+        from src.narration_hindi_pronunciation import hinglish_provider_text
+        from src.narration_phrase_qa import score
+        mixed = list(corpus_sentences("hinglish"))[34]
+        self.assertTrue(mixed.startswith("energy "))
+        self.assertEqual(hinglish_provider_text(mixed), mixed.replace("energy", "एनर्जी"))
+        for text in ("We study energy.", "energy", "energy_code को समझें।", "https://example.org/energy को देखें।",
+                     "bioenergy पर ध्यान दें।", "ऊर्जा की बात करें।"):
+            self.assertEqual(hinglish_provider_text(text), text)
+        for error in ("ईनर्जी", "에너지", "ऊर्जा", ""):
+            self.assertEqual(score(mixed, mixed.replace("energy", error), language="hinglish")["status"], "REVIEW")
+        self.assertEqual(score(mixed, hinglish_provider_text(mixed), language="hinglish")["status"], "PASS")
+
     def test_every_plural_topic_uses_grammatical_case_without_removing_topics(self):
         hindi = list(corpus_sentences("hindi"))
         for direct, oblique in (("पौधे","पौधों"),("तारे","तारों"),("तरंगें","तरंगों"),
@@ -82,18 +173,70 @@ class DurationAcceptanceTests(unittest.TestCase):
                      "audio_sha256":hashlib.sha256(wav.read_bytes()).hexdigest()})
                 return wav,[]
             def probe(path):
-                return {"duration_seconds":31.173 if len(calls)==1 else 12.0}
+                return {"duration_seconds":31.173 if len(calls)==1 else 6.5}
             result={}
             selected=prepare_reference("hinglish",root,evidence,"chatterbox",{},synth,probe,result)
             self.assertEqual(len(calls),2)
             self.assertLess(len(calls[1].split()),len(calls[0].split()))
-            self.assertEqual(result["calibration_duration_seconds"],12)
+            self.assertEqual(result["calibration_duration_seconds"],6.5)
             self.assertFalse(result["reference_candidates"][0]["selected"])
             self.assertTrue(result["reference_candidates"][1]["selected"])
             self.assertEqual((evidence/"reference.wav").read_bytes(),selected.read_bytes())
             self.assertEqual((evidence/"reference-candidates/01/reference.wav").read_bytes(),calls[0].encode())
             self.assertEqual((evidence/"reference_script.txt").read_text(),calls[1])
             self.assertEqual(result["reference_sha256"],hashlib.sha256(selected.read_bytes()).hexdigest())
+
+    def test_actual_slow_reference_rejected_before_conditioning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);evidence=root/"evidence";evidence.mkdir()
+            calls=[]
+            def synth(text,folder,*,language):
+                calls.append(text);folder.mkdir()
+                audio=folder/"voice.wav";audio.write_bytes(text.encode())
+                write(folder/"narration_synthesis_report.json",{"actual_engine":"chatterbox","fallback_reason":None,
+                    "text_sha256":hashlib.sha256(text.encode()).hexdigest(),"audio_sha256":hashlib.sha256(audio.read_bytes()).hexdigest()})
+                return audio,[]
+            result={}
+            with patch("tools.narration_duration_acceptance.verify_reference_lexical") as verify:
+                def lexical(audio,timings,text,language,model,path):
+                    path.mkdir();write(path/"qa.json",{"status":"PASS"});return True
+                verify.side_effect=lexical
+                selected=prepare_reference("hinglish",root,evidence,"chatterbox",{},synth,
+                    lambda _:{"duration_seconds":23.769 if len(calls)==1 else 6.5},
+                    result,reference_model="pinned")
+            self.assertEqual(len(calls),2)
+            self.assertAlmostEqual(result["reference_candidates"][0]["words_per_minute"],42.91303799066011)
+            self.assertEqual(result["reference_candidates"][0]["rejection_reason"],"reference_pace_outside_budget")
+            self.assertFalse(result["reference_candidates"][0]["selected"])
+            self.assertEqual(result["reference_candidates"][1]["lexical_status"],"PASS")
+            verify.assert_called_once()
+            self.assertEqual(selected.read_bytes(),calls[1].encode())
+
+    def test_reference_lexical_verifier_requires_real_full_phrase_hashes(self):
+        import wave
+        from src.narration_phrase_qa import score
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);audio=root/"reference.wav"
+            with wave.open(str(audio),"wb") as wav:
+                wav.setparams((1,2,16000,0,"NONE","not compressed"))
+                wav.writeframes(b"\x01\x00"*32000)
+            text="हम सीखते हैं। We learn."
+            timings=[(0.,1.,"हम सीखते हैं।"),(1.,2.,"We learn.")]
+            def recognize(phrases,model,language):
+                rows=[]
+                for item in phrases:
+                    expected=item["expected"]
+                    row=score(expected,expected,language=language)
+                    row.update(audio_sha256=hashlib.sha256(Path(item["audio"]).read_bytes()).hexdigest(),
+                               expected_sha256=hashlib.sha256(expected.encode()).hexdigest())
+                    if wrong: row["edits"]=[{"kind":"substitution"}]
+                    rows.append(row)
+                return {"status":"PASS","engine":"local_qwen3_asr","asr_model":QWEN_ID,"phrases":rows}
+            with patch("src.narration_phrase_qa.inspect_phrases",side_effect=recognize):
+                for wrong in (False,True):
+                    self.assertEqual(verify_reference_lexical(audio,timings,text,"hinglish","model",root/str(wrong)),not wrong)
+                with self.assertRaisesRegex(ValueError,"entire script"):
+                    verify_reference_lexical(audio,timings[:-1],text,"hinglish","model",root/"short")
 
     def test_reference_rejects_hash_or_provider_mismatch_without_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -272,11 +415,43 @@ class DurationAcceptanceTests(unittest.TestCase):
                 "production_certified": False, "video_sync_verified": False,
                 "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
                 "audio_sha256": hashlib.sha256(f"{language}-{minutes}".encode()).hexdigest()}
+        if minutes==1 and language in INDIC_REGRESSION:
+            row["indic_regression"]={"status":"PASS","scope":"historical_failure_regression_not_duration_acceptance",
+                "text_sha256":hashlib.sha256(" ".join(INDIC_REGRESSION[language]).encode()).hexdigest(),
+                "audio_sha256":hashlib.sha256((language+" regression").encode()).hexdigest(),"duration_seconds":37.2,
+                "lexical":"PASS","speaker":"MATCH","mastering":"TECHNICAL_PASS"}
+        if language == "hinglish":
+            row.update(hinglish_voice="hi-IN-MadhurNeural", hinglish_edge_policy="madhur-mixed-v2")
         if language == "hindi":
             row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "policy": "hindi-fixed-qwen-nasal-v4",
-                                        "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi"},
+                                        "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi",
+                                        "historical_stress_sha256":"b"*64},
                        hindi_qualification_sha256="a"*64)
         return row
+
+    def test_regression_gate_cannot_be_claimed_without_actual_evidence(self):
+        for language in INDIC_REGRESSION:
+            row=self.fixture_row(language,1)
+            self.assertTrue(valid_indic_regression(row,language))
+            for key,value in (("status","FAIL"),("text_sha256","a"*64),("audio_sha256",""),
+                              ("lexical","REVIEW"),("speaker","MISMATCH"),("mastering","REVIEW")):
+                tampered=dict(row["indic_regression"],**{key:value})
+                self.assertFalse(valid_indic_regression({"indic_regression":tampered},language))
+            self.assertFalse(valid_indic_regression({},language))
+
+    def test_regression_archives_failure_and_does_not_ignore_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            evidence=root/"evidence";evidence.mkdir()
+            result={}
+            def synth(script,build,*,language):
+                self.assertEqual(script," ".join(INDIC_REGRESSION[language]))
+                raise ValueError("real lexical failure")
+            with self.assertRaisesRegex(ValueError,"real lexical failure"):
+                verify_indic_regression("hinglish",root,evidence,synth,None,result,{})
+            self.assertEqual(result["indic_regression"]["status"],"FAIL")
+            self.assertEqual(json.loads((evidence/"indic-regression"/"result.json").read_text())["status"],"FAIL")
+            self.assertEqual((evidence/"indic-regression"/"script.txt").read_text()," ".join(INDIC_REGRESSION["hinglish"]))
 
     def test_aggregate_does_not_accept_missing_or_failed_cases(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -288,6 +463,12 @@ class DurationAcceptanceTests(unittest.TestCase):
                     folder.mkdir()
                     write(folder/"case.json", self.fixture_row(lang, mins))
             self.assertEqual(aggregate(root)["passed"], 18)
+            mixed = root/"pn016-summary-hinglish-5"/"case.json"
+            for key, value in (("hinglish_voice","hi-IN-SwaraNeural"), ("hinglish_edge_policy",None),
+                               ("provider","chatterbox")):
+                write(mixed, dict(self.fixture_row("hinglish",5), **{key:value}))
+                self.assertEqual(aggregate(root)["passed"], 17)
+            write(mixed, self.fixture_row("hinglish",5))
             wrong_model = self.fixture_row("hindi", 1)
             wrong_model["primary_asr_model"] = GENERAL_ASR
             hindi_path = root/"pn016-summary-hindi-1"/"case.json"
@@ -434,13 +615,22 @@ class DurationAcceptanceTests(unittest.TestCase):
             audio.write_bytes(b"fixture")
             script="light को समझें।"
             d=hashlib.sha256(audio.read_bytes()).hexdigest()
-            report={"actual_engine":"chatterbox","requested_engine":"chatterbox","language":"hinglish",
+            report={"actual_engine":"edge","requested_engine":"edge","language":"hinglish",
+                    "voice":"hi-IN-MadhurNeural","configured_voice":"hi-IN-MadhurNeural","voice_changed":False,
+                    "hindi_pronunciation_policy":"nasal-mark","hinglish_edge_policy":"madhur-mixed-v2",
                     "fallback_reason":None,"audio_sha256":d,"text_sha256":hashlib.sha256(script.encode()).hexdigest(),
                     "chunk_count":1,"strict_narration_qa":{"status":"TECHNICAL_PASS","repair_status":"PASS",
                     "speaker_status":"MATCH","mastering_status":"TECHNICAL_PASS","audio_sha256":d,
+                    "reference_voice":"hi-IN-MadhurNeural","hinglish_edge_policy":"madhur-mixed-v2",
+                    "hindi_pronunciation_policy":"nasal-mark",
                     "lexical_asr_engine":"local_qwen3_asr","lexical_asr_model":QWEN_ID}}
+            for key, value in (("voice_changed",True),("actual_engine","chatterbox"),("voice","hi-IN-SwaraNeural"),
+                               ("hinglish_edge_policy",None), ("hindi_pronunciation_policy","glide-nasal")):
+                with self.assertRaises(ValueError):
+                    verify_case(dict(report,**{key:value}),"hinglish",1,script,audio,60,[(0,60,script)])
             self.assertEqual(verify_case(report,"hinglish",1,script,audio,60,[(0,60,script)])["lexical"],"PASS")
-            for key,val in (("lexical_asr_engine","local_faster_whisper"),("lexical_asr_model","wrong")):
+            for key,val in (("lexical_asr_engine","local_faster_whisper"),("lexical_asr_model","wrong"),
+                            ("reference_voice","hi-IN-SwaraNeural"),("hinglish_edge_policy",None)):
                 original=report["strict_narration_qa"][key]
                 report["strict_narration_qa"][key]=val
                 with self.assertRaises(ValueError):

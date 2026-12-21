@@ -69,6 +69,12 @@ _HINGLISH_SCRIPT_FORMS = {
     "neutron": "न्यूट्रॉन", "pressure": "प्रेशर",
     "sensor": "सेंसर", "satellite": "सैटेलाइट",
     "data": "डेटा", "laser": "लेज़र",
+    # Exact same English loanwords, in Hindi script (actual run 50746200129).
+    # Preserve the plural endings and reject translations or approximate sounds.
+    "electricity": "इलेक्ट्रिसिटी", "stars": "स्टार्स",
+    "materials": "मटेरियल्स", "waves": "वेव्स",
+    # Run 50779883567, four contexts. Never accept the translation मापन.
+    "measurement": "मेजरमेंट",
 }
 
 
@@ -140,8 +146,8 @@ def score(expected, observed, *, language=None):
     # Do not globally concatenate Hindi tokens. Permit only the
     # documented contextual lexical alignment, and retain the original ASR
     # token indices and raw words for audit.
-    ref_infinitives = _modal_infinitive_positions(expected, split=False) if language == "hindi" else set()
-    obs_infinitives = _modal_infinitive_positions(observed, split=True) if language == "hindi" else set()
+    ref_infinitives = _modal_infinitive_positions(expected, split=False) if language == "hindi" or script_allowed else set()
+    obs_infinitives = _modal_infinitive_positions(observed, split=True) if language == "hindi" or script_allowed else set()
 
     def matches_infinitive(i, j):
         return (i > 0 and j >= 2 and i-1 in ref_infinitives and j-2 in obs_infinitives
@@ -188,8 +194,8 @@ def score(expected, observed, *, language=None):
     wer=dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
             "expected_transcript": expected, "observed_transcript": observed,
-            "normalization": ("homorganic_nasal_attested_spelling_and_exact_script_v5" if language == "hinglish"
-                              else "homorganic_nasal_attested_spelling_and_infinitive_boundary_v5" if language == "hindi" else "none"),
+            "normalization": ("homorganic_nasal_attested_spelling_exact_script_infinitive_v6" if language == "hinglish"
+                              else "homorganic_nasal_attested_spelling_and_infinitive_boundary_v6" if language == "hindi" else "none"),
             "lexical_spelling_equivalences": lexical_spellings,
             "lexical_script_equivalences": script_equivalences,
             "lexical_boundary_equivalences": boundary_equivalences,

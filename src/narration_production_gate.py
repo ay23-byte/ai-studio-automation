@@ -1,6 +1,6 @@
 """Opt-in production narration quality gate for the existing voice engine.
 
-Chatterbox and explicit Hindi Edge narration are supported. No provider fallback or publication action.
+Chatterbox, explicit Hindi Edge and fixed Hinglish Edge narration are supported. No provider fallback or publication action.
 """
 import hashlib
 import json
@@ -52,6 +52,11 @@ def _hindi_clause_parts(sentences):
               or (words[i].strip(",:;") in {"कि", "और"}
                   and words[i-1].strip(",:;") in _HINDI_FINITE_ENDINGS)]
         if not cuts:
+            # A temporal adjunct can precede a complete imperative, e.g.
+            # "तो उदाहरण या व्याख्या चुनने से पहले | उसका प्रश्न ध्यान से सुनें।"
+            cuts=[i for i in valid if words[0] == "तो" and words[i-2:i] == ["से", "पहले"]
+                  and words[i-3].endswith("ने")]
+        if not cuts:
             cuts=[i for i in valid if words[i-1].endswith((",", ";"))]
         if not cuts:
             parts.append(sentence)
@@ -61,16 +66,62 @@ def _hindi_clause_parts(sentences):
     return parts
 
 
+# Real diagnostic 50770013284: complete Madhur sentences at -6% passed all
+# four historical stresses and eight contrast positives. Try that exact
+# whole-sentence delivery before additional bounded variations.
+HINDI_EDGE_REPAIR_RATES = ("-6%", "+0%", "-18%", "-6%")
+UNSPLIT_EDGE_RATE = "-12%"
+
+
+def synth_hindi_edge_candidate(source, voice, attempt, output):
+    """One original-text fixed-voice candidate, shared by qualification and production."""
+    import asyncio
+    from core.voice import _sentences, _join, _synth_edge, _to_wav
+    if type(attempt) is not int or not 0 <= attempt < len(HINDI_EDGE_REPAIR_RATES):
+        raise ValueError("Hindi Edge candidate budget exhausted")
+    if voice not in {"hi-IN-SwaraNeural", "hi-IN-MadhurNeural"}:
+        raise ValueError("Known fixed Hindi narrator required")
+    output=Path(output)
+    rate=HINDI_EDGE_REPAIR_RATES[attempt]
+    def generate(text,path):
+        mp3=Path(path).with_suffix(".edge.mp3")
+        try:
+            asyncio.run(_synth_edge(text,voice,rate,"+0Hz",mp3))
+            _to_wav(mp3,Path(path))
+        finally:
+            mp3.unlink(missing_ok=True)
+    parts=_sentences(source)
+    if attempt==3 and " ".join(parts)==source:
+        parts=_hindi_clause_parts(parts)
+    if attempt==0 or len(parts)<=1 or " ".join(parts)!=source:
+        # A single unsplittable sentence at -6% would duplicate the first
+        # Hindi retry or the original Hinglish recording.
+        if attempt == 3:
+            rate = UNSPLIT_EDGE_RATE
+        generate(source,output)
+        return
+    with tempfile.TemporaryDirectory(dir=output.parent) as work:
+        paths=[]
+        for i,part in enumerate(parts):
+            path=Path(work)/f"{i:03d}.wav"
+            generate(part,path);paths.append(path)
+        _join(paths,[.12]*(len(paths)-1)+[0.0],output)
+
+
 class NarrationGate:
     def __init__(self, build_dir, language, engine):
-        if engine not in {"chatterbox", "edge"} or (engine == "edge" and language != "hindi"):
-            raise ValueError("Strict narration QA supports Chatterbox or explicit Hindi Edge narration")
+        from src.narration_hindi_pronunciation import HINGLISH_POLICY, fixed_hinglish_voice
+        if engine not in {"chatterbox", "edge"} or (engine == "edge" and language not in {"hindi", "hinglish"}):
+            raise ValueError("Unsupported strict narration provider or language")
+        mixed = engine == "edge" and language == "hinglish"
         self.engine=engine
         self.edge_voice=None
         if engine == "edge":
             from core.voice import _LAST_EDGE_VOICE
             if _LAST_EDGE_VOICE not in {"hi-IN-MadhurNeural", "hi-IN-SwaraNeural"}:
                 raise ValueError("Strict Hindi Edge QA requires a known Hindi stock narrator")
+            if mixed and not fixed_hinglish_voice(_LAST_EDGE_VOICE):
+                raise ValueError("Strict Hinglish Edge requires a fixed narrator and pronunciation policy")
             self.edge_voice=_LAST_EDGE_VOICE
             if os.environ.get("STUDIO_SPEAKER_REFERENCE_VOICE") != self.edge_voice:
                 raise ValueError("Reference voice must match the selected Hindi provider voice")
@@ -78,6 +129,8 @@ class NarrationGate:
         self.language=language
         from src.narration_phrase_qa import local_asr_engine
         self.asr_engine=local_asr_engine(language)
+        if mixed and self.asr_engine != "local_qwen3_asr":
+            raise ValueError("Fixed Hinglish Edge requires independent Qwen ASR")
         model_key="STUDIO_LOCAL_QWEN_ASR_MODEL" if self.asr_engine=="local_qwen3_asr" else "STUDIO_LOCAL_WHISPER_MODEL"
         self.whisper=Path(os.environ[model_key]).resolve()
         self.speaker=Path(os.environ["STUDIO_LOCAL_SPEAKER_MODEL"]).resolve()
@@ -91,6 +144,7 @@ class NarrationGate:
         self.report={"status":"REVIEW","production_certified":False,
                      "engine":engine,"reference_voice":self.edge_voice,
                      "lexical_asr_engine":self.asr_engine,"hindi_pronunciation_policy":self.hindi_pronunciation_policy,
+                     "hinglish_edge_policy":HINGLISH_POLICY if mixed else None,
                      "scope":"lexical_speaker_similarity_and_technical_mastering"}
         if self.asr_engine=="local_qwen3_asr":
             from src.narration_qwen_asr import QWEN_ID
@@ -119,10 +173,10 @@ class NarrationGate:
         # by independent ASR, not only its easier component sentences.
         from core.voice import _sentences, _join
         attempts={}
-        edge_rates=("-12%", "+0%", "-18%", "-6%")
+        edge_rates=HINDI_EDGE_REPAIR_RATES
         # Only explicit Hindi Edge gets the additional clause-level recovery;
         # already-passing phrases never pay for it, and Chatterbox stays at 3.
-        max_attempts=4 if engine=="edge" else 3
+        max_attempts=4 if engine=="edge" and self.language=="hindi" else 3
         chatterbox_delivery=((0.50, 0.35), (0.65, 0.40), (0.40, 0.30))
 
         def synth(text,language,path):
@@ -132,22 +186,17 @@ class NarrationGate:
             if attempt >= max_attempts:
                 raise ValueError("Narration repair exhausted")
             source=original[text]
+            if engine=="edge":
+                # Mixed speech starts at -6%, so skip that duplicate candidate.
+                candidate = attempt + 1 if language == "hinglish" else attempt
+                synth_hindi_edge_candidate(source,self.edge_voice,candidate,path)
+                return
             def generate(part, output):
-                if engine=="edge":
-                    import asyncio
-                    from core.voice import _synth_edge, _to_wav
-                    mp3=Path(output).with_suffix(".edge.mp3")
-                    try:
-                        asyncio.run(_synth_edge(part,self.edge_voice,edge_rates[attempt],"+0Hz",mp3))
-                        _to_wav(mp3,Path(output))
-                    finally:
-                        mp3.unlink(missing_ok=True)
-                else:
-                    cfg, exaggeration=chatterbox_delivery[attempt]
-                    _synth_chatterbox(part,language,output,
-                                      repair_cfg_weight=cfg,repair_exaggeration=exaggeration)
+                cfg, exaggeration=chatterbox_delivery[attempt]
+                _synth_chatterbox(part,language,output,
+                                  repair_cfg_weight=cfg,repair_exaggeration=exaggeration)
             parts=_sentences(source)
-            if engine=="edge" and attempt==3 and " ".join(parts)==source:
+            if engine=="chatterbox" and language=="hinglish" and attempt==2 and " ".join(parts)==source:
                 parts=_hindi_clause_parts(parts)
             if attempt == 0 or len(parts) <= 1 or " ".join(parts) != source:
                 # Never drop punctuation/words or split a source that cannot
@@ -165,17 +214,22 @@ class NarrationGate:
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v4","strict-original-text",max_attempts,
-                    "whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"]
+            policy=["bounded-phrase-repair-v7","strict-original-text",max_attempts,
+                    "whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"]
             if engine=="edge":
-                policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
-                if policy!=getattr(self,"hindi_pronunciation_policy",policy):
+                pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
+                if pronunciation_policy!=getattr(self,"hindi_pronunciation_policy",pronunciation_policy):
                     raise ValueError("Fixed Hindi pronunciation policy changed")
-                identity=[self.edge_voice,edge_rates,"+0Hz",policy,original[text]]
+                identity=[self.edge_voice,edge_rates,UNSPLIT_EDGE_RATE,"+0Hz",pronunciation_policy,original[text]]
+                if self.language == "hinglish":
+                    from src.narration_hindi_pronunciation import HINGLISH_POLICY, fixed_hinglish_voice
+                    if not fixed_hinglish_voice(self.edge_voice):
+                        raise ValueError("Fixed Hinglish voice policy changed")
+                    identity.append(HINGLISH_POLICY)
             else:
                 identity=[_chatterbox_phrase_signature(original[text],language),chatterbox_delivery]
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
-        self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"
+        self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"
         self.report["repair_max_attempts"]=max_attempts
         # A short/medium programme is bounded enough to inspect end-to-end. Keep
         # every unresolved phrase in a single diagnostic rather than
