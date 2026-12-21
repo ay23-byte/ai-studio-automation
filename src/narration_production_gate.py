@@ -28,6 +28,16 @@ _HINDI_CLAUSE_STARTS = frozenset({
 })
 
 
+# A complement marker कि and a coordinated clause और are natural
+# delivery boundaries only after a finite predication. Unlike a blanket
+# split around और, this leaves noun/adjective coordination undisturbed.
+_HINDI_FINITE_ENDINGS = frozenset({
+    "है", "हैं", "था", "थी", "थे", "थीं", "करें", "रखें", "लिखें",
+    "चुनें", "देखें", "बताएँ", "बताएं", "सुनें", "समझें", "जाँचें",
+    "जांचें", "पढ़ें", "कीजिए", "रखिए", "लिखिए", "बताइए",
+})
+
+
 def _hindi_clause_parts(sentences):
     parts=[]
     for sentence in sentences:
@@ -38,7 +48,9 @@ def _hindi_clause_parts(sentences):
         # One bounded split per sentence, keeping at least five words on
         # either side. Prefer a connective over a punctuation-only boundary.
         valid=range(5,len(words)-4)
-        cuts=[i for i in valid if words[i].strip(",:;") in _HINDI_CLAUSE_STARTS]
+        cuts=[i for i in valid if words[i].strip(",:;") in _HINDI_CLAUSE_STARTS
+              or (words[i].strip(",:;") in {"कि", "और"}
+                  and words[i-1].strip(",:;") in _HINDI_FINITE_ENDINGS)]
         if not cuts:
             cuts=[i for i in valid if words[i-1].endswith((",", ";"))]
         if not cuts:
@@ -135,7 +147,8 @@ class NarrationGate:
                     _synth_chatterbox(part,language,output,
                                       repair_cfg_weight=cfg,repair_exaggeration=exaggeration)
             parts=_sentences(source)
-            if engine=="edge" and attempt==3 and " ".join(parts)==source:
+            if ((engine=="edge" and attempt==3)
+                    or (engine=="chatterbox" and language=="hinglish" and attempt==2)) and " ".join(parts)==source:
                 parts=_hindi_clause_parts(parts)
             if attempt == 0 or len(parts) <= 1 or " ".join(parts) != source:
                 # Never drop punctuation/words or split a source that cannot
@@ -153,17 +166,17 @@ class NarrationGate:
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v3","strict-original-text",max_attempts,
-                    "whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"]
+            policy=["bounded-phrase-repair-v5","strict-original-text",max_attempts,
+                    "whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"]
             if engine=="edge":
-                policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
-                if policy!=getattr(self,"hindi_pronunciation_policy",policy):
+                pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
+                if pronunciation_policy!=getattr(self,"hindi_pronunciation_policy",pronunciation_policy):
                     raise ValueError("Fixed Hindi pronunciation policy changed")
-                identity=[self.edge_voice,edge_rates,"+0Hz",policy,original[text]]
+                identity=[self.edge_voice,edge_rates,"+0Hz",pronunciation_policy,original[text]]
             else:
                 identity=[_chatterbox_phrase_signature(original[text],language),chatterbox_delivery]
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
-        self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"
+        self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"
         self.report["repair_max_attempts"]=max_attempts
         # A short/medium programme is bounded enough to inspect end-to-end. Keep
         # every unresolved phrase in a single diagnostic rather than

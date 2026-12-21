@@ -15,7 +15,8 @@ from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
     aggregate, corpus, corpus_sentences, execute_case, verify_case, write, primary_asr_id,
     prepare_reference, provision_matrix_asr, provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
     QWEN_MODEL, QWEN_REVISION, QWEN_ID, DurationOutOfRange, resized_corpus,
-    produce_duration_programme, MAX_DURATION_ATTEMPTS)
+    produce_duration_programme, MAX_DURATION_ATTEMPTS, INDIC_REGRESSION,
+    verify_indic_regression, valid_indic_regression)
 
 
 # Real CTranslate2 4.9.4 CLI usage from failed job 156241428451.
@@ -272,11 +273,40 @@ class DurationAcceptanceTests(unittest.TestCase):
                 "production_certified": False, "video_sync_verified": False,
                 "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
                 "audio_sha256": hashlib.sha256(f"{language}-{minutes}".encode()).hexdigest()}
+        if minutes==1 and language in INDIC_REGRESSION:
+            row["indic_regression"]={"status":"PASS","scope":"historical_failure_regression_not_duration_acceptance",
+                "text_sha256":hashlib.sha256(" ".join(INDIC_REGRESSION[language]).encode()).hexdigest(),
+                "audio_sha256":hashlib.sha256((language+" regression").encode()).hexdigest(),"duration_seconds":37.2,
+                "lexical":"PASS","speaker":"MATCH","mastering":"TECHNICAL_PASS"}
         if language == "hindi":
             row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "policy": "hindi-fixed-qwen-nasal-v4",
                                         "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi"},
                        hindi_qualification_sha256="a"*64)
         return row
+
+    def test_regression_gate_cannot_be_claimed_without_actual_evidence(self):
+        for language in INDIC_REGRESSION:
+            row=self.fixture_row(language,1)
+            self.assertTrue(valid_indic_regression(row,language))
+            for key,value in (("status","FAIL"),("text_sha256","a"*64),("audio_sha256",""),
+                              ("lexical","REVIEW"),("speaker","MISMATCH"),("mastering","REVIEW")):
+                tampered=dict(row["indic_regression"],**{key:value})
+                self.assertFalse(valid_indic_regression({"indic_regression":tampered},language))
+            self.assertFalse(valid_indic_regression({},language))
+
+    def test_regression_archives_failure_and_does_not_ignore_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            evidence=root/"evidence";evidence.mkdir()
+            result={}
+            def synth(script,build,*,language):
+                self.assertEqual(script," ".join(INDIC_REGRESSION[language]))
+                raise ValueError("real lexical failure")
+            with self.assertRaisesRegex(ValueError,"real lexical failure"):
+                verify_indic_regression("hinglish",root,evidence,synth,None,result,{})
+            self.assertEqual(result["indic_regression"]["status"],"FAIL")
+            self.assertEqual(json.loads((evidence/"indic-regression"/"result.json").read_text())["status"],"FAIL")
+            self.assertEqual((evidence/"indic-regression"/"script.txt").read_text()," ".join(INDIC_REGRESSION["hinglish"]))
 
     def test_aggregate_does_not_accept_missing_or_failed_cases(self):
         with tempfile.TemporaryDirectory() as temp:

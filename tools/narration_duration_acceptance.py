@@ -287,7 +287,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_case(report, language, minutes, script, audio, duration, timings, *, hindi_selection=None):
+def verify_narration_evidence(report, language, script, audio, duration, timings, *, hindi_selection=None):
     if language == "hindi" and not valid_qwen_selection(hindi_selection):
         raise ValueError("Hindi narration requires its qualified configuration")
     provider = provider_for_voice(hindi_selection["voice"]) if language == "hindi" else ENGINES[language]
@@ -314,7 +314,6 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
                 or report.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]
                 or gate.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]):
             raise ValueError("Hindi narration did not use its prequalified fixed voice")
-    target = minutes * 60
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("Invalid measured programme duration")
     if not timings or len(timings) != report.get("chunk_count"):
@@ -329,13 +328,19 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
         raise ValueError("Phrase timings do not preserve the complete immutable script")
     if abs(end - duration) > max(.35, duration*.01):
         raise ValueError("Phrase timings do not cover the actual narration")
-    # Only a duration-only failure may select another corpus prefix. It
-    # must not mask lexical, speaker, mastering, identity or timing errors.
-    if not .9 * target <= duration <= min(1.1 * target, 1800):
-        raise DurationOutOfRange(duration, target)
     return {"audio_sha256": digest(audio), "duration_seconds": duration,
             "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
             "provider": provider}
+
+
+def verify_case(report, language, minutes, script, audio, duration, timings, *, hindi_selection=None):
+    # All full-duration cases retain precisely the original duration window.
+    verified = verify_narration_evidence(report, language, script, audio, duration, timings,
+                                         hindi_selection=hindi_selection)
+    target = minutes * 60
+    if not .9 * target <= duration <= min(1.1 * target, 1800):
+        raise DurationOutOfRange(duration, target)
+    return verified
 
 
 # Reference length is a speaker-encoder constraint, NOT a programme duration
@@ -425,6 +430,71 @@ def archive_gate_evidence(build, evidence):
         if rejected.is_dir():
             shutil.copytree(rejected, evidence/folder.name/"repair"/"rejected",
                             dirs_exist_ok=True)
+
+
+# Fixed regression corpus from actual rejected five-minute evidence.
+# It is separate from the unchanged 18 production programmes, which must
+# still pass every existing duration, lexical, speaker and mastering gate.
+INDIC_REGRESSION = {
+    "hindi": (
+        "विद्युत की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+        "ध्वनि को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।",
+        "तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।",
+        "चुंबकों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+    ),
+    "hinglish": (
+        "electricity की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+        "stars पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
+        "तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।",
+        "materials पर प्रस्तुति में उदाहरण और सहायक विवरण जोड़ने से पहले मुख्य विचार को स्पष्ट करें।",
+        "एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना आप waves का वर्णन कैसे करेंगे।",
+        "पदार्थों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+        "the sky को समझने वाला विद्यार्थी सटीक प्रश्न पूछ सकता है और बता सकता है कि प्रमाण उसका उत्तर कैसे देंगे।",
+    ),
+}
+
+
+def verify_indic_regression(language, root, evidence, synth, probe, result, voice_options, *, hindi_selection=None):
+    script = " ".join(INDIC_REGRESSION[language])
+    target = evidence/"indic-regression"
+    target.mkdir(parents=True, exist_ok=False)
+    build = root/"indic-regression"
+    (target/"script.txt").write_text(script, encoding="utf-8")
+    record = {"status": "FAIL", "text_sha256": hashlib.sha256(script.encode()).hexdigest(),
+              "scope": "historical_failure_regression_not_duration_acceptance"}
+    result["indic_regression"] = record
+    try:
+        audio, timings = synth(script, build, language=language, **voice_options)
+        report_path = build/"narration_synthesis_report.json"
+        report=read(report_path)
+        measured=probe(audio)["duration_seconds"]
+        verified=verify_narration_evidence(report, language, script, audio, measured,
+                                           timings, hindi_selection=hindi_selection)
+        if measured > 1800:
+            raise ValueError("Regression audio exceeded maximum programme duration")
+        shutil.copyfile(audio,target/"voice.wav")
+        shutil.copyfile(report_path,target/"narration_synthesis_report.json")
+        write(target/"timings.json",timings)
+        record.update(verified,status="PASS")
+    except Exception as exc:
+        record["error"] = f"{type(exc).__name__}: {exc}"[:500]
+        raise
+    finally:
+        archive_gate_evidence(build,target)
+        write(target/"result.json",record)
+
+
+def valid_indic_regression(row, language):
+    evidence = row.get("indic_regression", {})
+    return (isinstance(evidence, dict) and evidence.get("status") == "PASS"
+            and evidence.get("scope") == "historical_failure_regression_not_duration_acceptance"
+            and evidence.get("text_sha256") == hashlib.sha256(" ".join(INDIC_REGRESSION[language]).encode()).hexdigest()
+            and isinstance(evidence.get("audio_sha256"),str)
+            and re.fullmatch(r"[0-9a-f]{64}",evidence["audio_sha256"]) is not None
+            and evidence["audio_sha256"] != row.get("audio_sha256")
+            and type(evidence.get("duration_seconds")) in {int,float}
+            and 0 < evidence["duration_seconds"] <= 1800
+            and (evidence.get("lexical"),evidence.get("speaker"),evidence.get("mastering")) == ("PASS","MATCH","TECHNICAL_PASS"))
 
 
 def produce_duration_programme(language, minutes, root, evidence, initial_script,
@@ -525,6 +595,8 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                 qualification_hash = preflight.get("hindi_qualification_sha256", "")
                 if not valid_qwen_selection(hindi_selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
                     raise ValueError("Invalid Hindi preflight qualification")
+                if not valid_indic_regression(preflight,"hindi"):
+                    raise ValueError("Missing real Hindi preflight historical regression evidence")
             primary_model = provision_matrix_asr(language, root, snapshot_download)
             if minutes == 1:
                 if hindi_preflight is not None:
@@ -591,6 +663,9 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                           STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
                           STUDIO_SPEAKER_REFERENCE_SHA256=digest(reference),
                           STUDIO_STRICT_NARRATION_QA="1")
+        if minutes == 1 and language in INDIC_REGRESSION:
+            verify_indic_regression(language, root, evidence, synthesise, probe_streams,
+                                    result, voice_options, hindi_selection=hindi_selection)
         produce_duration_programme(language, minutes, root, evidence, script, synthesise,
                                    probe_streams, result, voice_options, hindi_selection=hindi_selection)
         result["status"] = "PASS"
@@ -632,6 +707,8 @@ def aggregate(root):
                         or not .9*target <= duration <= min(1.1*target, 1800)
                         or not re.fullmatch(r"[0-9a-f]{64}", row.get("audio_sha256", ""))):
                     raise ValueError("Case missing required live evidence")
+                if minutes == 1 and language in INDIC_REGRESSION and not valid_indic_regression(row,language):
+                    raise ValueError("Missing real historical Indic regression evidence")
                 if language == "hindi":
                     selection = row.get("hindi_selection")
                     qualification_hash = row.get("hindi_qualification_sha256", "")

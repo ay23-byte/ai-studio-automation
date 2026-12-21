@@ -136,6 +136,22 @@ class ProductionGateTests(unittest.TestCase):
                 ("हम तारों को देखते हैं।","hi-IN-MadhurNeural","+0%","+0Hz")])
             join.assert_called_once()
 
+    def test_archived_five_minute_sentences_now_have_real_clause_recovery(self):
+        pairs = [
+            ("विद्युत की विचारपूर्ण समीक्षा में यह जाँचना शामिल है", "कि हमने प्रमाण की सही व्याख्या की है या नहीं।"),
+            ("ध्वनि को समझने के लिए पहले ध्यान से निरीक्षण करें", "और अपने अनुभव को स्पष्ट शब्दों में लिखें।"),
+            ("तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें", "और सभी विवरण फिर से जाँचें।"),
+            ("चुंबकों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है", "कि हमने प्रमाण की सही व्याख्या की है या नहीं।"),
+        ]
+        for left,right in pairs:
+            original=left+" "+right
+            self.assertEqual(_hindi_clause_parts([original]),[left,right])
+            self.assertEqual(" ".join(_hindi_clause_parts([original])),original)
+        # Do not split noun coordination that only looks like a clause.
+        for text in ("हम ध्यान से लंबी पुस्तक और छोटी कहानी का अध्ययन करते हैं।",
+                     "वह कहता है कि सीखे।"):
+            self.assertEqual(_hindi_clause_parts([text]),[text])
+
     def test_final_hindi_retry_uses_complete_natural_clause_text(self):
         from unittest.mock import AsyncMock
         first="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।"
@@ -202,6 +218,31 @@ class ProductionGateTests(unittest.TestCase):
             self.assertEqual([c.kwargs["repair_cfg_weight"] for c in synth.call_args_list],
                              [.50,.65,.65,.40,.40])
             self.assertEqual(join.call_count,2)
+
+    def test_hinglish_final_repair_has_natural_clause_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=self.gate(root)
+            gate.engine="chatterbox"
+            gate.language="hinglish"
+            first="the sky को समझने वाला विद्यार्थी सटीक प्रश्न पूछ सकता है"
+            second="और बता सकता है कि प्रमाण उसका उत्तर कैसे देंगे।"
+            original=first+" "+second
+            self.assertEqual(_hindi_clause_parts([original]),[first,second])
+            def fake_repair(phrases, model, language, destination, **kwargs):
+                self.assertEqual(kwargs["max_attempts"],3)
+                candidate=root/"candidate.wav"
+                for _ in range(3):
+                    kwargs["synth"](phrases[0]["expected"],language,candidate)
+                return {"status":"REVIEW"}
+            with patch("src.narration_production_gate.repair",side_effect=fake_repair), patch(
+                    "core.voice._chatterbox_phrase_signature",return_value="fixed-identity"), patch(
+                    "core.voice._synth_chatterbox") as synth, patch("core.voice._join") as join:
+                with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                    gate.repair_phrases([root/"original.wav"],[original])
+            self.assertEqual([c.args[0] for c in synth.call_args_list],[original,original,first,second])
+            self.assertEqual(join.call_count,1)
+            self.assertEqual(gate.report["repair_max_attempts"],3)
 
     def test_chatterbox_override_preserves_voice_and_text(self):
         from core.voice import _synth_chatterbox

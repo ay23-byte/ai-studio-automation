@@ -51,6 +51,32 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("light moves", "लाइट moves", language="hinglish")["status"], "REVIEW")
         self.assertEqual(score("लाइट को समझें", "light को समझें", language="hinglish")["status"], "REVIEW")
 
+    def test_real_hinglish_loanwords_retain_identity_and_plural(self):
+        cases = (
+            ("stars पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
+             "स्टार्स पर चर्चा करते समय ज्ञात जानकारी और आगे जांचने योग्य प्रश्नों को अलग रखना चाहिए।"),
+            ("materials पर प्रस्तुति में उदाहरण और सहायक विवरण जोड़ने से पहले मुख्य विचार को स्पष्ट करें।",
+             "मटेरियल्स पर प्रस्तुति में उदाहरण और सहायक विवरण जोड़ने से पहले मुख्य विचार को स्पष्ट करें।"),
+            ("एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना आप waves का वर्णन कैसे करेंगे।",
+             "एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना आप वेव्स का वर्णन कैसे करेंगे?"),
+        )
+        for expected, observed in cases:
+            qa = score(expected, observed, language="hinglish")
+            self.assertEqual(qa["status"], "PASS")
+            self.assertEqual(qa["observed_transcript"], observed)
+            self.assertEqual(qa["edits"], [])
+        for en, hi, wrong in (("electricity", "इलेक्ट्रिसिटी", "विद्युत"),
+                              ("stars", "स्टार्स", "स्टार्ट्स"),
+                              ("materials", "मटेरियल्स", "मटेरियल"),
+                              ("waves", "वेव्स", "वेव")):
+            self.assertEqual(score(en+" पर चर्चा करें।", hi+" पर चर्चा करें।", language="hinglish")["status"], "PASS")
+            self.assertEqual(score(en+" पर चर्चा करें।", wrong+" पर चर्चा करें।", language="hinglish")["status"], "REVIEW")
+        self.assertEqual(score("यह जाँचना है।", "ये जांचना है।", language="hinglish")["status"], "REVIEW")
+        self.assertEqual(score("the sky को समझें।", "दिस्काई को समझें।", language="hinglish")["status"], "REVIEW")
+        expected, observed = cases[0]
+        self.assertEqual(score(expected, observed.replace("जांचने", "जांच ने"), language="hinglish")["status"], "PASS")
+        self.assertEqual(score(expected, observed.replace("स्टार्स", "स्टार्ट्स"), language="hinglish")["status"], "REVIEW")
+
     def test_archived_hinglish_spelling_is_not_a_pronunciation_override(self):
         expected = "light को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।"
         observed = "लाइट को समझने के लिए पहले ध्यान से निरिक्षन करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।"
@@ -100,6 +126,20 @@ class PhraseQATests(unittest.TestCase):
         for wrong in (observed.replace("सके", "सकें"), observed.replace("उष्मा", "उषा"),
                       observed.replace("विवरण", "विचार")):
             self.assertEqual(score(expected, wrong, language="hindi")["status"], "REVIEW")
+
+    def test_archived_infinitive_spellings_preserve_lexeme_not_real_substitutions(self):
+        expected="चुंबकों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।"
+        observed=expected.replace("जाँचना","जांचना")
+        row=score(expected,observed,language="hindi")
+        self.assertEqual(row["status"],"PASS")
+        self.assertEqual(row["observed_transcript"],observed)
+        self.assertEqual(row["word_error_rate"],0)
+        self.assertFalse(row["phonetic_accuracy_verified"])
+        # Real failed programme words remain mandatory, never accepted as
+        # spelling variants or rewritten to match the expected transcript.
+        for a,b in (("विद्युत","विद्यत"),("ध्वनि","द्वानी"),
+                    ("तार्किक","तार के"),("तरंगें","तरंगे"),("जाँचना","जानना")):
+            self.assertEqual(score("यह "+a+" है।","यह "+b+" है।",language="hindi")["status"],"REVIEW")
 
     def test_archived_infinitive_word_boundary_is_not_a_spoken_word_error(self):
         expected = "पौधे पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।"
