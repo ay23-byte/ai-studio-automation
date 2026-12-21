@@ -17,7 +17,7 @@ class PhraseQATests(unittest.TestCase):
 
     def test_same_inflection_spelling_never_collapses_nasal_contrast(self):
         for reference, variants in (("जाएँ",("जाएं","जायें")),("आएँ",("आएं","आयें")),
-                                    ("जाए",("जाये",)),("आए",("आये",))):
+                                    ("जाए",("जाये",)),("आए",("आये",)),("समझाएँ",("समझाएं","समझायें")),("सीमाएँ",("सीमाएं","सीमायें")),("जाँचें",("जांचें",))):
             for observed in variants:
                 with self.subTest(reference=reference,observed=observed):
                     row=score(reference,observed,language="hindi")
@@ -25,7 +25,7 @@ class PhraseQATests(unittest.TestCase):
                     self.assertEqual(row["observed_transcript"],observed)
                     self.assertEqual(row["edits"],[])
         for singular,plural in (("जाए","जाएं"),("जाये","जायें"),("आए","आएं"),
-                                 ("आये","आयें"),("सके","सकें"),("ऊर्जा","उर्जा")):
+                                 ("आये","आयें"),("सके","सकें"),("ऊर्जा","उर्जा"),("ऊष्मा","उष्मा"),("समझाए","समझाएं"),("तरंगे","तरंगें"),("जाँचने","जांच ने")):
             self.assertEqual(score(singular,plural,language="hindi")["status"],"REVIEW")
             self.assertEqual(score(plural,singular,language="hindi")["status"],"REVIEW")
 
@@ -146,6 +146,22 @@ class PhraseQATests(unittest.TestCase):
             self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"light को समझें।"}],tmp,"hinglish",
                 recognizer=lambda _: "लाइट को समझें।",
                 probe=lambda _: {"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
+
+    def test_qwen_hindi_declares_language_not_expected_words(self):
+        from src.narration_qwen_asr import QWEN_ID
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",
+                {"STUDIO_HINDI_ASR_ENGINE":"qwen3"}), patch(
+                "src.narration_qwen_asr.transcribe",return_value=("जायें","Hindi")) as decode:
+            audio=Path(tmp)/"a.wav"
+            audio.write_bytes(b"fixture")
+            report=inspect_phrases([{"audio":str(audio),"expected":"जाएँ"}],tmp,"hindi",
+                probe=lambda _:{"has_audio":True,"duration_seconds":2})
+            self.assertEqual(report["status"],"PASS")
+            self.assertEqual(report["asr_model"],QWEN_ID)
+            self.assertEqual(report["recognition_language_policy"],"unprompted_declared_hindi_v1")
+            decode.assert_called_once_with(audio,Path(tmp),language="Hindi")
+            self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"जाए"}],tmp,"hindi",
+                probe=lambda _:{"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
 
     def test_changed_audio_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
