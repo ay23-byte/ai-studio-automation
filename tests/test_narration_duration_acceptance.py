@@ -52,6 +52,18 @@ class DurationAcceptanceTests(unittest.TestCase):
         self.assertRegex(mixed, r"[अ-ह]")
         self.assertRegex(mixed, r"[A-Za-z]")
 
+    def test_every_plural_topic_uses_grammatical_case_without_removing_topics(self):
+        hindi = list(corpus_sentences("hindi"))
+        for direct, oblique in (("पौधे","पौधों"),("तारे","तारों"),("तरंगें","तरंगों"),
+                                ("चुंबक","चुंबकों"),("पदार्थ","पदार्थों")):
+            self.assertTrue(any(f"को {direct} समझा रहे" in line for line in hindi))
+            self.assertTrue(any(f"{oblique} पर" in line for line in hindi))
+            self.assertFalse(any(re.search(r"(?<!\S)"+direct+r" (?:को|के|का|की|पर|से|में)(?: |$)", line)
+                                 for line in hindi))
+        self.assertTrue(any("तरंगों पर" in line for line in hindi))
+        self.assertTrue(any("तरंगें समझा रहे" in line for line in hindi))
+        self.assertEqual(len(hindi),len(list(corpus_sentences("english"))))
+
     def test_reference_retries_actual_overlength_without_trimming(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -199,25 +211,32 @@ class DurationAcceptanceTests(unittest.TestCase):
         config = yaml.safe_load((Path(__file__).resolve().parents[1]/
                                  ".github/workflows/narration-duration-acceptance.yml").read_text())
         jobs = config["jobs"]
-        preflight, longer, verdict = jobs["preflight"], jobs["case"], jobs["aggregate"]
+        preflight, five, longer, verdict = jobs["preflight"], jobs["five_minute"], jobs["case"], jobs["aggregate"]
         self.assertEqual(preflight["strategy"]["matrix"]["minutes"], [1])
-        self.assertEqual(longer["needs"], "preflight")
-        self.assertEqual(longer["if"], "needs.preflight.result == 'success'")
+        self.assertEqual(five["strategy"]["matrix"]["minutes"], [5])
+        self.assertEqual(five["needs"], "preflight")
+        self.assertEqual(five["if"], "needs.preflight.result == 'success'")
+        self.assertEqual(longer["needs"], ["preflight","five_minute"])
+        self.assertEqual(longer["if"], "needs.preflight.result == 'success' && needs.five_minute.result == 'success'")
+        self.assertEqual(preflight["steps"], five["steps"])
+        self.assertEqual(preflight["env"], five["env"])
+        self.assertFalse(five["strategy"]["fail-fast"])
         self.assertEqual(preflight["steps"], longer["steps"])
         self.assertEqual(preflight["env"], longer["env"])
         self.assertFalse(preflight["strategy"]["fail-fast"])
         self.assertTrue(longer["strategy"]["fail-fast"])
         self.assertEqual(longer["strategy"]["max-parallel"], 6)
-        cases = [(language, minute) for job in (preflight, longer)
+        cases = [(language, minute) for job in (preflight, five, longer)
                  for language in job["strategy"]["matrix"]["language"]
                  for minute in job["strategy"]["matrix"]["minutes"]]
         self.assertEqual(len(cases), 18)
         self.assertEqual(set(cases), {(language, minute) for language in LANGUAGES for minute in MINUTES})
-        self.assertEqual(set(verdict["needs"]), {"preflight", "case"})
+        self.assertEqual(set(verdict["needs"]), {"preflight", "five_minute", "case"})
         self.assertEqual(verdict["if"], "always()")
         gate = next(step for step in verdict["steps"] if step.get("name","").startswith("Require all 18"))
         self.assertIn("narration_duration_acceptance aggregate", gate["run"])
         self.assertIn('test "$PREFLIGHT_RESULT" = success', gate["run"])
+        self.assertIn('test "$FIVE_MINUTE_RESULT" = success', gate["run"])
         self.assertIn('test "$MATRIX_RESULT" = success', gate["run"])
         self.assertEqual(config["permissions"], {"contents": "read"})
         load = next(step for step in longer["steps"] if step.get("name", "").startswith("Load same-run"))
@@ -239,7 +258,7 @@ class DurationAcceptanceTests(unittest.TestCase):
                 "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
                 "audio_sha256": hashlib.sha256(f"{language}-{minutes}".encode()).hexdigest()}
         if language == "hindi":
-            row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "policy": "hindi-fixed-qwen-nasal-v3",
+            row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "policy": "hindi-fixed-qwen-nasal-v4",
                                         "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi"},
                        hindi_qualification_sha256="a"*64)
         return row
@@ -333,7 +352,7 @@ class DurationAcceptanceTests(unittest.TestCase):
             script = "प्रकाश चलता है।"
             identity = hashlib.sha256(audio.read_bytes()).hexdigest()
             voice = "hi-IN-SwaraNeural"
-            selection = {"voice": voice, "policy": "hindi-fixed-qwen-nasal-v3",
+            selection = {"voice": voice, "policy": "hindi-fixed-qwen-nasal-v4",
                          "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi"}
             report = {"actual_engine": "edge", "requested_engine": "edge",
                       "language": "hindi", "fallback_reason": None, "audio_sha256": identity,
