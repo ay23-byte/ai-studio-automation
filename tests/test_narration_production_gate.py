@@ -31,7 +31,7 @@ class ProductionGateTests(unittest.TestCase):
             self.assertEqual(gate.report["repair_status"],"REVIEW")
 
     def test_short_programme_collects_all_failures_but_long_programme_stops(self):
-        for count, expected_stop in ((8, False), (16, False), (17, True)):
+        for count, expected_stop in ((8, False), (16, False), (80, False), (81, True)):
             with self.subTest(count=count), tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp)
                 gate=self.gate(root)
