@@ -19,6 +19,25 @@ def digest(path):
         return hashlib.file_digest(stream,"sha256").hexdigest()
 
 
+def _english_clause_parts(sentences):
+    """Use the written pause after a substantial introductory clause.
+
+    Run 50860775101 lost 'When' even after regenerating full sentences.
+    Keep the comma in the recording and verify the entire joined WAV.
+    """
+    parts = []
+    for sentence in sentences:
+        first, comma, rest = sentence.partition(", ")
+        words = first.split()
+        if (comma and 3 <= len(words) <= 12 and len(rest.split()) >= 5
+                and words[0] in {"When", "While", "If", "As", "Before", "After"}
+                and "," not in first and rest == rest.strip()):
+            parts.extend([first + ",", rest])
+        else:
+            parts.append(sentence)
+    return parts
+
+
 # Split only at natural Hindi clause boundaries. This is a delivery variation,
 # not an edit of the intended words. A complete sentence or an incomplete
 # clause too short to sound natural is otherwise left intact.
@@ -221,13 +240,16 @@ class NarrationGate:
                 _synth_chatterbox(part,language,output,
                                   repair_cfg_weight=cfg,repair_exaggeration=exaggeration)
             parts=_sentences(source)
-            if engine=="chatterbox" and language=="hinglish" and attempt==2 and " ".join(parts)==source:
-                parts=_hindi_clause_parts(parts)
+            if attempt == 2 and " ".join(parts) == source:
+                if language == "hinglish":
+                    parts = _hindi_clause_parts(parts)
+                elif language == "english":
+                    parts = _english_clause_parts(parts)
             if attempt == 0 or len(parts) <= 1 or " ".join(parts) != source:
                 # Never drop punctuation/words or split a source that cannot
                 # be reconstructed byte-for-byte.
                 generate(source, path)
-                return
+                return {"part_words": [len(source.split())], "delivery": chatterbox_delivery[attempt]}
             with tempfile.TemporaryDirectory(dir=Path(path).parent) as work:
                 wavs=[]
                 for i, part in enumerate(parts):
@@ -237,10 +259,15 @@ class NarrationGate:
                 # Standard narration join with a normal inter-sentence pause;
                 # no duration stretching or reference text substitution.
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
+                return {"part_words": [len(p.split()) for p in parts], "delivery": chatterbox_delivery[attempt]}
+
+        repair_policy = ("whole_then_sentences_then_clauses"
+                         if engine == "edge" or self.language in {"english", "hinglish"}
+                         else "whole_then_sentences")
 
         def signature(text,language):
             policy=["bounded-phrase-repair-v10","strict-original-text",max_attempts,
-                    "whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"]
+                    repair_policy]
             if engine=="edge":
                 pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
                 if pronunciation_policy!=getattr(self,"hindi_pronunciation_policy",pronunciation_policy):
@@ -253,8 +280,10 @@ class NarrationGate:
                     identity.append(HINGLISH_POLICY)
             else:
                 identity=[_chatterbox_phrase_signature(original[text],language),chatterbox_delivery]
+                if language == "english":
+                    identity.append("english-introductory-clause-v1")
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
-        self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"
+        self.report["repair_policy"]=repair_policy
         self.report["repair_max_attempts"]=max_attempts
         # PN-016 must expose all failed positions in one run. Keep the
         # production fail-fast policy for unrelated long-form renders.

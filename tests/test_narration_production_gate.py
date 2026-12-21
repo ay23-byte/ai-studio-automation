@@ -279,6 +279,34 @@ class ProductionGateTests(unittest.TestCase):
                              [.50,.65,.65,.40,.40])
             self.assertEqual(join.call_count,2)
 
+    def test_english_final_retry_changes_the_repeated_onset_without_dropping_words(self):
+        from src.narration_production_gate import _english_clause_parts
+        from tools.narration_duration_acceptance import HISTORICAL_REGRESSION
+        first, second = HISTORICAL_REGRESSION["english"]
+        source = first + " " + second
+        parts = ["When studying water,", first.split(", ", 1)[1], second]
+        self.assertEqual(" ".join(parts), source)
+        unchanged = ["When ready, begin.", "If this works, continue.", "Water, air and light."]
+        self.assertEqual(_english_clause_parts(unchanged), unchanged)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gate = self.gate(root)
+            gate.engine = "chatterbox"
+            def run(phrases, model, language, destination, **kwargs):
+                self.assertEqual(phrases[0]["expected"], source)
+                self.assertEqual(kwargs["max_attempts"], 3)
+                for _ in range(3):
+                    detail = kwargs["synth"](source, language, root/"candidate.wav")
+                self.assertEqual(detail["part_words"], [len(p.split()) for p in parts])
+                return {"status": "REVIEW"}
+            with patch("src.narration_production_gate.repair", side_effect=run), patch(
+                    "core.voice._synth_chatterbox") as synth, patch("core.voice._join") as join:
+                with self.assertRaisesRegex(ValueError, "phrase QA failed"):
+                    gate.repair_phrases([root/"original.wav"], [source])
+            self.assertEqual([call.args[0] for call in synth.call_args_list], [source, first, second, *parts])
+            self.assertEqual(len(join.call_args.args[0]), 3)
+            self.assertEqual(join.call_args.args[2], root/"candidate.wav")
+
     def test_hinglish_final_repair_has_natural_clause_candidate(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

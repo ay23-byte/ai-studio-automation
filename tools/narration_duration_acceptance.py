@@ -546,6 +546,21 @@ INDIC_REGRESSION = {
 }
 
 
+# Keep both complete sentences from English phrase 25 (50860775101).
+# Their production grouping and the initial conjunction are part of the test.
+HISTORICAL_REGRESSION = {
+    **INDIC_REGRESSION,
+    "english": (
+        "When studying water, compare the results with earlier observations before you draw a conclusion.",
+        "Keep a clear record of your observations of air, so that another student can review them.",
+    ),
+}
+
+
+def regression_key(language):
+    return "english_regression" if language == "english" else "indic_regression"
+
+
 class HindiHistoricalVoiceScreen:
     """Screen a fixed narrator BEFORE choosing it; not production certification.
 
@@ -601,15 +616,17 @@ class HindiHistoricalVoiceScreen:
         return {"status":report["status"],"report_sha256":digest(path),"screened":len(history),"required":len(self.texts)}
 
 
-def verify_indic_regression(language, root, evidence, synth, probe, result, voice_options, *, hindi_selection=None):
-    script = " ".join(INDIC_REGRESSION[language])
-    target = evidence/"indic-regression"
+def verify_regression(language, root, evidence, synth, probe, result, voice_options, *, hindi_selection=None):
+    script = " ".join(HISTORICAL_REGRESSION[language])
+    key = regression_key(language)
+    folder = key.replace("_", "-")
+    target = evidence/folder
     target.mkdir(parents=True, exist_ok=False)
-    build = root/"indic-regression"
+    build = root/folder
     (target/"script.txt").write_text(script, encoding="utf-8")
     record = {"status": "FAIL", "text_sha256": hashlib.sha256(script.encode()).hexdigest(),
               "scope": "historical_failure_regression_not_duration_acceptance"}
-    result["indic_regression"] = record
+    result[key] = record
     try:
         audio, timings = synth(script, build, language=language, **voice_options)
         report_path = build/"narration_synthesis_report.json"
@@ -631,11 +648,11 @@ def verify_indic_regression(language, root, evidence, synth, probe, result, voic
         write(target/"result.json",record)
 
 
-def valid_indic_regression(row, language):
-    evidence = row.get("indic_regression", {})
+def valid_regression(row, language):
+    evidence = row.get(regression_key(language), {})
     return (isinstance(evidence, dict) and evidence.get("status") == "PASS"
             and evidence.get("scope") == "historical_failure_regression_not_duration_acceptance"
-            and evidence.get("text_sha256") == hashlib.sha256(" ".join(INDIC_REGRESSION[language]).encode()).hexdigest()
+            and evidence.get("text_sha256") == hashlib.sha256(" ".join(HISTORICAL_REGRESSION[language]).encode()).hexdigest()
             and isinstance(evidence.get("audio_sha256"),str)
             and re.fullmatch(r"[0-9a-f]{64}",evidence["audio_sha256"]) is not None
             and evidence["audio_sha256"] != row.get("audio_sha256")
@@ -700,7 +717,7 @@ def produce_duration_programme(language, minutes, root, evidence, initial_script
     raise ValueError("Duration sizing budget exhausted")
 
 
-def execute_case(language, minutes, root, *, hindi_preflight=None):
+def execute_case(language, minutes, root, *, hindi_preflight=None, english_seed=None):
     root.mkdir(parents=True, exist_ok=False)
     evidence = root / "evidence"
     evidence.mkdir()
@@ -711,6 +728,17 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
               "secondary_asr_verified": False,
               "primary_asr_model": primary_asr_id(language)}
     try:
+        if language == "english" and english_seed is not None:
+            # Each CPU matrix job used to draw a different Chatterbox
+            # reference voice. Start each fresh process with the same RNG
+            # state. Do not reseed individual retries or reuse accepted WAVs.
+            import random
+            import numpy as np
+            import torch
+            random.seed(english_seed)
+            np.random.seed(english_seed)
+            torch.manual_seed(english_seed)
+            result["english_generation_seed"] = english_seed
         from huggingface_hub import snapshot_download as hub_snapshot
         from tools.narration_model_cache import retry_hub
         def snapshot_download(*args, **kwargs):
@@ -742,7 +770,7 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                 qualification_hash = preflight.get("hindi_qualification_sha256", "")
                 if not valid_qwen_selection(hindi_selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
                     raise ValueError("Invalid Hindi preflight qualification")
-                if not valid_indic_regression(preflight,"hindi"):
+                if not valid_regression(preflight,"hindi"):
                     raise ValueError("Missing real Hindi preflight historical regression evidence")
             primary_model = provision_matrix_asr(language, root, snapshot_download)
             if minutes == 1:
@@ -822,8 +850,8 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                           STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
                           STUDIO_SPEAKER_REFERENCE_SHA256=digest(reference),
                           STUDIO_STRICT_NARRATION_QA="1")
-        if minutes == 1 and language in INDIC_REGRESSION:
-            verify_indic_regression(language, root, evidence, synthesise, probe_streams,
+        if minutes == 1 and language in HISTORICAL_REGRESSION:
+            verify_regression(language, root, evidence, synthesise, probe_streams,
                                     result, voice_options, hindi_selection=hindi_selection)
         produce_duration_programme(language, minutes, root, evidence, script, synthesise,
                                    probe_streams, result, voice_options, hindi_selection=hindi_selection)
@@ -869,8 +897,8 @@ def aggregate(root):
                         or not .9*target <= duration <= min(1.1*target, 1800)
                         or not re.fullmatch(r"[0-9a-f]{64}", row.get("audio_sha256", ""))):
                     raise ValueError("Case missing required live evidence")
-                if minutes == 1 and language in INDIC_REGRESSION and not valid_indic_regression(row,language):
-                    raise ValueError("Missing real historical Indic regression evidence")
+                if minutes == 1 and language in HISTORICAL_REGRESSION and not valid_regression(row,language):
+                    raise ValueError("Missing real historical narration regression evidence")
                 if language == "hinglish" and (row.get("hinglish_voice"), row.get("hinglish_edge_policy")) != (
                         HINGLISH_VOICE, HINGLISH_POLICY):
                     raise ValueError("Missing fixed Hinglish narrator evidence")
@@ -912,7 +940,8 @@ def main():
     combine.add_argument("--output", type=Path, required=True)
     a = parser.parse_args()
     if a.command == "case":
-        report = execute_case(a.language, a.minutes, a.output, hindi_preflight=a.hindi_preflight)
+        report = execute_case(a.language, a.minutes, a.output, hindi_preflight=a.hindi_preflight,
+                              english_seed=42 if a.language == "english" else None)
     else:
         report = aggregate(a.input)
         write(a.output, report)
