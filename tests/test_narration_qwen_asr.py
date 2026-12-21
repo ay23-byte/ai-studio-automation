@@ -34,9 +34,9 @@ class Qwen3ASRModel:
         print('model log belongs on stderr')
         return cls()
     def transcribe(self, *, audio, language):
-        assert language is None
+        assert language in (None,'Hindi')
         print('inference log belongs on stderr')
-        return [SimpleNamespace(text=Path(audio).read_text(),language='Hindi')]
+        return [SimpleNamespace(text=Path(audio).read_text(),language=language or 'auto')]
 """, encoding="utf-8")
             path1=root/"a.wav"
             path2=root/"b.wav"
@@ -46,12 +46,18 @@ class Qwen3ASRModel:
                 decoder=Decoder(sys.executable,model)
                 try:
                     pid=decoder.proc.pid
-                    self.assertEqual(decoder.transcribe(path1),("सके","Hindi"))
-                    self.assertEqual(decoder.transcribe(path2),("सकें","Hindi"))
+                    self.assertEqual(decoder.transcribe(path1),("सके","auto"))
+                    self.assertEqual(decoder.transcribe(path2),("सकें","auto"))
                     self.assertEqual(decoder.proc.pid,pid)
                 finally:
                     decoder.close()
                 self.assertIsNotNone(decoder.proc.poll())
+                # Separate fixed Hindi mode, never an expected reference prompt.
+                hindi=Decoder(sys.executable,model,language="Hindi")
+                try:
+                    self.assertEqual(hindi.transcribe(path1),("सके","Hindi"))
+                finally:
+                    hindi.close()
 
     def test_unpinned_model_is_rejected_before_startup(self):
         with tempfile.TemporaryDirectory() as tmp:
