@@ -17,6 +17,7 @@ import sys
 
 LANGUAGES = ("english", "hindi", "hinglish")
 MINUTES = (1, 5, 10, 15, 20, 30)
+MAX_DURATION_ATTEMPTS = 3
 TOPICS = (
     ("light", "प्रकाश"), ("sound", "ध्वनि"), ("motion", "गति"),
     ("heat", "ऊष्मा"), ("energy", "ऊर्जा"), ("water", "जल"),
@@ -230,6 +231,49 @@ def corpus(language, minutes, words_per_minute):
     raise ValueError("Controlled corpus is too small for calibrated target")
 
 
+class DurationOutOfRange(ValueError):
+    """A real, otherwise fully validated programme missed its duration window."""
+    def __init__(self, measured, target):
+        self.measured = measured
+        self.target = target
+        super().__init__(f"Measured narration duration {measured:.2f}s outside acceptance for {target}s")
+
+
+def resized_corpus(language, minutes, script, measured, attempted):
+    """Select a different contiguous prefix using measured duration only.
+
+    No phrase can be excluded based on lexical QA. A previous complete
+    programme must already have passed the provider/content/timing and
+    technical checks. Resize toward the middle of the unchanged window
+    (95% for 30 minutes to leave room below the absolute 1800s cap).
+    """
+    target = minutes * 60
+    if not math.isfinite(measured) or measured <= 0:
+        raise ValueError("Invalid measured programme pace")
+    if .9 * target <= measured <= min(1.1 * target, 1800):
+        raise ValueError("Programme already meets duration")
+    from itertools import islice
+    sentences = list(islice(corpus_sentences(language), 500))
+    current = len(script.split())
+    desired = current * (target * (.95 if minutes == 30 else 1.0)) / measured
+    short = measured < .9 * target
+    count = 0
+    options = []
+    prefix = []
+    attempted = set(attempted)
+    for sentence in sentences:
+        prefix.append(sentence)
+        count += len(sentence.split())
+        if (short and count <= current) or (not short and count >= current):
+            continue
+        candidate = " ".join(prefix)
+        if candidate not in attempted:
+            options.append((abs(count-desired), count, candidate))
+    if not options:
+        raise ValueError("No unused whole-sentence prefix within duration sizing budget")
+    return min(options)[2]
+
+
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -271,8 +315,8 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
                 or gate.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]):
             raise ValueError("Hindi narration did not use its prequalified fixed voice")
     target = minutes * 60
-    if not math.isfinite(duration) or not .9 * target <= duration <= min(1.1 * target, 1800):
-        raise ValueError(f"Measured narration duration {duration:.2f}s outside acceptance for {target}s")
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("Invalid measured programme duration")
     if not timings or len(timings) != report.get("chunk_count"):
         raise ValueError("Missing repaired-phrase timing coverage")
     end = 0.0
@@ -285,6 +329,10 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
         raise ValueError("Phrase timings do not preserve the complete immutable script")
     if abs(end - duration) > max(.35, duration*.01):
         raise ValueError("Phrase timings do not cover the actual narration")
+    # Only a duration-only failure may select another corpus prefix. It
+    # must not mask lexical, speaker, mastering, identity or timing errors.
+    if not .9 * target <= duration <= min(1.1 * target, 1800):
+        raise DurationOutOfRange(duration, target)
     return {"audio_sha256": digest(audio), "duration_seconds": duration,
             "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
             "provider": provider}
@@ -361,6 +409,78 @@ def prepare_reference(language, root, evidence, provider, voice_options, synth, 
             text = next((t for t in (ANCHOR[language],ANCHOR[language]+" "+_REFERENCE_EXTENSION[language])
                          if t not in attempted and len(t.split()) > len(text.split())),text)
     raise ValueError("All bounded calibration anchors outside independent speaker inspection budget")
+
+
+def archive_gate_evidence(build, evidence):
+    """Preserve the independent gate artifacts for every actual attempt."""
+    for folder in build.glob("narration-qa-*"):
+        for relative in ("gate.json", "speaker.json", "repair/repair_report.json",
+                         "repair/accepted/manifest.json", "master/mastering_report.json"):
+            path = folder/relative
+            if path.is_file():
+                target = evidence/folder.name/relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, target)
+        rejected = folder/"repair"/"rejected"
+        if rejected.is_dir():
+            shutil.copytree(rejected, evidence/folder.name/"repair"/"rejected",
+                            dirs_exist_ok=True)
+
+
+def produce_duration_programme(language, minutes, root, evidence, initial_script,
+                               synth, probe, result, voice_options, *, hindi_selection=None):
+    """Bounded actual duration feedback; every candidate goes through strict QA."""
+    script = initial_script
+    attempted = []
+    records = result["duration_attempts"] = []
+    for number in range(1, MAX_DURATION_ATTEMPTS + 1):
+        attempted.append(script)
+        build = root/("production" if number == 1 else f"production-duration-{number:02d}")
+        archive = evidence/"duration-attempts"/f"{number:02d}"
+        archive.mkdir(parents=True)
+        (archive/"script.txt").write_text(script, encoding="utf-8")
+        (evidence/"script.txt").write_text(script, encoding="utf-8")
+        result["script_words"] = len(script.split())
+        record = {"attempt": number, "status": "FAIL", "script_words": result["script_words"],
+                  "text_sha256": hashlib.sha256(script.encode()).hexdigest(),
+                  "build_dir": build.name}
+        records.append(record)
+        try:
+            audio, timings = synth(script, build, language=language, **voice_options)
+            report_path = build/"narration_synthesis_report.json"
+            report = read(report_path)
+            measured = probe(audio)["duration_seconds"]
+            if math.isfinite(measured):
+                record["duration_seconds"] = measured
+            record["audio_sha256"] = digest(audio)
+            # Save actual report/timings even on failure; preserve rejected
+            # full audio too, rather than reporting an unexplained duration.
+            shutil.copyfile(report_path, archive/"narration_synthesis_report.json")
+            write(archive/"timings.json", timings)
+            try:
+                verified = verify_case(report, language, minutes, script, audio, measured,
+                                       timings, hindi_selection=hindi_selection)
+            except DurationOutOfRange as exc:
+                record.update(status="DURATION_MISMATCH", error=str(exc))
+                shutil.copyfile(audio, archive/"voice.wav")
+                print(f"Duration-only attempt {number}: {exc}", flush=True)
+                if number == MAX_DURATION_ATTEMPTS:
+                    raise
+                script = resized_corpus(language, minutes, script, exc.measured, attempted)
+                continue
+            shutil.copyfile(audio, evidence/"voice.wav")
+            shutil.copyfile(report_path, evidence/"narration_synthesis_report.json")
+            write(evidence/"timings.json", timings)
+            record["status"] = "PASS"
+            result.update(verified)
+            return
+        except Exception as exc:
+            record["error"] = f"{type(exc).__name__}: {exc}"[:500]
+            raise
+        finally:
+            archive_gate_evidence(build, archive)
+            write(archive/"attempt.json", record)
+    raise ValueError("Duration sizing budget exhausted")
 
 
 def execute_case(language, minutes, root, *, hindi_preflight=None):
@@ -471,32 +591,17 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                           STUDIO_SPEAKER_REFERENCE=str(reference.resolve()),
                           STUDIO_SPEAKER_REFERENCE_SHA256=digest(reference),
                           STUDIO_STRICT_NARRATION_QA="1")
-        build = root/"production"
-        audio, timings = synthesise(script, build, language=language, **voice_options)
-        report = read(build/"narration_synthesis_report.json")
-        measured = probe_streams(audio)["duration_seconds"]
-        result.update(verify_case(report, language, minutes, script, audio, measured, timings,
-                                  hindi_selection=hindi_selection))
-        shutil.copyfile(audio, evidence/"voice.wav")
-        shutil.copyfile(build/"narration_synthesis_report.json", evidence/"narration_synthesis_report.json")
-        write(evidence/"timings.json", timings)
+        produce_duration_programme(language, minutes, root, evidence, script, synthesise,
+                                   probe_streams, result, voice_options, hindi_selection=hindi_selection)
         result["status"] = "PASS"
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"[:500]
     finally:
-        # Preserve independent gate evidence even when a case fails.
-        for folder in (root/"production").glob("narration-qa-*"):
-            for relative in ("gate.json", "speaker.json", "repair/repair_report.json",
-                             "repair/accepted/manifest.json", "master/mastering_report.json"):
-                path = folder/relative
-                if path.is_file():
-                    target = evidence/folder.name/relative
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(path, target)
-        for folder in (root/"production").glob("narration-qa-*"):
-            rejected=folder/"repair"/"rejected"
-            if rejected.is_dir():
-                shutil.copytree(rejected,evidence/folder.name/"repair"/"rejected")
+        # Keep the selected/last attempt in the existing top-level artifact
+        # layout, while retaining per-attempt evidence above.
+        attempts = result.get("duration_attempts", [])
+        last_build = root/(attempts[-1]["build_dir"] if attempts else "production")
+        archive_gate_evidence(last_build, evidence)
         # An actual failure stays a failure, but every started case provides
         # diagnostic evidence even if no programme audio was generated.
         write(evidence/"case_diagnostic.json", result)

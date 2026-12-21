@@ -14,7 +14,8 @@ from pathlib import Path
 from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
     aggregate, corpus, corpus_sentences, execute_case, verify_case, write, primary_asr_id,
     prepare_reference, provision_matrix_asr, provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
-    QWEN_MODEL, QWEN_REVISION, QWEN_ID)
+    QWEN_MODEL, QWEN_REVISION, QWEN_ID, DurationOutOfRange, resized_corpus,
+    produce_duration_programme, MAX_DURATION_ATTEMPTS)
 
 
 # Real CTranslate2 4.9.4 CLI usage from failed job 156241428451.
@@ -329,6 +330,103 @@ class DurationAcceptanceTests(unittest.TestCase):
             report["strict_narration_qa"]["speaker_status"] = "REVIEW"
             with self.assertRaises(ValueError):
                 verify_case(report, "english", 1, script, audio, 60, [(0,60,script)])
+
+    @staticmethod
+    def _duration_fixture_synth(calls, durations, *, bad_gate=None, bad_timing=False):
+        def synth(script, build, *, language, **options):
+            number = len(calls)
+            calls.append(script)
+            build.mkdir()
+            audio = build/"voice.wav"
+            audio.write_bytes(f"{number}|{script}".encode())
+            sha = hashlib.sha256(audio.read_bytes()).hexdigest()
+            report = {"actual_engine":"chatterbox", "requested_engine":"chatterbox",
+                      "language":language, "fallback_reason":None,
+                      "audio_sha256":sha, "text_sha256":hashlib.sha256(script.encode()).hexdigest(),
+                      "chunk_count":1, "strict_narration_qa":{
+                          "status":"TECHNICAL_PASS", "repair_status":"PASS",
+                          "speaker_status":"MATCH", "mastering_status":"TECHNICAL_PASS",
+                          "audio_sha256":sha}}
+            if bad_gate:
+                report["strict_narration_qa"].update(bad_gate)
+            write(build/"narration_synthesis_report.json",report)
+            gate = build/"narration-qa-test"
+            gate.mkdir()
+            write(gate/"gate.json", report["strict_narration_qa"])
+            return audio, [(0, durations[number], "incorrect text" if bad_timing else script)]
+        return synth
+
+    def test_real_english_44_45_second_failure_resizes_entire_prefix_and_rechecks(self):
+        # Actual run 50742948273: calibration 160.435 WPM, 155 words,
+        # full strict QA PASS, final audio length 44.45s after repair.
+        initial = corpus("english", 1, 160.43507817811013)
+        self.assertEqual(len(initial.split()),155)
+        next_script = resized_corpus("english",1,initial,44.45,[initial])
+        self.assertTrue(next_script.startswith(initial+" "))
+        self.assertLess(abs(len(next_script.split())-155*60/44.45),12)
+        calls = []
+        durations = [44.45, 59.0]
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); evidence=root/"evidence"; evidence.mkdir()
+            result={}
+            synth=self._duration_fixture_synth(calls,durations)
+            original_verify = verify_case
+            with patch("tools.narration_duration_acceptance.verify_case", wraps=original_verify) as verify:
+                produce_duration_programme("english",1,root,evidence,initial,synth,
+                    lambda _:{"duration_seconds":durations[len(calls)-1]},result,{})
+                self.assertEqual(verify.call_count,2)
+            self.assertEqual(calls,[initial,next_script])
+            self.assertEqual(result["duration_seconds"],59.0)
+            self.assertEqual(result["script_words"],len(next_script.split()))
+            self.assertEqual([row["status"] for row in result["duration_attempts"]],
+                             ["DURATION_MISMATCH","PASS"])
+            self.assertEqual((evidence/"script.txt").read_text(),next_script)
+            rejected=evidence/"duration-attempts"/"01"
+            self.assertTrue((rejected/"voice.wav").is_file())
+            self.assertTrue((rejected/"narration-qa-test"/"gate.json").is_file())
+            self.assertTrue((evidence/"duration-attempts"/"02"/"narration-qa-test"/"gate.json").is_file())
+            self.assertEqual(result["audio_sha256"],hashlib.sha256((evidence/"voice.wav").read_bytes()).hexdigest())
+
+    def test_only_duration_mismatch_can_retry_never_bad_lexical_speaker_or_timing(self):
+        for bad_gate, bad_timing in (({"repair_status":"REVIEW"},False),
+                                     ({"speaker_status":"REVIEW"},False),
+                                     ({"mastering_status":"REVIEW"},False),
+                                     (None,True)):
+            with self.subTest(bad_gate=bad_gate,bad_timing=bad_timing), tempfile.TemporaryDirectory() as temp:
+                root=Path(temp); evidence=root/"evidence"; evidence.mkdir()
+                calls=[]; result={}
+                synth=self._duration_fixture_synth(calls,[44.45],bad_gate=bad_gate,bad_timing=bad_timing)
+                with self.assertRaises(ValueError) as error:
+                    produce_duration_programme("english",1,root,evidence,corpus("english",1,160.435),
+                                               synth,lambda _:{"duration_seconds":44.45},result,{})
+                self.assertNotIsInstance(error.exception,DurationOutOfRange)
+                self.assertEqual(len(calls),1)
+                self.assertEqual(result["duration_attempts"][0]["status"],"FAIL")
+                self.assertFalse((evidence/"voice.wav").exists())
+
+    def test_duration_recovery_bounded_and_never_accepts_rejected_audio(self):
+        calls=[]; durations=[44.45]*MAX_DURATION_ATTEMPTS
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); evidence=root/"evidence"; evidence.mkdir()
+            result={}
+            with self.assertRaises(DurationOutOfRange):
+                produce_duration_programme("english",1,root,evidence,corpus("english",1,160.435),
+                    self._duration_fixture_synth(calls,durations),
+                    lambda _:{"duration_seconds":44.45},result,{})
+            self.assertEqual(len(calls),MAX_DURATION_ATTEMPTS)
+            self.assertEqual(len(set(calls)),MAX_DURATION_ATTEMPTS)
+            self.assertTrue(all(b.startswith(a+" ") for a,b in zip(calls,calls[1:])))
+            self.assertFalse((evidence/"voice.wav").exists())
+            self.assertTrue(all(row["status"]=="DURATION_MISMATCH" for row in result["duration_attempts"]))
+
+    def test_overshoot_resized_by_whole_sentences_and_30_minute_cap_preserved(self):
+        for minutes, measured in ((1,72.0),(30,1801.0)):
+            initial=corpus("english",minutes,150)
+            candidate=resized_corpus("english",minutes,initial,measured,[initial])
+            self.assertTrue(initial.startswith(candidate+" "))
+            self.assertNotEqual(initial,candidate)
+        with self.assertRaisesRegex(ValueError,"already meets"):
+            resized_corpus("english",1,corpus("english",1,150),60,[])
 
     def test_hinglish_acceptance_rejects_wrong_primary_asr(self):
         with tempfile.TemporaryDirectory() as temp:
