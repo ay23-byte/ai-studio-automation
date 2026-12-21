@@ -9,7 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
-from tools.narration_hindi_qualification import qualify, valid_selection, provider_for_voice, diagnose_failed_contrasts
+from tools.narration_hindi_qualification import qualify_qwen, valid_qwen_selection, provider_for_voice
 import re
 import shutil
 import subprocess
@@ -110,7 +110,7 @@ HINDI_ASR_REVISION = "63b5cc7c542373350b6be1d8f8823291dce54b26"
 
 
 def primary_asr_id(language):
-    return QWEN_ID if language == "hinglish" else f"{HINDI_ASR}@{HINDI_ASR_REVISION}" if language == "hindi" else GENERAL_ASR
+    return QWEN_ID if language in {"hindi","hinglish"} else GENERAL_ASR
 
 
 # The live 4.9.4 converter rejected --load_as_float16. Keep only options
@@ -159,6 +159,13 @@ def provision_primary_asr(language, root, download):
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f"Missing local Hindi ASR asset: {name}")
     return str(converted)
+
+
+def provision_matrix_asr(language, root, download):
+    if language in {"hindi","hinglish"}:
+        return download(QWEN_MODEL, revision=QWEN_REVISION,
+                        allow_patterns=["*.json","*.safetensors","merges.txt"])
+    return provision_primary_asr(language,root,download)
 
 
 def corpus_sentences(language):
@@ -220,7 +227,7 @@ def digest(path):
 
 
 def verify_case(report, language, minutes, script, audio, duration, timings, *, hindi_selection=None):
-    if language == "hindi" and not valid_selection(hindi_selection):
+    if language == "hindi" and not valid_qwen_selection(hindi_selection):
         raise ValueError("Hindi narration requires its qualified configuration")
     provider = provider_for_voice(hindi_selection["voice"]) if language == "hindi" else ENGINES[language]
     if (report.get("actual_engine") != provider
@@ -235,14 +242,16 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
             gate.get("mastering_status"), gate.get("audio_sha256")) != (
             "TECHNICAL_PASS", "PASS", "MATCH", "TECHNICAL_PASS", digest(audio)):
         raise ValueError("Strict production narration gates did not all pass")
-    if language == "hinglish" and (gate.get("lexical_asr_engine"), gate.get("lexical_asr_model")) != ("local_qwen3_asr", QWEN_ID):
-        raise ValueError("Hinglish acceptance requires the pinned independent Qwen ASR")
+    if language in {"hindi","hinglish"} and (gate.get("lexical_asr_engine"), gate.get("lexical_asr_model")) != ("local_qwen3_asr", QWEN_ID):
+        raise ValueError("Hindi/Hinglish acceptance requires the pinned independent Qwen ASR")
     if language == "hindi":
-        if (not valid_selection(hindi_selection)
+        if (not valid_qwen_selection(hindi_selection)
                 or report.get("voice") != hindi_selection["voice"]
                 or report.get("configured_voice") != hindi_selection["voice"]
                 or report.get("voice_changed") is not False
-                or gate.get("reference_voice") != (hindi_selection["voice"] if provider == "edge" else None)):
+                or gate.get("reference_voice") != (hindi_selection["voice"] if provider == "edge" else None)
+                or report.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]
+                or gate.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]):
             raise ValueError("Hindi narration did not use its prequalified fixed voice")
     target = minutes * 60
     if not math.isfinite(duration) or not .9 * target <= duration <= min(1.1 * target, 1800):
@@ -314,7 +323,8 @@ def prepare_reference(language, root, evidence, provider, voice_options, synth, 
                 or report.get("audio_sha256") != row["audio_sha256"]
                 or report.get("text_sha256") != row["text_sha256"]
                 or (language == "hindi" and (report.get("voice") != hindi_selection["voice"]
-                    or report.get("voice_changed") is not False))):
+                    or report.get("voice_changed") is not False
+                    or report.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]))):
             raise ValueError("Calibration anchor used wrong provider, voice, text or audio")
         if math.isfinite(duration) and 6 <= duration <= 30:
             row["selected"]=True
@@ -358,7 +368,9 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         # immutable acceptance script. The Hindi voice/decoder configuration
         # is selected before programme synthesis, and frozen across durations.
         os.environ.update(TTS_PRONUNCIATION_MAP="{}",
-                          STUDIO_HINGLISH_ASR_ENGINE="qwen3" if language=="hinglish" else "")
+                          STUDIO_HINGLISH_ASR_ENGINE="qwen3" if language=="hinglish" else "",
+                          STUDIO_HINDI_ASR_ENGINE="qwen3" if language=="hindi" else "",
+                          STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="")
         hindi_selection = None
         primary_model = None
         voice_options = {}
@@ -371,14 +383,13 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                     raise ValueError("Successful same-run Hindi preflight is required")
                 hindi_selection = preflight.get("hindi_selection")
                 qualification_hash = preflight.get("hindi_qualification_sha256", "")
-                if not valid_selection(hindi_selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
+                if not valid_qwen_selection(hindi_selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
                     raise ValueError("Invalid Hindi preflight qualification")
-            primary_model = provision_primary_asr(language, root, snapshot_download)
+            primary_model = provision_matrix_asr(language, root, snapshot_download)
             if minutes == 1:
                 if hindi_preflight is not None:
                     raise ValueError("One-minute preflight must qualify fresh audio")
-                hindi_selection = qualify(primary_model, evidence/"hindi-qualification",
-                                            diagnostic=diagnose_failed_contrasts)
+                hindi_selection = qualify_qwen(primary_model, evidence/"hindi-qualification")
                 qualification_hash = digest(evidence/"hindi-qualification"/"qualification.json")
             result.update(hindi_selection=hindi_selection, hindi_qualification_sha256=qualification_hash)
             selected_voice = hindi_selection["voice"]
@@ -386,7 +397,7 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
             os.environ.update(TTS_ENGINE=provider, TTS_REQUIRE_ENGINE=provider,
                               TTS_VOICE=selected_voice if provider == "edge" else "",
                               STUDIO_SPEAKER_REFERENCE_VOICE=selected_voice if provider == "edge" else "",
-                              STUDIO_HINDI_ASR_BEAM_SIZE=str(hindi_selection["beam_size"]))
+                              STUDIO_HINDI_TTS_PRONUNCIATION_POLICY=hindi_selection["pronunciation_policy"])
             voice_options = {"gender": "female" if selected_voice == "hi-IN-SwaraNeural" else "male",
                              "sentence_chunks": True}
         reference = prepare_reference(language, root, evidence, provider, voice_options,
@@ -414,7 +425,8 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                 or cal_report.get("audio_sha256") != digest(calibrated)
                 or cal_report.get("text_sha256") != hashlib.sha256(calibration_script.encode()).hexdigest()
                 or (language == "hindi" and (cal_report.get("voice") != hindi_selection["voice"]
-                    or cal_report.get("voice_changed") is not False))):
+                    or cal_report.get("voice_changed") is not False
+                    or cal_report.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]))):
             raise ValueError("Production pace calibration used wrong provider, voice, script or audio")
         cal_duration = probe_streams(calibrated)["duration_seconds"]
         if not math.isfinite(cal_duration) or not 6 <= cal_duration <= 120:
@@ -426,8 +438,8 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         script = corpus(language, minutes, production_rate)
         (evidence/"script.txt").write_text(script, encoding="utf-8")
         result["script_words"] = len(script.split())
-        model_dir = primary_model or provision_primary_asr(language, root, snapshot_download)
-        model_key = "STUDIO_LOCAL_QWEN_ASR_MODEL" if language=="hinglish" else "STUDIO_LOCAL_WHISPER_MODEL"
+        model_dir = primary_model or provision_matrix_asr(language, root, snapshot_download)
+        model_key = "STUDIO_LOCAL_QWEN_ASR_MODEL" if language in {"hindi","hinglish"} else "STUDIO_LOCAL_WHISPER_MODEL"
         os.environ[model_key] = model_dir
         os.environ.update(
                           STUDIO_LOCAL_SPEAKER_MODEL=snapshot_download("speechbrain/spkrec-ecapa-voxceleb"),
@@ -493,7 +505,7 @@ def aggregate(root):
                 if language == "hindi":
                     selection = row.get("hindi_selection")
                     qualification_hash = row.get("hindi_qualification_sha256", "")
-                    if not valid_selection(selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
+                    if not valid_qwen_selection(selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
                         raise ValueError("Missing qualified Hindi voice/decoder evidence")
                     if row.get("provider") != provider_for_voice(selection["voice"]):
                         raise ValueError("Hindi case used an unqualified provider")
