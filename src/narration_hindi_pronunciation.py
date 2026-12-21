@@ -33,7 +33,7 @@ def provider_text(text, policy):
 
 # One opt-in mixed-language narrator throughout PN-016, including repairs.
 HINGLISH_VOICE = "hi-IN-MadhurNeural"
-HINGLISH_POLICY = "madhur-mixed-v2"
+HINGLISH_POLICY = "madhur-mixed-v3"
 
 
 def fixed_hinglish_voice(voice):
@@ -43,33 +43,19 @@ def fixed_hinglish_voice(voice):
             and voice == HINGLISH_VOICE == os.getenv("TTS_VOICE"))
 
 
-# Provider delivery only. Both native spellings retain the final nasal,
-# and ङ् before ग represents the same internal nasal. Never apply this
-# table to a recognition result or to the immutable reference text.
-_NASAL_DELIVERIES = {
-    "तरंगें": ("तरंगें", "तरंगेँ", "तरङ्गें", "तरङ्गेँ"),
-}
-
-
-def isolated_nasal_delivery(text, attempt):
-    spellings = _NASAL_DELIVERIES.get(text)
-    return spellings[attempt] if spellings else text
-
-
 def _topic_phrases(sentence):
-    """Give a nasal plural before समझा its own timed, inspected recording.
+    """Start a new phrase at the nasal plural and retain its verb.
 
-    Run 50826757174 lost the inflection on every full-sentence decode,
-    including the attempt that joined an isolated topic back into the WAV.
-    Select the boundary before synthesis and retain both surrounding spans.
+    In 50852596612 the same Hindi speaker and decoder dropped the nasal
+    on the isolated noun and on the long sentence but retained it twice
+    when the noun began the predicate. Pick this boundary before synthesis.
     """
     words = sentence.split(" ")
     if all(words):
-        for i in range(5, len(words)-5):
-            if (words[i-1] == "को" and words[i].endswith("ें")
-                    and words[i+1:i+3] == ["समझा", "रहे"]
-                    and re.fullmatch(r"[ऀ-ॿ]+", words[i])):
-                return [" ".join(words[:i]), words[i], " ".join(words[i+1:])]
+        for i in range(5, len(words)-4):
+            if (words[i-1] == "को" and re.fullmatch(r"[अ-ह][\u0900-\u0963]*ें", words[i])
+                    and words[i+1:i+3] == ["समझा", "रहे"]):
+                return [" ".join(words[:i]), " ".join(words[i:])]
     return [sentence]
 
 

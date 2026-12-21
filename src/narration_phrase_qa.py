@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import tempfile
 from pathlib import Path
 
 from core.ffmpeg_utils import probe_streams
@@ -241,13 +242,51 @@ def local_asr_engine(language):
     return "local_qwen3_asr" if mode=="qwen3" else "local_faster_whisper"
 
 
-def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=probe_streams):
+def _with_english_context(path, model, previous):
+    """Decode the Hindi clause after the actual, independently accepted audio.
+
+    The two words of English overlap already have their own exact score.
+    Retain the raw mixed decoding as evidence. Never search for an expected
+    word, pass text to the decoder or pick between competing transcripts.
+    """
+    from core.voice import _join
+    from src.narration_qwen_asr import transcribe
+
+    audio, digest, index = previous
+    if hashlib.sha256(audio.read_bytes()).hexdigest() != digest:
+        raise ValueError("English context audio changed")
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        window = Path(folder) / "window.wav"
+        _join([audio, path], [0.0, 0.0], window)
+        window_hash = hashlib.sha256(window.read_bytes()).hexdigest()
+        raw, detected = transcribe(window, model)
+        if hashlib.sha256(window.read_bytes()).hexdigest() != window_hash:
+            raise ValueError("Context window changed during recognition")
+    # Check the segmentation independently. A merged prefix or a lost
+    # leading word must not let an extra word disappear into the overlap.
+    isolated, _ = transcribe(path, model)
+    spans = raw.split(maxsplit=2)
+    if (len(spans) != 3 or any(len(tokens(word)) != 1 for word in spans[:2])
+            or len(tokens(raw)) != len(tokens(isolated)) + 2):
+        raise ValueError("Ambiguous English overlap boundary")
+    evidence = {"policy": "two_word_english_overlap_v1", "previous_phrase_index": index,
+                "previous_audio_sha256": digest, "window_sha256": window_hash,
+                "observed_transcript": raw, "overlap_words": 2,
+                "isolated_boundary_transcript": isolated}
+    return spans[2], detected, evidence
+
+
+def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=probe_streams,
+                    verified_previous=None):
     """Inspect exact phrase files with a single locally provisioned ASR model."""
     if language not in {"english","hindi","hinglish"}:
         raise ValueError("Unsupported language")
     if not isinstance(phrases,list) or not 1 <= len(phrases) <= 500:
         raise ValueError("Expected 1–500 phrases")
     engine = local_asr_engine(language) if recognizer is None else "injected_test_or_external_recognizer"
+    if verified_previous is not None and (
+            language != "hinglish" or engine != "local_qwen3_asr" or len(phrases) != 1):
+        raise ValueError("English overlap needs one Hinglish phrase and the pinned decoder")
     if engine == "local_qwen3_asr":
         from src.narration_qwen_asr import transcribe, QWEN_ID
         model_path=Path(model_path)
@@ -290,7 +329,10 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
             digest=hashlib.file_digest(stream,"sha256").hexdigest()
         recognition_language=_recognition_language(phrase["expected"],language)
         detected_language=None
-        if engine=="local_qwen3_asr":
+        context = None
+        if verified_previous is not None:
+            observed, detected_language, context = _with_english_context(path, model_path, verified_previous)
+        elif engine=="local_qwen3_asr":
             observed, detected_language=(transcribe(path,model_path,language="Hindi") if language=="hindi"
                                          else transcribe(path,model_path))
         elif engine=="local_faster_whisper":
@@ -298,6 +340,8 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         else:
             observed=recognizer(path)
         row=score(phrase["expected"],observed,language=language)
+        if context is not None:
+            row["audio_context"] = context
         row["recognition_language"]=recognition_language if engine=="local_faster_whisper" else None
         if engine=="local_qwen3_asr":
             row["detected_language"]=detected_language

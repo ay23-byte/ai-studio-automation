@@ -49,6 +49,56 @@ class RepairTests(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(rejected.read_bytes()).hexdigest(),row["audio_sha256"])
             return result,calls
 
+    def test_english_overlap_requires_independent_english_and_exact_hindi(self):
+        import os
+        import wave
+        from unittest.mock import patch
+        from tools.narration_duration_acceptance import corpus_sentences
+        from src.narration_hindi_pronunciation import hinglish_phrases
+
+        # Raw readings from 50854649612. The English span has its own
+        # exact ASR check. Its mixed-window transliteration cannot pass it.
+        sentences = list(corpus_sentences("hinglish"))
+        for i, prefix in ((108, "दी अर्थ"), (181, "दस काय")):
+            head, clause = hinglish_phrases([sentences[i]])
+            target = clause.replace("जाँचना", "जांचना")
+            short = target.replace("की ", "कि ", 1)
+            for english, mixed, isolated, status in (
+                    (head, prefix+" "+target, short, "PASS"),
+                    (prefix, prefix+" "+target, short, "REVIEW"),
+                    (head, prefix+" "+short, short, "REVIEW"),
+                    (head, prefix+" "+target[3:], short, "REVIEW"),
+                    (head, prefix+" एक "+target, short, "REVIEW"),
+                    (head, prefix+" "+target, "एक "+short, "REVIEW")):
+                with self.subTest(i=i, english=english, mixed=mixed, isolated=isolated), \
+                        tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    inputs = []
+                    for n, text in enumerate((head, clause)):
+                        path = root/f"{n}.wav"
+                        with wave.open(str(path), "wb") as wav:
+                            wav.setparams((1, 2, 16000, 0, "NONE", ""))
+                            wav.writeframes(bytes(16000))
+                        inputs.append({"audio": str(path), "expected": text})
+                    with patch.dict(os.environ, STUDIO_HINGLISH_ASR_ENGINE="qwen3"), patch(
+                            "src.narration_qwen_asr.transcribe",
+                            side_effect=[(english, "English"), (mixed, "Hindi"), (isolated, "Hindi")]) as decode:
+                        result = repair(inputs, root, "hinglish", root/"qa", max_attempts=0,
+                                        signature=lambda *_: "fixed", synth=lambda *_: None)
+                    self.assertEqual(result["status"], status)
+                    self.assertEqual((root/"qa"/"accepted").exists(), status == "PASS")
+                    if english != head:
+                        self.assertEqual(decode.call_count, 1)
+                    if status == "PASS":
+                        attempts = [entry["attempts"][0] for entry in result["history"]]
+                        row = attempts[1]["qa"]["phrases"][0]
+                        self.assertEqual(row["audio_context"]["previous_audio_sha256"], attempts[0]["audio_sha256"])
+                        self.assertEqual(row["audio_context"]["observed_transcript"], mixed)
+                        self.assertEqual(row["observed_transcript"], target)
+                        self.assertEqual(row["edits"], [])
+                        self.assertEqual(decode.call_count, 3)
+                        self.assertTrue(all(len(call.args)==2 and not call.kwargs for call in decode.call_args_list))
+
     def test_only_defective_phrase_regenerated(self):
         result,calls=self.exercise()
         self.assertEqual(result["status"],"PASS")

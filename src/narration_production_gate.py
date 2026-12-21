@@ -95,7 +95,6 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
     """One original-text fixed-voice candidate, shared by qualification and production."""
     import asyncio
     from core.voice import _sentences, _join, _synth_edge, _to_wav
-    from src.narration_hindi_pronunciation import isolated_nasal_delivery
     if type(attempt) is not int or not 0 <= attempt < len(HINDI_EDGE_REPAIR_RATES):
         raise ValueError("Hindi Edge candidate budget exhausted")
     if voice not in {"hi-IN-SwaraNeural", "hi-IN-MadhurNeural"}:
@@ -123,12 +122,8 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
         # Hindi retry or the original Hinglish recording.
         if attempt == 3:
             rate = UNSPLIT_EDGE_RATE
-        spoken = isolated_nasal_delivery(source, attempt)
-        generate(spoken,output)
-        delivery = {"rate": rate, "part_words": [len(source.split())]}
-        if spoken != source:
-            delivery["provider_spelling"] = spoken
-        return delivery
+        generate(source,output)
+        return {"rate": rate, "part_words": [len(source.split())]}
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         paths=[]
         for i,part in enumerate(parts):
@@ -244,7 +239,7 @@ class NarrationGate:
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v9","strict-original-text",max_attempts,
+            policy=["bounded-phrase-repair-v10","strict-original-text",max_attempts,
                     "whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"]
             if engine=="edge":
                 pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()

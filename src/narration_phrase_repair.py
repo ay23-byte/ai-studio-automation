@@ -6,6 +6,7 @@ never modified; unresolved batches produce evidence but no accepted manifest.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import tempfile
@@ -72,17 +73,29 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
     uninspected=[]
     rejected_audio=[]
     rejected_audio_limit=12
-    def check(candidate, expected):
+    def check(candidate, expected, index):
         digest=_hash(candidate)
-        report=inspector([{"audio":str(candidate),"expected":expected}],model,language)
+        from src.narration_phrase_qa import local_asr_engine
+        expected_engine=local_asr_engine(language)
+        # An isolated Hindi particle after an English noun phrase loses
+        # grammatical context. Route BOTH vowel lengths identically before
+        # decoding, with no fallback based on a recognition result.
+        options = {}
+        if (language == "hinglish" and expected_engine == "local_qwen3_asr"
+                and expected.startswith(("की ", "कि ")) and index > 0
+                and re.fullmatch(r"[A-Za-z]+ [A-Za-z]+", inputs[index-1][1])):
+            if not accepted or accepted[-1]["phrase_index"] != index-1:
+                raise ValueError("Unverified English context")
+            previous = accepted[-1]
+            options["verified_previous"] = (candidate.parent / previous["audio"],
+                                            previous["audio_sha256"], index-1)
+        report=inspector([{"audio":str(candidate),"expected":expected}],model,language,**options)
         rows=report.get("phrases",[])
         if len(rows)!=1:
             raise ValueError("Incomplete inspection")
         row=rows[0]
         if row.get("audio_sha256")!=digest or _hash(candidate)!=digest or row.get("expected_sha256")!=_text_hash(expected):
             raise ValueError("Inspection evidence mismatch")
-        from src.narration_phrase_qa import local_asr_engine
-        expected_engine=local_asr_engine(language)
         if expected_engine=="local_qwen3_asr":
             from src.narration_qwen_asr import QWEN_ID
             if report.get("asr_model")!=QWEN_ID:
@@ -123,7 +136,7 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                             continue
                     if signature(expected,language)!=identity:
                         raise ValueError("Synthesis identity changed")
-                    ok, evidence, digest=check(candidate,expected)
+                    ok, evidence, digest=check(candidate,expected,index)
                     records.append({"attempt":attempt,"qa":evidence,"audio_sha256":digest})
                     if delivery is not None:
                         records[-1]["delivery"] = delivery
