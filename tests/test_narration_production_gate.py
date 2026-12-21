@@ -107,7 +107,7 @@ class ProductionGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"phrase QA failed"):
                     gate.repair_phrases([root/"original.wav"],[sentence])
                 self.assertEqual([call.args[:4] for call in synth.await_args_list],[
-                    (sentence,"hi-IN-MadhurNeural","-12%","+0Hz"),
+                    (sentence,"hi-IN-MadhurNeural","-6%","+0Hz"),
                     (sentence,"hi-IN-MadhurNeural","+0%","+0Hz")])
 
     def test_hindi_second_retry_synthesizes_complete_sentences_with_valid_rate(self):
@@ -131,7 +131,7 @@ class ProductionGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"phrase QA failed"):
                     gate.repair_phrases([root/"original.wav"],[text])
             self.assertEqual([c.args[:4] for c in synth.await_args_list],[
-                (text,"hi-IN-MadhurNeural","-12%","+0Hz"),
+                (text,"hi-IN-MadhurNeural","-6%","+0Hz"),
                 ("प्रकाश चलता है।","hi-IN-MadhurNeural","+0%","+0Hz"),
                 ("हम तारों को देखते हैं।","hi-IN-MadhurNeural","+0%","+0Hz")])
             join.assert_called_once()
@@ -185,7 +185,7 @@ class ProductionGateTests(unittest.TestCase):
                     gate.repair_phrases([root/"original.wav"],[original])
             calls=[c.args[:4] for c in synth.await_args_list]
             self.assertEqual([c[0] for c in calls],[original,first,second,first,second,*intended])
-            self.assertEqual([c[2] for c in calls],["-12%","+0%","+0%","-18%","-18%","-6%","-6%","-6%"])
+            self.assertEqual([c[2] for c in calls],["-6%","+0%","+0%","-18%","-18%","-6%","-6%","-6%"])
             self.assertTrue(all(c[1]=="hi-IN-MadhurNeural" and c[3]=="+0Hz" for c in calls))
             self.assertEqual(join.call_count,3)
             self.assertEqual(gate.report["repair_max_attempts"],4)

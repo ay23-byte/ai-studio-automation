@@ -61,6 +61,43 @@ def _hindi_clause_parts(sentences):
     return parts
 
 
+# Real diagnostic 50770013284: complete Madhur sentences at -6% passed all
+# four historical stresses and eight contrast positives. Try that exact
+# whole-sentence delivery before additional bounded variations.
+HINDI_EDGE_REPAIR_RATES = ("-6%", "+0%", "-18%", "-6%")
+
+
+def synth_hindi_edge_candidate(source, voice, attempt, output):
+    """One original-text fixed-voice candidate, shared by qualification and production."""
+    import asyncio
+    from core.voice import _sentences, _join, _synth_edge, _to_wav
+    if type(attempt) is not int or not 0 <= attempt < len(HINDI_EDGE_REPAIR_RATES):
+        raise ValueError("Hindi Edge candidate budget exhausted")
+    if voice not in {"hi-IN-SwaraNeural", "hi-IN-MadhurNeural"}:
+        raise ValueError("Known fixed Hindi narrator required")
+    output=Path(output)
+    rate=HINDI_EDGE_REPAIR_RATES[attempt]
+    def generate(text,path):
+        mp3=Path(path).with_suffix(".edge.mp3")
+        try:
+            asyncio.run(_synth_edge(text,voice,rate,"+0Hz",mp3))
+            _to_wav(mp3,Path(path))
+        finally:
+            mp3.unlink(missing_ok=True)
+    parts=_sentences(source)
+    if attempt==3 and " ".join(parts)==source:
+        parts=_hindi_clause_parts(parts)
+    if attempt==0 or len(parts)<=1 or " ".join(parts)!=source:
+        generate(source,output)
+        return
+    with tempfile.TemporaryDirectory(dir=output.parent) as work:
+        paths=[]
+        for i,part in enumerate(parts):
+            path=Path(work)/f"{i:03d}.wav"
+            generate(part,path);paths.append(path)
+        _join(paths,[.12]*(len(paths)-1)+[0.0],output)
+
+
 class NarrationGate:
     def __init__(self, build_dir, language, engine):
         if engine not in {"chatterbox", "edge"} or (engine == "edge" and language != "hindi"):
@@ -119,7 +156,7 @@ class NarrationGate:
         # by independent ASR, not only its easier component sentences.
         from core.voice import _sentences, _join
         attempts={}
-        edge_rates=("-12%", "+0%", "-18%", "-6%")
+        edge_rates=HINDI_EDGE_REPAIR_RATES
         # Only explicit Hindi Edge gets the additional clause-level recovery;
         # already-passing phrases never pay for it, and Chatterbox stays at 3.
         max_attempts=4 if engine=="edge" else 3
@@ -132,23 +169,15 @@ class NarrationGate:
             if attempt >= max_attempts:
                 raise ValueError("Narration repair exhausted")
             source=original[text]
+            if engine=="edge":
+                synth_hindi_edge_candidate(source,self.edge_voice,attempt,path)
+                return
             def generate(part, output):
-                if engine=="edge":
-                    import asyncio
-                    from core.voice import _synth_edge, _to_wav
-                    mp3=Path(output).with_suffix(".edge.mp3")
-                    try:
-                        asyncio.run(_synth_edge(part,self.edge_voice,edge_rates[attempt],"+0Hz",mp3))
-                        _to_wav(mp3,Path(output))
-                    finally:
-                        mp3.unlink(missing_ok=True)
-                else:
-                    cfg, exaggeration=chatterbox_delivery[attempt]
-                    _synth_chatterbox(part,language,output,
-                                      repair_cfg_weight=cfg,repair_exaggeration=exaggeration)
+                cfg, exaggeration=chatterbox_delivery[attempt]
+                _synth_chatterbox(part,language,output,
+                                  repair_cfg_weight=cfg,repair_exaggeration=exaggeration)
             parts=_sentences(source)
-            if ((engine=="edge" and attempt==3)
-                    or (engine=="chatterbox" and language=="hinglish" and attempt==2)) and " ".join(parts)==source:
+            if engine=="chatterbox" and language=="hinglish" and attempt==2 and " ".join(parts)==source:
                 parts=_hindi_clause_parts(parts)
             if attempt == 0 or len(parts) <= 1 or " ".join(parts) != source:
                 # Never drop punctuation/words or split a source that cannot
@@ -166,7 +195,7 @@ class NarrationGate:
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v5","strict-original-text",max_attempts,
+            policy=["bounded-phrase-repair-v6","strict-original-text",max_attempts,
                     "whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"]
             if engine=="edge":
                 pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()

@@ -16,7 +16,7 @@ from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
     prepare_reference, provision_matrix_asr, provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
     QWEN_MODEL, QWEN_REVISION, QWEN_ID, DurationOutOfRange, resized_corpus,
     produce_duration_programme, MAX_DURATION_ATTEMPTS, INDIC_REGRESSION,
-    verify_indic_regression, valid_indic_regression)
+    verify_indic_regression, valid_indic_regression, verify_reference_lexical)
 
 
 # Real CTranslate2 4.9.4 CLI usage from failed job 156241428451.
@@ -83,18 +83,70 @@ class DurationAcceptanceTests(unittest.TestCase):
                      "audio_sha256":hashlib.sha256(wav.read_bytes()).hexdigest()})
                 return wav,[]
             def probe(path):
-                return {"duration_seconds":31.173 if len(calls)==1 else 12.0}
+                return {"duration_seconds":31.173 if len(calls)==1 else 6.5}
             result={}
             selected=prepare_reference("hinglish",root,evidence,"chatterbox",{},synth,probe,result)
             self.assertEqual(len(calls),2)
             self.assertLess(len(calls[1].split()),len(calls[0].split()))
-            self.assertEqual(result["calibration_duration_seconds"],12)
+            self.assertEqual(result["calibration_duration_seconds"],6.5)
             self.assertFalse(result["reference_candidates"][0]["selected"])
             self.assertTrue(result["reference_candidates"][1]["selected"])
             self.assertEqual((evidence/"reference.wav").read_bytes(),selected.read_bytes())
             self.assertEqual((evidence/"reference-candidates/01/reference.wav").read_bytes(),calls[0].encode())
             self.assertEqual((evidence/"reference_script.txt").read_text(),calls[1])
             self.assertEqual(result["reference_sha256"],hashlib.sha256(selected.read_bytes()).hexdigest())
+
+    def test_actual_slow_reference_rejected_before_conditioning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);evidence=root/"evidence";evidence.mkdir()
+            calls=[]
+            def synth(text,folder,*,language):
+                calls.append(text);folder.mkdir()
+                audio=folder/"voice.wav";audio.write_bytes(text.encode())
+                write(folder/"narration_synthesis_report.json",{"actual_engine":"chatterbox","fallback_reason":None,
+                    "text_sha256":hashlib.sha256(text.encode()).hexdigest(),"audio_sha256":hashlib.sha256(audio.read_bytes()).hexdigest()})
+                return audio,[]
+            result={}
+            with patch("tools.narration_duration_acceptance.verify_reference_lexical") as verify:
+                def lexical(audio,timings,text,language,model,path):
+                    path.mkdir();write(path/"qa.json",{"status":"PASS"});return True
+                verify.side_effect=lexical
+                selected=prepare_reference("hinglish",root,evidence,"chatterbox",{},synth,
+                    lambda _:{"duration_seconds":23.769 if len(calls)==1 else 6.5},
+                    result,reference_model="pinned")
+            self.assertEqual(len(calls),2)
+            self.assertAlmostEqual(result["reference_candidates"][0]["words_per_minute"],42.91303799066011)
+            self.assertEqual(result["reference_candidates"][0]["rejection_reason"],"reference_pace_outside_budget")
+            self.assertFalse(result["reference_candidates"][0]["selected"])
+            self.assertEqual(result["reference_candidates"][1]["lexical_status"],"PASS")
+            verify.assert_called_once()
+            self.assertEqual(selected.read_bytes(),calls[1].encode())
+
+    def test_reference_lexical_verifier_requires_real_full_phrase_hashes(self):
+        import wave
+        from src.narration_phrase_qa import score
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);audio=root/"reference.wav"
+            with wave.open(str(audio),"wb") as wav:
+                wav.setparams((1,2,16000,0,"NONE","not compressed"))
+                wav.writeframes(b"\x01\x00"*32000)
+            text="हम सीखते हैं। We learn."
+            timings=[(0.,1.,"हम सीखते हैं।"),(1.,2.,"We learn.")]
+            def recognize(phrases,model,language):
+                rows=[]
+                for item in phrases:
+                    expected=item["expected"]
+                    row=score(expected,expected,language=language)
+                    row.update(audio_sha256=hashlib.sha256(Path(item["audio"]).read_bytes()).hexdigest(),
+                               expected_sha256=hashlib.sha256(expected.encode()).hexdigest())
+                    if wrong: row["edits"]=[{"kind":"substitution"}]
+                    rows.append(row)
+                return {"status":"PASS","engine":"local_qwen3_asr","asr_model":QWEN_ID,"phrases":rows}
+            with patch("src.narration_phrase_qa.inspect_phrases",side_effect=recognize):
+                for wrong in (False,True):
+                    self.assertEqual(verify_reference_lexical(audio,timings,text,"hinglish","model",root/str(wrong)),not wrong)
+                with self.assertRaisesRegex(ValueError,"entire script"):
+                    verify_reference_lexical(audio,timings[:-1],text,"hinglish","model",root/"short")
 
     def test_reference_rejects_hash_or_provider_mismatch_without_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -280,7 +332,8 @@ class DurationAcceptanceTests(unittest.TestCase):
                 "lexical":"PASS","speaker":"MATCH","mastering":"TECHNICAL_PASS"}
         if language == "hindi":
             row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "policy": "hindi-fixed-qwen-nasal-v4",
-                                        "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi"},
+                                        "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi",
+                                        "historical_stress_sha256":"b"*64},
                        hindi_qualification_sha256="a"*64)
         return row
 
