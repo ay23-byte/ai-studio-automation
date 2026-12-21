@@ -59,7 +59,7 @@ jobs:
       - name: Provision exact public safetensors snapshot
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
-          python -m pip install transformers==4.57.6 huggingface-hub==0.36.2 accelerate==1.12.0 soundfile
+          python -m pip install transformers==4.57.6 huggingface-hub==0.36.2 accelerate==1.12.0 soundfile httpx==0.28.1
           python -m pip check
           python - <<'PY'
           import os
