@@ -213,6 +213,14 @@ class DurationAcceptanceTests(unittest.TestCase):
         jobs = config["jobs"]
         preflight, five, longer, verdict = jobs["preflight"], jobs["five_minute"], jobs["case"], jobs["aggregate"]
         self.assertEqual(preflight["strategy"]["matrix"]["minutes"], [1])
+        self.assertEqual(preflight["needs"], "model_cache")
+        self.assertEqual(preflight["env"]["STUDIO_QWEN_CACHE_ONLY"],"1")
+        warm = jobs["model_cache"]
+        save = next(step for step in warm["steps"] if step.get("uses")=="actions/cache/save@v5")
+        restore = next(step for step in preflight["steps"] if step.get("uses")=="actions/cache/restore@v5")
+        self.assertEqual(save["with"]["key"],restore["with"]["key"])
+        self.assertEqual(save["with"]["path"],restore["with"]["path"])
+        self.assertIn(QWEN_REVISION,save["with"]["key"])
         self.assertEqual(five["strategy"]["matrix"]["minutes"], [5])
         self.assertEqual(five["needs"], "preflight")
         self.assertEqual(five["if"], "needs.preflight.result == 'success'")
@@ -231,10 +239,11 @@ class DurationAcceptanceTests(unittest.TestCase):
                  for minute in job["strategy"]["matrix"]["minutes"]]
         self.assertEqual(len(cases), 18)
         self.assertEqual(set(cases), {(language, minute) for language in LANGUAGES for minute in MINUTES})
-        self.assertEqual(set(verdict["needs"]), {"preflight", "five_minute", "case"})
+        self.assertEqual(set(verdict["needs"]), {"model_cache", "preflight", "five_minute", "case"})
         self.assertEqual(verdict["if"], "always()")
         gate = next(step for step in verdict["steps"] if step.get("name","").startswith("Require all 18"))
         self.assertIn("narration_duration_acceptance aggregate", gate["run"])
+        self.assertIn('test "$MODEL_CACHE_RESULT" = success', gate["run"])
         self.assertIn('test "$PREFLIGHT_RESULT" = success', gate["run"])
         self.assertIn('test "$FIVE_MINUTE_RESULT" = success', gate["run"])
         self.assertIn('test "$MATRIX_RESULT" = success', gate["run"])
@@ -383,10 +392,12 @@ class DurationAcceptanceTests(unittest.TestCase):
 
     def test_matrix_uses_fixed_qwen_for_both_indic_languages(self):
         downloader=Mock(return_value="/fixture")
+        qwen=Mock(return_value="/pinned")
         for language in ("hindi","hinglish"):
-            self.assertEqual(provision_matrix_asr(language,Path("."),downloader),"/fixture")
-            downloader.assert_called_with(QWEN_MODEL,revision=QWEN_REVISION,
-                                          allow_patterns=["*.json","*.safetensors","merges.txt"])
+            with patch.dict(os.environ,{"STUDIO_QWEN_CACHE_ONLY":"1"}):
+                self.assertEqual(provision_matrix_asr(language,Path("."),downloader,qwen=qwen),"/pinned")
+            qwen.assert_called_with(offline=True)
+            downloader.assert_not_called()
             self.assertEqual(primary_asr_id(language),QWEN_ID)
 
     def test_exact_audio_hash_is_required(self):
