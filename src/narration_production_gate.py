@@ -165,20 +165,28 @@ class NarrationGate:
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
         self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"
         self.report["repair_max_attempts"]=max_attempts
-        self.report["stop_on_unresolved"]=True
+        # A short programme is inexpensive to inspect end-to-end. Keep
+        # every unresolved phrase in a single diagnostic rather than
+        # consuming a separate CI cycle for each new first failure.
+        # Long programmes still fail fast to limit wasted synthesis/ASR time.
+        stop_on_unresolved=len(sentences)>16
+        self.report["stop_on_unresolved"]=stop_on_unresolved
         self._write()
         try:
             result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
                           self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
-                          max_attempts=max_attempts,stop_on_unresolved=True)
+                          max_attempts=max_attempts,stop_on_unresolved=stop_on_unresolved)
         finally:
             if getattr(self,"asr_engine",None)=="local_qwen3_asr":
                 from src.narration_qwen_asr import close_worker
                 close_worker()
         self.report["repair_status"]=result["status"]
+        self.report["unresolved_phrase_indices"]=result.get("unresolved",[])
+        self.report["uninspected_phrase_count"]=len(result.get("uninspected",[]))
         self._write()
         if result["status"]!="PASS":
-            raise ValueError("Independent narration phrase QA failed")
+            raise ValueError(f"Independent narration phrase QA failed: unresolved={self.report['unresolved_phrase_indices']}, "
+                             f"uninspected={self.report['uninspected_phrase_count']}")
         ready=self.root/"repair"/"accepted"
         rows=json.loads((ready/"manifest.json").read_text(encoding="utf-8"))
         if len(rows)!=len(sentences):
