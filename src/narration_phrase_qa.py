@@ -73,6 +73,8 @@ _HINGLISH_SCRIPT_FORMS = {
     # Preserve the plural endings and reject translations or approximate sounds.
     "electricity": "इलेक्ट्रिसिटी", "stars": "स्टार्स",
     "materials": "मटेरियल्स", "waves": "वेव्स",
+    # Run 50779883567, four contexts. Never accept the translation मापन.
+    "measurement": "मेजरमेंट",
 }
 
 

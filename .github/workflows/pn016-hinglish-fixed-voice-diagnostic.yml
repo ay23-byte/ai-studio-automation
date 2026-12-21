@@ -60,29 +60,32 @@ jobs:
           model=provision_qwen(offline=True)
           root=Path("evidence")
           corpus=list(corpus_sentences("hinglish"))
-          cases=[corpus[i] for i in (46,63,125,136,142,170,187,232,277)]
-          phrases=list(dict.fromkeys(hinglish_phrases(cases)))
+          prefix=hinglish_phrases([corpus[136]])[0]
+          examples=[prefix,"एक पल रुककर सोचिए","कि कठिन तकनीकी शब्दों के बिना आप","कठिन तकनीकी शब्दों के बिना आप","एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना","आप","हम जानना चाहते हैं कि आप"]
           voice=os.environ["VOICE"]
           rows=[]
-          for i,text in enumerate(phrases):
-              folder=root/f"{i:02d}"
-              folder.mkdir()
-              audio=_synth_all_edge([text],"hinglish","male",folder)[0]
-              for attempt in range(4):
-                  if attempt:
-                      audio=folder/f"candidate-{attempt}.wav"
-                      synth_hindi_edge_candidate(text,voice,attempt,audio)
+          from core.voice import _synth_edge,_to_wav,_join
+          import asyncio
+          for i,text in enumerate(examples):
+              variants=[(text,"-6%"),(text+"।","-6%"),(text+"?","-6%")] if i in (0,2,6) else [(text,"-6%")]
+              if i==0:
+                  variants+=[(text+",","-6%"),(text.replace("बिना आप","बिना, आप"),"-6%"),(text,"+8%"),(text,"-11%")]
+              for j,(spoken,rate) in enumerate(variants):
+                  folder=root/f"{i}-{j}"
+                  folder.mkdir()
+                  audio=folder/"voice.wav"
+                  mp3=folder/"input.mp3"
+                  asyncio.run(_synth_edge(spoken,voice,rate,"+0Hz",mp3))
+                  _to_wav(mp3,audio)
                   result=inspect_phrases([{"audio":str(audio),"expected":text}],model,"hinglish")
-                  rows.append(dict(index=i,attempt=attempt,qa=result))
-                  print(i,attempt,result["status"],text,"=>",result["phrases"][0]["observed_transcript"],flush=True)
+                  rows.append(dict(index=i,attempt=j,input=spoken,rate=rate,qa=result))
+                  print(i,j,result["status"],spoken,rate,"=>",result["phrases"][0]["observed_transcript"],flush=True)
                   (root/"results.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
-                  if result["status"]=="PASS":
-                      break
           PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pn016-cross-language-boundaries
+          name: pn016-terminal-pronouns
           path: evidence/
           if-no-files-found: error
           retention-days: 7
