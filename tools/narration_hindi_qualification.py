@@ -164,14 +164,15 @@ def qualify(model, evidence, *, synth=None, inspect=None, diagnostic=None):
 
 # Fixed candidate policy: Qwen always receives only audio and the declared
 # Hindi language. Determine one stock voice/input policy before any programme
-# text, and additionally require four unseen minimal-contrast sentences.
+# text, and additionally require held-out minimal-contrast sentences.
 QWEN_HOLDOUT = (
     "इस तरह हर प्रश्न का जवाब दे सके।", "इस तरह हर प्रश्न का जवाब दे सकें।",
     "फिर समय पर लौट आए।", "फिर समय पर लौट आएँ।",
 )
 QWEN_CONTROLS = CONTROLS + QWEN_HOLDOUT
+
 QWEN_VOICES = ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural")
-QWEN_POLICY = "hindi-fixed-qwen-nasal-v3"
+QWEN_POLICY = "hindi-fixed-qwen-nasal-v4"
 
 
 def valid_qwen_selection(selection):
