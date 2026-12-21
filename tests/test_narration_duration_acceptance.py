@@ -221,6 +221,13 @@ class DurationAcceptanceTests(unittest.TestCase):
         self.assertEqual(save["with"]["key"],restore["with"]["key"])
         self.assertEqual(save["with"]["path"],restore["with"]["path"])
         self.assertIn(QWEN_REVISION,save["with"]["key"])
+        # runner context is valid in step env/with, NOT job-level env.
+        self.assertNotIn("runner.",json.dumps(warm.get("env",{})))
+        self.assertNotIn("runner.",json.dumps(preflight.get("env",{})))
+        warm_step=next(step for step in warm["steps"] if step.get("name")=="Provision and verify pinned public checkpoint")
+        case_step=next(step for step in preflight["steps"] if step.get("name")=="Run strict production narration for requested duration")
+        self.assertEqual(warm_step["env"]["HF_HUB_CACHE"],case_step["env"]["HF_HUB_CACHE"])
+        self.assertEqual(restore["with"]["path"],warm_step["env"]["HF_HUB_CACHE"]+"/models--Qwen--Qwen3-ASR-1.7B")
         self.assertEqual(five["strategy"]["matrix"]["minutes"], [5])
         self.assertEqual(five["needs"], "preflight")
         self.assertEqual(five["if"], "needs.preflight.result == 'success'")
