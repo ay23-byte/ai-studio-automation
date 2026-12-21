@@ -1149,6 +1149,9 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
         if language == "hinglish":
             from src.narration_hindi_pronunciation import hinglish_phrases
             original_chunks = hinglish_phrases(original_chunks)
+        elif provider == "edge" and os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"):
+            from src.narration_hindi_pronunciation import conditional_phrases
+            original_chunks = conditional_phrases(original_chunks)
         if " ".join(original_chunks) != " ".join(str(text).split()):
             raise ValueError("Sentence segmentation did not preserve the full script")
     else:

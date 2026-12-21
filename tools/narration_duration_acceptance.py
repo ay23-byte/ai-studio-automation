@@ -9,7 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
-from src.narration_hindi_pronunciation import HINGLISH_POLICY, HINGLISH_VOICE
+from src.narration_hindi_pronunciation import HINGLISH_POLICY, HINGLISH_VOICE, conditional_phrases
 from tools.narration_hindi_qualification import qualify_qwen, valid_qwen_selection, provider_for_voice
 import re
 import shutil
@@ -525,6 +525,7 @@ INDIC_REGRESSION = {
         "ध्वनि को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।",
         "तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।",
         "चुंबकों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+        "यदि कोई सहपाठी समय पर प्रश्न पूछे तो उदाहरण या व्याख्या चुनने से पहले उसका प्रश्न ध्यान से सुनें।",
     ),
     "hinglish": (
         "electricity की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
@@ -533,6 +534,7 @@ INDIC_REGRESSION = {
         "materials पर प्रस्तुति में उदाहरण और सहायक विवरण जोड़ने से पहले मुख्य विचार को स्पष्ट करें।",
         "एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना आप waves का वर्णन कैसे करेंगे।",
         "पदार्थों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+        "energy का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।",
         "the sky को समझने वाला विद्यार्थी सटीक प्रश्न पूछ सकता है और बता सकता है कि प्रमाण उसका उत्तर कैसे देंगे।",
     ),
 }
@@ -544,7 +546,7 @@ class HindiHistoricalVoiceScreen:
     No stress sentence is replaced or skipped in the real matrix. The known
     failed words are screened first; a rejected candidate stops immediately.
     """
-    texts=tuple(INDIC_REGRESSION["hindi"][i] for i in (1,2,0,3))
+    texts=tuple(conditional_phrases(INDIC_REGRESSION["hindi"]))
 
     def identity(self,voice,policy):
         from src.narration_hindi_pronunciation import provider_text
@@ -552,7 +554,7 @@ class HindiHistoricalVoiceScreen:
 
     def __call__(self,model,voice,policy,folder):
         import asyncio
-        from core.voice import _synth_edge,_to_wav
+        from core.voice import _synth_edge,_to_wav,_prosody
         from src.narration_phrase_repair import repair
         from src.narration_production_gate import synth_hindi_edge_candidate
         from src.narration_hindi_pronunciation import provider_text
@@ -562,7 +564,7 @@ class HindiHistoricalVoiceScreen:
             if os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY") != policy:
                 raise ValueError("Historical voice-screen pronunciation policy changed")
             return hashlib.sha256(json.dumps([voice,policy,provider_text(text,policy),
-                                               "shared-edge-delivery-v2"],ensure_ascii=False).encode()).hexdigest()
+                                               "shared-edge-delivery-v3"],ensure_ascii=False).encode()).hexdigest()
         def regenerate(text,language,path):
             k=(text,str(path));i=attempts.get(k,0);attempts[k]=i+1
             synth_hindi_edge_candidate(text,voice,i,path)
@@ -572,7 +574,9 @@ class HindiHistoricalVoiceScreen:
         for i,text in enumerate(self.texts):
             part=folder/f"{i:02d}";part.mkdir()
             source=part/"initial.wav";mp3=source.with_suffix(".mp3")
-            rate,pitch="-6%","+0Hz"
+            # Use the same initial delivery as production. Retry zero
+            # already covers the fixed -6% qualification delivery.
+            rate,pitch=_prosody(i,len(self.texts),text)
             try:
                 asyncio.run(_synth_edge(text,voice,rate,pitch,mp3))
                 _to_wav(mp3,source)

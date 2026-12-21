@@ -152,6 +152,24 @@ class ProductionGateTests(unittest.TestCase):
                      "वह कहता है कि सीखे।"):
             self.assertEqual(_hindi_clause_parts([text]),[text])
 
+    def test_last_edge_delivery_never_repeats_unsplit_minus_six(self):
+        from src.narration_production_gate import synth_hindi_edge_candidate
+        from unittest.mock import AsyncMock
+        voice = "hi-IN-MadhurNeural"
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "core.voice._synth_edge", new_callable=AsyncMock) as edge, patch(
+                "core.voice._to_wav"), patch("core.voice._join") as join:
+            for i in range(4):
+                synth_hindi_edge_candidate("energy", voice, i, Path(tmp)/"candidate.wav")
+            self.assertEqual([c.args[2] for c in edge.await_args_list], ["-6%", "+0%", "-18%", "-12%"])
+            join.assert_not_called()
+            phrase = "तो उदाहरण या व्याख्या चुनने से पहले उसका प्रश्न ध्यान से सुनें।"
+            synth_hindi_edge_candidate(phrase, voice, 3, Path(tmp)/"candidate.wav")
+            parts = [c.args[0] for c in edge.await_args_list[4:]]
+            self.assertEqual(parts, ["तो उदाहरण या व्याख्या चुनने से पहले", "उसका प्रश्न ध्यान से सुनें।"])
+            self.assertEqual(" ".join(parts), phrase)
+            join.assert_called_once()
+
     def test_final_hindi_retry_uses_complete_natural_clause_text(self):
         from unittest.mock import AsyncMock
         first="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।"
@@ -283,7 +301,7 @@ class ProductionGateTests(unittest.TestCase):
             reference = Path(tmp)/"reference.wav"
             reference.write_bytes(b"speaker")
             env = dict(TTS_VOICE=voice, STUDIO_SPEAKER_REFERENCE_VOICE=voice,
-                       STUDIO_HINGLISH_EDGE_POLICY="madhur-mixed-v1",
+                       STUDIO_HINGLISH_EDGE_POLICY="madhur-mixed-v2",
                        STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="nasal-mark",
                        STUDIO_HINGLISH_ASR_ENGINE="qwen3", STUDIO_LOCAL_QWEN_ASR_MODEL=tmp,
                        STUDIO_LOCAL_SPEAKER_MODEL=tmp, STUDIO_SPEAKER_REFERENCE=str(reference),

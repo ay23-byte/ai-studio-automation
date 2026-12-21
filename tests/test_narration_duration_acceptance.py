@@ -61,7 +61,10 @@ class DurationAcceptanceTests(unittest.TestCase):
 
         stress = list(INDIC_REGRESSION["hinglish"])
         parts = hinglish_phrases(stress)
-        self.assertEqual(parts[:-2], stress[:-1])
+        self.assertEqual(parts[:-4], stress[:-2])
+        self.assertEqual(parts[-4], "energy")
+        self.assertEqual(" ".join(parts[-4:-2]), stress[-2])
+        self.assertEqual(" ".join(parts), " ".join(stress))
         self.assertEqual(parts[-2], "the sky")
         self.assertEqual(" ".join(parts[-2:]), stress[-1])
         for wrong in ("sky", "the ski", "दस्ताई", "दिस्काई", "तो स्काई", "दस काये"):
@@ -82,6 +85,51 @@ class DurationAcceptanceTests(unittest.TestCase):
                 self.assertLessEqual(len(phrases), 500)
                 self.assertTrue(all(phrases))
                 self.assertEqual(" ".join(phrases), text)
+
+    def test_failed_five_minute_inputs_reach_real_provider_boundary_unchanged(self):
+        from core.voice import synthesise, NarrationIncompleteError
+        from src.narration_phrase_qa import score
+        from src.narration_hindi_pronunciation import HINGLISH_POLICY, HINGLISH_VOICE
+        from tools.narration_duration_acceptance import HindiHistoricalVoiceScreen
+
+        env = dict(TTS_ENGINE="edge", TTS_REQUIRE_ENGINE="edge", TTS_VOICE=HINGLISH_VOICE,
+                   STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="nasal-mark", TTS_PRONUNCIATION_MAP="{}")
+        for language, index, expected in (
+            ("hindi", 26, ["यदि कोई सहपाठी समय पर प्रश्न पूछे",
+                           "तो उदाहरण या व्याख्या चुनने से पहले उसका प्रश्न ध्यान से सुनें।"]),
+            ("hinglish", 34, ["energy",
+                              "का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें।"]),
+        ):
+            text = list(corpus_sentences(language))[index]
+            self.assertIn(text, INDIC_REGRESSION[language])
+            self.assertEqual(" ".join(expected), text)
+            env["STUDIO_HINGLISH_EDGE_POLICY"] = HINGLISH_POLICY if language == "hinglish" else ""
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env), patch(
+                    "core.voice._synth_all_edge", return_value=[]) as edge:
+                with self.assertRaises(NarrationIncompleteError):
+                    synthesise(text, Path(tmp), language=language, sentence_chunks=True)
+                self.assertEqual(edge.call_args.args[0], expected)
+            if language == "hindi":
+                self.assertEqual(list(HindiHistoricalVoiceScreen.texts[-2:]), expected)
+                self.assertEqual(score(expected[1], expected[1].replace("सुनें", "सुने"),
+                                       language=language)["status"], "REVIEW")
+            else:
+                for wrong in ("ईनर्जी", "ऊर्जा", ""):
+                    self.assertEqual(score(expected[0], wrong, language=language)["status"], "REVIEW")
+
+    def test_conditional_boundaries_preserve_all_durations_and_short_clauses(self):
+        from core.voice import _sentences
+        from src.narration_hindi_pronunciation import conditional_phrases
+        unchanged = ["यदि बारिश हो तो लौटें।", "वह तो समय पर आता है।",
+                     "अगर वह समय पर आए तो हम तो बात करेंगे।"]
+        self.assertEqual(conditional_phrases(unchanged), unchanged)
+        for minutes in MINUTES:
+            for rate in (58, 150, 208, 260):
+                text = corpus("hindi", minutes, rate)
+                chunks = conditional_phrases(_sentences(text))
+                self.assertLessEqual(len(chunks), 500)
+                self.assertTrue(all(chunks))
+                self.assertEqual(" ".join(chunks), text)
 
     def test_mixed_provider_spelling_never_changes_english_or_lexical_target(self):
         from src.narration_hindi_pronunciation import hinglish_provider_text
@@ -373,7 +421,7 @@ class DurationAcceptanceTests(unittest.TestCase):
                 "audio_sha256":hashlib.sha256((language+" regression").encode()).hexdigest(),"duration_seconds":37.2,
                 "lexical":"PASS","speaker":"MATCH","mastering":"TECHNICAL_PASS"}
         if language == "hinglish":
-            row.update(hinglish_voice="hi-IN-MadhurNeural", hinglish_edge_policy="madhur-mixed-v1")
+            row.update(hinglish_voice="hi-IN-MadhurNeural", hinglish_edge_policy="madhur-mixed-v2")
         if language == "hindi":
             row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "policy": "hindi-fixed-qwen-nasal-v4",
                                         "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi",
@@ -569,11 +617,11 @@ class DurationAcceptanceTests(unittest.TestCase):
             d=hashlib.sha256(audio.read_bytes()).hexdigest()
             report={"actual_engine":"edge","requested_engine":"edge","language":"hinglish",
                     "voice":"hi-IN-MadhurNeural","configured_voice":"hi-IN-MadhurNeural","voice_changed":False,
-                    "hindi_pronunciation_policy":"nasal-mark","hinglish_edge_policy":"madhur-mixed-v1",
+                    "hindi_pronunciation_policy":"nasal-mark","hinglish_edge_policy":"madhur-mixed-v2",
                     "fallback_reason":None,"audio_sha256":d,"text_sha256":hashlib.sha256(script.encode()).hexdigest(),
                     "chunk_count":1,"strict_narration_qa":{"status":"TECHNICAL_PASS","repair_status":"PASS",
                     "speaker_status":"MATCH","mastering_status":"TECHNICAL_PASS","audio_sha256":d,
-                    "reference_voice":"hi-IN-MadhurNeural","hinglish_edge_policy":"madhur-mixed-v1",
+                    "reference_voice":"hi-IN-MadhurNeural","hinglish_edge_policy":"madhur-mixed-v2",
                     "hindi_pronunciation_policy":"nasal-mark",
                     "lexical_asr_engine":"local_qwen3_asr","lexical_asr_model":QWEN_ID}}
             for key, value in (("voice_changed",True),("actual_engine","chatterbox"),("voice","hi-IN-SwaraNeural"),

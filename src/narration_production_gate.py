@@ -52,6 +52,11 @@ def _hindi_clause_parts(sentences):
               or (words[i].strip(",:;") in {"कि", "और"}
                   and words[i-1].strip(",:;") in _HINDI_FINITE_ENDINGS)]
         if not cuts:
+            # A temporal adjunct can precede a complete imperative, e.g.
+            # "तो उदाहरण या व्याख्या चुनने से पहले | उसका प्रश्न ध्यान से सुनें।"
+            cuts=[i for i in valid if words[0] == "तो" and words[i-2:i] == ["से", "पहले"]
+                  and words[i-3].endswith("ने")]
+        if not cuts:
             cuts=[i for i in valid if words[i-1].endswith((",", ";"))]
         if not cuts:
             parts.append(sentence)
@@ -65,6 +70,7 @@ def _hindi_clause_parts(sentences):
 # four historical stresses and eight contrast positives. Try that exact
 # whole-sentence delivery before additional bounded variations.
 HINDI_EDGE_REPAIR_RATES = ("-6%", "+0%", "-18%", "-6%")
+UNSPLIT_EDGE_RATE = "-12%"
 
 
 def synth_hindi_edge_candidate(source, voice, attempt, output):
@@ -88,6 +94,10 @@ def synth_hindi_edge_candidate(source, voice, attempt, output):
     if attempt==3 and " ".join(parts)==source:
         parts=_hindi_clause_parts(parts)
     if attempt==0 or len(parts)<=1 or " ".join(parts)!=source:
+        # A single unsplittable sentence at -6% would duplicate the first
+        # Hindi retry or the original Hinglish recording.
+        if attempt == 3:
+            rate = UNSPLIT_EDGE_RATE
         generate(source,output)
         return
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
@@ -204,13 +214,13 @@ class NarrationGate:
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v6","strict-original-text",max_attempts,
+            policy=["bounded-phrase-repair-v7","strict-original-text",max_attempts,
                     "whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"]
             if engine=="edge":
                 pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
                 if pronunciation_policy!=getattr(self,"hindi_pronunciation_policy",pronunciation_policy):
                     raise ValueError("Fixed Hindi pronunciation policy changed")
-                identity=[self.edge_voice,edge_rates,"+0Hz",pronunciation_policy,original[text]]
+                identity=[self.edge_voice,edge_rates,UNSPLIT_EDGE_RATE,"+0Hz",pronunciation_policy,original[text]]
                 if self.language == "hinglish":
                     from src.narration_hindi_pronunciation import HINGLISH_POLICY, fixed_hinglish_voice
                     if not fixed_hinglish_voice(self.edge_voice):
