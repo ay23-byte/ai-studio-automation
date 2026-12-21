@@ -10,6 +10,10 @@ from narration_qwen_asr import QWEN_ID, QWEN_REVISION
 
 def main():
     model_path = Path(sys.argv[1]).resolve()
+    mode=sys.argv[2]
+    if mode not in {"auto","Hindi"}:
+        raise ValueError("Unsupported fixed decoder language")
+    language=None if mode=="auto" else "Hindi"
     if model_path.name != QWEN_REVISION or not model_path.is_dir():
         raise ValueError("Pinned snapshot required")
     with contextlib.redirect_stdout(sys.stderr):
@@ -20,7 +24,7 @@ def main():
         model = Qwen3ASRModel.from_pretrained(str(model_path), dtype=torch.bfloat16,
                     device_map="cpu", max_inference_batch_size=1, max_new_tokens=192,
                     attn_implementation="eager")
-    print(json.dumps({"ready": QWEN_ID}), flush=True)
+    print(json.dumps({"ready": QWEN_ID, "language": mode}), flush=True)
     for line in sys.stdin:
         request = json.loads(line)
         if set(request) != {"audio"} or not isinstance(request["audio"], str):
@@ -29,7 +33,7 @@ def main():
         if not audio.is_file() or audio.stat().st_size > 64*1024*1024:
             raise ValueError("Missing or oversized ASR audio")
         with contextlib.redirect_stdout(sys.stderr):
-            result = model.transcribe(audio=str(audio), language=None)[0]
+            result = model.transcribe(audio=str(audio), language=language)[0]
         print(json.dumps({"text": result.text, "language": result.language},
                          ensure_ascii=False), flush=True)
 
