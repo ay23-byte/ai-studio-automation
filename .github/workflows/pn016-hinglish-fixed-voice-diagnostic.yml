@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        voice: [hi-IN-MadhurNeural, hi-IN-SwaraNeural]
+        voice: [hi-IN-MadhurNeural]
     env:
       VOICE: ${{ matrix.voice }}
       PYTHONUNBUFFERED: "1"
@@ -34,7 +34,7 @@ jobs:
           python -m pip install qwen-asr==0.0.6 transformers==4.57.6 huggingface-hub==0.36.2 httpx==0.28.1 edge-tts python-dotenv pillow numpy pydantic
           python -m tools.narration_model_cache
           echo "STUDIO_QWEN_ASR_PYTHON=$(which python)" >> "$GITHUB_ENV"
-      - name: Screen all original historical Hinglish sentences and English-Hindi controls
+      - name: Compare word boundaries and preserve English articles on mixed-script sentences
         run: |
           mkdir -p evidence
           python - <<'PY'
@@ -47,33 +47,33 @@ jobs:
           root=Path("evidence")
           model=provision_qwen(offline=True)
           voice=os.environ["VOICE"]
-          examples=list(INDIC_REGRESSION["hinglish"])+[
-              "Every observation helps us understand the world.",
-              "आज हम प्रकृति से सीखने के बारे में बात करेंगे।",
-              "light और sound के बारे में आप क्या जानते हैं?",
-              "हम तीन stars देख रहे हैं।",
-              "हम तीन star देख रहे हैं।",
-              "the sky को ध्यान से देखिए।"
-          ]
+          examples=[INDIC_REGRESSION["hinglish"][-1],"the sky को ध्यान से देखिए।","the ocean को समझने के लिए पहले ध्यान से निरीक्षण करें।","the moon के बारे में एक अच्छा प्रश्न पूछें।"]
           rows=[]
           for i,text in enumerate(examples):
-              folder=root/f"{i:02d}";folder.mkdir()
-              mp3=folder/"voice.mp3"
-              wav=folder/"voice.wav"
-              asyncio.run(_synth_edge(text,voice,"-6%","+0Hz",mp3))
-              _to_wav(mp3,wav);mp3.unlink()
-              qa=inspect_phrases([{"audio":str(wav),"expected":text}],model,"hinglish")
-              row={"phrase":i,"text":text,"voice":voice,"qa":qa}
-              if i in (10,11):
-                  row["opposite_control"]=score(examples[21-i],qa["phrases"][0]["observed_transcript"],language="hinglish")
-              rows.append(row)
-              (root/"results.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
-              print(i,qa["status"],qa["phrases"][0]["observed_transcript"],flush=True)
+              article,noun,tail=text.split(" ",2)
+              loan={"sky":"स्काई","moon":"मून","ocean":"ओशन"}[noun]
+              variants=[("english-phrase",[article+" "+noun,tail]),("script",["द "+loan+" "+tail]),("marked",["the "+noun+", "+tail]),("transliterated-noun",[article+" "+loan+" "+tail])]
+              if noun=="sky":
+                  variants+= [("hyphen",["द-"+loan+" "+tail]),("spaced",["द "+loan,tail])]
+              for kind,parts in variants:
+                  folder=root/f"{i:02d}-{kind}";folder.mkdir()
+                  wavs=[]
+                  for n,part in enumerate(parts):
+                      mp3=folder/f"{n}.mp3";wav=mp3.with_suffix(".wav")
+                      asyncio.run(_synth_edge(part,voice,"-6%","+0Hz",mp3))
+                      _to_wav(mp3,wav);mp3.unlink();wavs.append(wav)
+                  full=wavs[0]
+                  if len(wavs)>1:
+                      full=folder/"joined.wav";_join(wavs,[.08,0],full)
+                  qa=inspect_phrases([{"audio":str(full),"expected":text}],model,"hinglish")
+                  rows.append({"expected":text,"input":parts,"kind":kind,"qa":qa})
+                  (root/"results.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+                  print(i,kind,qa["status"],qa["phrases"][0]["observed_transcript"],flush=True)
           PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pn016-hinglish-fixed-${{ matrix.voice }}
+          name: pn016-english-articles
           path: evidence/
           if-no-files-found: error
           retention-days: 7
