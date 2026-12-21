@@ -254,6 +254,12 @@ async def _synth_edge(text, voice, rate, pitch, path):
     # Edge TTS occasionally returns NoAudioReceived during transient service/network
     # failures. Retry before giving up so one temporary response does not kill a build.
     last_error = None
+    # Opt-in, contrast-qualified spoken input only. Preserve authored text,
+    # report hashes, captions and the exact oral/nasal lexical distinction.
+    policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
+    if policy and voice.startswith("hi-IN-"):
+        from src.narration_hindi_pronunciation import provider_text
+        text=provider_text(text,policy)
     provider = _edge_module()  # a missing package is not retried
     for attempt in range(3):
         try:
@@ -1293,6 +1299,7 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
                               and _LAST_EDGE_VOICE != pick_voice(language, gender)),
         "providers_available": provider_status(),
         "language": language,
+        "hindi_pronunciation_policy": os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip() if engine=="edge" and language=="hindi" else None,
         "chatterbox_phrase_languages": list(_LAST_CHATTERBOX_LANGUAGES),
         "chatterbox_pronunciation_version": CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
         "hinglish_language_policy": (
