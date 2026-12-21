@@ -1,0 +1,103 @@
+name: Targeted real Hindi voice and grammatical phrase delivery comparison
+on:
+  push:
+    branches: [diagnostic/pn016-voice-qualification-89ed9ed]
+    paths: [.github/workflows/pn016-voice-qualification-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [hi-IN-SwaraNeural, hi-IN-MadhurNeural]
+    env:
+      VOICE: ${{ matrix.voice }}
+      PYTHONUNBUFFERED: "1"
+      STUDIO_HINDI_ASR_ENGINE: qwen3
+      STUDIO_HINDI_TTS_PRONUNCIATION_POLICY: nasal-mark
+      TTS_PRONUNCIATION_MAP: "{}"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install actual Edge provider, FFmpeg and pinned independent ASR
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          python -m pip install qwen-asr==0.0.6 transformers==4.57.6 huggingface-hub==0.36.2 httpx==0.28.1 edge-tts python-dotenv pillow numpy pydantic
+          python -m tools.narration_model_cache
+          echo "STUDIO_QWEN_ASR_PYTHON=$(which python)" >> "$GITHUB_ENV"
+      - name: Verify unchanged complete sentences with each narrator and bounded grammatical alternatives
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import asyncio,os,json,hashlib
+          from pathlib import Path
+          from core.voice import _synth_edge,_to_wav,_join
+          from src.narration_phrase_qa import inspect_phrases,score
+          from tools.narration_model_cache import provision_qwen
+          from tools.narration_duration_acceptance import INDIC_REGRESSION
+          from tools.narration_hindi_qualification import QWEN_CONTROLS
+          model=provision_qwen(offline=True)
+          root=Path("evidence")
+          voice=os.environ["VOICE"]
+          rows=[]
+          def attempt(name,text,parts,rate,alternate=None):
+              assert " ".join(parts)==text
+              folder=root/name
+              folder.mkdir()
+              wavs=[]
+              for i,part in enumerate(parts):
+                  path=folder/f"{i}.wav"
+                  mp3=path.with_suffix(".mp3")
+                  source=part if alternate is None else alternate[i]
+                  asyncio.run(_synth_edge(source,voice,rate,"+0Hz",mp3))
+                  _to_wav(mp3,path)
+                  mp3.unlink()
+                  wavs.append(path)
+              full=folder/"joined.wav"
+              _join(wavs,[.12]*(len(wavs)-1)+[0.0],full)
+              qa=inspect_phrases([{"audio":str(full),"expected":text}],model,"hindi")
+              row={"name":name,"voice":voice,"parts":parts,"provider_input":alternate or parts,"rate":rate,"qa":qa}
+              rows.append(row)
+              (root/"results.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+              print(name,qa["status"],qa["phrases"][0]["observed_transcript"],flush=True)
+              return qa
+          # Candidate delivery variants are fixed in advance and exact source text is retained.
+          # The two remaining sentences are the primary diagnostic, not test substitutions.
+          for i in (1,2,0,3):
+              text=INDIC_REGRESSION["hindi"][i]
+              words=text.split()
+              # Natural fronted noun-object constituent or focused predicate adjunct
+              # before the final predicate, followed by independent full-phrase inspection.
+              variants={1:([2,10],[5,10]),2:([7,12],[4,7,12]),0:([5,10],),3:([5,10],)}[i]
+              qa=attempt(f"{i}-whole",text,[text],"-6%")
+              for j,cuts in enumerate(variants):
+                  if qa["status"]=="PASS": break
+                  boundaries=[0,*cuts,len(words)]
+                  parts=[" ".join(words[a:b]) for a,b in zip(boundaries,boundaries[1:])]
+                  qa=attempt(f"{i}-constituent-{j}",text,parts,"-6%")
+              if qa["status"]!="PASS" and i in (1,2):
+                  # Unicode joiner changes only the display of the conjunct, not letters or lexical content.
+                  provider=text.replace("ध्वनि","ध्\u200dवनि").replace("तार्किक","तार्\u200dकिक")
+                  qa=attempt(f"{i}-joiner",text,[text],"-6%",[provider])
+          for i,text in enumerate(QWEN_CONTROLS):
+              qa=attempt(f"control-{i}",text,[text],"-6%")
+              opposite=score(QWEN_CONTROLS[i^1],qa["phrases"][0]["observed_transcript"],language="hindi")
+              rows[-1]["negative_control"]=opposite
+              (root/"results.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-voice-constituent-${{ matrix.voice }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
