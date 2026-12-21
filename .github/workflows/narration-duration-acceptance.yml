@@ -46,7 +46,7 @@ jobs:
           python - <<'PY'
           import os,asyncio,hashlib,json
           from pathlib import Path
-          from core.voice import _synth_edge,_to_wav
+          from core.voice import _synth_edge,_to_wav,_join
           from tools.narration_model_cache import provision_qwen
           from tools.narration_hindi_qualification import DIAGNOSTIC_CTC,DIAGNOSTIC_CTC_REVISION
           from tools.narration_duration_acceptance import provision_primary_asr
@@ -70,13 +70,20 @@ jobs:
               model=provision_qwen()
               def recognize(path):
                   return transcribe(path,model,language="Hindi" if mode=="hindi" else None)[0]
-          samples=["की","कि","की।","की विचारपूर्ण","की विचारपूर्ण समीक्षा","की विचारपूर्ण समीक्षा में","की विचारपूर्ण समीक्षा में यह जाँचना शामिल है","the Earth की","the sky की","the Earth की विचारपूर्ण समीक्षा","the Earth की विचारपूर्ण समीक्षा में","the Earth की विचारपूर्ण समीक्षा में यह जाँचना शामिल है","the Earth की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।","the sky की समझ तब बेहतर होती है जब हम अनिश्चितता पहचानते हैं और दूसरी व्याख्याओं पर विचार करते हैं।","विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।","यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।","में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।","समझ तब बेहतर होती है जब हम अनिश्चितता पहचानते हैं और दूसरी व्याख्याओं पर विचार करते हैं।","की समझ तब बेहतर होती है जब हम अनिश्चितता पहचानते हैं और दूसरी व्याख्याओं पर विचार करते हैं।","the","Earth की","the climate","पर प्रश्न पूछे","किसी छोटे विद्यार्थी को","समझा रहे हैं और उसकी सहायता के लिए एक उपयोगी उदाहरण चुनिए।"]
+          samples=["द स्काई की","द स्काइ की","द स्काई की समझ तब बेहतर होती है जब हम अनिश्चितता पहचानते हैं और दूसरी व्याख्याओं पर विचार करते हैं।","the sky, की","the Earth, की","दी अर्थ की","The Earth की","The Sky की","the sky की","the Earth की","the sky की समझ","the Earth की विचारपूर्ण समीक्षा","the sky|की","the Earth|की","the sky|की समझ","the Earth|की विचारपूर्ण समीक्षा","the sky|की समझ तब बेहतर होती है जब हम अनिश्चितता पहचानते हैं और दूसरी व्याख्याओं पर विचार करते हैं।","the Earth|की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।","the sky की।","the Earth की।","the sky | की","the Earth | की","की!","की...","कीऽ","की, विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।","की, समझ तब बेहतर होती है जब हम अनिश्चितता पहचानते हैं और दूसरी व्याख्याओं पर विचार करते हैं।","कीः","क़ी","कीई","the sky|की।","the Earth|की।"]
           rows=[]
           for i,words in enumerate(samples):
               path=root/f"{i}.wav"
               mp3=path.with_suffix(".mp3")
-              asyncio.run(_synth_edge(words,"hi-IN-MadhurNeural","-6%","+0Hz",mp3))
-              _to_wav(mp3,path)
+              parts=words.split("|")
+              clips=[]
+              for j,part in enumerate(parts):
+                  sub=path if len(parts)==1 else root/f"{i}-{j}.wav"
+                  asyncio.run(_synth_edge(part.strip(),"hi-IN-MadhurNeural","-6%","+0Hz",mp3))
+                  _to_wav(mp3,sub)
+                  clips.append(sub)
+              if len(parts)>1:
+                  _join(clips,[.12 if " | " in words else 0.0,0.0],path)
               raw=recognize(path)
               rows.append(dict(input=words,observed=raw,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
               print("PROBE",i,words,"=>",raw,flush=True)
