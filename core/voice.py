@@ -922,6 +922,11 @@ _EDGE_FALLBACK_VOICES = {
 def _edge_voice_candidates(language, gender):
     """The configured voice first, then other Edge voices of the same gender."""
     preferred = pick_voice(language, gender)
+    if language == "hinglish" and os.getenv("STUDIO_HINGLISH_EDGE_POLICY"):
+        from src.narration_hindi_pronunciation import fixed_hinglish_voice
+        if not fixed_hinglish_voice(preferred):
+            raise ValueError("Invalid fixed Hinglish narrator configuration")
+        return [preferred]
     key = ("english" if language == "english" else "other", "female" if gender == "female" else "male")
     return list(dict.fromkeys([preferred, *_EDGE_FALLBACK_VOICES[key]]))
 
@@ -1125,13 +1130,20 @@ def narration_playback_speed(engine=None):
 def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False):
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
-    # Explicit controlled Hindi neural TTS policy: synthesize and independently
+    # Controlled Hindi and Hinglish neural TTS policy: synthesize and independently
     # verify each full sentence rather than rejoining before recognition.
     # No text or pronunciation change and other callers retain the default.
     if sentence_chunks:
-        if language != "hindi" or os.getenv("TTS_ENGINE", "").strip().lower() not in {"edge", "chatterbox"}:
-            raise ValueError("Sentence-boundary narration is only enabled for explicit Hindi neural TTS")
+        from src.narration_hindi_pronunciation import fixed_hinglish_voice
+        provider = os.getenv("TTS_ENGINE", "").strip().lower()
+        if not ((language == "hindi" and provider in {"edge", "chatterbox"})
+                or (language == "hinglish" and provider == "edge"
+                    and fixed_hinglish_voice(pick_voice(language, gender)))):
+            raise ValueError("Sentence-boundary narration requires explicit Hindi or fixed Hinglish neural TTS")
         original_chunks = _sentences(text)
+        if language == "hinglish":
+            from src.narration_hindi_pronunciation import hinglish_phrases
+            original_chunks = hinglish_phrases(original_chunks)
         if " ".join(original_chunks) != " ".join(str(text).split()):
             raise ValueError("Sentence segmentation did not preserve the full script")
     else:
@@ -1299,10 +1311,12 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
                               and _LAST_EDGE_VOICE != pick_voice(language, gender)),
         "providers_available": provider_status(),
         "language": language,
-        "hindi_pronunciation_policy": os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip() if engine=="edge" and language=="hindi" else None,
+        "hindi_pronunciation_policy": os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip() if engine=="edge" and language in {"hindi","hinglish"} else None,
+        "hinglish_edge_policy": os.getenv("STUDIO_HINGLISH_EDGE_POLICY") if engine=="edge" and language=="hinglish" else None,
         "chatterbox_phrase_languages": list(_LAST_CHATTERBOX_LANGUAGES),
         "chatterbox_pronunciation_version": CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
         "hinglish_language_policy": (
+            "Fixed Hindi Edge voice across both scripts." if language == "hinglish" and engine == "edge" else
             "Hindi-script phrases use the Hindi multilingual token; English-only phrases use English. "
             "Keep Hindi words in Devanagari and English terms in Latin script."
             if str(language).lower() == "hinglish" else None

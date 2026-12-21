@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+from src.narration_hindi_pronunciation import HINGLISH_POLICY, HINGLISH_VOICE
 from tools.narration_hindi_qualification import qualify_qwen, valid_qwen_selection, provider_for_voice
 import re
 import shutil
@@ -97,7 +98,7 @@ ANCHOR = {
     "hindi": "प्रकृति हमें सीखने के अनेक अवसर देती है। हम ध्यान से निरीक्षण करते हैं और नए प्रश्न पूछते हैं। हर नई खोज हमें अपने आसपास की दुनिया समझने में सहायता करती है।",
     "hinglish": "आज हम प्रकृति से सीखने के बारे में बात करेंगे। Every observation helps us understand the world. हम ध्यान से निरीक्षण करते हैं। Scientists ask questions and examine the evidence.",
 }
-ENGINES = {"english": "chatterbox", "hindi": "edge", "hinglish": "chatterbox"}
+ENGINES = {"english": "chatterbox", "hindi": "edge", "hinglish": "edge"}
 
 
 # Choose the recognizer by language before inspecting any programme audio.
@@ -287,6 +288,14 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def verify_hinglish_voice(report):
+    if (report.get("voice") != HINGLISH_VOICE or report.get("configured_voice") != HINGLISH_VOICE
+            or report.get("voice_changed") is not False
+            or report.get("hinglish_edge_policy") != HINGLISH_POLICY
+            or report.get("hindi_pronunciation_policy") != "nasal-mark"):
+        raise ValueError("Hinglish narration changed its fixed narrator or pronunciation policy")
+
+
 def verify_narration_evidence(report, language, script, audio, duration, timings, *, hindi_selection=None):
     if language == "hindi" and not valid_qwen_selection(hindi_selection):
         raise ValueError("Hindi narration requires its qualified configuration")
@@ -305,6 +314,12 @@ def verify_narration_evidence(report, language, script, audio, duration, timings
         raise ValueError("Strict production narration gates did not all pass")
     if language in {"hindi","hinglish"} and (gate.get("lexical_asr_engine"), gate.get("lexical_asr_model")) != ("local_qwen3_asr", QWEN_ID):
         raise ValueError("Hindi/Hinglish acceptance requires the pinned independent Qwen ASR")
+    if language == "hinglish":
+        verify_hinglish_voice(report)
+        if (gate.get("reference_voice") != HINGLISH_VOICE
+                or gate.get("hinglish_edge_policy") != HINGLISH_POLICY
+                or gate.get("hindi_pronunciation_policy") != "nasal-mark"):
+            raise ValueError("Hinglish gate must use the fixed speaker reference and policy")
     if language == "hindi":
         if (not valid_qwen_selection(hindi_selection)
                 or report.get("voice") != hindi_selection["voice"]
@@ -344,8 +359,9 @@ def verify_case(report, language, minutes, script, audio, duration, timings, *, 
 
 
 # Reference length is a speaker-encoder constraint, NOT a programme duration
-# constraint. Select only by measured duration from fixed, complete anchor
-# sentences. Retain every candidate and never trim/stretch an audio file.
+# constraint. Select from fixed, complete anchors using measured duration,
+# broad non-pathological pace and (for Hinglish) independent exact lexical
+# evidence, never by programme speaker score. Retain each actual candidate.
 _SHORT_REFERENCE = {
     "english": "The natural world gives us many opportunities to learn. We can observe carefully and ask thoughtful questions about the evidence.",
     "hindi": "प्रकृति हमें सीखने के अनेक अवसर देती है। हम ध्यान से निरीक्षण करते हैं और नए प्रश्न पूछते हैं।",
@@ -363,8 +379,60 @@ _VERY_SHORT_REFERENCE = {
 }
 
 
+def verify_reference_lexical(audio,timings,text,language,model,evidence):
+    """Independently inspect actual PCM from the selected conditioning reference."""
+    import wave
+    from src.narration_phrase_qa import inspect_phrases
+    from src.narration_qwen_asr import QWEN_ID
+    from core.voice import _chatterbox_spoken_text,_chatterbox_language_id
+    if not timings or " ".join(t[2] for t in timings)!=" ".join(text.split()):
+        raise ValueError("Reference timings do not preserve its entire script")
+    before=digest(audio)
+    evidence=Path(evidence);evidence.mkdir(parents=True,exist_ok=False)
+    inputs=[]
+    with wave.open(str(audio),"rb") as source:
+        params=source.getparams()
+        rate=params.framerate
+        end=0
+        for i,(start,stop,phrase) in enumerate(timings):
+            if not all(math.isfinite(t) for t in (start,stop)) or start<end-.001 or stop<=start:
+                raise ValueError("Invalid reference phrase timings")
+            begin=round(start*rate);finish=min(params.nframes,round(stop*rate))
+            if begin<0 or finish<=begin or stop>params.nframes/rate+.35:
+                raise ValueError("Reference timing outside actual PCM")
+            source.setpos(begin);pcm=source.readframes(finish-begin)
+            target=evidence/f"{i:03d}.wav"
+            with wave.open(str(target),"wb") as dest:
+                dest.setparams(params);dest.writeframes(pcm)
+            intended = phrase if ENGINES[language] == "edge" else _chatterbox_spoken_text(
+                phrase, _chatterbox_language_id(phrase,language))
+            inputs.append({"audio":str(target),"expected":intended})
+            end=stop
+    if abs(end-params.nframes/rate)>.35:
+        raise ValueError("Reference timings do not cover its actual audio")
+    report=inspect_phrases(inputs,model,language)
+    write(evidence/"qa.json",report)
+    rows=report.get("phrases",[])
+    if (digest(audio)!=before or report.get("engine")!="local_qwen3_asr" or report.get("asr_model")!=QWEN_ID
+            or len(rows)!=len(inputs)):
+        raise ValueError("Wrong independent reference verification evidence")
+    return (report.get("status")=="PASS" and all(
+        row.get("status")=="PASS" and row.get("word_error_rate")==0 and row.get("edits")==[]
+        and row.get("audio_sha256")==digest(Path(item["audio"]))
+        and row.get("expected_sha256")==hashlib.sha256(item["expected"].encode()).hexdigest()
+        for item,row in zip(inputs,rows)))
+
+
+# Reference pace is a broad corruption/looping screen, not a naturalness
+# certificate.  The real failed #548 anchor measured 42.91 WPM while the
+# conditioned programme calibration was 150.32 WPM.  Do not accept that
+# abnormal sample as the authorized speaker-conditioning reference.
+REFERENCE_MIN_WPM=75.0
+REFERENCE_MAX_WPM=240.0
+
+
 def prepare_reference(language, root, evidence, provider, voice_options, synth, probe,
-                      result, *, hindi_selection=None):
+                      result, *, hindi_selection=None, reference_model=None):
     # First attempt the shorter bilingual anchor: the actual previous
     # 30-word Hinglish reference exceeded 30s (run 50653781063).
     text = _SHORT_REFERENCE[language] if language == "hinglish" else ANCHOR[language]
@@ -379,7 +447,7 @@ def prepare_reference(language, root, evidence, provider, voice_options, synth, 
         dest = evidence / "reference-candidates" / f"{index+1:02d}"
         dest.mkdir(parents=True)
         (dest/"script.txt").write_text(text, encoding="utf-8")
-        audio, _ = synth(text, folder, language=language, **voice_options)
+        audio, timings = synth(text, folder, language=language, **voice_options)
         report_path = folder/"narration_synthesis_report.json"
         report = read(report_path)
         shutil.copyfile(audio, dest/"reference.wav")
@@ -396,7 +464,19 @@ def prepare_reference(language, root, evidence, provider, voice_options, synth, 
                     or report.get("voice_changed") is not False
                     or report.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]))):
             raise ValueError("Calibration anchor used wrong provider, voice, text or audio")
-        if math.isfinite(duration) and 6 <= duration <= 30:
+        if language == "hinglish" and provider == "edge":
+            verify_hinglish_voice(report)
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid calibration reference audio")
+        wpm=60*len(text.split())/duration
+        row["words_per_minute"]=wpm
+        in_budget=6 <= duration <= 30 and REFERENCE_MIN_WPM <= wpm <= REFERENCE_MAX_WPM
+        if in_budget and reference_model is not None:
+            passed=verify_reference_lexical(audio,timings,text,language,reference_model,dest/"lexical")
+            row["lexical_status"]="PASS" if passed else "REVIEW"
+            row["lexical_report_sha256"]=digest(dest/"lexical"/"qa.json")
+            in_budget=passed
+        if in_budget:
             row["selected"]=True
             shutil.copyfile(audio, evidence/"reference.wav")
             shutil.copyfile(report_path, evidence/"reference_synthesis_report.json")
@@ -405,15 +485,19 @@ def prepare_reference(language, root, evidence, provider, voice_options, synth, 
                           calibration_duration_seconds=duration,
                           reference_sha256=row["audio_sha256"])
             return audio
-        if not math.isfinite(duration) or duration <= 0:
-            raise ValueError("Invalid calibration reference audio")
-        if duration > 30:
-            text = next((t for t in (_SHORT_REFERENCE[language],_VERY_SHORT_REFERENCE[language])
-                         if t not in attempted and len(t.split()) < len(text.split())),text)
+        row["rejection_reason"]=("reference_duration_outside_budget" if not 6<=duration<=30 else
+                                 "reference_pace_outside_budget" if not REFERENCE_MIN_WPM<=wpm<=REFERENCE_MAX_WPM else
+                                 "reference_lexical_review")
+        candidates=(_SHORT_REFERENCE[language],_VERY_SHORT_REFERENCE[language],ANCHOR[language],
+                    ANCHOR[language]+" "+_REFERENCE_EXTENSION[language])
+        if duration>30 or wpm<REFERENCE_MIN_WPM:
+            preferred=tuple(t for t in candidates if len(t.split())<len(text.split()))
+        elif duration<6 or wpm>REFERENCE_MAX_WPM:
+            preferred=tuple(t for t in candidates if len(t.split())>len(text.split()))
         else:
-            text = next((t for t in (ANCHOR[language],ANCHOR[language]+" "+_REFERENCE_EXTENSION[language])
-                         if t not in attempted and len(t.split()) > len(text.split())),text)
-    raise ValueError("All bounded calibration anchors outside independent speaker inspection budget")
+            preferred=()
+        text=next((t for t in (*preferred,*candidates) if t not in attempted),text)
+    raise ValueError("All bounded calibration anchors failed duration, pace or independent reference lexical verification")
 
 
 def archive_gate_evidence(build, evidence):
@@ -452,6 +536,58 @@ INDIC_REGRESSION = {
         "the sky को समझने वाला विद्यार्थी सटीक प्रश्न पूछ सकता है और बता सकता है कि प्रमाण उसका उत्तर कैसे देंगे।",
     ),
 }
+
+
+class HindiHistoricalVoiceScreen:
+    """Screen a fixed narrator BEFORE choosing it; not production certification.
+
+    No stress sentence is replaced or skipped in the real matrix. The known
+    failed words are screened first; a rejected candidate stops immediately.
+    """
+    texts=tuple(INDIC_REGRESSION["hindi"][i] for i in (1,2,0,3))
+
+    def identity(self,voice,policy):
+        from src.narration_hindi_pronunciation import provider_text
+        return (voice,tuple(provider_text(text,policy) for text in self.texts))
+
+    def __call__(self,model,voice,policy,folder):
+        import asyncio
+        from core.voice import _synth_edge,_to_wav
+        from src.narration_phrase_repair import repair
+        from src.narration_production_gate import synth_hindi_edge_candidate
+        from src.narration_hindi_pronunciation import provider_text
+        folder=Path(folder);folder.mkdir(parents=True,exist_ok=False)
+        attempts={}
+        def sig(text,language):
+            if os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY") != policy:
+                raise ValueError("Historical voice-screen pronunciation policy changed")
+            return hashlib.sha256(json.dumps([voice,policy,provider_text(text,policy),
+                                               "shared-edge-delivery-v2"],ensure_ascii=False).encode()).hexdigest()
+        def regenerate(text,language,path):
+            k=(text,str(path));i=attempts.get(k,0);attempts[k]=i+1
+            synth_hindi_edge_candidate(text,voice,i,path)
+        # Construct and inspect only one sentence at a time: a failure blocks
+        # this candidate, so do not synthesize the rest unnecessarily.
+        history=[]
+        for i,text in enumerate(self.texts):
+            part=folder/f"{i:02d}";part.mkdir()
+            source=part/"initial.wav";mp3=source.with_suffix(".mp3")
+            rate,pitch="-6%","+0Hz"
+            try:
+                asyncio.run(_synth_edge(text,voice,rate,pitch,mp3))
+                _to_wav(mp3,source)
+            finally:
+                mp3.unlink(missing_ok=True)
+            outcome=repair([{"audio":str(source),"expected":text}],model,"hindi",part/"repair",
+                           synth=regenerate,signature=sig,max_attempts=4,stop_on_unresolved=True)
+            history.append({"expected":text,"status":outcome["status"],
+                            "report_sha256":digest(part/"repair"/"repair_report.json")})
+            if outcome["status"]!="PASS":
+                break
+        report={"status":"PASS" if len(history)==len(self.texts) and all(r["status"]=="PASS" for r in history) else "REVIEW",
+                "voice":voice,"pronunciation_policy":policy,"texts":list(self.texts),"history":history}
+        path=folder/"screen.json";write(path,report)
+        return {"status":report["status"],"report_sha256":digest(path),"screened":len(history),"required":len(self.texts)}
 
 
 def verify_indic_regression(language, root, evidence, synth, probe, result, voice_options, *, hindi_selection=None):
@@ -580,7 +716,7 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         os.environ.update(TTS_PRONUNCIATION_MAP="{}",
                           STUDIO_HINGLISH_ASR_ENGINE="qwen3" if language=="hinglish" else "",
                           STUDIO_HINDI_ASR_ENGINE="qwen3" if language=="hindi" else "",
-                          STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="")
+                          STUDIO_HINGLISH_EDGE_POLICY="", STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="")
         hindi_selection = None
         primary_model = None
         voice_options = {}
@@ -601,8 +737,11 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
             if minutes == 1:
                 if hindi_preflight is not None:
                     raise ValueError("One-minute preflight must qualify fresh audio")
-                hindi_selection = qualify_qwen(primary_model, evidence/"hindi-qualification")
+                hindi_selection = qualify_qwen(primary_model, evidence/"hindi-qualification",
+                                               stress_probe=HindiHistoricalVoiceScreen())
                 qualification_hash = digest(evidence/"hindi-qualification"/"qualification.json")
+            if not re.fullmatch(r"[0-9a-f]{64}",hindi_selection.get("historical_stress_sha256","")):
+                raise ValueError("Hindi narrator missing exact historical voice screen evidence")
             result.update(hindi_selection=hindi_selection, hindi_qualification_sha256=qualification_hash)
             selected_voice = hindi_selection["voice"]
             provider = provider_for_voice(selected_voice)
@@ -617,14 +756,21 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
         # Hindi was provisioned above before fresh voice qualification.
         if language == "hinglish":
             primary_model = provision_matrix_asr(language, root, snapshot_download)
+            os.environ.update(TTS_VOICE=HINGLISH_VOICE, STUDIO_SPEAKER_REFERENCE_VOICE=HINGLISH_VOICE,
+                              STUDIO_HINGLISH_EDGE_POLICY=HINGLISH_POLICY,
+                              STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="nasal-mark",
+                              TTS_RATE="-6%", TTS_OPENING_RATE="-6%", TTS_CLOSING_RATE="-6%", TTS_PITCH="+0Hz")
+            voice_options = {"gender": "male", "sentence_chunks": True}
+            result.update(hinglish_voice=HINGLISH_VOICE, hinglish_edge_policy=HINGLISH_POLICY)
         reference = prepare_reference(language, root, evidence, provider, voice_options,
                                       synthesise, probe_streams, result,
-                                      hindi_selection=hindi_selection)
+                                      hindi_selection=hindi_selection,
+                                      reference_model=primary_model if language=="hinglish" else None)
         # Measure pace in the same provider/reference configuration used by
         # the programme, rather than estimating from a different default
         # speaker anchor. Reuse only raw, fingerprinted Chatterbox chunks
         # inside this case; every selected chunk still gets real strict QA.
-        if language != "hindi":
+        if provider == "chatterbox" and language != "hindi":
             os.environ.update(CHATTERBOX_REFERENCE_AUDIO_PATH=str(reference.resolve()),
                               CHATTERBOX_REFERENCE_REQUIRED="1")
         if provider == "chatterbox":
@@ -645,6 +791,8 @@ def execute_case(language, minutes, root, *, hindi_preflight=None):
                     or cal_report.get("voice_changed") is not False
                     or cal_report.get("hindi_pronunciation_policy") != hindi_selection["pronunciation_policy"]))):
             raise ValueError("Production pace calibration used wrong provider, voice, script or audio")
+        if language == "hinglish":
+            verify_hinglish_voice(cal_report)
         cal_duration = probe_streams(calibrated)["duration_seconds"]
         if not math.isfinite(cal_duration) or not 6 <= cal_duration <= 120:
             raise ValueError("Invalid production calibration duration")
@@ -709,10 +857,14 @@ def aggregate(root):
                     raise ValueError("Case missing required live evidence")
                 if minutes == 1 and language in INDIC_REGRESSION and not valid_indic_regression(row,language):
                     raise ValueError("Missing real historical Indic regression evidence")
+                if language == "hinglish" and (row.get("hinglish_voice"), row.get("hinglish_edge_policy")) != (
+                        HINGLISH_VOICE, HINGLISH_POLICY):
+                    raise ValueError("Missing fixed Hinglish narrator evidence")
                 if language == "hindi":
                     selection = row.get("hindi_selection")
                     qualification_hash = row.get("hindi_qualification_sha256", "")
-                    if not valid_qwen_selection(selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash):
+                    if (not valid_qwen_selection(selection) or not re.fullmatch(r"[0-9a-f]{64}", qualification_hash)
+                            or not re.fullmatch(r"[0-9a-f]{64}",selection.get("historical_stress_sha256",""))):
                         raise ValueError("Missing qualified Hindi voice/decoder evidence")
                     if row.get("provider") != provider_for_voice(selection["voice"]):
                         raise ValueError("Hindi case used an unqualified provider")
