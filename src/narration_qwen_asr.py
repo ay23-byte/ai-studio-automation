@@ -19,7 +19,9 @@ QWEN_ID = QWEN_MODEL + "@" + QWEN_REVISION
 
 
 class Decoder:
-    def __init__(self, executable, model):
+    def __init__(self, executable, model, language=None):
+        if language not in {None, "Hindi"}:
+            raise ValueError("Unsupported fixed Qwen decoder language")
         model = Path(model).resolve()
         if not model.is_dir() or model.name != QWEN_REVISION:
             raise ValueError("Pinned local Qwen3-ASR snapshot required")
@@ -29,7 +31,7 @@ class Decoder:
         env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                    HF_HUB_DISABLE_TELEMETRY="1", PYTHONUNBUFFERED="1", OMP_NUM_THREADS="4")
         self.proc = subprocess.Popen(
-            [str(exe), str(Path(__file__).with_name("narration_qwen_worker.py")), str(model)],
+            [str(exe), str(Path(__file__).with_name("narration_qwen_worker.py")), str(model), language or "auto"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None,
             text=True, encoding="utf-8", bufsize=1, env=env)
         self.lock = threading.Lock()
@@ -38,7 +40,7 @@ class Decoder:
         self.reader.start()
         atexit.register(self.close)
         try:
-            if self._response(300) != {"ready": QWEN_ID}:
+            if self._response(300) != {"ready": QWEN_ID, "language":language or "auto"}:
                 raise RuntimeError("Wrong Qwen ASR worker identity")
         except Exception:
             self.close()
@@ -102,11 +104,11 @@ _active = None
 
 
 @lru_cache(maxsize=1)
-def _decoder(executable, model):
+def _decoder(executable, model, language=None):
     global _active
     if _active is not None:
         _active.close()
-    _active = Decoder(executable, model)
+    _active = Decoder(executable, model, language)
     return _active
 
 
@@ -118,8 +120,8 @@ def close_worker():
     _decoder.cache_clear()
 
 
-def transcribe(audio, model):
+def transcribe(audio, model, *, language=None):
     executable = os.environ.get("STUDIO_QWEN_ASR_PYTHON", "")
     if not executable:
         raise ValueError("Qwen ASR isolated interpreter not configured")
-    return _decoder(executable, str(Path(model).resolve())).transcribe(audio)
+    return _decoder(executable, str(Path(model).resolve()), language).transcribe(audio)
