@@ -34,9 +34,18 @@ _HOMORGANIC_NASALS = (
 # The optional य glide and alternate written nasal mark occur in these
 # inflections (IGNOU Hindi orthography unit / Central Hindi Directorate
 # orthography guidance). Keep the nasal and oral inflections DISTINCT.
-# Restrict to listed word forms; never strip nasal marks or change vowels.
+# Restrict to listed word forms; never strip nasal marks or fold vowels globally.
 # https://egyankosh.ac.in/bitstream/123456789/29009/1/Unit-30.pdf
+# Hindi dictionaries attest उष्मा and ऊष्मा for heat; the Hindi style guide
+# explicitly lists the former as a spelling of the latter to correct:
+# https://www.hindwi.org/hindi-dictionary/meaning-of-ushma
+# https://www.hindwi.org/hindi-dictionary/meaning-of-uushmaa
+# https://d1jmc0u14z2tmp.cloudfront.net/uploads/media/StyleGuide-Hindi-0648997480021e3-87728023.pdf (section 5.2)
+# This exact lexeme correction is lexical only: raw ASR remains unchanged,
+# and vowel-length/phonetic accuracy is NOT certified. In particular do not
+# accept arbitrary u/uu substitutions or merge other words.
 _HINDI_LEXICAL_SPELLINGS = {
+    "उष्मा": "ऊष्मा",
     "साफ़": "साफ",
     "जाये": "जाए", "जायें": "जाएँ", "जाएं": "जाएँ",
     "आये": "आए", "आयें": "आएँ", "आएं": "आएँ",
@@ -124,8 +133,8 @@ def score(expected, observed, *, language=None):
     wer=dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
             "expected_transcript": expected, "observed_transcript": observed,
-            "normalization": ("homorganic_nasal_attested_spelling_and_exact_script_v3" if language == "hinglish"
-                              else "homorganic_nasal_and_attested_spelling_v2" if language == "hindi" else "none"),
+            "normalization": ("homorganic_nasal_attested_spelling_and_exact_script_v4" if language == "hinglish"
+                              else "homorganic_nasal_and_attested_spelling_v3" if language == "hindi" else "none"),
             "lexical_spelling_equivalences": lexical_spellings,
             "lexical_script_equivalences": script_equivalences,
             "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences),
