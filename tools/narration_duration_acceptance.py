@@ -522,6 +522,7 @@ def archive_gate_evidence(build, evidence):
 INDIC_REGRESSION = {
     "hindi": (
         "विद्युत पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
+        "कल्पना करें कि आप किसी छोटे विद्यार्थी को तरंगें समझा रहे हैं और उसकी सहायता के लिए एक उपयोगी उदाहरण चुनिए।",
         "विद्युत की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
         "ध्वनि को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।",
         "तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।",
@@ -530,6 +531,7 @@ INDIC_REGRESSION = {
     ),
     "hinglish": (
         "विद्युत पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
+        "कल्पना करें कि आप किसी छोटे विद्यार्थी को तरंगें समझा रहे हैं और उसकी सहायता के लिए एक उपयोगी उदाहरण चुनिए।",
         "electricity की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
         "stars पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
         "तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।",
@@ -566,7 +568,7 @@ class HindiHistoricalVoiceScreen:
             if os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY") != policy:
                 raise ValueError("Historical voice-screen pronunciation policy changed")
             return hashlib.sha256(json.dumps([voice,policy,provider_text(text,policy),
-                                               "shared-edge-delivery-v4"],ensure_ascii=False).encode()).hexdigest()
+                                               "shared-edge-delivery-v5"],ensure_ascii=False).encode()).hexdigest()
         def regenerate(text,language,path,*,focus=None):
             k=(text,str(path));i=attempts.get(k,0);attempts[k]=i+1
             return synth_hindi_edge_candidate(text,voice,i,path,focus=focus)

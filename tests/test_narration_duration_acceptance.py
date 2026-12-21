@@ -61,7 +61,10 @@ class DurationAcceptanceTests(unittest.TestCase):
 
         stress = list(INDIC_REGRESSION["hinglish"])
         parts = hinglish_phrases(stress)
-        self.assertEqual(parts[:-4], stress[:-2])
+        self.assertEqual(parts[0], stress[0])
+        self.assertEqual(" ".join(parts[1:4]), stress[1])
+        self.assertEqual(parts[2], "तरंगें")
+        self.assertEqual(parts[4:-4], stress[2:-2])
         self.assertEqual(parts[-4], "energy")
         self.assertEqual(" ".join(parts[-4:-2]), stress[-2])
         self.assertEqual(" ".join(parts), " ".join(stress))
@@ -116,6 +119,41 @@ class DurationAcceptanceTests(unittest.TestCase):
             else:
                 for wrong in ("ईनर्जी", "ऊर्जा", ""):
                     self.assertEqual(score(expected[0], wrong, language=language)["status"], "REVIEW")
+
+    def test_nasal_topic_has_its_own_qa_before_synthesis_in_both_languages(self):
+        from core.voice import _sentences, synthesise, NarrationIncompleteError
+        from src.narration_hindi_pronunciation import (conditional_phrases, hinglish_phrases,
+                                                       HINGLISH_VOICE, HINGLISH_POLICY)
+        from tools.narration_duration_acceptance import HindiHistoricalVoiceScreen
+        from src.narration_phrase_qa import score
+
+        parts = ["कल्पना करें कि आप किसी छोटे विद्यार्थी को", "तरंगें",
+                 "समझा रहे हैं और उसकी सहायता के लिए एक उपयोगी उदाहरण चुनिए।"]
+        sentence = " ".join(parts)
+        self.assertIn(parts[1], HindiHistoricalVoiceScreen.texts)
+        for language, segment in (("hindi",conditional_phrases), ("hinglish",hinglish_phrases)):
+            self.assertIn(sentence, INDIC_REGRESSION[language])
+            for minutes in (15,20,30):
+                script = corpus(language, minutes, 147)
+                self.assertIn(sentence, script)
+                chunks = segment(_sentences(script))
+                self.assertEqual(" ".join(chunks), script)
+                self.assertEqual(chunks.count(parts[1]), 1)
+                self.assertLessEqual(len(chunks),500)
+            self.assertEqual(segment([sentence]),parts)
+            for wrong in ("तरंगे", "तरंग", "तरंगों", ""):
+                self.assertEqual(score(parts[1],wrong,language=language)["status"], "REVIEW")
+            for other in ("पदार्थ", "तरंगे", "तरंगों", "तरंगें_2"):
+                unchanged=sentence.replace(parts[1],other)
+                self.assertEqual(segment([unchanged]),[unchanged])
+            env = dict(TTS_ENGINE="edge", TTS_REQUIRE_ENGINE="edge", TTS_VOICE=HINGLISH_VOICE,
+                       STUDIO_HINDI_TTS_PRONUNCIATION_POLICY="nasal-mark", TTS_PRONUNCIATION_MAP="{}",
+                       STUDIO_HINGLISH_EDGE_POLICY=HINGLISH_POLICY if language=="hinglish" else "")
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,env), patch(
+                    "core.voice._synth_all_edge", return_value=[]) as edge:
+                with self.assertRaises(NarrationIncompleteError):
+                    synthesise(sentence,Path(tmp),language=language,sentence_chunks=True)
+                self.assertEqual(edge.call_args.args[0],parts)
 
     def test_conditional_boundaries_preserve_all_durations_and_short_clauses(self):
         from core.voice import _sentences

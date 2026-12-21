@@ -86,6 +86,23 @@ class ProductionGateTests(unittest.TestCase):
         self.assertEqual(_focus_parts("आज हम प्रकाश का अध्ययन करते हैं।",2),
                          ["आज हम","प्रकाश","का अध्ययन करते हैं।"])
 
+    def test_isolated_nasal_repair_changes_only_provider_delivery(self):
+        from src.narration_production_gate import synth_hindi_edge_candidate
+        from src.narration_hindi_pronunciation import isolated_nasal_delivery
+        from unittest.mock import AsyncMock
+        voice="hi-IN-MadhurNeural"
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "core.voice._synth_edge",new_callable=AsyncMock) as edge, patch("core.voice._to_wav"):
+            for i in range(4):
+                delivery=synth_hindi_edge_candidate("तरंगें",voice,i,Path(tmp)/"candidate.wav")
+                spoken=edge.await_args.args[0]
+                self.assertEqual(edge.await_args.args[1],voice)
+                self.assertEqual(delivery.get("provider_spelling","तरंगें"),spoken)
+                self.assertTrue(spoken.endswith(("ें","ेँ")))
+                for other in ("तरंगे","तरंग","तरंगों","तरंगें समझा रहे हैं।","तरंगें_2"):
+                    self.assertEqual(isolated_nasal_delivery(other,i),other)
+            self.assertEqual(len({c.args[0] for c in edge.await_args_list}),4)
+
     def test_verified_repaired_audio_used(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
