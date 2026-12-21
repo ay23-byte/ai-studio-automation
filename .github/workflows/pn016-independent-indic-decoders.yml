@@ -76,7 +76,7 @@ jobs:
           python - <<'PY'
           import json,os,hashlib
           from pathlib import Path
-          import torch
+          import torch,torchaudio,soundfile
           from transformers import AutoModelForSpeechSeq2Seq,AutoProcessor,pipeline
           from src.narration_phrase_qa import score
           torch.set_num_threads(4)
@@ -101,7 +101,10 @@ jobs:
           for name,language,audio,expected,opposite in examples:
               # No expected text, prompt or acoustic substitution is supplied.
               before=hashlib.sha256(audio.read_bytes()).hexdigest()
-              recognized=recognizer(str(audio),generate_kwargs={"task":"transcribe","language":"hindi","num_beams":1})["text"].strip()
+              samples,rate=soundfile.read(audio,dtype="float32",always_2d=True)
+              mono=torch.from_numpy(samples.mean(axis=1))
+              if rate!=16000: mono=torchaudio.functional.resample(mono,rate,16000)
+              recognized=recognizer({"raw":mono.numpy(),"sampling_rate":16000},generate_kwargs={"task":"transcribe","language":"hindi","num_beams":1})["text"].strip()
               assert hashlib.sha256(audio.read_bytes()).hexdigest()==before
               row={"id":name,"language":language,"expected":expected,"observed":recognized,"audio_sha256":before,"qa":score(expected,recognized,language=language)}
               if opposite is not None: row["negative"]=score(opposite,recognized,language=language)
