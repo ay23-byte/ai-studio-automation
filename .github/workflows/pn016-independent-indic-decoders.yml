@@ -1,0 +1,118 @@
+name: Independent Hindi and Hinglish recognizer comparison
+on:
+  push:
+    branches: [diagnostic/pn016-hindi-root-cause-7070b95]
+    paths: [.github/workflows/pn016-independent-indic-decoders.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: trelis
+            model: Trelis/whisper-hinglish-preview
+            revision: eab1188fd2d0e91f2584229b32b3bfe1901c896c
+            weights: model-00001-of-00002.safetensors model-00002-of-00002.safetensors model.safetensors.index.json
+            precision: bfloat16
+          - label: shunya
+            model: shunyalabs/zero-stt-hinglish
+            revision: 81e08c1c54cf53af2d0d0c39d42fa89c0df4b250
+            weights: model.safetensors tokenizer.json
+            precision: float32
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+      MODEL_ID: ${{ matrix.model }}
+      MODEL_REVISION: ${{ matrix.revision }}
+      MODEL_WEIGHTS: ${{ matrix.weights }}
+      PRECISION: ${{ matrix.precision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-1
+          run-id: 50746200129
+          github-token: ${{ github.token }}
+          path: control
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-5
+          run-id: 50746200129
+          github-token: ${{ github.token }}
+          path: rejected-hindi
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hinglish-5
+          run-id: 50746200129
+          github-token: ${{ github.token }}
+          path: rejected-hinglish
+      - name: Provision exact public safetensors snapshot
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          python -m pip install transformers==4.57.6 huggingface-hub==0.36.2 accelerate==1.12.0 soundfile
+          python -m pip check
+          python - <<'PY'
+          import os
+          from huggingface_hub import hf_hub_download
+          from tools.narration_model_cache import retry_hub
+          files="config.json generation_config.json preprocessor_config.json tokenizer_config.json vocab.json merges.txt added_tokens.json special_tokens_map.json normalizer.json".split()+os.environ["MODEL_WEIGHTS"].split()
+          for f in files:
+              print("Provisioning",f,flush=True)
+              retry_hub(lambda: hf_hub_download(os.environ["MODEL_ID"],f,revision=os.environ["MODEL_REVISION"],local_dir="asr-model"))
+          PY
+      - name: Decode archived rejected phrases and all positive and opposite contrast controls
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          import torch
+          from transformers import AutoModelForSpeechSeq2Seq,AutoProcessor,pipeline
+          from src.narration_phrase_qa import score
+          torch.set_num_threads(4)
+          torch.set_num_interop_threads(1)
+          dtype=getattr(torch,os.environ["PRECISION"])
+          model=AutoModelForSpeechSeq2Seq.from_pretrained("asr-model",local_files_only=True,use_safetensors=True,torch_dtype=dtype,low_cpu_mem_usage=True)
+          processor=AutoProcessor.from_pretrained("asr-model",local_files_only=True)
+          recognizer=pipeline("automatic-speech-recognition",model=model,tokenizer=processor.tokenizer,feature_extractor=processor.feature_extractor,device=-1,torch_dtype=dtype)
+          control=Path("control")/"hindi-qualification"
+          qualification=json.loads((control/"qualification.json").read_text())
+          texts=qualification["controls"]
+          examples=[("control-"+str(i),"hindi",control/"hi-IN-SwaraNeural-nasal-mark"/f"{i}.wav",text,texts[i^1]) for i,text in enumerate(texts)]
+          for language in ("hindi","hinglish"):
+              path=next(Path("rejected-"+language).glob("narration-qa-*/repair/repair_report.json"))
+              report=json.loads(path.read_text())
+              for row in report["history"]:
+                  i=row["phrase_index"]
+                  if i in report["unresolved"]:
+                      text=row["attempts"][0]["qa"]["phrases"][0]["expected_transcript"]
+                      examples.append((f"{language}-{i}",language,path.parent/"rejected"/f"{i:04d}.wav",text,None))
+          rows=[]
+          for name,language,audio,expected,opposite in examples:
+              # No expected text, prompt or acoustic substitution is supplied.
+              before=hashlib.sha256(audio.read_bytes()).hexdigest()
+              recognized=recognizer(str(audio),generate_kwargs={"task":"transcribe","language":"hindi","num_beams":1})["text"].strip()
+              assert hashlib.sha256(audio.read_bytes()).hexdigest()==before
+              row={"id":name,"language":language,"expected":expected,"observed":recognized,"audio_sha256":before,"qa":score(expected,recognized,language=language)}
+              if opposite is not None: row["negative"]=score(opposite,recognized,language=language)
+              rows.append(row)
+              Path("evidence/recognition.json").write_text(json.dumps({"model":os.environ["MODEL_ID"],"revision":os.environ["MODEL_REVISION"],"rows":rows},ensure_ascii=False,indent=2))
+              print(name,row["qa"]["status"],recognized,flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-independent-indic-${{ matrix.label }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
