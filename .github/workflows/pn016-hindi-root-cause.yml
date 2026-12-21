@@ -1,0 +1,174 @@
+name: Hindi real-audio root-cause discrimination
+on:
+  push:
+    branches: [diagnostic/pn016-hindi-root-cause-7070b95]
+    paths: [.github/workflows/pn016-hindi-root-cause.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archived-audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        precision: [bfloat16, float32]
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-5
+          run-id: 50746200129
+          github-token: ${{ github.token }}
+          path: rejected
+      - uses: actions/download-artifact@v8
+        with:
+          name: pn016-evidence-hindi-1
+          run-id: 50746200129
+          github-token: ${{ github.token }}
+          path: control
+      - name: Provision fixed Qwen model
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          python -m pip install qwen-asr==0.0.6 transformers==4.57.6 huggingface-hub==1.33.0
+          python -m tools.narration_model_cache
+      - name: Decode actual failed recordings and controls without script conditioning
+        env:
+          PRECISION: ${{ matrix.precision }}
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import json, os, hashlib, wave
+          from pathlib import Path
+          import torch
+          from qwen_asr import Qwen3ASRModel
+          from tools.narration_model_cache import provision_qwen
+          modelpath=provision_qwen(offline=True)
+          torch.set_num_threads(4)
+          torch.set_num_interop_threads(1)
+          model=Qwen3ASRModel.from_pretrained(modelpath,dtype=getattr(torch,os.environ["PRECISION"]),device_map="cpu",max_inference_batch_size=1,max_new_tokens=192,attn_implementation="eager")
+          root=Path("evidence")
+          qualification=json.loads((Path("control")/"hindi-qualification"/"qualification.json").read_text())
+          scripts=qualification["controls"]
+          audio_controls=Path("control")/"hindi-qualification"/"hi-IN-SwaraNeural-nasal-mark"
+          repair=next(Path("rejected").glob("narration-qa-*/repair/repair_report.json"))
+          report=json.loads(repair.read_text())
+          examples=[("control-"+str(i),audio_controls/f"{i}.wav",text) for i,text in enumerate(scripts)]
+          for row in report["history"]:
+              i=row["phrase_index"]
+              if i in report["unresolved"]:
+                  text=row["attempts"][0]["qa"]["phrases"][0]["expected_transcript"]
+                  examples.append((f"rejected-{i}",repair.parent/"rejected"/f"{i:04d}.wav",text))
+          rows=[]
+          for name,path,expected in examples:
+              # Preserve waveform PCM; optional 0.35s silence at both
+              # boundaries is an independent decoder-view variation only.
+              padded=root/f"{name}-padded.wav"
+              with wave.open(str(path),"rb") as w:
+                  params=w.getparams()
+                  pcm=w.readframes(params.nframes)
+              silence=b"\x00"*int(params.framerate*.35)*params.nchannels*params.sampwidth
+              with wave.open(str(padded),"wb") as w:
+                  w.setparams(params);w.writeframes(silence+pcm+silence)
+              for mode,lang,view in (("declared","Hindi",path),("auto",None,path),("declared-padded","Hindi",padded)):
+                  result=model.transcribe(audio=str(view),language=lang)[0]
+                  row={"name":name,"expected":expected,"precision":os.environ["PRECISION"],"mode":mode,"observed":result.text,"language":result.language,"source_sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+                  rows.append(row)
+                  (root/"recognition.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+                  print(name,mode,result.text,flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hindi-archived-decoder-${{ matrix.precision }}
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
+  fresh-voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Provision pinned neural Hindi candidate and independent Qwen decoder
+        run: |
+          sudo apt-get update && sudo apt-get install -y espeak-ng libespeak-ng1 ffmpeg
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          python -m pip install kokoro==0.9.4 soundfile huggingface-hub==1.33.0
+          decoder="$RUNNER_TEMP/pn016-qwen"
+          python -m venv "$decoder"
+          "$decoder/bin/pip" install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          "$decoder/bin/pip" install qwen-asr==0.0.6 transformers==4.57.6
+          echo "STUDIO_QWEN_ASR_PYTHON=$decoder/bin/python" >> "$GITHUB_ENV"
+          python -m tools.narration_model_cache
+      - name: Synthesize all original contrast and failed-sentence texts with an independent fixed Hindi voice
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import json, hashlib
+          from pathlib import Path
+          import numpy as np, soundfile as sf, torch
+          from kokoro import KModel, KPipeline
+          from huggingface_hub import hf_hub_download
+          from src.narration_qwen_asr import transcribe
+          from tools.narration_model_cache import provision_qwen,retry_hub
+          from tools.narration_hindi_qualification import QWEN_CONTROLS
+          repo="hexgrad/Kokoro-82M"
+          revision="c3327e9bac3dbe55779397bfa82de0f8806fb3bc"
+          def download(name):
+              return retry_hub(lambda: hf_hub_download(repo_id=repo,filename=name,revision=revision))
+          weights=download("kokoro-v1_0.pth")
+          with open(weights,"rb") as stream:
+              assert hashlib.file_digest(stream,"sha256").hexdigest()=="496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4"
+          torch.set_num_threads(4)
+          model=KModel(repo_id=repo,config=download("config.json"),model=weights).eval()
+          pipeline=KPipeline(lang_code="h",repo_id=repo,model=model,device="cpu")
+          asr=provision_qwen(offline=True)
+          texts=list(QWEN_CONTROLS)+[
+            "विद्युत की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+            "ध्वनि को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।",
+            "तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।",
+            "चुंबकों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
+            "हम आगे तरंगें समझा रहे हैं।","हम आगे तरंगे समझा रहे हैं।",
+            "कल्पना करें कि आप किसी छोटे विद्यार्थी को तरंगें समझा रहे हैं।"]
+          for voice in ("hf_alpha","hm_omega"):
+              v=torch.load(download(f"voices/{voice}.pt"),map_location="cpu",weights_only=True)
+              folder=Path("evidence")/voice
+              folder.mkdir()
+              rows=[]
+              for i,text in enumerate(texts):
+                  pieces=[]
+                  for _,phonemes,audio in pipeline(text,voice=v,speed=1.0):
+                      if audio is None or len(audio)==0: raise ValueError("Missing voice audio")
+                      pieces.append(audio.detach().cpu().numpy() if hasattr(audio,"detach") else np.asarray(audio))
+                  if not pieces: raise ValueError("Empty voice output")
+                  path=folder/f"{i:02d}.wav"
+                  sf.write(path,np.concatenate(pieces),24000)
+                  observed,language=transcribe(path,asr,language="Hindi")
+                  rows.append({"index":i,"expected":text,"observed":observed,"detected_language":language,"audio_sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
+                  (folder/"result.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+                  print(voice,i,observed,flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hindi-neural-voice-diagnostic
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
