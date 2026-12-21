@@ -62,6 +62,7 @@ class NarrationGate:
             self.edge_voice=_LAST_EDGE_VOICE
             if os.environ.get("STUDIO_SPEAKER_REFERENCE_VOICE") != self.edge_voice:
                 raise ValueError("Reference voice must match the selected Hindi provider voice")
+        self.hindi_pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip() if engine=="edge" else None
         self.language=language
         from src.narration_phrase_qa import local_asr_engine
         self.asr_engine=local_asr_engine(language)
@@ -77,7 +78,7 @@ class NarrationGate:
         self.root=Path(tempfile.mkdtemp(prefix="narration-qa-",dir=build_dir))
         self.report={"status":"REVIEW","production_certified":False,
                      "engine":engine,"reference_voice":self.edge_voice,
-                     "lexical_asr_engine":self.asr_engine,
+                     "lexical_asr_engine":self.asr_engine,"hindi_pronunciation_policy":self.hindi_pronunciation_policy,
                      "scope":"lexical_speaker_similarity_and_technical_mastering"}
         if self.asr_engine=="local_qwen3_asr":
             from src.narration_qwen_asr import QWEN_ID
@@ -155,7 +156,10 @@ class NarrationGate:
             policy=["bounded-phrase-repair-v3","strict-original-text",max_attempts,
                     "whole_then_sentences_then_clauses" if engine=="edge" else "whole_then_sentences"]
             if engine=="edge":
-                identity=[self.edge_voice,edge_rates,"+0Hz",original[text]]
+                policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
+                if policy!=getattr(self,"hindi_pronunciation_policy",policy):
+                    raise ValueError("Fixed Hindi pronunciation policy changed")
+                identity=[self.edge_voice,edge_rates,"+0Hz",policy,original[text]]
             else:
                 identity=[_chatterbox_phrase_signature(original[text],language),chatterbox_delivery]
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
