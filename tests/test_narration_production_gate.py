@@ -30,6 +30,21 @@ class ProductionGateTests(unittest.TestCase):
                     gate.repair_phrases([root/"bad.wav"],["Light moves."])
             self.assertEqual(gate.report["repair_status"],"REVIEW")
 
+    def test_short_programme_collects_all_failures_but_long_programme_stops(self):
+        for count, expected_stop in ((8, False), (16, False), (17, True)):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                gate=self.gate(root)
+                unresolved=[3] if expected_stop else [3,7]
+                uninspected=list(range(4,count)) if expected_stop else []
+                result={"status":"REVIEW","unresolved":unresolved,"uninspected":uninspected}
+                with patch("src.narration_production_gate.repair",return_value=result) as mock:
+                    with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                        gate.repair_phrases([root/"bad.wav"]*count,["Light moves."]*count)
+                    self.assertIs(mock.call_args.kwargs["stop_on_unresolved"], expected_stop)
+                self.assertEqual(gate.report["unresolved_phrase_indices"],unresolved)
+                self.assertEqual(gate.report["uninspected_phrase_count"],len(uninspected))
+
     def test_verified_repaired_audio_used(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
