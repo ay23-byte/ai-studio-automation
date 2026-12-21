@@ -13,7 +13,7 @@ from pathlib import Path
 
 from tools.narration_duration_acceptance import (LANGUAGES, MINUTES, ENGINES,
     aggregate, corpus, corpus_sentences, execute_case, verify_case, write, primary_asr_id,
-    prepare_reference, provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
+    prepare_reference, provision_matrix_asr, provision_primary_asr, GENERAL_ASR, HINDI_ASR, HINDI_ASR_REVISION,
     QWEN_MODEL, QWEN_REVISION, QWEN_ID)
 
 
@@ -239,8 +239,8 @@ class DurationAcceptanceTests(unittest.TestCase):
                 "lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS",
                 "audio_sha256": hashlib.sha256(f"{language}-{minutes}".encode()).hexdigest()}
         if language == "hindi":
-            row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "beam_size": 5,
-                                        "policy": "hindi-contrast-sentence-v2"},
+            row.update(hindi_selection={"voice": "hi-IN-MadhurNeural", "policy": "hindi-fixed-qwen-nasal-v3",
+                                        "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi"},
                        hindi_qualification_sha256="a"*64)
         return row
 
@@ -333,14 +333,17 @@ class DurationAcceptanceTests(unittest.TestCase):
             script = "प्रकाश चलता है।"
             identity = hashlib.sha256(audio.read_bytes()).hexdigest()
             voice = "hi-IN-SwaraNeural"
-            selection = {"voice": voice, "beam_size": 1, "policy": "hindi-contrast-sentence-v2"}
+            selection = {"voice": voice, "policy": "hindi-fixed-qwen-nasal-v3",
+                         "pronunciation_policy":"nasal-mark","asr_model":QWEN_ID,"recognition_language":"Hindi"}
             report = {"actual_engine": "edge", "requested_engine": "edge",
                       "language": "hindi", "fallback_reason": None, "audio_sha256": identity,
                       "text_sha256": hashlib.sha256(script.encode()).hexdigest(), "chunk_count": 1,
                       "voice": voice, "configured_voice": voice, "voice_changed": False,
+                      "hindi_pronunciation_policy":"nasal-mark",
                       "strict_narration_qa": {"status": "TECHNICAL_PASS", "repair_status": "PASS",
                         "speaker_status": "MATCH", "mastering_status": "TECHNICAL_PASS",
-                        "audio_sha256": identity, "reference_voice": voice}}
+                        "audio_sha256": identity, "reference_voice": voice,
+                        "hindi_pronunciation_policy":"nasal-mark","lexical_asr_engine":"local_qwen3_asr","lexical_asr_model":QWEN_ID}}
             self.assertEqual(verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
                                         hindi_selection=selection)["lexical"], "PASS")
             with self.assertRaisesRegex(ValueError, "complete immutable script"):
@@ -350,16 +353,22 @@ class DurationAcceptanceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "prequalified fixed voice"):
                 verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
                             hindi_selection=selection)
-            alternative = {"voice": "Chatterbox multilingual default speaker", "beam_size": 5,
-                           "policy": "hindi-contrast-sentence-v2"}
-            report.update(actual_engine="chatterbox", requested_engine="chatterbox",
-                          voice=alternative["voice"], configured_voice=alternative["voice"])
-            report["strict_narration_qa"]["reference_voice"] = None
-            self.assertEqual(verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
-                                        hindi_selection=alternative)["provider"], "chatterbox")
+            report["voice"]=voice
+            report["hindi_pronunciation_policy"]="glide-nasal"
             with self.assertRaises(ValueError):
-                verify_case(report, "hindi", 1, script, audio, 60, [(0,60,script)],
-                            hindi_selection=selection)
+                verify_case(report,"hindi",1,script,audio,60,[(0,60,script)],hindi_selection=selection)
+            report["hindi_pronunciation_policy"]="nasal-mark"
+            legacy={"voice":voice,"beam_size":5,"policy":"hindi-contrast-sentence-v2"}
+            with self.assertRaises(ValueError):
+                verify_case(report,"hindi",1,script,audio,60,[(0,60,script)],hindi_selection=legacy)
+
+    def test_matrix_uses_fixed_qwen_for_both_indic_languages(self):
+        downloader=Mock(return_value="/fixture")
+        for language in ("hindi","hinglish"):
+            self.assertEqual(provision_matrix_asr(language,Path("."),downloader),"/fixture")
+            downloader.assert_called_with(QWEN_MODEL,revision=QWEN_REVISION,
+                                          allow_patterns=["*.json","*.safetensors","merges.txt"])
+            self.assertEqual(primary_asr_id(language),QWEN_ID)
 
     def test_exact_audio_hash_is_required(self):
         with tempfile.TemporaryDirectory() as temp:
