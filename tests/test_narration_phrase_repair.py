@@ -103,6 +103,37 @@ class RepairTests(unittest.TestCase):
                 self.assertEqual((root/"result/accepted/manifest.json").is_file(),resolved)
                 self.assertEqual(original.read_text(),observed_bad)
 
+    def test_only_recurring_error_position_informs_synthesis_and_full_wav_must_pass(self):
+        from src.narration_phrase_qa import score
+        text="विद्युत पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।"
+        for resolves in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                wav=root/"source.wav"
+                wav.write_text(text.replace("विद्युत","विद्यत"))
+                seen=[]
+                def candidate(original,language,path,*,focus):
+                    self.assertEqual(original,text)
+                    seen.append(focus)
+                    observed=text.replace("विद्युत","विद्यक") if len(seen)==1 else (
+                        text if resolves else text.replace("विद्युत पर","विद्यपर"))
+                    path.write_text(observed)
+                    return {"focus":focus}
+                def inspect(items,model,language):
+                    self.assertEqual(items[0]["expected"],text)
+                    path=Path(items[0]["audio"])
+                    row=score(text,path.read_text(),language=language)
+                    row.update(audio_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                               expected_sha256=hashlib.sha256(text.encode()).hexdigest())
+                    return {"engine":"local_faster_whisper","status":row["status"],"phrases":[row]}
+                result=repair([{"audio":str(wav),"expected":text}],None,"hinglish",root/"out",
+                              synth=candidate,signature=lambda *args:"fixed",inspector=inspect,
+                              target_repeated_errors=True,max_attempts=3)
+                self.assertEqual(seen,[None,0] if resolves else [None,0,0])
+                self.assertEqual(result["history"][0]["attempts"][2]["delivery"],{"focus":0})
+                self.assertEqual(result["status"],"PASS" if resolves else "REVIEW")
+                self.assertEqual((root/"out/accepted/manifest.json").exists(),resolves)
+
     def test_invalid_retry_budget(self):
         with self.assertRaises(ValueError):
             repair([],None,"english","unused",max_attempts=4)

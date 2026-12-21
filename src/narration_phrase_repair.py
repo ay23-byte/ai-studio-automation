@@ -22,9 +22,23 @@ def _text_hash(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _repeated_position(records):
+    """Use only the location of a recurrent error, never the decoder's words."""
+    checked = [r["qa"]["phrases"][0] for r in records if "qa" in r]
+    if len(checked) < 2:
+        return None
+    def positions(row):
+        return {e["reference_index"] for e in row.get("edits", [])
+                if e.get("kind") in {"missing", "substitution"}
+                and type(e.get("reference_index")) is int
+                and 0 <= e["reference_index"] < row.get("expected_words", 0)}
+    common = positions(checked[-2]) & positions(checked[-1])
+    return min(common) if common else None
+
+
 def repair(phrases, model, language, destination, *, max_attempts=2,
            synth=None, signature=None, inspector=inspect_phrases,
-           stop_on_unresolved=False):
+           stop_on_unresolved=False, target_repeated_errors=False):
     if type(stop_on_unresolved) is not bool:
         raise ValueError("Expected a boolean stop policy")
     if language not in {"english","hindi","hinglish"}:
@@ -90,10 +104,15 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                 for attempt in range(max_attempts+1):
                     if signature(expected,language)!=identity:
                         raise ValueError("Synthesis identity changed")
+                    delivery = None
                     if attempt:
                         candidate.unlink(missing_ok=True)
                         try:
-                            synth(expected,language,candidate)
+                            if target_repeated_errors:
+                                delivery = synth(expected, language, candidate,
+                                                 focus=_repeated_position(records))
+                            else:
+                                synth(expected,language,candidate)
                         except Exception as exc:
                             # A transient provider error must not discard the
                             # remaining bounded candidates; identity/evidence
@@ -106,6 +125,8 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                         raise ValueError("Synthesis identity changed")
                     ok, evidence, digest=check(candidate,expected)
                     records.append({"attempt":attempt,"qa":evidence,"audio_sha256":digest})
+                    if delivery is not None:
+                        records[-1]["delivery"] = delivery
                     if ok:
                         accepted.append({"phrase_index":index,"expected":expected,
                                          "audio":candidate.name,"audio_sha256":digest})

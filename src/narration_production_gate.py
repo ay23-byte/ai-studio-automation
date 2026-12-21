@@ -52,6 +52,10 @@ def _hindi_clause_parts(sentences):
               or (words[i].strip(",:;") in {"कि", "और"}
                   and words[i-1].strip(",:;") in _HINDI_FINITE_ENDINGS)]
         if not cuts:
+            # A time clause such as "विद्युत पर चर्चा करते समय" can
+            # be delivered separately without splitting the noun pair.
+            cuts=[i for i in valid if words[i-2:i] == ["करते", "समय"]]
+        if not cuts:
             # A temporal adjunct can precede a complete imperative, e.g.
             # "तो उदाहरण या व्याख्या चुनने से पहले | उसका प्रश्न ध्यान से सुनें।"
             cuts=[i for i in valid if words[0] == "तो" and words[i-2:i] == ["से", "पहले"]
@@ -73,7 +77,21 @@ HINDI_EDGE_REPAIR_RATES = ("-6%", "+0%", "-18%", "-6%")
 UNSPLIT_EDGE_RATE = "-12%"
 
 
-def synth_hindi_edge_candidate(source, voice, attempt, output):
+def _focus_parts(source, index):
+    """Separate one repeatedly misheard word from its neighbours for delivery."""
+    from src.code_video_sync_qa import tokens
+    words = source.split(" ")
+    if (type(index) is not int or not 0 <= index < len(words) or len(words) < 5
+            or any(len(tokens(w)) != 1 for w in words)):
+        return [source]
+    # Single short particles and punctuation are poor standalone TTS inputs.
+    if len(tokens(words[index])[0]) < 3:
+        return [source]
+    parts = [" ".join(span) for span in (words[:index], words[index:index+1], words[index+1:]) if span]
+    return parts if " ".join(parts) == source else [source]
+
+
+def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
     """One original-text fixed-voice candidate, shared by qualification and production."""
     import asyncio
     from core.voice import _sentences, _join, _synth_edge, _to_wav
@@ -91,6 +109,12 @@ def synth_hindi_edge_candidate(source, voice, attempt, output):
         finally:
             mp3.unlink(missing_ok=True)
     parts=_sentences(source)
+    # After two independent rejections at the same position, change its
+    # acoustic context. The complete rejoined WAV must still pass exact ASR.
+    if attempt == 2 and parts == [source] and focus is not None:
+        parts = _focus_parts(source, focus)
+        if len(parts) > 1:
+            rate = "-6%"
     if attempt==3 and " ".join(parts)==source:
         parts=_hindi_clause_parts(parts)
     if attempt==0 or len(parts)<=1 or " ".join(parts)!=source:
@@ -99,13 +123,15 @@ def synth_hindi_edge_candidate(source, voice, attempt, output):
         if attempt == 3:
             rate = UNSPLIT_EDGE_RATE
         generate(source,output)
-        return
+        return {"rate": rate, "part_words": [len(source.split())]}
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         paths=[]
         for i,part in enumerate(parts):
             path=Path(work)/f"{i:03d}.wav"
             generate(part,path);paths.append(path)
         _join(paths,[.12]*(len(paths)-1)+[0.0],output)
+    return {"rate": rate, "part_words": [len(p.split()) for p in parts],
+            "focus": focus if attempt == 2 else None}
 
 
 class NarrationGate:
@@ -179,7 +205,7 @@ class NarrationGate:
         max_attempts=4 if engine=="edge" and self.language=="hindi" else 3
         chatterbox_delivery=((0.50, 0.35), (0.65, 0.40), (0.40, 0.30))
 
-        def synth(text,language,path):
+        def synth(text,language,path,*,focus=None):
             key=(text,str(path))
             attempt=attempts.get(key,0)
             attempts[key]=attempt+1
@@ -189,8 +215,7 @@ class NarrationGate:
             if engine=="edge":
                 # Mixed speech starts at -6%, so skip that duplicate candidate.
                 candidate = attempt + 1 if language == "hinglish" else attempt
-                synth_hindi_edge_candidate(source,self.edge_voice,candidate,path)
-                return
+                return synth_hindi_edge_candidate(source,self.edge_voice,candidate,path,focus=focus)
             def generate(part, output):
                 cfg, exaggeration=chatterbox_delivery[attempt]
                 _synth_chatterbox(part,language,output,
@@ -214,7 +239,7 @@ class NarrationGate:
                 _join(wavs,[.12]*(len(wavs)-1)+[0.0],Path(path))
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v7","strict-original-text",max_attempts,
+            policy=["bounded-phrase-repair-v8","strict-original-text",max_attempts,
                     "whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"]
             if engine=="edge":
                 pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
@@ -231,17 +256,17 @@ class NarrationGate:
             return hashlib.sha256(json.dumps([policy,identity],ensure_ascii=False).encode("utf-8")).hexdigest()
         self.report["repair_policy"]="whole_then_sentences_then_clauses" if engine=="edge" or self.language=="hinglish" else "whole_then_sentences"
         self.report["repair_max_attempts"]=max_attempts
-        # A short/medium programme is bounded enough to inspect end-to-end. Keep
-        # every unresolved phrase in a single diagnostic rather than
-        # consuming a separate CI cycle for each new first failure.
-        # Long programmes still fail fast to limit wasted synthesis/ASR time.
-        stop_on_unresolved=len(sentences)>80
+        # PN-016 must expose all failed positions in one run. Keep the
+        # production fail-fast policy for unrelated long-form renders.
+        full_scan = os.getenv("STUDIO_PN016_FULL_SCAN") == "1"
+        stop_on_unresolved=len(sentences)>80 and not full_scan
         self.report["stop_on_unresolved"]=stop_on_unresolved
         self._write()
         try:
             result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
                           self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
-                          max_attempts=max_attempts,stop_on_unresolved=stop_on_unresolved)
+                          max_attempts=max_attempts,stop_on_unresolved=stop_on_unresolved,
+                          target_repeated_errors=engine=="edge")
         finally:
             if getattr(self,"asr_engine",None)=="local_qwen3_asr":
                 from src.narration_qwen_asr import close_worker

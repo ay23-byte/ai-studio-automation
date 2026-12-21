@@ -516,11 +516,12 @@ def archive_gate_evidence(build, evidence):
                             dirs_exist_ok=True)
 
 
-# Fixed regression corpus from actual rejected five-minute evidence.
+# Fixed regression corpus from rejected five-, twenty- and thirty-minute evidence.
 # It is separate from the unchanged 18 production programmes, which must
 # still pass every existing duration, lexical, speaker and mastering gate.
 INDIC_REGRESSION = {
     "hindi": (
+        "विद्युत पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
         "विद्युत की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
         "ध्वनि को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।",
         "तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।",
@@ -528,6 +529,7 @@ INDIC_REGRESSION = {
         "यदि कोई सहपाठी समय पर प्रश्न पूछे तो उदाहरण या व्याख्या चुनने से पहले उसका प्रश्न ध्यान से सुनें।",
     ),
     "hinglish": (
+        "विद्युत पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
         "electricity की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।",
         "stars पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
         "तरंगों के अध्ययन में अपने नोट्स को तार्किक क्रम में रखें और सभी विवरण फिर से जाँचें।",
@@ -564,10 +566,10 @@ class HindiHistoricalVoiceScreen:
             if os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY") != policy:
                 raise ValueError("Historical voice-screen pronunciation policy changed")
             return hashlib.sha256(json.dumps([voice,policy,provider_text(text,policy),
-                                               "shared-edge-delivery-v3"],ensure_ascii=False).encode()).hexdigest()
-        def regenerate(text,language,path):
+                                               "shared-edge-delivery-v4"],ensure_ascii=False).encode()).hexdigest()
+        def regenerate(text,language,path,*,focus=None):
             k=(text,str(path));i=attempts.get(k,0);attempts[k]=i+1
-            synth_hindi_edge_candidate(text,voice,i,path)
+            return synth_hindi_edge_candidate(text,voice,i,path,focus=focus)
         # Construct and inspect only one sentence at a time: a failure blocks
         # this candidate, so do not synthesize the rest unnecessarily.
         history=[]
@@ -583,7 +585,8 @@ class HindiHistoricalVoiceScreen:
             finally:
                 mp3.unlink(missing_ok=True)
             outcome=repair([{"audio":str(source),"expected":text}],model,"hindi",part/"repair",
-                           synth=regenerate,signature=sig,max_attempts=4,stop_on_unresolved=True)
+                           synth=regenerate,signature=sig,max_attempts=4,
+                           stop_on_unresolved=True,target_repeated_errors=True)
             history.append({"expected":text,"status":outcome["status"],
                             "report_sha256":digest(part/"repair"/"repair_report.json")})
             if outcome["status"]!="PASS":
@@ -846,6 +849,9 @@ def aggregate(root):
             path = root/f"pn016-summary-{language}-{minutes}"/"case.json"
             try:
                 row = read(path)
+                if (isinstance(row, dict) and row.get("status") == "FAIL"
+                        and (row.get("language"), row.get("minutes")) == (language, minutes)):
+                    raise ValueError(row.get("error") or "Narration case failed")
                 target = minutes * 60
                 duration = row.get("duration_seconds", 0)
                 if (row.get("language") != language or row.get("minutes") != minutes
