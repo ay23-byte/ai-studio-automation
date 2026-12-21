@@ -8,18 +8,22 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        voice: [hi-IN-MadhurNeural]
+        minutes: [5]
+        language: [hinglish]
     env:
-      VOICE: ${{ matrix.voice }}
-      PYTHONUNBUFFERED: "1"
-      STUDIO_HINGLISH_ASR_ENGINE: qwen3
-      STUDIO_HINDI_TTS_PRONUNCIATION_POLICY: nasal-mark
-      TTS_PRONUNCIATION_MAP: "{}"
+      CHATTERBOX_DEVICE: cpu
+      ALLOW_CHATTERBOX_ON_CI: "true"
       HF_HUB_DISABLE_TELEMETRY: "1"
+      # A cache hit on run 50741011418 restored only ~2 MB of metadata,
+      # not the multi-GB model shards. Each runner provisions and verifies
+      # the exact pinned model locally before any Indic speech synthesis.
+      STUDIO_QWEN_CACHE_ONLY: "0"
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,65 +31,64 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Provision actual TTS and pinned independent decoder
+      - name: Install FFmpeg
         run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
-          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
-          python -m pip install qwen-asr==0.0.6 transformers==4.57.6 huggingface-hub==0.36.2 httpx==0.28.1 edge-tts python-dotenv pillow numpy pydantic
-          python -m tools.narration_model_cache
-          echo "STUDIO_QWEN_ASR_PYTHON=$(which python)" >> "$GITHUB_ENV"
-      - name: Exercise mixed-language boundaries from longer cases with the real repair gate
-        env:
-          TTS_ENGINE: edge
-          TTS_REQUIRE_ENGINE: edge
-          TTS_VOICE: hi-IN-MadhurNeural
-          STUDIO_HINGLISH_EDGE_POLICY: madhur-mixed-v1
-          TTS_RATE: "-6%"
-          TTS_OPENING_RATE: "-6%"
-          TTS_CLOSING_RATE: "-6%"
-          TTS_PITCH: "+0Hz"
-          TTS_PROSODY_PROFILE: contextual
-          STUDIO_SPEAKER_REFERENCE_VOICE: hi-IN-MadhurNeural
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+      - name: Match narration threads to the actual runner
         run: |
-          mkdir -p evidence
-          python - <<'PY'
-          import os,json
-          from pathlib import Path
-          from core.voice import _synth_all_edge
-          from src.narration_phrase_qa import inspect_phrases
-          from src.narration_hindi_pronunciation import hinglish_phrases
-          from src.narration_production_gate import synth_hindi_edge_candidate
-          from tools.narration_model_cache import provision_qwen
-          from tools.narration_duration_acceptance import corpus_sentences
-          model=provision_qwen(offline=True)
-          root=Path("evidence")
-          corpus=list(corpus_sentences("hinglish"))
-          prefix=hinglish_phrases([corpus[136]])[0]
-          examples=[prefix,"एक पल रुककर सोचिए","कि कठिन तकनीकी शब्दों के बिना आप","कठिन तकनीकी शब्दों के बिना आप","एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना","आप","हम जानना चाहते हैं कि आप"]
-          voice=os.environ["VOICE"]
-          rows=[]
-          from core.voice import _synth_edge,_to_wav,_join
-          import asyncio
-          for i,text in enumerate(examples):
-              variants=[(text,"-6%"),(text+"।","-6%"),(text+"?","-6%")] if i in (0,2,6) else [(text,"-6%")]
-              if i==0:
-                  variants+=[(text+",","-6%"),(text.replace("बिना आप","बिना, आप"),"-6%"),(text,"+8%"),(text,"-11%")]
-              for j,(spoken,rate) in enumerate(variants):
-                  folder=root/f"{i}-{j}"
-                  folder.mkdir()
-                  audio=folder/"voice.wav"
-                  mp3=folder/"input.mp3"
-                  asyncio.run(_synth_edge(spoken,voice,rate,"+0Hz",mp3))
-                  _to_wav(mp3,audio)
-                  result=inspect_phrases([{"audio":str(audio),"expected":text}],model,"hinglish")
-                  rows.append(dict(index=i,attempt=j,input=spoken,rate=rate,qa=result))
-                  print(i,j,result["status"],spoken,rate,"=>",result["phrases"][0]["observed_transcript"],flush=True)
-                  (root/"results.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
-          PY
-      - uses: actions/upload-artifact@v7
-        if: always()
+          threads=$(nproc)
+          if [ "$threads" -gt 4 ]; then threads=4; fi
+          echo "CHATTERBOX_TORCH_THREADS=$threads" >> "$GITHUB_ENV"
+          echo "Using $threads Chatterbox CPU threads"
+      - name: Provision real voice and independent QA dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # Keep the ASR/converter interface reproducible across all cases.
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt \
+            chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 \
+            transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
+          python -m pip check
+      - name: Install pinned independent Hindi and Hinglish decoder in isolated Python
+        if: matrix.language == 'hinglish' || matrix.language == 'hindi'
+        run: |
+          decoder="$RUNNER_TEMP/pn016-qwen"
+          python -m venv "$decoder"
+          "$decoder/bin/pip" install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          "$decoder/bin/pip" install qwen-asr==0.0.6 transformers==4.57.6
+          "$decoder/bin/pip" check
+          echo "STUDIO_QWEN_ASR_PYTHON=$decoder/bin/python" >> "$GITHUB_ENV"
+      - name: Load same-run Hindi preflight qualification for longer cases
+        if: matrix.language == 'hindi' && matrix.minutes != 1
+        uses: actions/download-artifact@v8
         with:
-          name: pn016-terminal-pronouns
-          path: evidence/
+          name: pn016-summary-hindi-1
+          path: hindi-preflight
+      - name: Run strict production narration for requested duration
+        env:
+          CASE_LANGUAGE: ${{ matrix.language }}
+          CASE_MINUTES: ${{ matrix.minutes }}
+          HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
+        run: |
+          args=()
+          if [ "$CASE_LANGUAGE" = hindi ] && [ "$CASE_MINUTES" != 1 ]; then
+            args+=(--hindi-preflight hindi-preflight/case.json)
+          fi
+          python -m tools.narration_duration_acceptance case --language "$CASE_LANGUAGE" --minutes "$CASE_MINUTES" --output pn016-case "${args[@]}"
+      - name: Preserve audio and independent QA evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pn016-evidence-${{ matrix.language }}-${{ matrix.minutes }}
+          path: pn016-case/evidence/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve immutable case result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pn016-summary-${{ matrix.language }}-${{ matrix.minutes }}
+          path: pn016-case/case.json
           if-no-files-found: error
           retention-days: 7

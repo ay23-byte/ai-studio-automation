@@ -260,6 +260,11 @@ async def _synth_edge(text, voice, rate, pitch, path):
     if policy and voice.startswith("hi-IN-"):
         from src.narration_hindi_pronunciation import provider_text
         text=provider_text(text,policy)
+        if os.getenv("STUDIO_HINGLISH_EDGE_POLICY"):
+            from src.narration_hindi_pronunciation import fixed_hinglish_voice, hinglish_provider_text
+            if not fixed_hinglish_voice(voice):
+                raise ValueError("Unexpected Hinglish narrator")
+            text = hinglish_provider_text(text)
     provider = _edge_module()  # a missing package is not retried
     for attempt in range(3):
         try:

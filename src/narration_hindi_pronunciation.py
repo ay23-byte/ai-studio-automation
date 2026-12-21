@@ -70,3 +70,12 @@ def hinglish_phrases(sentences):
         if pending:
             chunks.append(" ".join(pending))
     return chunks
+
+
+def hinglish_provider_text(text):
+    """Give the Hindi voice a pronunciation spelling only for mixed speech."""
+    if not re.search(r"[अ-ह]", text):
+        return text
+    # The Latin input was repeatedly decoded as ईनर्जी (run 50779043056).
+    # Match a standalone loanword, never an identifier, URL or English sentence.
+    return re.sub(r"(?<!\S)energy(?=[।,.!?]?(?:\s|$))", "एनर्जी", text, flags=re.I)
