@@ -1,0 +1,103 @@
+name: Focused Hindi lexical repair evidence
+on:
+  push:
+    branches: [diagnostic/pn016-contextual-repair-c460899]
+    paths: [.github/workflows/pn016-contextual-repair-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  real-audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        subset: [corpus-regressions, independent-contrasts]
+    env:
+      CHATTERBOX_DEVICE: cpu
+      ALLOW_CHATTERBOX_ON_CI: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+      TTS_PROSODY_PROFILE: contextual
+      STUDIO_HINDI_ASR_ENGINE: qwen3
+      STUDIO_HINDI_TTS_PRONUNCIATION_POLICY: nasal-mark
+      TTS_VOICE: hi-IN-SwaraNeural
+      TTS_PRONUNCIATION_MAP: "{}"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Provision pinned real speech and decoder
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
+          decoder="$RUNNER_TEMP/pn016-qwen"
+          python -m venv "$decoder"
+          "$decoder/bin/pip" install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          "$decoder/bin/pip" install qwen-asr==0.0.6 transformers==4.57.6
+          echo "STUDIO_QWEN_ASR_PYTHON=$decoder/bin/python" >> "$GITHUB_ENV"
+      - name: Exercise unchanged strict production phrase repair on the targeted real recordings
+        env:
+          SUBSET: ${{ matrix.subset }}
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import asyncio, itertools, json, os
+          from pathlib import Path
+          from core.voice import _synth_edge, _to_wav, _prosody
+          from src.narration_qwen_asr import QWEN_MODEL,QWEN_REVISION
+          from src.narration_production_gate import NarrationGate
+          from tools.narration_duration_acceptance import corpus_sentences
+          from huggingface_hub import snapshot_download
+          model=snapshot_download(QWEN_MODEL,revision=QWEN_REVISION,allow_patterns=["*.json","*.safetensors","merges.txt"])
+          root=Path("evidence")
+          source=root/"source"
+          source.mkdir()
+          corpus=list(itertools.islice(corpus_sentences("hindi"),16))
+          if os.environ["SUBSET"]=="corpus-regressions":
+              indices=(1,3,5,7,9,10,11,12)
+              texts=[corpus[i] for i in indices]
+          else:
+              # Preserve real distinctions; note the directly inflected
+              # plural remains in the corpus. These are diagnostic only.
+              texts=["आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
+                     "स्वतंत्र जाँच ने योग्य प्रश्नों को चुना।",
+                     "फिर हमें ठीक से समझाए।","फिर हमें ठीक से समझाएँ।",
+                     "हम आगे तरंगें समझा रहे हैं।","उन तरंगों को देखें।",
+                     "यह कुल संख्या है।","यह कूल हवा है।"]
+          (root/"scripts.json").write_text(json.dumps(texts,ensure_ascii=False,indent=2))
+          paths=[]
+          for i,text in enumerate(texts):
+              rate,pitch=_prosody(i,len(texts),text)
+              mp3=source/f"{i:02}.mp3"; wav=mp3.with_suffix(".wav")
+              asyncio.run(_synth_edge(text,"hi-IN-SwaraNeural",rate,pitch,mp3))
+              _to_wav(mp3,wav)
+              mp3.unlink(missing_ok=True)
+              paths.append(wav)
+          gate=NarrationGate.__new__(NarrationGate)
+          gate.root=root/"qa"
+          gate.root.mkdir()
+          gate.language="hindi"
+          gate.engine="edge"
+          gate.edge_voice="hi-IN-SwaraNeural"
+          gate.hindi_pronunciation_policy="nasal-mark"
+          gate.asr_engine="local_qwen3_asr"
+          gate.whisper=Path(model)
+          gate.report={"status":"REVIEW","scope":"diagnostic_lexical_only_no_certification","production_certified":False}
+          try:
+              gate.repair_phrases(paths,texts)
+          finally:
+              print(json.dumps(gate.report,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: focused-hindi-${{ matrix.subset }}
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
