@@ -7,8 +7,11 @@ controls with the fixed independent decoder. Raw output is still inspected.
 import re
 import unicodedata
 
+# Real Qwen controls on run 50731350777 (both alternate/conjunct
+# probes) recognized समझायें with the correct nasal inflection. Keep the
+# proven glide rendering for this word even in the nasal-mark policy.
 POLICIES = {
-    "nasal-mark": {"जाएँ": "जाएं", "आएँ": "आएं", "समझाएँ":"समझाएं", "सीमाएँ":"सीमाएं"},
+    "nasal-mark": {"जाएँ": "जाएं", "आएँ": "आएं", "समझाएँ":"समझायें", "सीमाएँ":"सीमाएं"},
     "glide-nasal": {"जाएँ": "जायें", "आएँ": "आयें", "समझाएँ":"समझायें", "सीमाएँ":"सीमायें"},
 }
 _PATTERN = re.compile("|".join(re.escape(word) for word in sorted(POLICIES["nasal-mark"], key=len, reverse=True)))
