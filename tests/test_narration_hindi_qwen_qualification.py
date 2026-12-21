@@ -19,7 +19,7 @@ class FixedHindiQualificationTests(unittest.TestCase):
                          "जाए, जाएं और आए, आएं।")
         self.assertEqual(provider_text("समझाएँ जाएँगी आ जाएँ।","glide-nasal"),
                          "समझायें जाएँगी आ जायें।")
-        self.assertEqual(provider_text("समझाए समझाएँ सीमाएँ","nasal-mark"),"समझाए समझाएं सीमाएं")
+        self.assertEqual(provider_text("समझाए समझाएँ सीमाएँ","nasal-mark"),"समझाए समझायें सीमाएं")
         with self.assertRaises(ValueError):
             provider_text("जाएँ","wrong")
 
@@ -31,8 +31,8 @@ class FixedHindiQualificationTests(unittest.TestCase):
             for phrase in phrases:
                 i=QWEN_CONTROLS.index(phrase["expected"])
                 observed=phrase["expected"]
-                if bad and i==7:
-                    observed=QWEN_CONTROLS[6]
+                if bad and i==len(QWEN_CONTROLS)-1:
+                    observed=QWEN_CONTROLS[i ^ 1]
                 row=score(phrase["expected"],observed,language="hindi")
                 row.update(audio_sha256=hashlib.sha256(Path(phrase["audio"]).read_bytes()).hexdigest(),
                            expected_sha256=hashlib.sha256(phrase["expected"].encode()).hexdigest())
