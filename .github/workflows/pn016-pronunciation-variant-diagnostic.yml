@@ -1,0 +1,86 @@
+name: Hindi pronunciation variant diagnostic
+on:
+  push:
+    branches: [diagnostic/pn016-hindi-pronunciation-f6fc38c]
+    paths: [.github/workflows/pn016-pronunciation-variant-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  real-audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+      STUDIO_HINDI_ASR_ENGINE: qwen3
+      STUDIO_HINDI_TTS_PRONUNCIATION_POLICY: ""
+      TTS_PRONUNCIATION_MAP: "{}"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Provision same pinned speech and independent decoder
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 -r requirements-ci.txt chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
+          decoder="$RUNNER_TEMP/pn016-qwen"
+          python -m venv "$decoder"
+          "$decoder/bin/pip" install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0
+          "$decoder/bin/pip" install qwen-asr==0.0.6 transformers==4.57.6
+          "$decoder/bin/pip" check
+          echo "STUDIO_QWEN_ASR_PYTHON=$decoder/bin/python" >> "$GITHUB_ENV"
+      - name: Record independently recognized audio variants without changing acceptance
+        env:
+          HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import asyncio, json
+          from pathlib import Path
+          from core.voice import _synth_edge, _to_wav
+          from src.narration_phrase_qa import inspect_phrases
+          from tools.narration_model_cache import provision_qwen
+          root = Path("evidence")
+          model = provision_qwen()
+          # Retain the original expected text. These are only synthesis
+          # spelling/rate hypotheses, never a decoder prompt or a waiver.
+          cases = []
+          wave = "हम आगे तरंगें समझा रहे हैं।"
+          wave_heldout = "कल्पना करें कि आप किसी छोटे विद्यार्थी को तरंगें समझा रहे हैं।"
+          electric = "विद्युत की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।"
+          electric_heldout = "विद्युत ऊर्जा के बारे में स्पष्ट शब्दों में बताइए।"
+          for expected in (wave, wave_heldout):
+              for form in ("तरंगें", "तरंगेँ", "तरङ्गें", "तरङ्गेँ"):
+                  cases.append((expected, expected.replace("तरंगें", form), "+0%"))
+          for expected in (electric, electric_heldout):
+              for form in ("विद्युत", "विद्युत्"):
+                  cases.append((expected, expected.replace("विद्युत", form), "+0%"))
+              cases.append((expected, expected.replace("विद्युत", "विद्युत्"), "-8%"))
+          # Original oral nasal-negative and oblique controls. No
+          # acceptance of a deleted nasal vowel or missing u vowel.
+          cases.extend([(wave.replace("तरंगें","तरंगे"), wave.replace("तरंगें","तरंगे"), "+0%"),
+                        ("उन तरंगों को देखें।", "उन तरंगों को देखें।", "+0%")])
+          rows=[]
+          for i,(expected,spoken,rate) in enumerate(cases):
+              mp3=root/f"{i:02d}.mp3"
+              wav=mp3.with_suffix(".wav")
+              asyncio.run(_synth_edge(spoken,"hi-IN-SwaraNeural",rate,"+0Hz",mp3))
+              _to_wav(mp3,wav)
+              mp3.unlink(missing_ok=True)
+              qa=inspect_phrases([{"audio":str(wav),"expected":expected}],model,"hindi")
+              rows.append({"expected":expected,"spoken_input":spoken,"rate":rate,"audio":wav.name,"qa":qa})
+              (root/"variant-results.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+              print(i, qa["phrases"][0]["observed_transcript"], qa["status"], flush=True)
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pn016-hindi-variant-evidence
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7
