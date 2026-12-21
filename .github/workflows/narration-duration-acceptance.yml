@@ -5,6 +5,8 @@ on:
     paths:
       - tools/narration_duration_acceptance.py
       - tools/narration_hindi_qualification.py
+      - tools/narration_model_cache.py
+      - tests/test_narration_model_cache.py
       - core/voice.py
       - src/narration_*.py
       - tests/test_chatterbox_invalid_audio_recovery.py
@@ -18,7 +20,47 @@ concurrency:
   group: pn016-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  model_cache:
+    # Fetch the 4.7GB immutable model once, not simultaneously in every
+    # Hindi/Hinglish matrix job. Each case will independently inspect
+    # new audio using the same hash-verified checkpoint, fully offline.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Restore the exact pinned Qwen checkpoint
+        id: qwen_cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/pn016-model-hub/models--Qwen--Qwen3-ASR-1.7B
+          key: pn016-qwen3-asr-1.7b-7278e1e70fe206f11671096ffdd38061171dd6e5-official-v1
+      - name: Provision and verify pinned public checkpoint
+        run: |
+          python -m pip install --no-cache-dir --retries 3 --timeout 120 huggingface-hub==1.33.0
+          python -m tools.narration_model_cache
+      - name: Save the verified checkpoint before starting matrix jobs
+        if: steps.qwen_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/pn016-model-hub/models--Qwen--Qwen3-ASR-1.7B
+          key: pn016-qwen3-asr-1.7b-7278e1e70fe206f11671096ffdd38061171dd6e5-official-v1
+      - name: Confirm the shared cache is available
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/pn016-model-hub/models--Qwen--Qwen3-ASR-1.7B
+          key: pn016-qwen3-asr-1.7b-7278e1e70fe206f11671096ffdd38061171dd6e5-official-v1
+          lookup-only: true
+          fail-on-cache-miss: true
   preflight:
+    needs: model_cache
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -33,6 +75,8 @@ jobs:
       CHATTERBOX_DEVICE: cpu
       ALLOW_CHATTERBOX_ON_CI: "true"
       HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_CACHE: ${{ runner.temp }}/pn016-model-hub
+      STUDIO_QWEN_CACHE_ONLY: "1"
       PYTHONUNBUFFERED: "1"
     steps: &case_steps
       - uses: actions/checkout@v7
@@ -60,6 +104,12 @@ jobs:
             chatterbox-tts==0.1.7 faster-whisper==1.2.1 ctranslate2==4.9.4 \
             transformers==5.2.0 speechbrain==1.1.1 huggingface-hub==1.33.0
           python -m pip check
+      - name: Restore shared verified Hindi and Hinglish checkpoint
+        if: matrix.language == 'hinglish' || matrix.language == 'hindi'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/pn016-model-hub/models--Qwen--Qwen3-ASR-1.7B
+          key: pn016-qwen3-asr-1.7b-7278e1e70fe206f11671096ffdd38061171dd6e5-official-v1
       - name: Install pinned independent Hindi and Hinglish decoder in isolated Python
         if: matrix.language == 'hinglish' || matrix.language == 'hindi'
         run: |
@@ -134,7 +184,7 @@ jobs:
     env: *case_env
     steps: *case_steps
   aggregate:
-    needs: [preflight, five_minute, case]
+    needs: [model_cache, preflight, five_minute, case]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -153,12 +203,14 @@ jobs:
       - name: Require all 18 duration results and no failed matrix job
         if: always()
         env:
+          MODEL_CACHE_RESULT: ${{ needs.model_cache.result }}
           PREFLIGHT_RESULT: ${{ needs.preflight.result }}
           FIVE_MINUTE_RESULT: ${{ needs.five_minute.result }}
           MATRIX_RESULT: ${{ needs.case.result }}
         run: |
           mkdir -p pn016-summaries
           python -m tools.narration_duration_acceptance aggregate --input pn016-summaries --output pn016-aggregate.json
+          test "$MODEL_CACHE_RESULT" = success
           test "$PREFLIGHT_RESULT" = success
           test "$FIVE_MINUTE_RESULT" = success
           test "$MATRIX_RESULT" = success
