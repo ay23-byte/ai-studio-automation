@@ -184,7 +184,7 @@
     ".github/workflows/make_shorts.yml": "75abaa5e1569e99b8f16f7dbe54be6dbef49952999eaaf1d7f104035c0e1d792",
     ".github/workflows/manual-live-documentary-e2e.yml": "df1a06e4e83686e95711c88c72cad61ecbbf6964dc6d510f00a8196b1a1d7f0a",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
-    ".github/workflows/narration-duration-acceptance.yml": "bf9a86c7c0e416f316ca7c8717a72c1d579ebd9bc24e50cb8df38fc6061078c1",
+    ".github/workflows/narration-duration-acceptance.yml": "806ab69b9164fb919a93a16c49f9fd1b3c69c3136d6a50fd860f0c872c8eb8fc",
     ".github/workflows/narration-live-smoke.yml": "7126e3d9d56f57cdd3ce4ba150667d7b1cb4b366be7a95fd85e98978da32fb27",
     ".github/workflows/news-script-draft.yml": "a270fcc86e2772c56bfd7167ca325918206dee7cf491749c92b304ebcef626b2",
     ".github/workflows/news-short-one-click.yml": "d04ec365323d86fbb5f82fb0ebdccdd601a487fae1a8b3929ae18b480355e30e",
@@ -1864,9 +1864,9 @@
       "upload_lines": []
     },
     "narration-duration-acceptance.yml": {
-      "sha256": "bf9a86c7c0e416f316ca7c8717a72c1d579ebd9bc24e50cb8df38fc6061078c1",
+      "sha256": "806ab69b9164fb919a93a16c49f9fd1b3c69c3136d6a50fd860f0c872c8eb8fc",
       "display_name": "Narration duration acceptance",
-      "on_sha256": "91f7d3d9162b73507cb1b3893cea1d7489124cd12db0ebf399436ef1a7fa3039",
+      "on_sha256": "bb74d3395d23abe0b44ceb0817cd42bee71212947415ea8943d7c180b44b054b",
       "triggers": [
         "workflow_dispatch",
         "pull_request"
@@ -1882,6 +1882,8 @@
         "pn016-summary-hindi-1"
       ],
       "actions": [
+        "actions/cache/restore@v5",
+        "actions/cache/save@v5",
         "actions/checkout@v7",
         "actions/download-artifact@v8",
         "actions/setup-python@v7",
@@ -1894,6 +1896,7 @@
         "10",
         "120",
         "360",
+        "40",
         "45"
       ],
       "privacy_lines": [],
