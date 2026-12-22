@@ -30,6 +30,23 @@ class ProductionGateTests(unittest.TestCase):
                     gate.repair_phrases([root/"bad.wav"],["Light moves."])
             self.assertEqual(gate.report["repair_status"],"REVIEW")
 
+    def test_repair_failure_names_first_unresolved_expected_and_observed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=self.gate(root)
+            result={"status":"REVIEW","unresolved":[1],"uninspected":[],
+                    "history":[
+                        {"phrase_index":0,"attempts":[{"attempt":0,"qa":{"phrases":[
+                            {"expected_transcript":"ठीक है।","observed_transcript":"ठीक है।"}]}}]},
+                        {"phrase_index":1,"attempts":[{"attempt":0,"qa":{"phrases":[
+                            {"expected_transcript":"यह rocket है।","observed_transcript":"यह रॉकेट है।"}]}}]}]}
+            with patch("src.narration_production_gate.repair",return_value=result):
+                with self.assertRaisesRegex(
+                        ValueError,
+                        r"first_unresolved\[1\] expected='यह rocket है।' observed='यह रॉकेट है।'"):
+                    gate.repair_phrases([root/"bad.wav"]*2,["ठीक है।","यह rocket है।"])
+            self.assertEqual(gate.report["unresolved_phrase_indices"],[1])
+
     def test_short_programme_collects_all_failures_but_long_programme_stops(self):
         for count, expected_stop in ((8, False), (16, False), (80, False), (81, True)):
             with self.subTest(count=count), tempfile.TemporaryDirectory() as tmp:

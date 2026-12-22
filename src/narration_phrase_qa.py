@@ -312,6 +312,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         raise ValueError("Secondary ASR requires actual primary recognition")
     rows=[]
     total=0.0
+    routed_auto=False
     for index, phrase in enumerate(phrases):
         if not isinstance(phrase,dict) or set(phrase)!={"audio","expected"}:
             raise ValueError("Each phrase requires audio and immutable expected text")
@@ -333,7 +334,17 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         if verified_previous is not None:
             observed, detected_language, context = _with_english_context(path, model_path, verified_previous)
         elif engine=="local_qwen3_asr":
-            observed, detected_language=(transcribe(path,model_path,language="Hindi") if language=="hindi"
+            # Hindi programmes decode Devanagari phrases with declared Hindi.
+            # A Latin-only phrase (a split English span in qualified Edge
+            # chunking) is decoded auto instead, so the decoder stays in the
+            # phrase's own script; no expected text is passed and the exact
+            # word score below is unchanged.
+            latin_span = (language=="hindi"
+                          and not re.search(r"[\u0900-\u097f]", phrase["expected"]))
+            if latin_span:
+                routed_auto=True
+            observed, detected_language=(transcribe(path,model_path,language="Hindi")
+                                         if language=="hindi" and not latin_span
                                          else transcribe(path,model_path))
         elif engine=="local_faster_whisper":
             observed=recognize_local(path,recognition_language)
@@ -366,7 +377,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
     return {"status":"PASS" if all(row["status"]=="PASS" for row in rows) and engine in {"local_faster_whisper", "local_qwen3_asr"} else "REVIEW",
             "language":language,"engine":engine,"phrase_count":len(rows),
             "recognition_language_policy":("declared_language_or_phrase_script_v1" if engine=="local_faster_whisper"
-                                           else ("unprompted_declared_hindi_v1" if language=="hindi" else "unprompted_auto_language_v1") if engine=="local_qwen3_asr" else None),
+                                           else (("unprompted_phrase_script_v1" if routed_auto else "unprompted_declared_hindi_v1") if language=="hindi" else "unprompted_auto_language_v1") if engine=="local_qwen3_asr" else None),
             "asr_model":QWEN_ID if engine=="local_qwen3_asr" else None,
             "beam_size":int(beam) if engine=="local_faster_whisper" else None,
             "secondary_engine":"local_wav2vec2_ctc" if secondary_path else None,

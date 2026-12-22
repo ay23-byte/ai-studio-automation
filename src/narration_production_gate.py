@@ -305,8 +305,28 @@ class NarrationGate:
         self.report["uninspected_phrase_count"]=len(result.get("uninspected",[]))
         self._write()
         if result["status"]!="PASS":
+            # Bounded evidence for the first unresolved phrase, so a failed
+            # build's annotation names what the independent decoder heard
+            # instead of only the failing positions. The gate still fails.
+            detail=""
+            unresolved=self.report['unresolved_phrase_indices']
+            for entry in result.get("history",[]):
+                if entry.get("phrase_index") not in unresolved:
+                    continue
+                checked=[a for a in entry.get("attempts",[]) if "qa" in a]
+                if not checked:
+                    continue
+                rows=checked[-1]["qa"].get("phrases",[])
+                if not rows:
+                    continue
+                expected=str(rows[0].get("expected_transcript",""))[:110]
+                observed=str(rows[0].get("observed_transcript",""))[:110]
+                if expected or observed:
+                    detail=(f"; first_unresolved[{entry['phrase_index']}] "
+                            f"expected={expected!r} observed={observed!r}")
+                break
             raise ValueError(f"Independent narration phrase QA failed: unresolved={self.report['unresolved_phrase_indices']}, "
-                             f"uninspected={self.report['uninspected_phrase_count']}")
+                             f"uninspected={self.report['uninspected_phrase_count']}{detail}")
         ready=self.root/"repair"/"accepted"
         rows=json.loads((ready/"manifest.json").read_text(encoding="utf-8"))
         if len(rows)!=len(sentences):

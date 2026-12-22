@@ -338,7 +338,7 @@
     "core/visual_integrity.py": "fc8d4b1f765d697e9182ecdbf01e92271afd4fa679acfeb7f3209be0f5d6b2bb",
     "core/visual_production.py": "2220c97001946aeb51480d4d7a55550c509a63ce890a63bea5878c9c4e46cd76",
     "core/visual_semantics.py": "56fb5f5b5d18817966c2743c1de705a1d0e749431a55ba71fb039d5028f87b22",
-    "core/voice.py": "5459a1654bc6040663a06e776c98e78d2f8c18d2afc54d18e05f76b0364297fa",
+    "core/voice.py": "406190a5a4dcabec80a296e93b4a41bcf2f026732714a2c45ab1f5cf44974c9b",
     "core/wan_timeline_adapter.py": "e94ad8165de8a0eb866f7ba0d5b98d52d80191f56cdd9b73e9659ddbaa8684fd",
     "core/wikimedia_images.py": "42efe28f812e572acbe1ca56e251cee39024acb842f9b24418fec054257eae39",
     "core/workflow_audit.py": "67e95cc953555624b25ef763e1728bd28504ffab9a3681b480d009b7b84671ce",

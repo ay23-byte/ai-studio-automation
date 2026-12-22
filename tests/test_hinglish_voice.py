@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from core import voice
 
@@ -80,6 +81,53 @@ class HinglishChatterboxLanguageTests(unittest.TestCase):
     def test_protected_identifiers_and_formulae(self):
         text = "AIभारत AI_data H2O E=mc^2 5GHz https://example.org/AI data@example.org"
         self.assertEqual(voice._chatterbox_spoken_text(text, "hi"), text)
+
+
+class EdgeScriptChunkTests(unittest.TestCase):
+    """Qualified Edge Indic chunking: script-pure phrases for Qwen decode."""
+
+    def test_hinglish_edge_splits_mixed_sentence_into_script_runs(self):
+        text = ("क्या आप जानते हैं कि अंतरिक्ष में gravity कैसे काम करती है? "
+                "जब mission launch हुआ।")
+        with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
+            pieces = voice._speech_chunks(text, language="hinglish")
+        self.assertEqual(" ".join(pieces), " ".join(text.split()))
+        self.assertIn("gravity", pieces)
+        self.assertIn("mission launch", pieces)
+        for piece in pieces:
+            has_devanagari = any("\u0900" <= c <= "\u097f" for c in piece)
+            has_latin = any(c.isascii() and c.isalpha() for c in piece)
+            self.assertFalse(has_devanagari and has_latin, piece)
+
+    def test_hindi_edge_splits_latin_spans_out(self):
+        text = "आज हम telemetry data के बारे में बात करेंगे।"
+        with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
+            pieces = voice._speech_chunks(text, language="hindi")
+        self.assertEqual(" ".join(pieces), " ".join(text.split()))
+        self.assertIn("telemetry data", pieces)
+
+    def test_edge_split_isolates_clause_final_aap_before_english(self):
+        text = "ध्यान से देखिए आप scientists की टीम से मिलिए।"
+        with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
+            pieces = voice._speech_chunks(text, language="hinglish")
+        self.assertIn("आप", pieces)
+        self.assertEqual(" ".join(pieces), " ".join(text.split()))
+
+    def test_edge_split_keeps_authored_pause_on_break_piece(self):
+        text = "आज हम gravity समझेंगे। यह बहुत रोचक है।"
+        with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
+            rows = voice._paced_chunks(text, language="hinglish", breaks={4: 1.5})
+        self.assertEqual(" ".join(c for c, _ in rows), " ".join(text.split()))
+        self.assertEqual([p for _, p in rows if p], [1.5])
+        paused = [c for c, p in rows if p][0]
+        self.assertTrue(paused.endswith("समझेंगे।"), paused)
+
+    def test_non_edge_chunking_unchanged(self):
+        text = "जब quantum sensor काम करता है, तो tiny signals detect होते हैं।"
+        with patch.dict("os.environ", {"TTS_ENGINE": "chatterbox"}):
+            self.assertEqual(len(voice._speech_chunks(text, language="hinglish")), 1)
+        with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
+            self.assertGreater(len(voice._speech_chunks(text, language="hinglish")), 1)
 
 
 if __name__ == "__main__":
