@@ -1,0 +1,66 @@
+# Engineering Ledger — Autonomous Production Studio Mission
+
+Single persistent ledger for the master engineering mission. Machine-readable twin:
+`docs/engineering_ledger.json`. Status vocabulary: `NOT_STARTED`, `PARTIAL`,
+`IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `BLOCKED`. Rules: no skip counts as a pass;
+mocked/unit evidence never upgrades VERIFIED; gates are never relaxed to obtain green
+CI; every VERIFIED entry links a genuine non-mocked run with commit SHA + config/evidence.
+
+Baseline: `main` at `b2c3b6d` (PR #551 merged 2026-12-22T13:54:26Z, head `59cf26a`,
+32 checks pass / 0 fail). Branch: `arena/ac2f4408-ai-studio-automation`.
+Local full suite on `b2c3b6d`: **2,603 passed, 31 skipped** (log outside repo).
+
+## Capability audit (measured 2026-12-22)
+
+| Capability | State |
+|---|---|
+| Repo read/write, branch/PR, shell, CI logs (API) | Available |
+| Artifact/log downloads from `*.blob.core.windows.net` | Blocked by sandbox egress (EOF) — use run annotations/API |
+| GPU | None (2 CPUs, 4 GB RAM, 20 GB disk) |
+| Network | GitHub/npm/PyPI available; YouTube OAuth not configured locally |
+| FFmpeg / ffprobe | 7.0.2 static / 5.2.0 CI-locked npm — available |
+| Manim, Blender, Docuframe | Not installed (BLOCKED pending provisioning; sandbox path is audit route) |
+| Credentials | Names only recorded: local `GH_TOKEN`, `GITHUB_TOKEN`; 20 CI secret names in workflows. Values never recorded. YouTube OAuth/test channel: BLOCKED pending owner configuration. |
+
+## Requirements
+
+Schema per row: id, title, implementation, integration, verification, evidence/blockers.
+
+| ID | Title | Impl | Integ | Verif | Evidence / blocker |
+|---|---|---|---|---|---|
+| PN-001..PN-014 | Original production-narration requirements | NOT_STARTED | NOT_STARTED | NOT_STARTED | Definitions absent from `PRODUCTION_COMPLETION_LEDGER.md` (only PN-015/016 sections exist). Next: audit git history/docs for definitions before seeding statuses. |
+| PN-015 | Repeated multilingual live acceptance: 3 sequential fresh runs × en/hi/hinglish, strict lexical+speaker+mastering gates (`tools/repeated_narration_smoke.py`) | IMPLEMENTED | INTEGRATED | NOT_STARTED | Baseline single run verified historically (run 50523231349). No run on current head. Unblock: dispatch `narration-live-smoke.yml` on current head; all 9 cases × 3 repeats must pass. |
+| PN-016 | Full-duration matrix en/hi/hinglish × 1/5/10/15/20/30 min; duration 90–110%, immutable hashes, lexical QA, ECAPA speaker, mastering (−14 LUFS family, true peak ≤ −1 dBTP) | IMPLEMENTED | INTEGRATED | VERIFIED | Run [51021699138](https://github.com/ay23-byte/ai-studio-automation/actions/runs/51021699138) on `59cf26a`: SUCCESS, all 18 cases + aggregate. Repo ledger text stale ("REAL MATRIX PENDING"). Pending: main-head re-confirm dispatch. |
+| CI-001 | Devanagari font resolution in code-video character renderer (bare system names fail without system fonts) | IMPLEMENTED | INTEGRATED | NOT_STARTED | Defect: `_pick_font`/`_fonts_for` used bare names while `core/fonts.py` resolves bundled `assets/fonts/NotoSansDevanagari-*.ttf`. Fix routes through `core.fonts.font_path`; test un-skipped + regression added. Local: 21 passed in `test_code_video_character.py`. Pending CI run on PR head. |
+| CI-002 | Daily Shorts phrase-QA failure: run 51036571971 (`make_shorts.yml`, head `bc6d692`) "unresolved=[0,1,2,3]" | PARTIAL | PARTIAL | NOT_STARTED | Same workflow failed 2026-12-19 and 2026-12-15; most days pass. Same-day matrix on `59cf26a` passed all 18. Artifact download egress-blocked; annotation evidence only. Next: dispatch `make_shorts` on current head, inspect; never weaken QA gate. |
+| CI-003 | Skip inventory of local suite (31 skips categorized) | IMPLEMENTED | NOT_STARTED | NOT_STARTED | 1 font defect (CI-001) · 5 cairosvg/libcairo env · 2 espeak env · 2 Remotion env · 18 real-animation opt-in · 4 explicit live/expensive opt-ins. Env skips tracked to P13. |
+| RS-001 | Research + fact verification stage (P1) | PARTIAL | NOT_STARTED | NOT_STARTED | News collector + source adapters exist (CI `news-collect-minimal-env` green). Fact-check gate audit pending. |
+| SC-001 | Script/story stage (P2): prompts, QA limits, delivery cues, project details | IMPLEMENTED | INTEGRATED | NOT_STARTED | PR #551 merged; local suites green (2,603 passed). Live end-to-end verification pending P14. |
+| VD-001 | Visual director (P4) | PARTIAL | PARTIAL | NOT_STARTED | Graphic scenes, maps (`core/map_scene.py`), parallax (`core/parallax.py`) integrated in editors via #551. Director-logic audit pending. |
+| AN-001 | Sandboxed dynamic animation (P5), adversarial tests | PARTIAL | NOT_STARTED | NOT_STARTED | `src/manim_renderer.py` sandbox exists; 18 real-animation tests opt-in skipped locally. Adversarial sandbox audit pending. |
+| DF-001 | Docuframe integration (P6) | BLOCKED | BLOCKED | BLOCKED | Not installed. Unblock: provision pinned version, inspect actual version/features only. |
+| ED-001 | Audio-timed editing (P7): word clock, cuts, holds, pauses | IMPLEMENTED | INTEGRATED | NOT_STARTED | `core/edit_rhythm.py` + editor wiring merged in #551; local tests green. Live timing verification pending. |
+| SD-001 | Sound design (P8): synthesised SFX cues in EDL | IMPLEMENTED | INTEGRATED | NOT_STARTED | `core/sound_effects.py` + EDL cues merged in #551; local tests green. |
+| QC-001 | Multimodal QC (P9) incl. per-asset license manifest | PARTIAL | NOT_STARTED | NOT_STARTED | `content_qa.py`, `visual_integrity.py` exist; multimodal + license-manifest audit pending. |
+| RP-001 | Automatic scene correction, ≤3 retries/component (P10) | PARTIAL | PARTIAL | NOT_STARTED | Narration phrase repair exists and is gate-verified (PN-016). Scene-level correction loop audit pending. |
+| LF-001 | Long-form reliability: chaptered/checkpointed/resumable >5 min (P11) | PARTIAL | PARTIAL | NOT_STARTED | `five_minute` CI jobs pass (×3 langs). Real kill/resume test not yet demonstrated. |
+| PB-001 | Packaging + authorized publishing (P12): package, private/unlisted default, idempotency, receipt | PARTIAL | NOT_STARTED | NOT_STARTED | `core/production_package.py` merged (#551). Publishing receipt + idempotency audit pending; YouTube OAuth BLOCKED (owner config). |
+| AC-001 | 15-case real acceptance matrix (P14) | NOT_STARTED | NOT_STARTED | NOT_STARTED | Depends on P1–P13 evidence. |
+| AC-002 | Measured scorecard, target ≥95 (P15); unmeasured = 0 | NOT_STARTED | NOT_STARTED | NOT_STARTED | Depends on AC-001 measurements. |
+
+Denominator: 31 requirements (PN-001..016 = 16, CI-001..003, RS/SC/VD/AN/DF/ED/SD/QC/RP/LF/PB, AC-001/002).
+
+## Completion (numerator / denominator)
+
+- ≥ IMPLEMENTED: **7 / 31** (PN-015, PN-016, CI-001, CI-003, SC-001, ED-001, SD-001)
+- ≥ INTEGRATED: **6 / 31** (PN-015, PN-016, CI-001, SC-001, ED-001, SD-001)
+- VERIFIED: **1 / 31** (PN-016 at `59cf26a`, run 51021699138; main-head re-confirm pending)
+
+## Handoff
+
+- **Objective:** integrated autonomous studio topic→authorized private publishing; priority order §7 (CI blockers → narration → animation/visual → editing/QC/repair → research/script → long-form/Docuframe → packaging/sound/CI → acceptance/scorecard).
+- **Current state:** Preflight complete. Tree synced to `b2c3b6d`. CI-001 fix implemented locally (21/21 character tests pass, incl. previously-skipped Devanagari render). Ledger created (this file + `.json`).
+- **In progress:** branch `arena/ac2f4408-ai-studio-automation`; CI-001 PR pending creation (this iteration).
+- **Last failing command:** `make_shorts.yml` run 51036571971 step "Build Shorts video" exit 1 — Independent narration phrase QA failed: unresolved=[0,1,2,3].
+- **Next 3 actions:** (1) open CI-001 PR, read real CI logs, merge on green; (2) dispatch `narration-live-smoke.yml` for PN-015 on current head; (3) probe CI-002 via `make_shorts` dispatch on current head.
+- **Blockers needing owner:** YouTube OAuth/test-channel config (PB-001); Docuframe provisioning decision (DF-001); Manim/Blender install approval given 4 GB RAM (AN-001 real-render route).

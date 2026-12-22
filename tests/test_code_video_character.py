@@ -176,6 +176,20 @@ def test_render_story_landscape_dimensions(tmp_path):
     assert abs(info["duration_seconds"] - 3.0) <= 0.35
 
 
+def test_fonts_resolve_bundled_devanagari_without_system_fonts():
+    """Regression (CI-001): bare-name lookup fails on hosts without system
+    fonts; bundled assets/fonts must cover Devanagari."""
+    from core.fonts import font_path
+    from src.code_video_character import _fonts_for
+    story = _story()
+    story["language"] = "hindi"
+    story["title"] = "प्रकाश का रास्ता"
+    story["scenes"][0]["dialogue"]["text"] = "आज रात बहुत अंधेरा है।"
+    fonts = _fonts_for(story)
+    assert fonts["dialogue"].getname()[0] != ""  # a real loaded face
+    assert font_path("प्रकाश") != ""
+
+
 def test_render_rejects_missing_audio(tmp_path):
     with pytest.raises(ValueError, match="audio"):
         render_story(_story(), tmp_path / "absent.wav", tmp_path / "out.mp4")
@@ -189,7 +203,11 @@ def test_devanagari_story_renders_when_font_available(tmp_path):
         from PIL import ImageFont
         ImageFont.truetype("NotoSansDevanagari-Regular.ttf", 24)
     except OSError:
-        pytest.skip("No Devanagari font installed")
+        # The renderer must resolve the repo-bundled Devanagari face; only a
+        # host with neither system nor bundled fonts may skip.
+        from core.fonts import font_path
+        if not font_path("प्रकाश"):
+            pytest.skip("No Devanagari font installed (system or bundled)")
     story = _story()
     story["language"] = "hindi"
     story["title"] = "प्रकाश का रास्ता"
