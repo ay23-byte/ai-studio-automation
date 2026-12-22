@@ -682,6 +682,7 @@ def generate_shorts_script(topic: str, category: str = "finance",
         topic=topic, category=category, channel_name=channel_name or CHANNEL_NAME,
         language=language_aliases[selected_language],
         subtitle_language=str(os.getenv("SHORTS_SUBTITLE_LANGUAGE", "english")).strip().lower())
+    prompt += "\n\nDIRECTOR REQUIREMENTS (preserve the existing JSON schema and narration limits):\n- Open immediately with a specific curiosity gap or contrast in the first spoken words; no greeting or logo.\n- Use context, escalating discovery and a concrete payoff. Re-hook naturally every 8-12 seconds. End with a loop or a meaningful cliffhanger, subject to required disclaimers.\n- Write each scene so the editor can make purposeful visual changes every 1-2 seconds; specify distinct sub-shot ideas in the image direction without adding them to spoken narration.\n- Captions must make the story understandable without sound. Avoid misleading hooks, fabricated evidence and generic imagery. Clearly identify proposed recreations in visual directions.\n"
     prompt = _apply_channel_voice(prompt, channel_name, audience, brand_voice)
     if creative_direction:
         prompt += ("\n\nOptional creator direction about presentation. Apply only when consistent with the "
@@ -2012,6 +2013,7 @@ def generate_longform_script(topic: str, category: str = "finance",
         duration_min=duration_min, duration_max=duration_max, language=language_labels[requested_language],
         minimum_words=minimum_words, target_words=target_words, target_wpm=target_wpm,
         maximum_words=maximum_words)
+    prompt += "\n\nDIRECTOR REQUIREMENTS (preserve the existing JSON schema, source ledger and runtime validation):\n- Start the cold open with a concrete verified contrast or mystery within the first 15 seconds. Establish one central question, escalate stakes, resolve it and leave a lingering thought.\n- Build natural re-hooks every 60-90 seconds and at chapter transitions; resolve each question before the ending. Avoid repetitive rhetorical questions and generic filler.\n- Within each storyboard beat, describe purposeful editorial changes every 3-5 seconds: distinct framing, evidence detail, diagram progression, map or timeline animation. Do not invent additional factual imagery.\n- Where relevant, describe layered foreground/midground/background parallax, sourced document highlights and chronological map/timeline motion. Use labelled recreations or qualitative diagrams when real footage is unavailable.\n- Plan brief music-only breathing moments after major reveals as editorial directions, never as spoken text. Keep narration clean and separate from music and tactile sound effects.\n- Never imply that proposed visual assets are licensed or verified merely because they appear in the plan.\n"
     prompt += (
         "\n\nBuild the source and claim ledger before drafting chapters. "
         f"Supply at least {DOCUMENTARY_MIN_SOURCES} complete source records across "
