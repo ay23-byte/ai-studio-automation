@@ -119,7 +119,8 @@ def save_revision(project_id: int, base_id: int, script: dict) -> int:
                 script["claim_repair_audit"] = previous["claim_repair_audit"]
         for key in ("content_qa", "runtime_validation", "editorial_validation", "narration_word_count",
                     "estimated_narration_minutes", "research_verification", "fact_check_complete",
-                    "storyboard_completion", "research_quality", "language_quality", "claim_integrity"):
+                    "storyboard_completion", "research_quality", "language_quality", "claim_integrity",
+                    "production_package"):
             script.pop(key, None)
         payload = _encode_script(script, base["format"])
         return conn.execute(

@@ -44,6 +44,9 @@ def validate_narration_contract(report: dict[str, Any], timings: list,
     chunks = int(report.get("chunk_count") or 0)
     if chunks <= 0 or len(timings) != chunks:
         issues.append(f"Narration phrase/timing count mismatch: report={chunks}, timings={len(timings)}.")
+    # A silence the script asked for, after a reveal, is not a synthesis defect.
+    authored = {row.get("after_phrase"): float(row.get("seconds") or 0)
+                for row in report.get("authored_pauses") or [] if isinstance(row, dict)}
     previous_end = 0.0
     spoken: list[str] = []
     for index, item in enumerate(timings, start=1):
@@ -56,7 +59,7 @@ def validate_narration_contract(report: dict[str, Any], timings: list,
             issues.append(f"Narration timing row {index} has a non-positive interval.")
         if index > 1 and start < previous_end - 0.08:
             issues.append(f"Narration timing overlaps at phrase {index}.")
-        if index > 1 and start - previous_end > 1.5:
+        if index > 1 and start - previous_end > max(1.5, authored.get(index - 1, 0.0) + 0.1):
             warnings.append(f"Unusually long inter-phrase gap before phrase {index}: {start - previous_end:.2f}s.")
         previous_end = max(previous_end, end)
         normalized = _normalise_words(phrase)

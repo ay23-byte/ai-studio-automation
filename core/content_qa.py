@@ -26,9 +26,12 @@ _RISKY_PATTERNS = [
 ]
 
 LIMITS = {
-    "min_scenes": 3, "max_scenes": 9,
+    # A Short runs 15-90 seconds at about 2.5-3 spoken words a second, so the
+    # longest legitimate script is 270 words; the old 190-word cap refused
+    # everything past about 65 seconds.
+    "min_scenes": 3, "max_scenes": 12,
     "min_scene_words": 4, "max_scene_words": 40,
-    "min_total_words": 40, "max_total_words": 190,
+    "min_total_words": 40, "max_total_words": 270,
     "max_title_chars": 100,
 }
 

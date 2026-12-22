@@ -33,8 +33,32 @@ def _whoosh(path):
           "-af","highpass=f=250,lowpass=f=3500,afade=t=in:st=0:d=0.3,afade=t=out:st=0.3:d=0.4",
           "-ac","2",str(path)])
 
+def _wants_parallax(settings):
+    return any(row.get("framing") == "parallax" for row in (settings or {}).get("edit") or [])
+
+
+def _parallax_seg(src, idx, dur, bd, out, size, grade=""):
+    """Render a marked still as a depth move, then apply this editor's finish."""
+    from core.parallax import render_depth_move
+    raw = bd / f"seg{idx}_depth.mp4"
+    render_depth_move(src, dur, size, raw, ENC)
+    vf = ((grade + ",") if grade else "") + "format=yuv420p"
+    _run([ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(raw), "-vf", vf,
+          "-an", "-t", f"{dur:.3f}", *ENC, str(out)])
+    return out
+
+
 def _img_seg(src, idx, dur, bd, settings=None):
     out = bd / f"seg{idx}.mp4"
+    # A marked piece means the whole still is rendered as a 2.5D depth move.
+    # It is expensive, so the edit plan marks at most one still per film.
+    if _wants_parallax(settings):
+        try:
+            return _parallax_seg(src, idx, dur, bd, out, (W, H),
+                                 "scale=out_range=tv,eq=brightness=-0.03:saturation=1.05,vignette=PI/7")
+        except Exception as exc:
+            print(f"  parallax move for still {idx + 1} failed ({type(exc).__name__}); using a reframed still.")
+            out.unlink(missing_ok=True)
     w, h = _img_size(src)
     frames = max(int(dur*30), 2)
     from core.cinematic_motion import still_motion_parameters
@@ -62,12 +86,15 @@ def _clip_seg(src, idx, dur, bd, settings=None):
     # source fails here instead of wasting a full render for QA to reject.
     src = sanitize_clip(src, bd, name=f"seg{idx}_clean", grade=0.10)
     out = bd / f"seg{idx}.mp4"
-    sw = int(W*1.12)//2*2; sh = int(H*1.12)//2*2
-    from core.cinematic_motion import video_crop_expressions
-    x, y = video_crop_expressions(settings, idx, dur, sw-W, sh-H)
-    vf = (f"{RANGE}scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=lanczos,crop={sw}:{sh},fps=30,"
-          f"crop={W}:{H}:x='{x}':y='{y}',setsar=1,"
-          "eq=brightness=-0.08:saturation=0.85,vignette=PI/6,format=yuv420p")
+    from core.cinematic_motion import edited_clip_filter, video_crop_expressions
+    if (settings or {}).get("edit"):
+        framing = edited_clip_filter(settings["edit"], W, H)
+    else:
+        sw = int(W*1.12)//2*2; sh = int(H*1.12)//2*2
+        x, y = video_crop_expressions(settings, idx, dur, sw-W, sh-H)
+        framing = (f"scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=lanczos,crop={sw}:{sh},fps=30,"
+                   f"crop={W}:{H}:x='{x}':y='{y}',setsar=1")
+    vf = f"{RANGE}{framing},eq=brightness=-0.08:saturation=0.85,vignette=PI/6,format=yuv420p"
     _run([ffmpeg_bin(),"-y","-loglevel","error","-stream_loop","-1",
           "-i",str(src),"-t",f"{dur:.3f}","-vf",vf,"-an",*ENC,str(out)])
     return out
@@ -142,7 +169,13 @@ def _render(media, lens, cuts, voice, ass, total, out, bd, music, music_vol, sfx
         mix_in = ["[va]","[duck]"]; idx += 1
     else:
         afilt[0] = f"[{n}:a]{narration_cleanup_filter()},{norm},apad=whole_dur={T:.3f}[va]"; mix_in = ["[va]"]
-    if sfx_vol > 0 and cuts:
+    cues = [(float(cue["at"]), cue["sound"]) for item in media for cue in item.get("sfx") or []]
+    if sfx_vol > 0 and cues:
+        # The edit plan names its sounds; one track carries them all.
+        from core.sound_effects import write_track
+        inputs += ["-i",str(write_track(cues, T, bd/"sound_effects.wav"))]
+        afilt.append(f"[{idx}:a]{norm}[sfx]"); mix_in.append("[sfx]")
+    elif sfx_vol > 0 and cuts and not any("sfx" in item for item in media):
         whoosh = bd/"whoosh.wav"; _whoosh(whoosh); inputs += ["-i",str(whoosh)]
         K = len(cuts)
         afilt.append(f"[{idx}:a]{norm},asplit={K}"+"".join(f"[w{i}]" for i in range(K)) if K>1

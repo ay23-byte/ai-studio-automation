@@ -68,8 +68,32 @@ def _audio_master_filter():
     return f"loudnorm=I={target}:TP={peak}:LRA={lra}"
 
 
+def _wants_parallax(shot):
+    edit = ((shot or {}).get("cinema_settings") or {}).get("edit") or []
+    return any(row.get("framing") == "parallax" for row in edit)
+
+
+def _parallax_seg(src, idx, dur, bd, out):
+    """Render a marked still as a 2.5D depth move, then apply the documentary grade."""
+    from core.parallax import render_depth_move
+    from core.visual_consistency import color_grade_filter
+    raw = bd / f"lseg{idx}_depth.mp4"
+    render_depth_move(src, dur, (W, H), raw, ENC)
+    _run([ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(raw),
+          "-vf", f"{color_grade_filter()},format=yuv420p",
+          "-an", "-t", f"{dur:.3f}", *ENC, str(out)])
+    return out
+
+
 def _seg(src, idx, dur, is_image, bd, shot=None):
     out = bd / f"lseg{idx}.mp4"
+    if is_image and _wants_parallax(shot):
+        # The edit plan marks at most one still per chapter for this move.
+        try:
+            return _parallax_seg(src, idx, dur, bd, out)
+        except Exception as exc:
+            print(f"  parallax move for shot {idx + 1} failed ({type(exc).__name__}); using a reframed still.")
+            out.unlink(missing_ok=True)
     if is_image:
         frames = max(int(dur*30),2)
         from core.cinematic_motion import still_motion_parameters
@@ -91,12 +115,16 @@ def _seg(src, idx, dur, is_image, bd, shot=None):
         grade = color_grade_filter()
         # Give moving B-roll a restrained, slow camera drift. The 6.7% overscan
         # prevents empty edges while the crop travels gently across the frame.
-        from core.cinematic_motion import video_crop_expressions
-        x_motion, y_motion = video_crop_expressions((shot or {}).get("cinema_settings"), idx, dur, 128, 72)
-        vf = (f"{RANGE}scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
-              f"crop={W}:{H},scale=2048:1152:flags=lanczos,"
-              f"crop={W}:{H}:x='{x_motion}':y='{y_motion}',"
-              f"fps=30,setsar=1,{grade},format=yuv420p")
+        from core.cinematic_motion import edited_clip_filter, video_crop_expressions
+        settings = (shot or {}).get("cinema_settings") or {}
+        if settings.get("edit"):
+            framing = edited_clip_filter(settings["edit"], W, H)
+        else:
+            x_motion, y_motion = video_crop_expressions(settings, idx, dur, 128, 72)
+            framing = (f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,"
+                       f"crop={W}:{H},scale=2048:1152:flags=lanczos,"
+                       f"crop={W}:{H}:x='{x_motion}':y='{y_motion}',fps=30,setsar=1")
+        vf = f"{RANGE}{framing},{grade},format=yuv420p"
         _run([ffmpeg_bin(),"-y","-loglevel","error","-stream_loop","-1",
               "-i",str(src),"-t",f"{dur:.3f}","-vf",vf,"-an",*ENC,str(out)])
     return out
@@ -198,7 +226,7 @@ def _segment_key(src, idx, dur, is_image, shot, identity):
     """Fingerprint the bytes and settings that determine a cached segment."""
     from core.review_contract import sha256_file
     from core.visual_consistency import color_grade_filter
-    from core import cinematic_motion
+    from core import cinematic_motion, parallax
 
     executable = shutil.which(ffmpeg_bin())
     binary = None
@@ -211,7 +239,8 @@ def _segment_key(src, idx, dur, is_image, shot, identity):
         "image": bool(is_image), "settings": (shot or {}).get("cinema_settings") or {},
         "grade": color_grade_filter(), "width": W, "height": H, "encoding": ENC,
         "renderer_sha256": sha256_file(__file__),
-        "motion_sha256": sha256_file(cinematic_motion.__file__), "ffmpeg_sha256": binary,
+        "motion_sha256": sha256_file(cinematic_motion.__file__),
+        "parallax_sha256": sha256_file(parallax.__file__), "ffmpeg_sha256": binary,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str, allow_nan=False).encode("utf-8")).hexdigest()
 
@@ -328,6 +357,8 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
     from core.audio_quality import inspect_narration, assert_narration_screening
     narration_report = inspect_narration(voice, Path(out).parent)
     assert_narration_screening(narration_report)
+    sfx_cues = [(float(cue["at"]), cue["sound"]) for sec in sections
+                for cue in sec.get("sfx") or []]
     valid = []
     for i, sec in enumerate(sections):
         m = sec.get("_media",{}); src = Path(m.get("path","")) if m.get("path") else None
@@ -348,6 +379,7 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
     n = len(valid); norm = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
     afilt = [f"[{n}:a]{narration_cleanup_filter()},{norm},apad=whole_dur={T:.3f}[va]"]
     mix_in = ["[va]"]; idx = n+1
+    music_added = False
     if not music or not Path(music).is_file():
         music = _create_original_ambient_bed(bd / "original_ambient_bed.wav", T)
     if music and Path(music).exists():
@@ -357,7 +389,14 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
                      f"highpass=f=100,lowpass=f=10000,volume={music_vol},afade=t=in:st=0:d=1.5[mu]")
         afilt.append("[mu][key]"
                      "sidechaincompress=threshold=0.03:ratio=5:attack=15:release=600:makeup=1[duck]")
-        mix_in = ["[va]","[duck]"]
+        mix_in = ["[va]","[duck]"]; music_added = True
+    if sfx_cues:
+        # Sounds the edit plan named (chapter impacts, map ticks, paper, risers).
+        # One synthesised track carries them all; no cues, no extra input.
+        from core.sound_effects import write_track
+        inputs += ["-i", str(write_track(sfx_cues, T, bd / "sound_effects.wav"))]
+        afilt.append(f"[{idx + (1 if music_added else 0)}:a]{norm},volume=0.8[sfx]")
+        mix_in.append("[sfx]")
     fade = fade_after_narration(total, T)
     afilt.append("".join(mix_in)+f"amix=inputs={len(mix_in)}:duration=first:dropout_transition=0:"
                  f"normalize=0,alimiter=limit=0.95,{fade},{_audio_master_filter()}[aout]")

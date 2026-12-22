@@ -8,7 +8,7 @@ from core.images import generate_image, fetch_clip, generate_ai_video
 from core.db import save_video, update_video
 from core.cinematic_shot_planner import plan_cinematic_shots, write_cinematic_shot_plan
 
-from core import ffmpeg_utils
+from core import edit_rhythm, ffmpeg_utils
 from core.jobs import Checkpoint, stable_hash
 from core.source_evidence import research_source_records
 from core.repair_history import record_repair
@@ -246,22 +246,22 @@ def robotic_narration_problem(build_dir):
             "not a production documentary voice. Choose a suitable narrator and start a new run.")
 
 
-def _assert_validated_voice_report(voice_path, report_path, text, language):
+def _assert_validated_voice_report(voice_path, report_path, text, language, breaks=None):
     """Require the synthesis screen to describe this audio and voice request."""
     from core.narration_integrity import narration_identity
     try:
         _, report = narration_identity(
             voice_path, report_path, text, label="Narration", language=language,
-            phrase_count=len(_speech_chunks(text, language=language)))
+            phrase_count=len(_speech_chunks(text, language=language, breaks=breaks)))
     except (OSError, ValueError, TypeError) as exc:
         raise NarrationIncompleteError(
             "Narration screening evidence is missing, invalid or does not match the audio and requested text.") from exc
     return report
 
 
-def _validated_voice_timings(timings, text, language, report):
+def _validated_voice_timings(timings, text, language, report, breaks=None):
     """Check ordered timing/text coverage for the exact narration being built."""
-    expected = _speech_chunks(text, language=language)
+    expected = _speech_chunks(text, language=language, breaks=breaks)
     if not expected or not isinstance(timings, (list, tuple)) or len(timings) != len(expected):
         raise NarrationIncompleteError("Narration timings do not cover every requested phrase.")
     try:
@@ -287,8 +287,11 @@ def _validated_voice_timings(timings, text, language, report):
         raise NarrationIncompleteError("Narration timings are invalid or do not match the requested text and audio.") from exc
 
 
-def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
-    """Reuse narration only when its inputs, output bytes and screening evidence match."""
+def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, breaks=None):
+    """Reuse narration only when its inputs, output bytes and screening evidence match.
+
+    ``breaks`` are the silences written into the script (``edit_rhythm.voice_breaks``).
+    """
     import json
     from core.production_speech import production_session, record_session, synthesise_checked, verify_report
     timings_path = Path(bd) / "voice_timings.json"
@@ -311,16 +314,18 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
                             os.getenv("TTS_DELIVERY_PROFILE", "balanced"),
                             os.getenv("VOICE_COMPRESSOR_RATIO", "2.2"),
                             os.getenv("VOICE_COMPRESSOR_MAKEUP_DB", "1.0"),
-                            refuse_robotic, {name: os.getenv(name, "") for name in policy_names})
+                            refuse_robotic, {name: os.getenv(name, "") for name in policy_names},
+                            *([sorted(breaks.items())] if breaks else []))
+    pacing = {"breaks": breaks} if breaks else {}
 
     def run():
         with production_session(language, gender, synthesise):
-            path, timings = synthesise_checked(synthesise, text, bd, language=language, gender=gender)
+            path, timings = synthesise_checked(synthesise, text, bd, language=language, gender=gender, **pacing)
             if Path(path).resolve() != voice_path.resolve():
                 raise NarrationIncompleteError("Narration provider returned an unexpected audio path.")
-            report = _assert_validated_voice_report(voice_path, report_path, text, language)
+            report = _assert_validated_voice_report(voice_path, report_path, text, language, breaks)
             record_session(report_path, report, language, reference)
-        timings = _validated_voice_timings(timings, text, language, report)
+        timings = _validated_voice_timings(timings, text, language, report, breaks)
         if refuse_robotic:
             # Raised inside the checkpointed step, so a later run speaks the narration again.
             problem = robotic_narration_problem(bd)
@@ -333,7 +338,7 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
                           files=[voice_path.name, timings_path.name, report_path.name])
     if Path(path or voice_path).resolve() != voice_path.resolve():
         raise NarrationIncompleteError("The resumed narration points to an unexpected audio path.")
-    report = _assert_validated_voice_report(voice_path, report_path, text, language)
+    report = _assert_validated_voice_report(voice_path, report_path, text, language, breaks)
     verify_report(report, language, reference)
     if refuse_robotic:
         problem = robotic_narration_problem(bd)
@@ -343,7 +348,7 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
         timings = json.loads(timings_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise NarrationIncompleteError("Narration timings are missing or unreadable.") from exc
-    return voice_path, _validated_voice_timings(timings, text, language, report)
+    return voice_path, _validated_voice_timings(timings, text, language, report, breaks)
 
 
 def _snapshot_voice_inputs(build_dir, voice, text, language, timings, kind, *, script=None):
@@ -365,10 +370,11 @@ def _snapshot_voice_inputs(build_dir, voice, text, language, timings, kind, *, s
         saved_script = read_json(paths["script_sha256"], what="render script")
         if (script is not None and saved_script != script) or script_narration(saved_script, kind) != text:
             raise ValueError("Narration does not match the build script.")
-        report = _assert_validated_voice_report(voice, paths["narration_report_sha256"], text, language)
+        breaks = edit_rhythm.voice_breaks(saved_script, kind)
+        report = _assert_validated_voice_report(voice, paths["narration_report_sha256"], text, language, breaks)
         saved_timings = json.loads(paths["voice_timings_sha256"].read_text(encoding="utf-8"))
-        if (_validated_voice_timings(saved_timings, text, language, report) !=
-                _validated_voice_timings(timings, text, language, report)):
+        if (_validated_voice_timings(saved_timings, text, language, report, breaks) !=
+                _validated_voice_timings(timings, text, language, report, breaks)):
             raise ValueError("Narration timings changed after the voice stage.")
         return {key: sha256_file(path) for key, path in paths.items()}
     except (OSError, UnicodeError, ValueError, TypeError) as exc:
@@ -870,9 +876,11 @@ def _short_scene_search_brief(scene: dict) -> str:
 def _caption_style(preset, is_shorts):
     if is_shorts:
         styles = {
-            "clean": "Style: Cap,Noto Sans,82,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,4,1,2,70,70,620,1",
-            "karaoke": "Style: Cap,Noto Sans,104,&H0000FFFF,&H000000FF,&H00000000,&H90000000,1,0,0,0,100,100,0,0,1,10,4,2,70,70,640,1",
-            "bold": "Style: Cap,Noto Sans,96,&H0000FFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,9,3,2,70,70,640,1",
+            # White, so the one accent word stands out. The side margins keep the words clear of
+            # the buttons that the apps draw over the right edge; the bottom fifth stays free.
+            "clean": "Style: Cap,Noto Sans,82,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,4,1,2,130,130,620,1",
+            "karaoke": "Style: Cap,Noto Sans,104,&H00FFFFFF,&H000000FF,&H00000000,&H90000000,1,0,0,0,100,100,0,0,1,10,4,2,130,130,640,1",
+            "bold": "Style: Cap,Noto Sans,96,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,9,3,2,130,130,640,1",
         }
     else:
         styles = {
@@ -883,7 +891,20 @@ def _caption_style(preset, is_shorts):
     return styles.get(preset, styles["bold"])
 
 
-def _make_ass_shorts(items, hook, cta, total, labels, path, disclaimer):
+def _ass_color(value, default="#FFD400"):
+    """``#RRGGBB`` as the ``&HBBGGRR&`` that subtitles use."""
+    text = str(value or "").strip()
+    text = text if re.fullmatch(r"#[0-9A-Fa-f]{6}", text) else default
+    return f"&H{text[5:7]}{text[3:5]}{text[1:3]}&".upper()
+
+
+def _make_ass_shorts(items, hook, cta, total, labels, path, disclaimer, accents=None, word_times=None, accent_color=None):
+    """Write the burned-in Shorts captions.
+
+    ``accents`` names the word to colour in each caption. ``word_times`` holds the measured
+    ``(start, end)`` of every spoken word of a scene; it is used when the caption shows exactly
+    those words, and a caption with other words is spread over the scene.
+    """
     T = total + TAIL
     ch_name = cfg.CHANNEL_NAME
     cap_style = _caption_style(cfg.SUBTITLE_PRESET, True)
@@ -900,7 +921,7 @@ Style: Hook,Noto Sans,88,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100
 Style: Label,Noto Sans,52,&H0000D7FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,3,0,1,6,2,8,80,80,175,1
 Style: End,Noto Sans,68,&H0000A5FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,7,3,2,80,80,1000,1
 Style: Mark,Noto Sans,38,&H66FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,2,0,7,50,50,90,1
-Style: Disc,Noto Sans,32,&H99FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,1,0,1,3,0,2,60,60,310,1
+Style: Disc,Noto Sans,32,&H99FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,1,0,1,3,0,2,130,130,400,1
 
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
@@ -916,17 +937,24 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
     for st, en, lbl in (labels or []):
         if lbl:
             lines.append(f"Dialogue: 1,{_ts(st+0.1)},{_ts(en-0.1)},Label,,0,0,0,,{{\\fad(220,220)}}{lbl}")
-    for st, en, text in items:
+    color = _ass_color(accent_color)
+    for index, (st, en, text) in enumerate(items):
         words = _clean(text).split()
-        chunks = [" ".join(words[i:i+2]) for i in range(0, len(words), 2)]
-        weights = [max(len(part), 1) for part in chunks]
-        total_weight = sum(weights)
-        cursor = st
-        span = max(en-st, 0.2)
-        for part, weight in zip(chunks, weights):
-            duration = span * weight / total_weight
-            lines.append(f"Dialogue: 0,{_ts(cursor)},{_ts(cursor+duration)},Cap,,0,0,0,,{{\\fscx85\\fscy85\\t(0,110,\\fscx100\\fscy100)}}{part}")
-            cursor += duration
+        accented = edit_rhythm.accent_words(words, (accents or {}).get(index, ""))
+        shown = [f"{{\\c{color}}}{word}{{\\c&HFFFFFF&}}" if number in accented else word
+                 for number, word in enumerate(words)]
+        spoken = (word_times or {}).get(index) or []
+        groups = [range(first, min(first + 2, len(words))) for first in range(0, len(words), 2)]
+        if len(spoken) == len(words):
+            begins = [max(st, spoken[group[0]][0]) for group in groups]
+        else:
+            # A translated caption is spread over the speech, not over the beat of silence after it.
+            weights = [max(len(" ".join(words[number] for number in group)), 1) for group in groups]
+            speech = max((spoken[-1][1] if spoken else en) - st, 0.2)
+            begins = [st + speech * sum(weights[:number]) / sum(weights) for number in range(len(groups))]
+        for group, begin, finish in zip(groups, begins, [*begins[1:], max(en, st+0.2)]):
+            part = " ".join(shown[number] for number in group)
+            lines.append(f"Dialogue: 0,{_ts(begin)},{_ts(finish)},Cap,,0,0,0,,{{\\fscx85\\fscy85\\t(0,110,\\fscx100\\fscy100)}}{part}")
     if cta:
         lines.append(f"Dialogue: 1,{_ts(max(total-1.4,0))},{_ts(T)},End,,0,0,0,,{{\\fad(300,200)}}{_clean(cta)}")
     path.write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
@@ -1026,6 +1054,8 @@ def _visual_beats_for_section(section, category="general"):
             "timeline_events": item.get("timeline_events", []),
             "on_screen_text": item.get("on_screen_text", ""),
             "sound_design": item.get("sound_design", ""),
+            "sfx": item.get("sfx", ""),
+            "map_spec": item.get("map_spec"),
         }
         from core.documentary_visual_production import route_visual_beat
         beat["category"] = category
@@ -1222,6 +1252,43 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
     )
 
 
+def _plan_short_edit(script, texts, starts, lens, media, timings, total):
+    """Cuts, sound cues and word times of a Short, from its measured narration."""
+    from core.sound_effects import sound_for, spaced
+    kind = edit_rhythm.SHORT
+    words = " ".join(texts).split()
+    clock = edit_rhythm.WordClock.measured(timings, total).fit(len(words))
+    silences = edit_rhythm.pause_windows(clock, edit_rhythm.authored_pauses(script, kind))
+    candidates = edit_rhythm.cut_candidates(words, clock)
+    limits = edit_rhythm.hold_limits(kind)
+    edits, word_times, first, wanted, pictures = [], {}, 0, [], []
+    for index, (text, start, length, item) in enumerate(zip(texts, starts, lens, media)):
+        # Cards and animations hold text: they are shown whole.
+        picture = "graphic" if item.get("provider") not in {"stock", "ai_video", "image"} else (
+            "still" if item["type"] == "image" else "clip")
+        pictures.append(picture)
+        edits.append(edit_rhythm.segment_edit(start, start + length, index, picture, limits, candidates, silences))
+        count = len(text.split())
+        word_times[index] = [(clock.start_of(number), clock.end_of(number)) for number in range(first, first + count)]
+        first += count
+        scene = script["scenes"][index]
+        asked = scene.get("sfx")
+        named = [sound_for(value) for value in (asked if isinstance(asked, list) else [asked]) if value]
+        wanted += [(start, name) for name in named if name] or ([(start, "whoosh")] if index and not asked else [])
+    # One depth move per Short, on the first suitable still. It is the most
+    # expensive framing to render, so it stays a chosen moment, not a habit.
+    for index, picture in enumerate(pictures):
+        if picture == "still" and lens[index] >= 3.0:
+            edits[index] = edit_rhythm.with_parallax(edits[index], lens[index])
+            break
+    kept = spaced(wanted)
+    sfx = [[] for _ in texts]
+    for time, name in kept:
+        index = max(number for number, start in enumerate(starts) if start <= time + 0.01)
+        sfx[index].append({"at": time, "sound": name})
+    return {"edits": edits, "sfx": sfx, "word_times": word_times}
+
+
 def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: str = "english", voice_gender: str = "male") -> Path:
     """Build a 9:16 Shorts video from a scene-based script.
 
@@ -1247,9 +1314,15 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         # Voice
         scene_texts = [str(sc.get("say", "")) for sc in scenes]
         full_text = " ".join(scene_texts)
-        voice_path, timings = _voice_stage(checkpoint, full_text, bd, language, voice_gender)
+        voice_path, timings = _voice_stage(checkpoint, full_text, bd, language, voice_gender,
+                                           breaks=edit_rhythm.voice_breaks(script, edit_rhythm.SHORT))
         voice_binding = _bind_voice_inputs(bd, voice_path, full_text, language, timings, "standard_short", script)
         total = _media_seconds(voice_path)
+        try:
+            from core.production_package import write_package
+            write_package(bd, script, edit_rhythm.SHORT, timings=timings, total=total)
+        except Exception as exc:                       # a review artifact must not sink a render
+            print(f"WARNING: production package could not be written: {exc}")
 
         # Scene timing follows the measured narration, not an equal split, so
         # each visual and caption changes when its sentence is actually spoken.
@@ -1320,6 +1393,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         fallback_report = explainer_cards.write_fallback_report(
             bd, [item["path"] for item in media], explainer_cards.max_share(0.5))
 
+        # Something changes every one to two seconds, on the voice. A scene keeps its one
+        # recorded picture and is reframed inside it, so the asset and rights records hold.
+        edit_plan = _plan_short_edit(script, scene_texts, starts, lens, media, timings, total)
+
         # Apply deterministic camera/lens shot planning to every visual; local metadata only.
         short_shots = [{
             "visual_prompt": str(scene.get("image") or scene.get("say") or ""),
@@ -1327,12 +1404,14 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             "camera_movement": str(scene.get("camera_movement") or "slow controlled push-in"),
             "shot_size": str(scene.get("shot_size") or "medium"),
             "visual_guardrail": "Match the spoken line; no unrelated filler or fabricated evidence.",
-            "cinema_settings": scene.get("cinema_settings") or {},
-        } for scene in scenes]
+            "cinema_settings": {**(scene.get("cinema_settings") or {}), **({"edit": edit} if edit else {})},
+        } for scene, edit in zip(scenes, edit_plan["edits"])]
         planned_short_shots = plan_cinematic_shots(short_shots, defaults={"aspect_ratio": "9:16"})
         for media_item, planned_shot in zip(media, planned_short_shots):
             media_item["cinema_settings"] = planned_shot["cinema_settings"]
             media_item["cinematic_prompt"] = planned_shot["cinematic_prompt"]
+        for media_item, cues in zip(media, edit_plan["sfx"]):
+            media_item["sfx"] = cues
         write_cinematic_shot_plan(short_shots, bd / "cinematic_shot_plan.json", defaults={"aspect_ratio": "9:16"})
 
         # The review package needs the exact render inputs and their provenance;
@@ -1355,6 +1434,8 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         hook = script.get("hook","")
         cta = str(script.get("cta") or os.getenv("SHORTS_CTA", "").strip()
                   or "Follow for more engineering and science videos")
+        if str(script.get("ending") or "").strip().lower() == "loop":
+            cta = ""                     # the last line leads back into the first; nothing may cover it
         from core.subtitle_translation import shorts_subtitle_language, translate_short_subtitles
         subtitle_target = shorts_subtitle_language(os.getenv("SHORTS_SUBTITLE_LANGUAGE", "english"))
         caption_items, labels, hook, cta, subtitle_report = translate_short_subtitles(
@@ -1363,7 +1444,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         (bd / "subtitle_translation.json").write_text(
             json.dumps(subtitle_report, ensure_ascii=False, indent=2), encoding="utf-8")
         ass = bd / "subs.ass"
-        _make_ass_shorts(caption_items, hook, cta, total, labels, ass, disclaimer)
+        _make_ass_shorts(caption_items, hook, cta, total, labels, ass, disclaimer,
+                         accents={i: str(sc.get("accent") or "") for i, sc in enumerate(scenes)},
+                         word_times=edit_plan["word_times"],
+                         accent_color=(script.get("design") or {}).get("accent"))
         try:
             from core.subtitles_export import write_sidecars
             sidecar_language = "en" if subtitle_target == "english" else str(language).lower()
@@ -1426,6 +1510,98 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         except Exception:
             pass
         raise
+
+
+_GRAPHIC_TYPES = {"context_graphic", "chapter_title", "chart", "timeline", "document", "evidence",
+                  "diagram", "map", "infographic", "callout", "scientific_animation", "ai_reconstruction"}
+
+
+def _shot_picture(shot) -> str:
+    """How one documentary shot may be cut: still, clip, page, presenter or graphic.
+
+    Text-bearing pictures (cards, charts, slates, source pages are pages, maps)
+    are never cropped: a punch-in would cut their edges off. Presenter shots
+    only widen and punch in. Everything else is reframed inside its one file.
+    """
+    kind = str(shot.get("visual_type") or "").strip().lower()
+    if kind == "chapter_title" or kind in _GRAPHIC_TYPES or shot.get("chart_spec") or shot.get("timeline_events"):
+        return "graphic"
+    if shot.get("presenter_mode") or kind in {"presenter", "interview"}:
+        return "presenter"
+    if kind == "source_evidence_screenshot":
+        return "page"
+    media = shot.get("_media") or {}
+    # A rendered graphic clip carries its provenance beside the file.
+    if media.get("project_graphic") or shot.get("asset_provenance", {}).get("asset_type") in {
+            "programmatic_graphic", "editorial_context_graphic", "source_webpage_screenshot"}:
+        return "page" if kind == "source_evidence_screenshot" else "graphic"
+    return "still" if media.get("type") == "image" else "clip"
+
+
+def _plan_longform_edit(script, shot_timeline, timings, total):
+    """Cuts, parallax and sound cues for a documentary, from its measured narration.
+
+    Runs after picture repair (so a replacement card is already a card) and
+    before the cinema plan. Rights repair runs later; when it substitutes a
+    card it drops the shot's edit list (see ``replace_rights_picture``).
+    """
+    from core.sound_effects import sound_for, spaced
+    kind = edit_rhythm.DOCUMENTARY
+    texts = edit_rhythm.unit_texts(script, kind)
+    words = " ".join(texts).split()
+    if not words or not shot_timeline:
+        return {"changes": [], "sfx": []}
+    clock = edit_rhythm.WordClock.measured(timings, total).fit(len(words))
+    silences = edit_rhythm.pause_windows(clock, edit_rhythm.authored_pauses(script, kind))
+    candidates = edit_rhythm.cut_candidates(words, clock)
+    limits = edit_rhythm.hold_limits(kind)
+    changes, wanted, parallax_chapters = [], [], set()
+    for index, shot in enumerate(shot_timeline):
+        start = float(shot.get("_start") or 0.0)
+        duration = float(shot.get("_dur") or 0.0)
+        if duration <= 0 or not (shot.get("_media") or {}).get("path"):
+            continue
+        picture = _shot_picture(shot)
+        edit = edit_rhythm.segment_edit(start, start + duration, index, picture, limits, candidates, silences)
+        chapter = shot.get("_chapter_index")
+        # The framework asks for a depth move once per chapter, on a still.
+        if picture == "still" and duration >= 4.0 and chapter not in parallax_chapters:
+            edit = edit_rhythm.with_parallax(edit, duration)
+            parallax_chapters.add(chapter)
+        if edit:
+            settings = dict(shot.get("cinema_settings") or {})
+            settings["edit"] = edit
+            shot["cinema_settings"] = settings
+            changes.extend(round(start + float(row["offset"]), 3) for row in edit[1:])
+        # Sound: what the beat asked for, else what its kind of picture calls for.
+        asked = sound_for(shot.get("sfx") or shot.get("sound_design"))
+        vtype = str(shot.get("visual_type") or "").strip().lower()
+        if asked:
+            wanted.append((start, asked))
+        elif vtype == "map":
+            wanted.append((start, "tick"))
+        elif vtype in {"document", "evidence", "source_evidence_screenshot"}:
+            wanted.append((start, "paper"))
+        elif vtype in {"chart", "timeline"}:
+            wanted.append((start, "tick"))
+        elif vtype == "archival":
+            wanted.append((start, "shutter"))
+    # A riser leads into each breathing moment: it starts as the reveal lands
+    # and the narration stops, then the silence itself is the beat.
+    wanted.extend((low, "riser") for low, _high in silences)
+    first_in_chapter = {}
+    for shot in shot_timeline:
+        chapter = shot.get("_chapter_index")
+        if chapter is not None and chapter not in first_in_chapter and shot.get("_media"):
+            first_in_chapter[chapter] = float(shot.get("_start") or 0.0)
+    wanted.extend((start, "impact") for start in first_in_chapter.values() if start > 0.5)
+    kept = spaced(wanted)
+    by_start = {}
+    for time, name in kept:
+        by_start.setdefault(time, []).append({"at": time, "sound": name})
+    for shot in shot_timeline:
+        shot["sfx"] = by_start.pop(round(float(shot.get("_start") or 0.0), 3), []) if shot.get("_media") else []
+    return {"changes": sorted(set(changes)), "sfx": kept}
 
 
 def build_longform(script: dict, job_id: int, build_dir: Path = None, language: str = "hindi", voice_gender: str = "male",
@@ -1540,7 +1716,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     checkpoint = Checkpoint(job_id, bd)
     update_video(job_id, status="building", error=None)
     voice_path, timings = _voice_stage(checkpoint, full_narration, bd, language, voice_gender,
-                                       refuse_robotic=True)
+                                       refuse_robotic=True,
+                                       breaks=edit_rhythm.voice_breaks(script, edit_rhythm.DOCUMENTARY))
     # Enforce the documentary-only neural voice contract before any footage,
     # animation or expensive visual rendering begins. Shorts/news keep their
     # existing provider policy and do not enter this gate.
@@ -1560,6 +1737,11 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
           f"{runtime_report['words']} words, {runtime_report['words_per_minute']:.0f} words a minute.")
     if runtime_report["status"] == "FAIL":
         raise RuntimeError(runtime_report["issue"])
+    try:
+        from core.production_package import write_package
+        write_package(bd, script, edit_rhythm.DOCUMENTARY, timings=timings, total=total)
+    except Exception as exc:                           # a review artifact must not sink a render
+        print(f"WARNING: production package could not be written: {exc}")
 
     # Chapter boundaries follow the measured narration (phrase timings from the
     # voice stage) instead of a word-count estimate, so chapter slates, lower
@@ -1910,6 +2092,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 "timeline_events": beat.get("timeline_events", []),
                 "on_screen_text": _clamp_beat_text(beat.get("on_screen_text", "")),
                 "sound_design": beat.get("sound_design", ""),
+                "sfx": beat.get("sfx", ""),
+                "map_spec": beat.get("map_spec"),
             })
             # For data, timeline and document beats, briefly show a genuine
             # screenshot of the exact cited source page at the matching narration moment.
@@ -2276,6 +2460,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
              and item.get("visual_type") != "chapter_title"],
         explainer_cards.max_share(0.10))
 
+    # Cuts inside each shot, one depth move per chapter and the sound cues,
+    # planned on the measured narration. This must precede the cinema plan,
+    # which carries the unknown "edit" setting through unchanged.
+    edit_plan = _plan_longform_edit(script, shot_timeline, timings, total)
+    (bd / "edit_plan.json").write_text(json.dumps(edit_plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"Edit plan: {len(edit_plan['changes'])} reframing cuts, {len(edit_plan['sfx'])} sound cues.")
+
     # Add a reviewable per-shot cinema plan and pass camera controls into FFmpeg rendering.
     shot_timeline[:] = plan_cinematic_shots(shot_timeline, defaults={"aspect_ratio": "16:9"})
     write_cinematic_shot_plan(shot_timeline, bd / "cinematic_shot_plan.json", defaults={"aspect_ratio": "16:9"})
@@ -2361,6 +2552,11 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                     category=script.get("category", "general"),
                     keywords=plan.get("card_keywords")):
                 shot["visual_type"] = "context_graphic"
+                # A text card is shown whole: the planned reframing would crop it.
+                settings = dict(shot.get("cinema_settings") or {})
+                settings.pop("edit", None)
+                shot["cinema_settings"] = settings
+                shot["sfx"] = []
                 shot["visual_disclosure"] = (
                     "Original explainer graphic; no footage with verified rights "
                     "was available for this moment.")

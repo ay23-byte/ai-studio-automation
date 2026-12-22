@@ -137,7 +137,8 @@ def build_edit_decision_list(
                 "speed": 1.0,
             },
             "cut_reason": cut_reason, "overlay": overlay,
-            "transition_in": transition, "sfx": [],
+            "transition_in": transition,
+            "sfx": [dict(cue) for cue in shot.get("sfx") or [] if isinstance(cue, dict)],
             "sync_note": (
                 f"Anchor: {anchor[:220]}. Current source timing is chapter/beat-level; "
                 "word-accurate trigger requires supplied word timestamps."
