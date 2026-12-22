@@ -254,6 +254,17 @@ async def _synth_edge(text, voice, rate, pitch, path):
     # Edge TTS occasionally returns NoAudioReceived during transient service/network
     # failures. Retry before giving up so one temporary response does not kill a build.
     last_error = None
+    # Opt-in, contrast-qualified spoken input only. Preserve authored text,
+    # report hashes, captions and the exact oral/nasal lexical distinction.
+    policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
+    if policy and voice.startswith("hi-IN-"):
+        from src.narration_hindi_pronunciation import provider_text
+        text=provider_text(text,policy)
+        if os.getenv("STUDIO_HINGLISH_EDGE_POLICY"):
+            from src.narration_hindi_pronunciation import fixed_hinglish_voice, hinglish_provider_text
+            if not fixed_hinglish_voice(voice):
+                raise ValueError("Unexpected Hinglish narrator")
+            text = hinglish_provider_text(text)
     provider = _edge_module()  # a missing package is not retried
     for attempt in range(3):
         try:
@@ -580,10 +591,16 @@ def chatterbox_reference_fingerprint():
 
 # Spell common loanwords and initialisms for Chatterbox's Hindi token.
 # Keep the original script for subtitle alignment and the English token for English phrases.
-CHATTERBOX_PRONUNCIATION_VERSION = "3"
+CHATTERBOX_PRONUNCIATION_VERSION = "4"
 _HINDI_LOANWORDS = {
     "quantum": "क्वांटम", "physics": "फ़िज़िक्स", "technology": "टेक्नोलॉजी",
-    "sensor": "सेंसर", "sensors": "सेंसर्स", "satellite": "सैटेलाइट",
+    # Common science loanwords: explicitly plan the Hindi-script spoken form.
+    # Original authored text and captions are not rewritten.
+    "light": "लाइट", "air": "एयर", "sound": "साउंड", "motion": "मोशन",
+    "heat": "हीट", "water": "वॉटर", "plant": "प्लांट", "plants": "प्लांट्स",
+    "force": "फ़ोर्स", "mass": "मास", "speed": "स्पीड", "pressure": "प्रेशर",
+    "temperature": "टेम्परेचर", "science": "साइंस", "sensor": "सेंसर",
+    "sensors": "सेंसर्स", "satellite": "सैटेलाइट",
     "satellites": "सैटेलाइट्स", "mission": "मिशन", "launch": "लॉन्च",
     "data": "डेटा", "energy": "एनर्जी", "electron": "इलेक्ट्रॉन",
     "electrons": "इलेक्ट्रॉन्स", "frequency": "फ़्रीक्वेंसी", "laser": "लेज़र",
@@ -689,7 +706,16 @@ def _chatterbox_delivery_options(text):
     return {"exaggeration": intensity}
 
 
-def _synth_chatterbox(text, language, path):
+def _synth_chatterbox(text, language, path, *, repair_cfg_weight=None, repair_exaggeration=None):
+    """Generate immutable text; bounded explicit delivery overrides are for QA repair only."""
+    if (repair_cfg_weight is None) != (repair_exaggeration is None):
+        raise ValueError("Both repair delivery settings must be provided together")
+    if repair_cfg_weight is not None and (
+            type(repair_cfg_weight) not in (int, float)
+            or type(repair_exaggeration) not in (int, float)
+            or not 0.25 <= repair_cfg_weight <= 0.75
+            or not 0.25 <= repair_exaggeration <= 0.75):
+        raise ValueError("Repair delivery settings outside accepted bounds")
     import torchaudio
     model = _get_chatterbox()
     language_id = _chatterbox_language_id(text, language)
@@ -699,6 +725,9 @@ def _synth_chatterbox(text, language, path):
         "cfg_weight": float(os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3")),
     }
     delivery = _chatterbox_delivery_options(text)
+    if repair_cfg_weight is not None:
+        generation_options["cfg_weight"] = repair_cfg_weight
+        delivery = dict(delivery, exaggeration=repair_exaggeration)
     if delivery:
         parameters = inspect.signature(model.generate).parameters
         if "exaggeration" not in parameters:
@@ -823,27 +852,30 @@ def _synth_all_chatterbox(sentences, language, build_dir):
         )
         heartbeat_thread.start()
         try:
-            _synth_chatterbox(sentence, language, temporary)
-        except Exception:
-            temporary.unlink(missing_ok=True)
-            metadata_temporary.unlink(missing_ok=True)
-            raise
-        finally:
-            heartbeat_stop.set()
-            heartbeat_thread.join(timeout=2.0)
-
-        try:
-            duration = _dur(temporary)
-            size_bytes = temporary.stat().st_size
-            if not math.isfinite(duration) or duration < 0.2 or duration > 120.0 or size_bytes < 1024:
-                raise RuntimeError(
-                    f"Chatterbox phrase {i}/{total} produced invalid audio "
-                    f"({duration:.2f}s, {size_bytes} bytes)."
-                )
-            screen = _screen_narration_audio(temporary, label=f"Chatterbox narration phrase {i} of {total}",
-                                             characters=_spoken_characters(sentence))
-            if abs(screen["decoded_seconds"] - duration) > max(0.15, duration * 0.01):
-                raise NarrationIncompleteError(f"Chatterbox narration phrase {i} has inconsistent duration.")
+            # A stochastic decoder can emit a tiny/corrupt clip. Recover the
+            # same immutable phrase, voice and delivery before accepting any
+            # cache entry. Never retry an unavailable provider or change text.
+            for attempt in range(1, 4):
+                temporary.unlink(missing_ok=True)
+                _synth_chatterbox(sentence, language, temporary)
+                try:
+                    duration = _dur(temporary) if temporary.is_file() else 0.0
+                    size_bytes = temporary.stat().st_size if temporary.is_file() else 0
+                    if not math.isfinite(duration) or duration < 0.2 or duration > 120.0 or size_bytes < 1024:
+                        raise NarrationIncompleteError(
+                            f"Chatterbox phrase {i}/{total} produced invalid audio "
+                            f"({duration:.2f}s, {size_bytes} bytes).")
+                    screen = _screen_narration_audio(temporary, label=f"Chatterbox narration phrase {i} of {total}",
+                                                     characters=_spoken_characters(sentence))
+                    if abs(screen["decoded_seconds"] - duration) > max(0.15, duration * 0.01):
+                        raise NarrationIncompleteError(f"Chatterbox narration phrase {i} has inconsistent duration.")
+                    break
+                except (NarrationIncompleteError, subprocess.CalledProcessError, ValueError) as exc:
+                    temporary.unlink(missing_ok=True)
+                    if attempt == 3:
+                        raise
+                    print(f"WARNING: Chatterbox narration {i}/{total}: {exc} "
+                          f"Regenerating unchanged phrase ({attempt + 1}/3).", flush=True)
             digest = _file_sha256(temporary)
             os.replace(temporary, wav)
             metadata_temporary.write_text(
@@ -861,6 +893,9 @@ def _synth_all_chatterbox(sentences, language, build_dir):
             temporary.unlink(missing_ok=True)
             metadata_temporary.unlink(missing_ok=True)
             raise
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=2.0)
 
         elapsed = time.monotonic() - started
         print(
@@ -892,6 +927,11 @@ _EDGE_FALLBACK_VOICES = {
 def _edge_voice_candidates(language, gender):
     """The configured voice first, then other Edge voices of the same gender."""
     preferred = pick_voice(language, gender)
+    if language == "hinglish" and os.getenv("STUDIO_HINGLISH_EDGE_POLICY"):
+        from src.narration_hindi_pronunciation import fixed_hinglish_voice
+        if not fixed_hinglish_voice(preferred):
+            raise ValueError("Invalid fixed Hinglish narrator configuration")
+        return [preferred]
     key = ("english" if language == "english" else "other", "female" if gender == "female" else "male")
     return list(dict.fromkeys([preferred, *_EDGE_FALLBACK_VOICES[key]]))
 
@@ -1092,10 +1132,30 @@ def narration_playback_speed(engine=None):
     return _playback_speed(selected or "chatterbox")
 
 
-def synthesise(text, build_dir, language="hindi", gender="male"):
+def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False):
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
-    original_chunks = _speech_chunks(text, language=language)
+    # Controlled Hindi and Hinglish neural TTS policy: synthesize and independently
+    # verify each full sentence rather than rejoining before recognition.
+    # No text or pronunciation change and other callers retain the default.
+    if sentence_chunks:
+        from src.narration_hindi_pronunciation import fixed_hinglish_voice
+        provider = os.getenv("TTS_ENGINE", "").strip().lower()
+        if not ((language == "hindi" and provider in {"edge", "chatterbox"})
+                or (language == "hinglish" and provider == "edge"
+                    and fixed_hinglish_voice(pick_voice(language, gender)))):
+            raise ValueError("Sentence-boundary narration requires explicit Hindi or fixed Hinglish neural TTS")
+        original_chunks = _sentences(text)
+        if language == "hinglish":
+            from src.narration_hindi_pronunciation import hinglish_phrases
+            original_chunks = hinglish_phrases(original_chunks)
+        elif provider == "edge" and os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"):
+            from src.narration_hindi_pronunciation import conditional_phrases
+            original_chunks = conditional_phrases(original_chunks)
+        if " ".join(original_chunks) != " ".join(str(text).split()):
+            raise ValueError("Sentence segmentation did not preserve the full script")
+    else:
+        original_chunks = _speech_chunks(text, language=language)
     sentences = [_apply_pronunciation_map(chunk) for chunk in original_chunks]
     if not sentences:
         raise ValueError("No narration text was provided.")
@@ -1259,9 +1319,12 @@ def synthesise(text, build_dir, language="hindi", gender="male"):
                               and _LAST_EDGE_VOICE != pick_voice(language, gender)),
         "providers_available": provider_status(),
         "language": language,
+        "hindi_pronunciation_policy": os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip() if engine=="edge" and language in {"hindi","hinglish"} else None,
+        "hinglish_edge_policy": os.getenv("STUDIO_HINGLISH_EDGE_POLICY") if engine=="edge" and language=="hinglish" else None,
         "chatterbox_phrase_languages": list(_LAST_CHATTERBOX_LANGUAGES),
         "chatterbox_pronunciation_version": CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
         "hinglish_language_policy": (
+            "Fixed Hindi Edge voice across both scripts." if language == "hinglish" and engine == "edge" else
             "Hindi-script phrases use the Hindi multilingual token; English-only phrases use English. "
             "Keep Hindi words in Devanagari and English terms in Latin script."
             if str(language).lower() == "hinglish" else None

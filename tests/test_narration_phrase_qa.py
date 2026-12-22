@@ -1,8 +1,11 @@
+import sys
 import tempfile
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 import unittest
 from pathlib import Path
 
-from src.narration_phrase_qa import score, inspect_phrases
+from src.narration_phrase_qa import score, inspect_phrases, _load_local_whisper
 
 
 class PhraseQATests(unittest.TestCase):
@@ -12,11 +15,192 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(result["lexical_score"], 100)
         self.assertFalse(result["phonetic_accuracy_verified"])
 
+    def test_same_inflection_spelling_never_collapses_nasal_contrast(self):
+        for reference, variants in (("जाएँ",("जाएं","जायें")),("आएँ",("आएं","आयें")),
+                                    ("जाए",("जाये",)),("आए",("आये",)),("समझाएँ",("समझाएं","समझायें")),("सीमाएँ",("सीमाएं","सीमायें")),("जाँचें",("जांचें",))):
+            for observed in variants:
+                with self.subTest(reference=reference,observed=observed):
+                    row=score(reference,observed,language="hindi")
+                    self.assertEqual(row["status"],"PASS")
+                    self.assertEqual(row["observed_transcript"],observed)
+                    self.assertEqual(row["edits"],[])
+        for singular,plural in (("जाए","जाएं"),("जाये","जायें"),("आए","आएं"),
+                                 ("आये","आयें"),("सके","सकें"),("ऊर्जा","उर्जा"),("कुल","कूल"),("समझाए","समझाएं"),("तरंगे","तरंगें"),("जाँचने","जांच ने")):
+            self.assertEqual(score(singular,plural,language="hindi")["status"],"REVIEW")
+            self.assertEqual(score(plural,singular,language="hindi")["status"],"REVIEW")
+
+    def test_exact_cross_script_hinglish_terms_preserve_raw_evidence(self):
+        expected = "light और air को समझें।"
+        observed = "लाइट और एयर को समझें।"
+        report = score(expected, observed, language="hinglish")
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["word_error_rate"], 0)
+        self.assertEqual(report["expected_transcript"], expected)
+        self.assertEqual(report["observed_transcript"], observed)
+        self.assertEqual(report["lexical_script_equivalences"], [
+            {"reference_index": 0, "observed_index": 0, "expected": "light", "observed": "लाइट"},
+            {"reference_index": 2, "observed_index": 2, "expected": "air", "observed": "एयर"}])
+        self.assertFalse(report["phonetic_accuracy_verified"])
+        for wrong in ("लाइट्स और एयर को समझें।", "लाइट और एर को समझें।",
+                      "लाइट और एयर को समझे।", "लाइट और को समझें।",
+                      "लाइट और एयर और एयर को समझें।"):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(score(expected, wrong, language="hinglish")["status"], "REVIEW")
+        for lang in ("hindi", "english"):
+            self.assertEqual(score(expected, observed, language=lang)["status"], "REVIEW")
+        self.assertEqual(score("light moves", "लाइट moves", language="hinglish")["status"], "REVIEW")
+        self.assertEqual(score("लाइट को समझें", "light को समझें", language="hinglish")["status"], "REVIEW")
+
+    def test_real_hinglish_loanwords_retain_identity_and_plural(self):
+        cases = (
+            ("stars पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।",
+             "स्टार्स पर चर्चा करते समय ज्ञात जानकारी और आगे जांचने योग्य प्रश्नों को अलग रखना चाहिए।"),
+            ("materials पर प्रस्तुति में उदाहरण और सहायक विवरण जोड़ने से पहले मुख्य विचार को स्पष्ट करें।",
+             "मटेरियल्स पर प्रस्तुति में उदाहरण और सहायक विवरण जोड़ने से पहले मुख्य विचार को स्पष्ट करें।"),
+            ("एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना आप waves का वर्णन कैसे करेंगे।",
+             "एक पल रुककर सोचिए कि कठिन तकनीकी शब्दों के बिना आप वेव्स का वर्णन कैसे करेंगे?"),
+        )
+        for expected, observed in cases:
+            qa = score(expected, observed, language="hinglish")
+            self.assertEqual(qa["status"], "PASS")
+            self.assertEqual(qa["observed_transcript"], observed)
+            self.assertEqual(qa["edits"], [])
+        for en, hi, wrong in (("electricity", "इलेक्ट्रिसिटी", "विद्युत"),
+                              ("stars", "स्टार्स", "स्टार्ट्स"),
+                              ("materials", "मटेरियल्स", "मटेरियल"),
+                              ("measurement", "मेजरमेंट", "मापन"),
+                              ("measurement", "मेजरमेंट", "मेजरमेंट्स"),
+                              ("waves", "वेव्स", "वेव")):
+            self.assertEqual(score(en+" पर चर्चा करें।", hi+" पर चर्चा करें।", language="hinglish")["status"], "PASS")
+            self.assertEqual(score(en+" पर चर्चा करें।", wrong+" पर चर्चा करें।", language="hinglish")["status"], "REVIEW")
+        self.assertEqual(score("यह जाँचना है।", "ये जांचना है।", language="hinglish")["status"], "REVIEW")
+        self.assertEqual(score("the sky को समझें।", "दिस्काई को समझें।", language="hinglish")["status"], "REVIEW")
+        expected, observed = cases[0]
+        self.assertEqual(score(expected, observed.replace("जांचने", "जांच ने"), language="hinglish")["status"], "PASS")
+        self.assertEqual(score(expected, observed.replace("स्टार्स", "स्टार्ट्स"), language="hinglish")["status"], "REVIEW")
+
+    def test_archived_hinglish_spelling_is_not_a_pronunciation_override(self):
+        expected = "light को समझने के लिए पहले ध्यान से निरीक्षण करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।"
+        observed = "लाइट को समझने के लिए पहले ध्यान से निरिक्षन करें और अपने अनुभव को स्पष्ट शब्दों में लिखें।"
+        report = score(expected, observed, language="hinglish")
+        self.assertEqual(report["status"], "REVIEW")
+        self.assertEqual(report["edits"], [{"kind": "substitution", "reference_index": 8,
+                                         "expected": "निरीक्षण", "observed": "निरिक्षन"}])
+        self.assertEqual(len(report["lexical_script_equivalences"]), 1)
+
     def test_missing_extra_and_incorrect(self):
         self.assertEqual(score("light moves fast", "light fast")["missing_words"], 1)
         self.assertEqual(score("light moves", "light moves fast")["extra_words"], 1)
         self.assertEqual(score("light moves", "light stops")["incorrect_words"], 1)
         self.assertEqual(score("light moves", "light stops")["lexical_score"], 50)
+
+    def test_attested_hindi_spelling_preserves_lexical_meaning(self):
+        for language in ("hindi","hinglish"):
+            for expected, observed in (("साफ","साफ़"),("साफ़","साफ"),("साफ","साफ़"),("ऊष्मा","उष्मा"),("उष्मा","ऊष्मा")):
+                row=score(expected,observed,language=language)
+                self.assertEqual(row["status"],"PASS")
+                self.assertEqual(row["edits"],[])
+                self.assertEqual(row["expected_transcript"],expected)
+                self.assertEqual(row["observed_transcript"],observed)
+                self.assertTrue(row["lexical_spelling_equivalences"])
+                self.assertFalse(row["phonetic_accuracy_verified"])
+        # Never strip nukta generally, collapse inflections, or remove vowel
+        # length or nasalization in the name of stabilizing ASR.
+        for a,b in (("फन","फ़न"),("सके","सकें"),("विवरण","विवर्ण"),
+                    ("कुल","कूल"),("गति","गती"),("बंद","बाद")):
+            with self.subTest(a=a,b=b):
+                self.assertEqual(score(a,b,language="hindi")["status"],"REVIEW")
+        self.assertEqual(score("साफ","साफ़",language="english")["status"],"REVIEW")
+
+    def test_archived_heat_spelling_is_lexical_only(self):
+        # Actual raw independent Qwen transcript, job 156535306707: five
+        # new recordings all contained the dictionary-attested spelling.
+        expected = "ऊष्मा के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"
+        observed = "उष्मा के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"
+        row = score(expected, observed, language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["word_error_rate"], 0)
+        self.assertEqual(row["observed_transcript"], observed)
+        self.assertEqual(row["lexical_spelling_equivalences"], [
+            {"side": "observed", "token_index": 0, "original": "उष्मा", "canonical": "ऊष्मा"}])
+        self.assertFalse(row["phonetic_accuracy_verified"])
+        # Still reject an additional changed word or nasal inflection.
+        for wrong in (observed.replace("सके", "सकें"), observed.replace("उष्मा", "उषा"),
+                      observed.replace("विवरण", "विचार")):
+            self.assertEqual(score(expected, wrong, language="hindi")["status"], "REVIEW")
+
+    def test_archived_infinitive_spellings_preserve_lexeme_not_real_substitutions(self):
+        expected="चुंबकों की विचारपूर्ण समीक्षा में यह जाँचना शामिल है कि हमने प्रमाण की सही व्याख्या की है या नहीं।"
+        observed=expected.replace("जाँचना","जांचना")
+        row=score(expected,observed,language="hindi")
+        self.assertEqual(row["status"],"PASS")
+        self.assertEqual(row["observed_transcript"],observed)
+        self.assertEqual(row["word_error_rate"],0)
+        self.assertFalse(row["phonetic_accuracy_verified"])
+        # Real failed programme words remain mandatory, never accepted as
+        # spelling variants or rewritten to match the expected transcript.
+        for a,b in (("विद्युत","विद्यत"),("ध्वनि","द्वानी"),
+                    ("तार्किक","तार के"),("तरंगें","तरंगे"),("जाँचना","जानना")):
+            self.assertEqual(score("यह "+a+" है।","यह "+b+" है।",language="hindi")["status"],"REVIEW")
+
+    def test_archived_infinitive_word_boundary_is_not_a_spoken_word_error(self):
+        expected = "पौधे पर चर्चा करते समय ज्ञात जानकारी और आगे जाँचने योग्य प्रश्नों को अलग रखना चाहिए।"
+        observed = expected.replace("जाँचने", "जांच ने")
+        result = score(expected, observed, language="hindi")
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["word_error_rate"], 0)
+        self.assertEqual(result["observed_transcript"], observed)
+        self.assertEqual(result["expected_transcript"], expected)
+        self.assertEqual(result["observed_words"], result["expected_words"]+1)
+        self.assertEqual(result["lexically_aligned_observed_words"],result["expected_words"])
+        self.assertEqual(result["lexical_boundary_equivalences"], [{
+            "reference_index":9, "observed_index":9, "expected":"जाँचने",
+            "observed_tokens":["जांच","ने"], "canonical":"जाँचने",
+            "policy":"hindi_oblique_infinitive_modal_v1",
+        }])
+        self.assertFalse(result["phonetic_accuracy_verified"])
+
+    def test_infinitive_segmentation_is_contextual_never_blanket_joining(self):
+        expected="आगे पढ़ने लायक पुस्तकें चुनना चाहिए।"
+        observed="आगे पढ़ ने लायक पुस्तकें चुनना चाहिए।"
+        self.assertEqual(score(expected,observed,language="hindi")["status"],"PASS")
+        for wrong in (
+            observed.replace("चुनना","खोजना"),
+            observed.replace("पुस्तकें","पुस्तके"),
+            observed.replace("पढ़ ने","पढ़। ने"),
+            observed.replace("पढ़ ने","पढ़ ना"),
+            observed.replace("पढ़ ने","पढ़ ने ने"),
+            observed.replace("आगे","पीछे"),
+        ):
+            self.assertEqual(score(expected,wrong,language="hindi")["status"],"REVIEW")
+        # The independent ergative particle must never be fused. Also
+        # reject merging across punctuated clauses or without modal context.
+        for left,right in (
+            ("जाँचने योग्य प्रश्न मिले।","जांच ने योग्य प्रश्न मिले।"),
+            ("आगे जाँचने योग्य प्रश्न चुने।","आगे जांच ने योग्य प्रश्न चुने।"),
+            ("आगे जाँचने योग्य प्रश्न रखना चाहिए।","आगे जांच ने। योग्य प्रश्न रखना चाहिए।"),
+            ("आगे जाँचने योग्य प्रश्न रखना चाहिए।","आगे जांच ने योग्य प्रश्न। रखना चाहिए।"),
+            ("जाँचने रिपोर्ट बनाई।","जाँच ने रिपोर्ट बनाई।"),
+            ("रामने योग्य प्रश्न चुने।","राम ने योग्य प्रश्न चुने।"),
+        ):
+            row=score(left,right,language="hindi")
+            self.assertEqual(row["status"],"REVIEW")
+            self.assertEqual(row["lexical_boundary_equivalences"],[])
+        self.assertEqual(score(expected,observed,language="english")["status"],"REVIEW")
+        self.assertEqual(score(expected,observed,language="hinglish")["status"],"REVIEW")
+
+    def test_actual_failed_hindi_candidate_still_requires_repair(self):
+        # Actual final rejected transcript from job 156246525402.
+        expected="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें। ऊष्मा के अवलोकनों का साफ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सके।"
+        observed="गति का अध्ययन करते समय निष्कर्ष निकालने से पहले परिणामों की तुलना पुराने अवलोकनों से करें ऊष्मा के अवलोकनों का साफ़ विवरण रखें ताकि कोई दूसरा विद्यार्थी भी उनकी समीक्षा कर सकें"
+        result=score(expected,observed,language="hindi")
+        self.assertEqual(result["status"],"REVIEW")
+        self.assertEqual(result["word_error_rate"],1/32)
+        self.assertEqual(result["edits"],[{"kind":"substitution","reference_index":31,
+                                         "expected":"सके","observed":"सकें"}])
+        corrected=score(expected,observed.replace("सकें","सके"),language="hindi")
+        self.assertEqual(corrected["status"],"PASS")
+        self.assertFalse(corrected["phonetic_accuracy_verified"])
 
     def test_empty_recognition(self):
         result = score("प्रकाश चलता है", "")
@@ -47,6 +231,43 @@ class PhraseQATests(unittest.TestCase):
                 recognizer=lambda _: "light moves",
                 probe=lambda _: {"has_audio":True,"duration_seconds":2})["status"], "REVIEW")
 
+    def test_pinned_hinglish_qwen_uses_only_audio_not_reference(self):
+        from src.narration_qwen_asr import QWEN_ID
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",
+                {"STUDIO_HINGLISH_ASR_ENGINE":"qwen3"}), patch(
+                "src.narration_qwen_asr.transcribe", return_value=("लाइट को समझें।","Hindi")) as decode:
+            audio=Path(tmp)/"a.wav"
+            audio.write_bytes(b"fixture")
+            report=inspect_phrases([{"audio":str(audio),"expected":"light को समझें।"}],tmp,"hinglish",
+                probe=lambda _: {"has_audio":True,"duration_seconds":2})
+            self.assertEqual(report["engine"],"local_qwen3_asr")
+            self.assertEqual(report["asr_model"],QWEN_ID)
+            self.assertEqual(report["status"],"PASS")
+            decode.assert_called_once_with(audio,Path(tmp))
+            self.assertEqual(report["recognition_language_policy"],"unprompted_auto_language_v1")
+            self.assertEqual(report["phrases"][0]["detected_language"],"Hindi")
+            self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"light को समझे।"}],tmp,"hinglish",
+                probe=lambda _: {"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
+            self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"light को समझें।"}],tmp,"hinglish",
+                recognizer=lambda _: "लाइट को समझें।",
+                probe=lambda _: {"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
+
+    def test_qwen_hindi_declares_language_not_expected_words(self):
+        from src.narration_qwen_asr import QWEN_ID
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",
+                {"STUDIO_HINDI_ASR_ENGINE":"qwen3"}), patch(
+                "src.narration_qwen_asr.transcribe",return_value=("जायें","Hindi")) as decode:
+            audio=Path(tmp)/"a.wav"
+            audio.write_bytes(b"fixture")
+            report=inspect_phrases([{"audio":str(audio),"expected":"जाएँ"}],tmp,"hindi",
+                probe=lambda _:{"has_audio":True,"duration_seconds":2})
+            self.assertEqual(report["status"],"PASS")
+            self.assertEqual(report["asr_model"],QWEN_ID)
+            self.assertEqual(report["recognition_language_policy"],"unprompted_declared_hindi_v1")
+            decode.assert_called_once_with(audio,Path(tmp),language="Hindi")
+            self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"जाए"}],tmp,"hindi",
+                probe=lambda _:{"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
+
     def test_changed_audio_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             audio = Path(tmp)/"phrase.wav"
@@ -57,3 +278,49 @@ class PhraseQATests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect_phrases([{"audio":str(audio),"expected":"light"}],None,"english",
                     recognizer=recognize,probe=lambda _: {"has_audio":True,"duration_seconds":1})
+
+    def test_reuse_local_model_but_recognize_every_phrase(self):
+        _load_local_whisper.cache_clear()
+        self.addCleanup(_load_local_whisper.cache_clear)
+        model = Mock()
+        model.transcribe.return_value = ([SimpleNamespace(text="light moves")], None)
+        ctor = Mock(return_value=model)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+                sys.modules, {"faster_whisper": SimpleNamespace(WhisperModel=ctor)}):
+            source = Path(tmp)/"phrase.wav"
+            source.write_bytes(b"fixture")
+            phrase = [{"audio": str(source), "expected": "light moves"}]
+            probe = lambda _: {"has_audio": True, "duration_seconds": 2}
+            for _ in range(3):
+                self.assertEqual(inspect_phrases(phrase, tmp, "english", probe=probe)["status"], "PASS")
+            ctor.assert_called_once_with(str(Path(tmp).resolve()), device="cpu",
+                                         compute_type="int8", local_files_only=True)
+            self.assertEqual(model.transcribe.call_count, 3)
+
+    def test_hinglish_routes_by_script_not_automatic_language_detection(self):
+        from src.narration_phrase_qa import _recognition_language
+        _load_local_whisper.cache_clear()
+        self.addCleanup(_load_local_whisper.cache_clear)
+        mock_model = Mock()
+        mock_model.transcribe.side_effect = [
+            ([SimpleNamespace(text="Light moves.")], None),
+            ([SimpleNamespace(text="कल्पना करें।")], None),
+            ([SimpleNamespace(text="लाइट को समझें।")], None),
+            ([SimpleNamespace(text="सकें।")], None),
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules,
+                {"faster_whisper": SimpleNamespace(WhisperModel=Mock(return_value=mock_model))}):
+            audio=Path(tmp)/"phrase.wav"
+            audio.write_bytes(b"fixture")
+            texts=["Light moves.", "कल्पना करें।", "लाइट को समझें।", "सके।"]
+            report=inspect_phrases([{"audio":str(audio),"expected":t} for t in texts],tmp,"hinglish",
+                probe=lambda _: {"has_audio":True,"duration_seconds":2})
+            self.assertEqual([c.kwargs["language"] for c in mock_model.transcribe.call_args_list],
+                ["en","hi","hi","hi"])
+            self.assertEqual([r["recognition_language"] for r in report["phrases"]],["en","hi","hi","hi"])
+            self.assertEqual(report["repair_candidates"],[3])
+            self.assertEqual(report["status"],"REVIEW")
+            for c in mock_model.transcribe.call_args_list:
+                self.assertEqual(set(c.kwargs),{"language","condition_on_previous_text","beam_size"})
+            self.assertEqual(_recognition_language("air के पाठ में","hinglish"),"hi")
+            self.assertEqual(_recognition_language("air moves","hinglish"),"en")
