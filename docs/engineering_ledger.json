@@ -192,7 +192,7 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Probe 51082201267: 'Build Shorts video' step running >60min (started 14:32:11Z) vs ~27min typical successful daily total -> suspected phrase-QA retry storm; verdict pending. Do not cancel (evidence). Artifact egress blocked; use annotations.",
+      "blockers": "Probe 51082201267: 'Build Shorts video' step started 14:32:11Z, still running at 15:08Z check (36 min vs ~27 min typical successful daily TOTAL) - abnormally long, inconclusive (dispatch defaults hinglish/studio may differ from schedule path). Job timeout 120min. Verdict pending. Artifact egress blocked; use annotations.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
@@ -375,7 +375,7 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PN-015 VERIFIED (run 51082196103 success, 3 repeats real audio). AN-001 sandbox hardening in PR (rlimits + adversarial tests). CI-002 probe 51082201267 still in build step >60min - suspected QA retry storm.",
+    "current_state": "PN-015 VERIFIED (run 51082196103). AN-001 hardening in PR #554. CI-002 probe 51082201267 build step abnormally long (36min at 15:08Z vs 27min typical total) - inconclusive, verdict pending.",
     "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
     "last_failing_command": "Historical make_shorts 51036571971 phrase QA unresolved=[0,1,2,3]. Probe 51082201267 pending; build step abnormally long.",
     "evidence_paths": [
