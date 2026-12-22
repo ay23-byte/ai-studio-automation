@@ -39,7 +39,11 @@ def main():
     doc = kind == "documentary"
     if os.getenv("CHATTERBOX_REFERENCE_AUDIO_PATH"):
         raise ValueError("Integration test cannot use private voice material")
-    os.environ.update(TTS_ENGINE="chatterbox", TTS_REQUIRE_ENGINE="chatterbox",
+    # CI-002: use the qualified engine per language, exactly like production
+    # builds (English=Chatterbox; Hindi/Hinglish=qualified Edge Madhur).
+    engine = "chatterbox" if lang == "english" else "edge"
+    os.environ.update(TTS_ENGINE=engine, TTS_REQUIRE_ENGINE=engine,
+                      TTS_VOICE="" if engine == "chatterbox" else "hi-IN-MadhurNeural",
                       TTS_DELIVERY_PROFILE=profile, CHATTERBOX_PLAYBACK_SPEED=speed,
                       STUDIO_PRODUCTION_NARRATION="verified-v1", PV2_ANIMATION_MODE="auto_strict",
                       NVIDIA_TTS_ENABLED="0", PV2_UPLOAD="0")
