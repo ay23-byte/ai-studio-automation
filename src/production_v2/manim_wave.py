@@ -3,8 +3,16 @@ import os
 import numpy as np
 from manim import (
     Arrow, Axes, BLUE, Circle, Create, Dot, DOWN, FadeIn, GREEN, LEFT, Line,
-    MathTex, ORIGIN, RED, RIGHT, Scene, Text, UP, VGroup, YELLOW, config,
+    MoveAlongPath, ORIGIN, RED, RIGHT, Scene, Text, UP, VGroup, YELLOW, config,
 )
+
+
+# Pick the canvas before any cameras are constructed. A black field with thin
+# traces disappears in the production editors' graded black-frame scan.
+config.background_color = "#254563"
+_aspect = config.pixel_width / config.pixel_height
+config.frame_width = 8 * max(1, _aspect)
+config.frame_height = config.frame_width / _aspect
 
 
 def _seconds(base):
@@ -18,7 +26,19 @@ def _seconds(base):
 
 
 def title(text):
-    return Text(text, font_size=min(30, max(18, float(config.frame_width) * 5))).to_edge(UP)
+    # Keep labels inside the editors' overscan and leave room for captions.
+    w, h = config.frame_width, config.frame_height
+    label = Text(text, font_size=27, color="#EAF7FF")
+    if label.width > w * .74:
+        label.scale_to_fit_width(w * .74)
+    label.move_to(UP * h * .34)
+    grid = VGroup()
+    for x in range(-int(w), int(w) + 1):
+        grid.add(Line([x/2, -h/2, 0], [x/2, h/2, 0]))
+    for y in range(-int(h), int(h) + 1):
+        grid.add(Line([-w/2, y/2, 0], [w/2, y/2, 0]))
+    grid.set_stroke(color="#A6D9ED", width=1, opacity=.12)
+    return VGroup(grid, label)
 
 
 class WaveIllustration(Scene):
@@ -26,10 +46,12 @@ class WaveIllustration(Scene):
         axes = Axes(x_range=[-3, 3, 1], y_range=[-1.5, 1.5, 1],
                     x_length=min(10, float(config.frame_width) * 0.82),
                     y_length=min(4, float(config.frame_height) * 0.38), tips=False).move_to(DOWN * 0.25)
-        wave = axes.plot(lambda x: np.sin(x * 2), x_range=[-3, 3], color=YELLOW)
+        wave = axes.plot(lambda x: np.sin(x * 2), x_range=[-3, 3], color=YELLOW, stroke_width=7)
+        tracer = Dot(wave.get_start(), radius=.105, color="#FFF5AE")
         axes.set_color(BLUE)
         self.add(title("SINE WAVE — CONCEPTUAL"), axes)
-        self.play(Create(wave), run_time=_seconds(3))
+        self.play(Create(wave), MoveAlongPath(tracer, wave.copy()), run_time=_seconds(3),
+                  rate_func=lambda t: t)
         self.wait(_seconds(1))
 
 
@@ -116,7 +138,7 @@ class ProjectileMotion(Scene):
         marker = Dot(axes.c2p(0, 0), color=RED)
         self.add(title("PROJECTILE MOTION — IDEALIZED"), axes)
         self.play(Create(path), run_time=_seconds(1.8))
-        self.play(marker.animate.move_to(axes.c2p(6, 0)), run_time=_seconds(1.8), rate_func=lambda t: t)
+        self.play(MoveAlongPath(marker, path), run_time=_seconds(1.8), rate_func=lambda t: t)
         self.wait(_seconds(0.4))
 
 

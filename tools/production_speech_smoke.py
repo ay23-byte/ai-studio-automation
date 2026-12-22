@@ -11,7 +11,7 @@ from core import editor_longform, editor_shorts, pipeline
 from core.animation_integration import render_animation
 from core.ffmpeg_utils import probe_streams
 from core.jobs import Checkpoint
-from core.subtitles_export import write_sidecars
+from core.subtitles_export import clamp_to_narration, write_sidecars
 
 CASES = {
     "english": ("general_shorts", "physics_short", "1.00",
@@ -27,6 +27,13 @@ CASES = {
 
 
 def main():
+    # Reproduce the initial model state without reseeding individual repairs.
+    import random
+    import numpy as np
+    import torch
+    random.seed(42)
+    np.random.seed(42)
+    torch.manual_seed(42)
     lang = os.environ["STUDIO_SMOKE_LANGUAGE"]
     profile, kind, speed, text = CASES[lang]
     doc = kind == "documentary"
@@ -51,6 +58,7 @@ def main():
                             duration_seconds=duration + tail + fade)
     if not clip or clip["automated_qa"] != "PASS":
         raise RuntimeError("Expected a checked scientific animation")
+    timings = clamp_to_narration(timings, duration)
     sidecars = write_sidecars(timings, root)
     ass = root / "captions.ass"
     out = root / "render.mp4"

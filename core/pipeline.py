@@ -290,7 +290,7 @@ def _validated_voice_timings(timings, text, language, report):
 def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
     """Reuse narration only when its inputs, output bytes and screening evidence match."""
     import json
-    from core.production_speech import production_session, record_session, verify_report
+    from core.production_speech import production_session, record_session, synthesise_checked, verify_report
     timings_path = Path(bd) / "voice_timings.json"
     voice_path = Path(bd) / "voice.wav"
     report_path = Path(bd) / "narration_synthesis_report.json"
@@ -315,7 +315,7 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
 
     def run():
         with production_session(language, gender, synthesise):
-            path, timings = synthesise(text, bd, language=language, gender=gender)
+            path, timings = synthesise_checked(synthesise, text, bd, language=language, gender=gender)
             if Path(path).resolve() != voice_path.resolve():
                 raise NarrationIncompleteError("Narration provider returned an unexpected audio path.")
             report = _assert_validated_voice_report(voice_path, report_path, text, language)

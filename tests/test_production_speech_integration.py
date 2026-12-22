@@ -45,6 +45,36 @@ class VoiceIntegrationTests(unittest.TestCase):
                                      else "local_qwen3_asr")
                 self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "0")
 
+    def test_short_word_recovery_keeps_script_and_inspection_strict(self):
+        from src.narration_phrase_qa import score
+        line = "ध्यान से देखिए कि यह आकार कैसे दोहराया जाता है।"
+        self.assertEqual(score(line, line.replace("यह", "ये"), language="hinglish")["status"], "REVIEW")
+        attempts = []
+        def fail(text, directory, language, gender):
+            attempts.append((text, os.getenv("CHATTERBOX_CFG_WEIGHT"), os.getenv("STUDIO_STRICT_NARRATION_QA")))
+            raise ValueError("Independent narration phrase QA failed: unresolved=[0], uninspected=0")
+        options = dict(language="hinglish", gender="male")
+        with patch.dict(os.environ, CHATTERBOX_CFG_WEIGHT="0.3", STUDIO_STRICT_NARRATION_QA="1"):
+            with self.assertRaisesRegex(ValueError, "unresolved"):
+                production_speech.synthesise_checked(fail, line, self.root, **options)
+            self.assertEqual(attempts, [(line, "0.3", "1"), (line, "0.75", "1")])
+            self.assertEqual(os.environ["CHATTERBOX_CFG_WEIGHT"], "0.3")
+            with self.assertRaisesRegex(ValueError, "unresolved"):
+                production_speech.synthesise_checked(fail, (line + " ") * 30, self.root, **options)
+            self.assertEqual(len(attempts), 3)
+            failed = Mock(side_effect=ValueError("Speaker consistency QA requires review"))
+            with self.assertRaisesRegex(ValueError, "Speaker"):
+                production_speech.synthesise_checked(failed, line, self.root, **options)
+            failed.assert_called_once()
+
+    def test_conditioned_speaker_is_not_reused_across_jobs(self):
+        from core import voice
+        with patch.object(voice, "_CHATTERBOX_MODEL", object()):
+            with production_speech.production_session("english", "male", None):
+                self.assertIsNone(voice._CHATTERBOX_MODEL)
+                voice._CHATTERBOX_MODEL = object()
+            self.assertIsNone(voice._CHATTERBOX_MODEL)
+
     def test_bad_reference_and_engine_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "changed during"):
             with production_speech.production_session("english", "male", None):

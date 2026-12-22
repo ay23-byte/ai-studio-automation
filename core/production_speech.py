@@ -86,6 +86,18 @@ def _anchor(language, gender, root, synth, probe):
 
 
 @contextmanager
+def _fresh_speaker():
+    # Chatterbox caches the most recent conditioning tensors in the model.
+    # Never let the next default-speaker job inherit a private reference.
+    from core import voice
+    voice._CHATTERBOX_MODEL = None
+    try:
+        yield
+    finally:
+        voice._CHATTERBOX_MODEL = None
+
+
+@contextmanager
 def production_session(language, gender, synth):
     """Set up one strict production call, restoring settings even on error."""
     if not enabled():
@@ -99,7 +111,7 @@ def production_session(language, gender, synth):
     indic = language in {"hindi", "hinglish"}
     if indic and not Path(os.getenv("STUDIO_QWEN_ASR_PYTHON", "")).is_file():
         raise RuntimeError("Install the isolated Qwen interpreter before narration")
-    with _LOCK, tempfile.TemporaryDirectory(prefix="studio-speaker-") as directory:
+    with _LOCK, _fresh_speaker(), tempfile.TemporaryDirectory(prefix="studio-speaker-") as directory:
         root = Path(directory)
         decoder, speaker = _models(language, root)
         # Calibration cannot itself require a pre-existing speaker reference.
@@ -128,7 +140,8 @@ def verify_report(report, language, reference):
     gate = report.get("strict_narration_qa") or {}
     indic = language in {"hindi", "hinglish"}
     expected = "local_qwen3_asr" if indic else "local_faster_whisper"
-    if (report.get("actual_engine") != "chatterbox" or report.get("requested_engine") != "chatterbox"
+    if (language not in {"english", "hindi", "hinglish"} or not isinstance(gate, dict)
+            or report.get("actual_engine") != "chatterbox" or report.get("requested_engine") != "chatterbox"
             or report.get("fallback_reason") is not None or report.get("language") != language
             or gate.get("engine") != "chatterbox" or gate.get("status") != "TECHNICAL_PASS"
             or gate.get("repair_status") != "PASS" or gate.get("speaker_status") != "MATCH"
@@ -138,6 +151,7 @@ def verify_report(report, language, reference):
             or (indic and gate.get("lexical_asr_model") != QWEN_ID)
             or not report.get("audio_sha256") or gate.get("audio_sha256") != report["audio_sha256"]
             or report.get("production_narration_profile") != PROFILE
+            or report.get("voice_identity_mode") != "reference_conditioned"
             or not report.get("speaker_reference_sha256")
             or (reference != "default-speaker" and report["speaker_reference_sha256"] != reference)):
         raise ValueError("Production narration lacks matching lexical, speaker or mastering evidence")
@@ -163,3 +177,21 @@ def record_session(path, report, language, reference):
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def synthesise_checked(synth, text, directory, *, language, gender):
+    """Try one stronger text-conditioning setting after exhausted short Indic repair."""
+    try:
+        return synth(text, directory, language=language, gender=gender)
+    except ValueError as exc:
+        # Never retry speaker/mastering errors, infrastructure failures or whole films.
+        if (not enabled() or language not in {"hindi", "hinglish"}
+                or len(text.split()) > 120 or len(text) > 900
+                or not str(exc).startswith("Independent narration phrase QA failed: unresolved=")):
+            raise
+        print("Indic phrase repair exhausted. Rechecking the same short script with stronger text conditioning.",
+              flush=True)
+    # Both knobs are part of the phrase cache key. The original evidence
+    # remains in its own QA directory. Recheck every phrase and the full track.
+    with _settings(CHATTERBOX_CFG_WEIGHT="0.75", CHATTERBOX_EXAGGERATION="0.25"):
+        return synth(text, directory, language=language, gender=gender)

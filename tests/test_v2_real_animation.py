@@ -61,6 +61,11 @@ def test_real_animation_render_and_probe(kind):
         duration = float(media["format"]["duration"])
         assert abs(duration - scene.visual.duration) * 5 <= 2.05
 
+        if kind.startswith("manim_"):
+            from core.source_sanitizer import content_segments
+            total, spans = content_segments(assets[0].image_path, grade=.10)
+            assert spans == [(0.0, total)], "Manim clip disappears after the Shorts grade"
+
         # Exercise the real editor with the produced clip, audio, and subtitle stream.
         import wave
         wav = root / "speech.wav"
