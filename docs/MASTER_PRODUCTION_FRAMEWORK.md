@@ -149,12 +149,14 @@ PR #550 ("Integrate master creative director rules into script generation")
 adds prompt-only direction lines in the two generator functions. This branch
 implements the same rules inside the prompt constants and, crucially, in the
 renderer, the timing model and the package — the follow-up work PR #550 lists
-as remaining. Merge order matters: the prompt lines PR #550 adds duplicate
-rules that now live in `SHORTS_PROMPT`/`LONGFORM_PROMPT` and in the appended
-runtime instruction, so when merging, drop PR #550's prompt additions (or keep
-only its manifest hash update, which regenerating the manifest here supersedes)
-rather than duplicating the directions in both places. Its changes are
-otherwise compatible: no schemas, scene counts or call counts change.
+as remaining. PR #550 merged into `main` first (it changed only the two generator prompts
+and the manifest hash). The merge of `main` into this branch therefore drops
+PR #550's duplicate prompt appends — every rule it states already lives in
+`SHORTS_PROMPT`/`LONGFORM_PROMPT`, the appended runtime instruction and the
+renderer — and absorbs its two unique safeguards into those prompt constants
+(distinct sub-areas named in a Short's image direction; planned assets are
+never implied to be licensed or verified). The manifest was regenerated after
+the resolution, so its hashes describe this branch's files exactly.
 
 ## Deliberate limits (by design, not unfinished work)
 

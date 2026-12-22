@@ -39,7 +39,7 @@ RULES:
 - Finance topics: education only, no personal advice, no promised returns
 - Last scene: either end on a line that leads straight back into the first line and set "ending" to "loop" (no call to action, no thank-you, no recap; the loop's last line may itself be a cliffhanger that the first line re-opens), or finish with a concise educational disclaimer + follow call to action. Never end with "thanks for watching".
 - "label": 1-3 short words in the selected language, max 22 characters
-- "image": specific English cinematic visual prompt (no text, logos or invented factual imagery). The renderer reframes this one picture every 1-2 seconds (wide, punch-in, detail), so keep the subject away from the frame edges and leave headroom: a tight close-up cannot be punched in further. For a hero still, name the layers in the image prompt text itself (the subject plus foreground / midground / background) so production can build a 2.5D parallax move on it.
+- "image": specific English cinematic visual prompt (no text, logos or invented factual imagery). The renderer reframes this one picture every 1-2 seconds (wide, punch-in, detail), so keep the subject away from the frame edges and leave headroom: a tight close-up cannot be punched in further, and name any distinct sub-areas of the picture the reframing should move between. For a hero still, name the layers in the image prompt text itself (the subject plus foreground / midground / background) so production can build a 2.5D parallax move on it.
 - "keywords": 2-4 specific English footage search terms relevant to the scene
 - Avoid generic repeated topics and generic stock imagery; each scene must have a distinct visual idea
 - Hooks: write THREE hook options. Each has a spoken line (the first sentence of scene 1 may be the recommended one), the on-screen text for the first frame, and a description of that first frame. The recommended option is the one "hook" carries. Never promise in a hook what the Short does not pay off.
@@ -148,6 +148,7 @@ CINEMATIC VISUAL STORYBOARD:
 - For documents, use only verified source material; never create fake readable headlines, court records, contracts, screenshots or quotations. The production system captures the real cited webpage; never ask an image model to recreate a news article or website.
 - Archival material must be labelled archival only when its provenance is verified. Before photography, prefer period paintings, engravings, maps, artifacts or a clearly disclosed AI reconstruction.
 - AI reconstructions must be disclosed and must never impersonate real people or be passed off as documentary evidence.
+- Never imply that a proposed visual asset is licensed or verified merely because it appears in this plan; unverified material stays flagged for the licence register and human review.
 - Interview scenes must use supplied genuine recordings only. Without supplied recordings, render a question card, research note or presenter narration—not a fake talking expert.
 - No celebrity likenesses, fake logos, watermarks or fabricated legible text in generated imagery.
 - Use varied wide, medium, close-up and macro compositions; camera movement should support the information rather than decorate it.
