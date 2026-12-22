@@ -186,23 +186,58 @@ def verify_report(report, language, reference):
     expected_engine, voices = _qualified_engine(language)
     expected_mode = ("reference_conditioned" if expected_engine == "chatterbox"
                      else "provider_voice")
-    if (language not in {"english", "hindi", "hinglish"} or not isinstance(gate, dict)
-            or report.get("actual_engine") != expected_engine
-            or report.get("requested_engine") != expected_engine
-            or report.get("fallback_reason") is not None or report.get("language") != language
-            or gate.get("engine") != expected_engine or gate.get("status") != "TECHNICAL_PASS"
-            or gate.get("repair_status") != "PASS" or gate.get("speaker_status") != "MATCH"
-            or gate.get("mastering_status") != "TECHNICAL_PASS"
-            or gate.get("unresolved_phrase_indices") != [] or gate.get("uninspected_phrase_count") != 0
-            or gate.get("lexical_asr_engine") != expected
-            or (indic and gate.get("lexical_asr_model") != QWEN_ID)
-            or (voices is not None and report.get("voice") not in voices)
-            or not report.get("audio_sha256") or gate.get("audio_sha256") != report["audio_sha256"]
-            or report.get("production_narration_profile") != PROFILE
-            or report.get("voice_identity_mode") != expected_mode
-            or not report.get("speaker_reference_sha256")
-            or (reference != "default-speaker" and report["speaker_reference_sha256"] != reference)):
-        raise ValueError("Production narration lacks matching lexical, speaker or mastering evidence")
+    # Identical checks to the former single chained condition, but each
+    # failure is named so a rejection is diagnosable from CI annotations
+    # and logs without downloading artifacts.
+    failed = []
+    if language not in {"english", "hindi", "hinglish"}:
+        failed.append("language")
+    if not isinstance(gate, dict):
+        failed.append("gate_shape")
+        gate = {}
+    if report.get("actual_engine") != expected_engine:
+        failed.append("actual_engine")
+    if report.get("requested_engine") != expected_engine:
+        failed.append("requested_engine")
+    if report.get("fallback_reason") is not None:
+        failed.append("fallback_reason")
+    if report.get("language") != language:
+        failed.append("report_language")
+    if gate.get("engine") != expected_engine:
+        failed.append("gate_engine")
+    if gate.get("status") != "TECHNICAL_PASS":
+        failed.append("gate_status")
+    if gate.get("repair_status") != "PASS":
+        failed.append("repair_status")
+    if gate.get("speaker_status") != "MATCH":
+        failed.append("speaker_status")
+    if gate.get("mastering_status") != "TECHNICAL_PASS":
+        failed.append("mastering_status")
+    if gate.get("unresolved_phrase_indices") != []:
+        failed.append("unresolved_phrases")
+    if gate.get("uninspected_phrase_count") != 0:
+        failed.append("uninspected_phrases")
+    if gate.get("lexical_asr_engine") != expected:
+        failed.append("lexical_asr_engine")
+    if indic and gate.get("lexical_asr_model") != QWEN_ID:
+        failed.append("lexical_asr_model")
+    if voices is not None and report.get("voice") not in voices:
+        failed.append("voice")
+    if not report.get("audio_sha256") or gate.get("audio_sha256") != report.get("audio_sha256"):
+        failed.append("audio_sha256")
+    if report.get("production_narration_profile") != PROFILE:
+        failed.append("profile")
+    if report.get("voice_identity_mode") != expected_mode:
+        failed.append("voice_identity_mode")
+    if not report.get("speaker_reference_sha256"):
+        failed.append("speaker_reference_sha256")
+    if reference != "default-speaker" \
+            and report.get("speaker_reference_sha256") != reference:
+        failed.append("reference_mismatch")
+    if failed:
+        raise ValueError(
+            "Production narration lacks matching lexical, speaker or mastering evidence: "
+            f"failed={','.join(failed)}")
 
 
 def record_session(path, report, language, reference):

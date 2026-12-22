@@ -114,6 +114,21 @@ class VoiceIntegrationTests(unittest.TestCase):
                         with production_speech.production_session(language, "male", None):
                             self.fail("unqualified engine entered session")
 
+    def test_verify_report_names_failed_clauses(self):
+        gate = dict(status="TECHNICAL_PASS", engine="chatterbox", speaker_status="MATCH",
+                    mastering_status="TECHNICAL_PASS", lexical_asr_engine="local_faster_whisper",
+                    repair_status="PASS", uninspected_phrase_count=0,
+                    unresolved_phrase_indices=[], audio_sha256="digest")
+        report = dict(actual_engine="chatterbox", requested_engine="chatterbox",
+                      fallback_reason=None, language="english", audio_sha256="digest",
+                      production_narration_profile="verified-v1",
+                      voice_identity_mode="reference_conditioned",
+                      speaker_reference_sha256="refdigest", strict_narration_qa=gate)
+        production_speech.verify_report(report, "english", "default-speaker")
+        broken = dict(report, strict_narration_qa=dict(gate, speaker_status="REVIEW"))
+        with self.assertRaisesRegex(ValueError, "failed=speaker_status"):
+            production_speech.verify_report(broken, "english", "default-speaker")
+
     def test_anchor_rejects_unqualified_edge_voice(self):
         def synth(text, path, language, gender):
             path.mkdir(parents=True, exist_ok=True)
