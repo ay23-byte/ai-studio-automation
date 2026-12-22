@@ -1,0 +1,85 @@
+"""Non-publishing production speech → animation → editor integration check.
+
+The news case is a bilingual graphics fixture, never a current news claim.
+Only controlled text and a generated reference are allowed here.
+"""
+import json
+import os
+from pathlib import Path
+
+from core import editor_longform, editor_shorts, pipeline
+from core.animation_integration import render_animation
+from core.ffmpeg_utils import probe_streams
+from core.jobs import Checkpoint
+from core.subtitles_export import clamp_to_narration, write_sidecars
+
+CASES = {
+    "english": ("general_shorts", "physics_short", "1.00",
+                "A sine wave rises and falls in a smooth pattern. "
+                "Watch how the curve returns to the same height after each complete cycle."),
+    "hinglish": ("daily_news", "news_short", "1.00",
+                 "आज हम एक तरंग का आकार देखेंगे। A sine wave rises and falls in a smooth pattern. "
+                 "ध्यान से देखिए कि यह आकार कैसे दोहराया जाता है।"),
+    "hindi": ("longform_documentary", "documentary", "0.90",
+              "साइन तरंग का आकार ध्यान से देखिए। यह रेखा पहले ऊपर जाती है और फिर नीचे आती है। "
+              "हर चक्र के बाद यही आकार फिर दिखाई देता है।"),
+}
+
+
+def main():
+    # Reproduce the initial model state without reseeding individual repairs.
+    import random
+    import numpy as np
+    import torch
+    random.seed(42)
+    np.random.seed(42)
+    torch.manual_seed(42)
+    lang = os.environ["STUDIO_SMOKE_LANGUAGE"]
+    profile, kind, speed, text = CASES[lang]
+    doc = kind == "documentary"
+    if os.getenv("CHATTERBOX_REFERENCE_AUDIO_PATH"):
+        raise ValueError("Integration test cannot use private voice material")
+    os.environ.update(TTS_ENGINE="chatterbox", TTS_REQUIRE_ENGINE="chatterbox",
+                      TTS_DELIVERY_PROFILE=profile, CHATTERBOX_PLAYBACK_SPEED=speed,
+                      STUDIO_PRODUCTION_NARRATION="verified-v1", PV2_ANIMATION_MODE="auto_strict",
+                      NVIDIA_TTS_ENABLED="0", PV2_UPLOAD="0")
+    root = Path("speech-check").resolve()
+    root.mkdir(exist_ok=False)
+    checkpoint = Checkpoint("integration", root, mirror_to_db=False)
+    voice, timings = pipeline._voice_stage(checkpoint, text, root, lang, "male")
+    resumed = Checkpoint("integration", root, mirror_to_db=False)
+    if pipeline._voice_stage(resumed, text, root, lang, "male") != (voice, timings):
+        raise RuntimeError("Resumed speech differs from the original")
+    duration = probe_streams(voice)["duration_seconds"]
+    tail = 1.5 if doc else pipeline.TAIL
+    fade = editor_longform.FADE if doc else editor_shorts.FADE
+    clip = render_animation(narration=text, visual_type="diagram", visual_prompt="",
+                            scene_id="wave", output_dir=root, content_type=kind,
+                            duration_seconds=duration + tail + fade)
+    if not clip or clip["automated_qa"] != "PASS":
+        raise RuntimeError("Expected a checked scientific animation")
+    timings = clamp_to_narration(timings, duration)
+    sidecars = write_sidecars(timings, root)
+    ass = root / "captions.ass"
+    out = root / "render.mp4"
+    if doc:
+        sections = [dict(title="Wave", _media=clip, _dur=duration + tail, _start=0, narration=text)]
+        pipeline._make_ass_longform(timings, sections, duration, ass, False)
+        editor_longform.render(sections, voice, ass, duration, out)
+    else:
+        pipeline._make_ass_shorts(timings, "", "", duration, [], ass, False)
+        editor_shorts.render([clip], [duration + tail], [], voice, ass, duration, out)
+    media = probe_streams(out)
+    expected = (1920, 1080) if doc else (1080, 1920)
+    if (not media["has_audio"] or not media["has_video"] or sidecars["cue_count"] < 1
+            or (media["width"], media["height"]) != expected
+            or abs(media["duration_seconds"] - duration - tail) > .1):
+        raise RuntimeError(f"Incomplete {kind} integration render: {media}")
+    evidence = dict(profile=profile, language=lang, narration_seconds=duration,
+                    media=media, cues=sidecars["cue_count"], production_certified=False)
+    (root / "technical.json").write_text(json.dumps(evidence, indent=2))
+    print(json.dumps(evidence))
+
+
+if __name__ == "__main__":
+    main()

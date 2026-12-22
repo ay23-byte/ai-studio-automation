@@ -161,3 +161,64 @@ jobs:
       # -rs lists any skipped test, so a missing FFmpeg cannot pass unnoticed here.
       - name: Run footage engine tests (offline providers, real FFmpeg clips)
         run: python -m pytest tests/test_footage_engine.py tests/test_documentary_source_adapters.py -q -rs
+
+  # No release credentials. Limit real model downloads to changes to the adapter.
+  production-speech:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [english, hindi, hinglish]
+    env:
+      STUDIO_SMOKE_LANGUAGE: ${{ matrix.language }}
+      CHATTERBOX_DEVICE: cpu
+      CHATTERBOX_TORCH_THREADS: "4"
+      ALLOW_CHATTERBOX_ON_CI: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check production speech inputs on this PR
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          paths=$(git diff --name-only HEAD^1 HEAD -- core/production_speech.py tools/production_speech_smoke.py scripts/ci/install_production_speech.sh)
+          if [[ -n "$paths" ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-python@v7
+        if: steps.changes.outputs.run == 'true'
+        with:
+          python-version: "3.11"
+      - name: Prepare production speech and Manim
+        if: steps.changes.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg libcairo2-dev libpango1.0-dev pkg-config fonts-dejavu-core fonts-noto-core
+          python -m venv "$RUNNER_TEMP/studio-animation"
+          "$RUNNER_TEMP/studio-animation/bin/python" -m pip install manim==0.19.0
+          bash scripts/ci/install_production_speech.sh
+      - name: Render and inspect controlled speech fixture
+        if: steps.changes.outputs.run == 'true'
+        run: python -m tools.production_speech_smoke
+      - name: Preserve technical review evidence
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: production-speech-${{ matrix.language }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            speech-check/render.mp4
+            speech-check/technical.json
+            speech-check/captions.*
+            speech-check/voice_timings.json
+            speech-check/narration_synthesis_report.json
+            speech-check/scientific_animations/**/*.source.json
+            speech-check/narration-qa-*/**/*.json

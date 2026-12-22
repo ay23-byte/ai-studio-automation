@@ -10,6 +10,7 @@ parser.add_argument("--output", required=True)
 parser.add_argument("--width", type=int, required=True)
 parser.add_argument("--height", type=int, required=True)
 parser.add_argument("--fps", type=int, required=True)
+parser.add_argument("--frames", type=int)
 parser.add_argument("--scene-kind", choices=("blender_orbit", "blender_solar_system", "blender_atom", "blender_earth_moon", "blender_earth_globe", "blender_volcano", "blender_satellite", "blender_turbine", "blender_magnetic_field"), default="blender_orbit")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
 if not (64 <= args.width <= 3840 and 64 <= args.height <= 3840 and 1 <= args.fps <= 60):
@@ -29,7 +30,9 @@ scene.render.resolution_y = args.height
 scene.render.resolution_percentage = 100
 scene.render.fps = args.fps
 scene.frame_start = 1
-scene.frame_end = args.fps * 4
+if args.frames is not None and not 1 <= args.frames <= args.fps * 120:
+    raise ValueError("Unsupported animation frame budget")
+scene.frame_end = args.frames if args.frames is not None else args.fps * 4
 scene.render.image_settings.file_format = "PNG"
 scene.render.filepath = args.output
 scene.world.color = (0.012, 0.018, 0.035)
