@@ -34,15 +34,27 @@ class VoiceIntegrationTests(unittest.TestCase):
             self.addCleanup(context.stop)
 
     def test_real_gate_initializes_for_all_routes_and_restores_settings(self):
+        from core import voice as voice_module
         from src.narration_production_gate import NarrationGate
-        for language in ("hindi", "english", "hinglish"):
+        cases = (("english", "chatterbox"), ("hindi", "edge"), ("hinglish", "edge"))
+        for language, engine in cases:
             with self.subTest(language=language):
-                with production_speech.production_session(language, "male", None):
-                    self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "1")
-                    gate = NarrationGate(self.root, language, "chatterbox")
-                    self.assertEqual(gate.reference_hash, hashlib.sha256(self.ref.read_bytes()).hexdigest())
-                    self.assertEqual(gate.asr_engine, "local_faster_whisper" if language == "english"
-                                     else "local_qwen3_asr")
+                env = patch.dict(os.environ, dict(
+                    TTS_ENGINE=engine, TTS_REQUIRE_ENGINE=engine,
+                    TTS_VOICE="hi-IN-MadhurNeural" if engine == "edge" else "",
+                    STUDIO_SPEAKER_REFERENCE_VOICE="hi-IN-MadhurNeural"))
+                # Edge identity anchors are synthesized by the qualified voice in
+                # production; here the anchor is pinned to the fixture reference,
+                # and the gate's last-Edge-voice identity is pinned likewise.
+                anchor = patch.object(production_speech, "_anchor", return_value=self.ref)
+                edge_voice = patch.object(voice_module, "_LAST_EDGE_VOICE", "hi-IN-MadhurNeural")
+                with env, anchor, edge_voice:
+                    with production_speech.production_session(language, "male", None):
+                        self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "1")
+                        gate = NarrationGate(self.root, language, engine)
+                        self.assertEqual(gate.reference_hash, hashlib.sha256(self.ref.read_bytes()).hexdigest())
+                        self.assertEqual(gate.asr_engine, "local_faster_whisper" if language == "english"
+                                         else "local_qwen3_asr")
                 self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "0")
 
     def test_short_word_recovery_keeps_script_and_inspection_strict(self):
@@ -81,9 +93,41 @@ class VoiceIntegrationTests(unittest.TestCase):
                 self.ref.write_bytes(b"changed")
         self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "0")
         os.environ["TTS_ENGINE"] = "edge"
-        with self.assertRaisesRegex(ValueError, "Chatterbox"):
+        with self.assertRaisesRegex(ValueError, "qualified chatterbox"):
             with production_speech.production_session("english", "male", None):
                 self.fail("Unexpected provider")
+
+    def test_qualified_engine_mapping(self):
+        self.assertEqual(production_speech._qualified_engine("english"), ("chatterbox", None))
+        self.assertEqual(production_speech._qualified_engine("hinglish"),
+                         ("edge", {"hi-IN-MadhurNeural"}))
+        engine, voices = production_speech._qualified_engine("hindi")
+        self.assertEqual(engine, "edge")
+        self.assertEqual(voices, {"hi-IN-MadhurNeural", "hi-IN-SwaraNeural"})
+
+    def test_session_rejects_unqualified_engine_per_language(self):
+        cases = (("hinglish", "chatterbox"), ("hindi", "chatterbox"), ("english", "edge"))
+        for language, engine in cases:
+            with self.subTest(language=language, engine=engine):
+                with patch.dict(os.environ, dict(TTS_ENGINE=engine, TTS_REQUIRE_ENGINE=engine)):
+                    with self.assertRaisesRegex(ValueError, "qualified"):
+                        with production_speech.production_session(language, "male", None):
+                            self.fail("unqualified engine entered session")
+
+    def test_anchor_rejects_unqualified_edge_voice(self):
+        def synth(text, path, language, gender):
+            path.mkdir(parents=True, exist_ok=True)
+            wav = path / "voice.wav"
+            wav.write_bytes(b"anchor audio")
+            (path / "narration_synthesis_report.json").write_text(json.dumps(dict(
+                actual_engine="edge", voice="hi-IN-SwaraNeural", language=language,
+                audio_sha256=hashlib.sha256(wav.read_bytes()).hexdigest(),
+                text_sha256=hashlib.sha256(text.encode()).hexdigest())))
+            return wav, []
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            production_speech._anchor("hinglish", "male", self.root, synth,
+                                      lambda p: {"duration_seconds": 12},
+                                      "edge", {"hi-IN-MadhurNeural"})
 
     def test_calibration_is_ephemeral_and_restores_the_environment(self):
         def synth(text, path, language, gender):
@@ -145,15 +189,31 @@ class VoiceIntegrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             production_speech.verify_report(data, "hindi", "default-speaker")
         data["strict_narration_qa"]["lexical_asr_model"] = QWEN_ID
+        # Chatterbox Hindi is no longer a qualified production configuration
+        # (CI-002): only the qualified Edge voice passes with identical evidence.
+        with self.assertRaises(ValueError):
+            production_speech.verify_report(data, "hindi", "default-speaker")
+        data.update(actual_engine="edge", requested_engine="edge", voice="hi-IN-MadhurNeural",
+                    voice_identity_mode="provider_voice")
+        data["strict_narration_qa"].update(engine="edge")
         production_speech.verify_report(data, "hindi", "default-speaker")
         with self.assertRaises(ValueError):
             production_speech.verify_report(data, "hindi", "other-reference")
+        data.update(language="hinglish", voice="hi-IN-SwaraNeural")
+        with self.assertRaises(ValueError):
+            production_speech.verify_report(data, "hinglish", "default-speaker")
+        data.update(voice="hi-IN-MadhurNeural")
+        production_speech.verify_report(data, "hinglish", "default-speaker")
 
     def test_three_production_build_steps_are_wired(self):
         for workflow in ("make_shorts", "make_longform", "daily-news-auto-short"):
             source = Path(".github/workflows", workflow + ".yml").read_text()
             self.assertIn('STUDIO_PRODUCTION_NARRATION: "verified-v1"', source)
-            self.assertIn('TTS_REQUIRE_ENGINE: "chatterbox"', source)
+            # CI-002: engine is routed per language (English=chatterbox,
+            # Hindi/Hinglish=qualified edge), never blanket Chatterbox.
+            self.assertIn("TTS_REQUIRE_ENGINE:", source)
+            self.assertIn("'chatterbox'", source)
+            self.assertIn("'edge'", source)
             self.assertIn("bash scripts/ci/install_production_speech.sh", source)
             self.assertIn("studio-animation/bin/python", source)
 

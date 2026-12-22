@@ -69,9 +69,9 @@ jobs:
             sleep $((attempt * 10))
           done
 
-      # Hinglish newsroom narration uses the shared Chatterbox multilingual engine.
-      # Chatterbox selects Hindi/English tokens from the script of each phrase.
-      - name: Install Chatterbox multilingual for Hinglish narration
+      # Production speech stack (Chatterbox for English, qualified Edge voice
+      # for Hindi/Hinglish per CI-002 routing, Qwen ASR for Indic QA).
+      - name: Install production speech stack
         run: bash scripts/ci/install_production_speech.sh
 
       - name: Preflight image provenance and licence checks
@@ -110,9 +110,10 @@ jobs:
           EGL_PLATFORM: "surfaceless"
           LIBGL_ALWAYS_SOFTWARE: "1"
           STUDIO_PRODUCTION_NARRATION: "verified-v1"
-          TTS_ENGINE: "chatterbox"
+          TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
-          TTS_REQUIRE_ENGINE: "chatterbox"
+          TTS_REQUIRE_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (inputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
           CHATTERBOX_TORCH_INTEROP_THREADS: "1"

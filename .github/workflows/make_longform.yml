@@ -315,9 +315,10 @@ jobs:
           FOOTAGE_MAX_DOWNLOAD_ATTEMPTS: "8"
           FOOTAGE_CANDIDATE_VISION_MAX_PER_SCENE: "4"
           STUDIO_PRODUCTION_NARRATION: "verified-v1"
-          TTS_ENGINE: "chatterbox"
+          TTS_ENGINE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
-          TTS_REQUIRE_ENGINE: "chatterbox"
+          TTS_REQUIRE_ENGINE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "4"
           CHATTERBOX_TORCH_INTEROP_THREADS: "1"
