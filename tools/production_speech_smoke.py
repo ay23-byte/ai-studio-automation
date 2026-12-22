@@ -26,6 +26,17 @@ CASES = {
 }
 
 
+
+def _stage(name, fn):
+    """Run one smoke stage; on failure emit a retrievable CI annotation."""
+    try:
+        return fn()
+    except Exception as exc:
+        detail = " ".join(f"{type(exc).__name__}: {exc}".split())[:600]
+        print(f"::error title=Smoke stage failed::{name}: {detail}", flush=True)
+        raise
+
+
 def main():
     # Reproduce the initial model state without reseeding individual repairs.
     import random
@@ -39,37 +50,50 @@ def main():
     doc = kind == "documentary"
     if os.getenv("CHATTERBOX_REFERENCE_AUDIO_PATH"):
         raise ValueError("Integration test cannot use private voice material")
-    os.environ.update(TTS_ENGINE="chatterbox", TTS_REQUIRE_ENGINE="chatterbox",
+    # CI-002: use the qualified engine per language, exactly like production
+    # builds (English=Chatterbox; Hindi/Hinglish=qualified Edge Madhur).
+    engine = "chatterbox" if lang == "english" else "edge"
+    os.environ.update(TTS_ENGINE=engine, TTS_REQUIRE_ENGINE=engine,
+                      TTS_VOICE="" if engine == "chatterbox" else "hi-IN-MadhurNeural",
                       TTS_DELIVERY_PROFILE=profile, CHATTERBOX_PLAYBACK_SPEED=speed,
                       STUDIO_PRODUCTION_NARRATION="verified-v1", PV2_ANIMATION_MODE="auto_strict",
                       NVIDIA_TTS_ENABLED="0", PV2_UPLOAD="0")
     root = Path("speech-check").resolve()
     root.mkdir(exist_ok=False)
     checkpoint = Checkpoint("integration", root, mirror_to_db=False)
-    voice, timings = pipeline._voice_stage(checkpoint, text, root, lang, "male")
-    resumed = Checkpoint("integration", root, mirror_to_db=False)
-    if pipeline._voice_stage(resumed, text, root, lang, "male") != (voice, timings):
-        raise RuntimeError("Resumed speech differs from the original")
+    voice, timings = _stage(
+        "voice", lambda: pipeline._voice_stage(checkpoint, text, root, lang, "male"))
+
+    def _resume():
+        resumed = Checkpoint("integration", root, mirror_to_db=False)
+        if pipeline._voice_stage(resumed, text, root, lang, "male") != (voice, timings):
+            raise RuntimeError("Resumed speech differs from the original")
+
+    _stage("voice-resume", _resume)
     duration = probe_streams(voice)["duration_seconds"]
     tail = 1.5 if doc else pipeline.TAIL
     fade = editor_longform.FADE if doc else editor_shorts.FADE
-    clip = render_animation(narration=text, visual_type="diagram", visual_prompt="",
-                            scene_id="wave", output_dir=root, content_type=kind,
-                            duration_seconds=duration + tail + fade)
+    clip = _stage("animation", lambda: render_animation(
+        narration=text, visual_type="diagram", visual_prompt="",
+        scene_id="wave", output_dir=root, content_type=kind,
+        duration_seconds=duration + tail + fade))
     if not clip or clip["automated_qa"] != "PASS":
         raise RuntimeError("Expected a checked scientific animation")
     timings = clamp_to_narration(timings, duration)
     sidecars = write_sidecars(timings, root)
     ass = root / "captions.ass"
     out = root / "render.mp4"
-    if doc:
-        sections = [dict(title="Wave", _media=clip, _dur=duration + tail, _start=0, narration=text)]
-        pipeline._make_ass_longform(timings, sections, duration, ass, False)
-        editor_longform.render(sections, voice, ass, duration, out)
-    else:
-        pipeline._make_ass_shorts(timings, "", "", duration, [], ass, False)
-        editor_shorts.render([clip], [duration + tail], [], voice, ass, duration, out)
-    media = probe_streams(out)
+    def _render():
+        if doc:
+            sections = [dict(title="Wave", _media=clip, _dur=duration + tail, _start=0, narration=text)]
+            pipeline._make_ass_longform(timings, sections, duration, ass, False)
+            editor_longform.render(sections, voice, ass, duration, out)
+        else:
+            pipeline._make_ass_shorts(timings, "", "", duration, [], ass, False)
+            editor_shorts.render([clip], [duration + tail], [], voice, ass, duration, out)
+        return probe_streams(out)
+
+    media = _stage("render", _render)
     expected = (1920, 1080) if doc else (1080, 1920)
     if (not media["has_audio"] or not media["has_video"] or sidecars["cue_count"] < 1
             or (media["width"], media["height"]) != expected

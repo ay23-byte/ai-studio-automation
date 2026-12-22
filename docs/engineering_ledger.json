@@ -360,7 +360,7 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Probe 51082201267 still in build step at 15:38Z check (67 min elapsed; deadline 16:27Z). Subprocess-timeout audit complete: cinematic_renderer/news/character/qwen/recovery all bounded. Provider timeouts all present. Remaining: additive bounded slowness OR in-library hang (Chatterbox/Blender). Verdict at deadline.",
+      "blockers": "ROOT CAUSE FOUND + FIX IN PR: production_session hard-required Chatterbox for ALL languages, but live-verified configs (PN-015/016) are English=Chatterbox, Hindi/Hinglish=qualified Edge Madhur. Daily defaults to hinglish+Chatterbox -> strict Qwen phrase QA rejected every phrase (probe 51082201267 unresolved=[0..5]; scheduled bc6d692 [0..3]). Fix: per-language qualified routing in core/production_speech.py + conditional engine env in make_shorts/daily-news/make_longform workflows; identical strict evidence required. Verification pending: merge + dispatch hinglish daily probe on main.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
@@ -545,17 +545,17 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PN-001..014 audit done: PN-005..009 defined in docs/NARRATION_*.md and VERIFIED via PN-015/016 evidence chain; PN-001..004+010..014 undefined anywhere in repo/history (owner to supply). CI-002 probe still running (67 min step at 15:38Z, deadline 16:27Z); all subprocess/HTTP timeout audits clean.",
+    "current_state": "CI-002 root cause fixed in PR (qualified per-language engine routing; probe 51082201267 reproduced all-phrase QA failure on old routing). PN-005..009 VERIFIED via audit. Awaiting PR CI + live hinglish daily probe.",
     "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
-    "last_failing_command": "Historical make_shorts 51036571971 phrase QA unresolved=[0,1,2,3]. Probe 51082201267 pending; build step abnormally long.",
+    "last_failing_command": "make_shorts probe 51082201267: Independent narration phrase QA failed unresolved=[0,1,2,3,4,5] (old blanket-Chatterbox routing).",
     "evidence_paths": [
       "/home/user/tools/full_pytest_main.log (local full suite)",
       "docs/engineering_ledger.md",
       "docs/PRODUCTION_COMPLETION_LEDGER.md (PN-015/PN-016 definitions, lines 288-333)"
     ],
     "next_3_actions": [
-      "Read CI-002 probe verdict after 16:27Z deadline",
-      "QC-001 multimodal audit (P9) - next capability slice",
+      "Merge CI-002 fix PR on green CI; dispatch make_shorts (default hinglish) on main as live verification probe",
+      "QC-001 multimodal audit (P9)",
       "LF-001 kill/resume real test (P11)"
     ],
     "completion_percent": {

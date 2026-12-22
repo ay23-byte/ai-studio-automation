@@ -324,7 +324,11 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
             if Path(path).resolve() != voice_path.resolve():
                 raise NarrationIncompleteError("Narration provider returned an unexpected audio path.")
             report = _assert_validated_voice_report(voice_path, report_path, text, language, breaks)
-            record_session(report_path, report, language, reference)
+            # Edge anchors are synthesized inside the session; bind the record
+            # to that session fingerprint. Chatterbox keeps its pipeline reference.
+            session_reference = (os.environ.get("STUDIO_SPEAKER_REFERENCE_SHA256", reference)
+                                 if engine == "edge" else reference)
+            record_session(report_path, report, language, session_reference)
         timings = _validated_voice_timings(timings, text, language, report, breaks)
         if refuse_robotic:
             # Raised inside the checkpointed step, so a later run speaks the narration again.

@@ -22,6 +22,22 @@ def enabled():
     return bool(setting)
 
 
+def _qualified_engine(language):
+    """Live-verified (PN-015/PN-016) engine and voices per language.
+
+    English uses Chatterbox. Hindi/Hinglish use the contrast-qualified
+    Edge voices: blanket-Chatterbox Indic builds failed strict phrase QA
+    on every phrase (CI-002; runs 51036571971 and 51082201267), while the
+    qualified Edge configurations passed the full acceptance evidence
+    chain. Returns (engine, allowed_voices_or_None).
+    """
+    if language == "english":
+        return "chatterbox", None
+    if language == "hinglish":
+        return "edge", {"hi-IN-MadhurNeural"}
+    return "edge", {"hi-IN-MadhurNeural", "hi-IN-SwaraNeural"}
+
+
 def _sha(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -56,33 +72,38 @@ def _models(language, root):
     return decoder, speaker
 
 
-def _anchor(language, gender, root, synth, probe):
+def _anchor(language, gender, root, synth, probe, expected_engine="chatterbox",
+            voices=None):
     from tools.narration_duration_acceptance import (
         ANCHOR, _SHORT_REFERENCE, _REFERENCE_EXTENSION, REFERENCE_MIN_WPM, REFERENCE_MAX_WPM,
     )
     # Never copy a private recording into a job folder or change its identity.
-    from core.voice import _chatterbox_reference_audio
-    private = _chatterbox_reference_audio()
-    if private is not None:
-        duration = probe(private)["duration_seconds"]
-        if not 6 <= duration <= 30:
-            raise ValueError("Private speaker QA requires a 6–30 second reference")
-        return private.resolve()
-    if os.getenv("CHATTERBOX_REFERENCE_AUDIO_PATH", "").strip():
-        raise ValueError("Configured voice reference is unavailable")
+    # A private reference clip conditions Chatterbox only; Edge identity must
+    # be anchored by audio synthesized with the qualified Edge voice itself.
+    if expected_engine == "chatterbox":
+        from core.voice import _chatterbox_reference_audio
+        private = _chatterbox_reference_audio()
+        if private is not None:
+            duration = probe(private)["duration_seconds"]
+            if not 6 <= duration <= 30:
+                raise ValueError("Private speaker QA requires a 6–30 second reference")
+            return private.resolve()
+        if os.getenv("CHATTERBOX_REFERENCE_AUDIO_PATH", "").strip():
+            raise ValueError("Configured voice reference is unavailable")
     short = _SHORT_REFERENCE[language]
     for index, text in enumerate((ANCHOR[language], short, ANCHOR[language]+" "+_REFERENCE_EXTENSION[language])):
         folder = root / f"calibration-{index}"
         audio, _ = synth(text, folder, language=language, gender=gender)
         report = json.loads((folder/"narration_synthesis_report.json").read_text(encoding="utf-8"))
-        if (report.get("actual_engine") != "chatterbox" or report.get("fallback_reason")
+        if (report.get("actual_engine") != expected_engine or report.get("fallback_reason")
                 or report.get("language") != language or report.get("audio_sha256") != _sha(audio)
+                or (voices is not None and report.get("voice") not in voices)
                 or report.get("text_sha256") != hashlib.sha256(text.encode()).hexdigest()):
             raise ValueError("Speaker calibration identity mismatch")
         seconds = probe(audio)["duration_seconds"]
         if 6 <= seconds <= 30 and REFERENCE_MIN_WPM <= 60*len(text.split())/seconds <= REFERENCE_MAX_WPM:
             return Path(audio).resolve()
-    raise ValueError("No usable Chatterbox calibration anchor")
+    raise ValueError("No usable calibration anchor")
 
 
 @contextmanager
@@ -106,27 +127,49 @@ def production_session(language, gender, synth):
     from core.ffmpeg_utils import probe_streams
     if language not in {"english", "hindi", "hinglish"}:
         raise ValueError("Unsupported production language")
-    if any(os.getenv(k) != "chatterbox" for k in ("TTS_ENGINE", "TTS_REQUIRE_ENGINE")):
-        raise ValueError("Production builds require the configured Chatterbox engine")
+    expected_engine, voices = _qualified_engine(language)
+    if any(os.getenv(k, "").strip().lower() != expected_engine
+           for k in ("TTS_ENGINE", "TTS_REQUIRE_ENGINE")):
+        raise ValueError(
+            f"Production {language} builds require the qualified {expected_engine} engine")
+    if voices is not None:
+        configured_voice = os.getenv("TTS_VOICE", "").strip()
+        if configured_voice and configured_voice not in voices:
+            raise ValueError(f"Production {language} builds require a qualified Edge voice")
     indic = language in {"hindi", "hinglish"}
     if indic and not Path(os.getenv("STUDIO_QWEN_ASR_PYTHON", "")).is_file():
         raise RuntimeError("Install the isolated Qwen interpreter before narration")
+    # Mirror the acceptance-matrix pinning (tools/narration_duration_acceptance):
+    # the qualified Edge voice, its pronunciation policy and the reference
+    # voice identity are fixed for the whole session, repairs included.
+    edge_policy = {}
+    if expected_engine == "edge":
+        edge_policy["STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"] = "nasal-mark"
+        if language == "hinglish":
+            from src.narration_hindi_pronunciation import HINGLISH_POLICY
+            edge_policy["STUDIO_HINGLISH_EDGE_POLICY"] = HINGLISH_POLICY
     with _LOCK, _fresh_speaker(), tempfile.TemporaryDirectory(prefix="studio-speaker-") as directory:
         root = Path(directory)
         decoder, speaker = _models(language, root)
         # Calibration cannot itself require a pre-existing speaker reference.
         with _settings(STUDIO_STRICT_NARRATION_QA="0", CHATTERBOX_CACHE_DIR=str(root/"cache"),
-                       TTS_PRONUNCIATION_MAP="{}", TTS_PROSODY_PROFILE="contextual"):
-            reference = _anchor(language, gender, root, synth, probe_streams)
+                       TTS_PRONUNCIATION_MAP="{}", TTS_PROSODY_PROFILE="contextual",
+                       **edge_policy):
+            reference = _anchor(language, gender, root, synth, probe_streams,
+                                expected_engine, voices)
         fingerprint = _sha(reference)
+        reference_voice = (os.getenv("TTS_VOICE", "").strip() or "hi-IN-MadhurNeural") \
+            if expected_engine == "edge" else ""
         with _settings(STUDIO_STRICT_NARRATION_QA="1", STUDIO_SPEAKER_REFERENCE=reference,
                        STUDIO_SPEAKER_REFERENCE_SHA256=fingerprint, STUDIO_LOCAL_SPEAKER_MODEL=speaker,
                        STUDIO_LOCAL_QWEN_ASR_MODEL=decoder if indic else "",
                        STUDIO_LOCAL_WHISPER_MODEL="" if indic else decoder,
                        STUDIO_HINDI_ASR_ENGINE="qwen3" if language == "hindi" else "",
                        STUDIO_HINGLISH_ASR_ENGINE="qwen3" if language == "hinglish" else "",
-                       CHATTERBOX_REFERENCE_AUDIO_PATH=reference, CHATTERBOX_REFERENCE_REQUIRED="1",
-                       TTS_PROSODY_PROFILE="contextual"):
+                       STUDIO_SPEAKER_REFERENCE_VOICE=reference_voice,
+                       CHATTERBOX_REFERENCE_AUDIO_PATH=reference,
+                       CHATTERBOX_REFERENCE_REQUIRED="1" if expected_engine == "chatterbox" else "0",
+                       TTS_PROSODY_PROFILE="contextual", **edge_policy):
             yield
             if _sha(reference) != fingerprint:
                 raise ValueError("Speaker reference changed during synthesis")
@@ -140,21 +183,65 @@ def verify_report(report, language, reference):
     gate = report.get("strict_narration_qa") or {}
     indic = language in {"hindi", "hinglish"}
     expected = "local_qwen3_asr" if indic else "local_faster_whisper"
-    if (language not in {"english", "hindi", "hinglish"} or not isinstance(gate, dict)
-            or report.get("actual_engine") != "chatterbox" or report.get("requested_engine") != "chatterbox"
-            or report.get("fallback_reason") is not None or report.get("language") != language
-            or gate.get("engine") != "chatterbox" or gate.get("status") != "TECHNICAL_PASS"
-            or gate.get("repair_status") != "PASS" or gate.get("speaker_status") != "MATCH"
-            or gate.get("mastering_status") != "TECHNICAL_PASS"
-            or gate.get("unresolved_phrase_indices") != [] or gate.get("uninspected_phrase_count") != 0
-            or gate.get("lexical_asr_engine") != expected
-            or (indic and gate.get("lexical_asr_model") != QWEN_ID)
-            or not report.get("audio_sha256") or gate.get("audio_sha256") != report["audio_sha256"]
-            or report.get("production_narration_profile") != PROFILE
-            or report.get("voice_identity_mode") != "reference_conditioned"
-            or not report.get("speaker_reference_sha256")
-            or (reference != "default-speaker" and report["speaker_reference_sha256"] != reference)):
-        raise ValueError("Production narration lacks matching lexical, speaker or mastering evidence")
+    expected_engine, voices = _qualified_engine(language)
+    expected_mode = ("reference_conditioned" if expected_engine == "chatterbox"
+                     else "provider_voice")
+    # Identical checks to the former single chained condition, but each
+    # failure is named so a rejection is diagnosable from CI annotations
+    # and logs without downloading artifacts.
+    failed = []
+    if language not in {"english", "hindi", "hinglish"}:
+        failed.append("language")
+    if not isinstance(gate, dict):
+        failed.append("gate_shape")
+        gate = {}
+    if report.get("actual_engine") != expected_engine:
+        failed.append("actual_engine")
+    if report.get("requested_engine") != expected_engine:
+        failed.append("requested_engine")
+    if report.get("fallback_reason") is not None:
+        failed.append("fallback_reason")
+    if report.get("language") != language:
+        failed.append("report_language")
+    if gate.get("engine") != expected_engine:
+        failed.append("gate_engine")
+    if gate.get("status") != "TECHNICAL_PASS":
+        failed.append("gate_status")
+    if gate.get("repair_status") != "PASS":
+        failed.append("repair_status")
+    if gate.get("speaker_status") != "MATCH":
+        failed.append("speaker_status")
+    if gate.get("mastering_status") != "TECHNICAL_PASS":
+        failed.append("mastering_status")
+    if gate.get("unresolved_phrase_indices") != []:
+        failed.append("unresolved_phrases")
+    if gate.get("uninspected_phrase_count") != 0:
+        failed.append("uninspected_phrases")
+    if gate.get("lexical_asr_engine") != expected:
+        failed.append("lexical_asr_engine")
+    if indic and gate.get("lexical_asr_model") != QWEN_ID:
+        failed.append("lexical_asr_model")
+    if voices is not None and report.get("voice") not in voices:
+        failed.append("voice")
+    if not report.get("audio_sha256") or gate.get("audio_sha256") != report.get("audio_sha256"):
+        failed.append("audio_sha256")
+    if report.get("production_narration_profile") != PROFILE:
+        failed.append("profile")
+    if report.get("voice_identity_mode") != expected_mode:
+        failed.append("voice_identity_mode")
+    if not report.get("speaker_reference_sha256"):
+        failed.append("speaker_reference_sha256")
+    # reference=None means the caller has no pre-session expected fingerprint
+    # (Edge anchors are synthesized inside the session; the in-session record
+    # is bound to the session fingerprint by the caller, and resumed reports
+    # are bound by narration_identity + the checkpoint signature).
+    if reference is not None and reference != "default-speaker" \
+            and report.get("speaker_reference_sha256") != reference:
+        failed.append("reference_mismatch")
+    if failed:
+        raise ValueError(
+            "Production narration lacks matching lexical, speaker or mastering evidence: "
+            f"failed={','.join(failed)}")
 
 
 def record_session(path, report, language, reference):
@@ -164,10 +251,17 @@ def record_session(path, report, language, reference):
     fingerprint = os.environ["STUDIO_SPEAKER_REFERENCE_SHA256"]
     if _sha(os.environ["CHATTERBOX_REFERENCE_AUDIO_PATH"]) != fingerprint:
         raise ValueError("Configured speaker changed during synthesis")
-    report.update(production_narration_profile=PROFILE, speaker_reference_sha256=fingerprint,
-                  voice_identity_mode="reference_conditioned",
-                  voice="Chatterbox multilingual reference speaker",
-                  configured_voice="Chatterbox multilingual reference speaker")
+    expected_engine, _voices = _qualified_engine(language)
+    if expected_engine == "chatterbox":
+        report.update(production_narration_profile=PROFILE, speaker_reference_sha256=fingerprint,
+                      voice_identity_mode="reference_conditioned",
+                      voice="Chatterbox multilingual reference speaker",
+                      configured_voice="Chatterbox multilingual reference speaker")
+    else:
+        # Fixed provider voice: keep the synthesis report's actual voice
+        # identity; verify_report enforces it is the qualified Edge voice.
+        report.update(production_narration_profile=PROFILE, speaker_reference_sha256=fingerprint,
+                      voice_identity_mode="provider_voice")
     verify_report(report, language, reference)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as output:
         temporary = Path(output.name)
@@ -185,7 +279,9 @@ def synthesise_checked(synth, text, directory, *, language, gender, **options):
         return synth(text, directory, language=language, gender=gender, **options)
     except ValueError as exc:
         # Never retry speaker/mastering errors, infrastructure failures or whole films.
+        # The stronger-conditioning knobs below are Chatterbox-only.
         if (not enabled() or language not in {"hindi", "hinglish"}
+                or os.getenv("TTS_ENGINE", "").strip().lower() != "chatterbox"
                 or len(text.split()) > 120 or len(text) > 900
                 or not str(exc).startswith("Independent narration phrase QA failed: unresolved=")):
             raise

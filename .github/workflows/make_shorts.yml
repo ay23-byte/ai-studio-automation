@@ -188,7 +188,7 @@ jobs:
           NVIDIA_LLM_MODEL: ${{ vars.NVIDIA_LLM_MODEL }}
           NVIDIA_IMAGE_MODEL: ${{ vars.NVIDIA_IMAGE_MODEL }}
           NVIDIA_IMAGE_ENABLED: ${{ vars.NVIDIA_IMAGE_ENABLED || '0' }}
-          # Keep required Chatterbox multilingual narration from being overridden.
+          # Qualified engine per language (CI-002): English=Chatterbox, Hindi/Hinglish=qualified Edge voice.
           NVIDIA_TTS_ENABLED: "0"
           NVIDIA_TTS_MODEL: ${{ vars.NVIDIA_TTS_MODEL }}
           NVIDIA_TTS_VOICE: ${{ vars.NVIDIA_TTS_VOICE }}
@@ -218,9 +218,10 @@ jobs:
           EGL_PLATFORM: "surfaceless"
           LIBGL_ALWAYS_SOFTWARE: "1"
           STUDIO_PRODUCTION_NARRATION: "verified-v1"
-          TTS_ENGINE: "chatterbox"
+          TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
-          TTS_REQUIRE_ENGINE: "chatterbox"
+          TTS_REQUIRE_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (inputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
           CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ steps.voice.outputs.use_private == 'true' && format('{0}/private-voice-reference/reference.wav', github.workspace) || '' }}
