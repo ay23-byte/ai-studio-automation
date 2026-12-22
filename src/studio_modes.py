@@ -43,23 +43,23 @@ class ProductionMode:
 PRODUCTION_MODES: dict[str, ProductionMode] = {
     "general_educational_short": ProductionMode(
         "general_educational_short", "General educational Short",
-        ENGINE_ORIGINAL_SHORTS, "general_short", "9:16", 25, 60,
+        ENGINE_ORIGINAL_SHORTS, "general_short", "9:16", 15, 90,
         languages=("english", "hindi")),  # original Shorts voice contract
     "daily_news_short": ProductionMode(
         "daily_news_short", "Daily news Short",
-        ENGINE_PRODUCTION_V2, "news_short", "9:16", 25, 60),
+        ENGINE_PRODUCTION_V2, "news_short", "9:16", 15, 90),
     "scientific_short": ProductionMode(
         "scientific_short", "Scientific Short",
-        ENGINE_CODE_VIDEO, "physics_short", "9:16", 25, 60),
+        ENGINE_CODE_VIDEO, "physics_short", "9:16", 15, 90),
     "physics_explainer": ProductionMode(
         "physics_explainer", "Physics explainer",
-        ENGINE_CODE_VIDEO, "physics_short", "9:16", 25, 60),
+        ENGINE_CODE_VIDEO, "physics_short", "9:16", 15, 90),
     "historical_short": ProductionMode(
         "historical_short", "Historical Short",
-        ENGINE_CODE_VIDEO, "historical_short", "9:16", 25, 60),
+        ENGINE_CODE_VIDEO, "historical_short", "9:16", 15, 90),
     "animated_storytelling_short": ProductionMode(
         "animated_storytelling_short", "Animated storytelling Short",
-        ENGINE_CODE_VIDEO, "storytelling_short", "9:16", 25, 60),
+        ENGINE_CODE_VIDEO, "storytelling_short", "9:16", 15, 90),
     "educational_longform": ProductionMode(
         "educational_longform", "Educational long-form video",
         ENGINE_PRODUCTION_V2, "documentary", "16:9", 120, 1800),

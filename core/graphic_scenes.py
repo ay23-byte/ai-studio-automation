@@ -97,6 +97,16 @@ def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=No
 
 def render_graphic_scene(shot,duration,build_dir,scene_id):
     kind=str(shot.get("visual_type") or "").lower()
+    if kind == "map":
+        # Maps are drawn from the bundled Natural Earth coastline and gazetteer
+        # (core.map_scene). A chart_spec on a map beat is never drawn as a chart,
+        # and when no named place can be plotted the beat falls through to B-roll.
+        from core.map_scene import render_map_scene
+        out = render_map_scene(shot, duration, build_dir, scene_id)
+        if out:
+            _write_graphic_provenance(out, "map", shot.get("title") or shot.get("visual_prompt") or "",
+                                      shot.get("source_refs") or [])
+        return out
     chart=shot.get("chart_spec"); events=shot.get("timeline_events") or []; text=shot.get("on_screen_text") or ""
     if kind not in {"chart","timeline","document","evidence","callout","infographic","diagram","map"}: return None
     if not (isinstance(chart,dict) or events or text): return None

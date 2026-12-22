@@ -29,17 +29,26 @@ DELIVERY: Write for a real human host speaking directly to one curious viewer. U
 LANGUAGE: Use the selected language: {language}. If English, write natural English. If Hindi, write natural Hindi in Devanagari. If Hinglish, write natural spoken Hindi-English code-mixing using Devanagari for Hindi words and Latin script for English words, technical terms, names and phrases. Every scene's spoken "say" must contain BOTH scripts: at least two natural Hindi words in Devanagari and at least two English words/technical terms in Latin script. Do not write an entire scene in English or Hindi. Example of the intended rhythm (adapt it naturally to the topic): "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है।" Use everyday Indian speech, not formal translation. Do not translate familiar English terms into stiff Hindi, and do not write Hindi words in Roman transliteration. The title, hook and labels should be in the selected language; the caption must follow the requested subtitle-language setting.
 
 RULES:
-- 5-6 scenes, 10-22 spoken words per scene, 70-110 total spoken words
+- Structure, in order: hook, one line of context, 2-3 escalating beats, payoff, then a loop ending or a call to action. Re-open the curiosity every 8-12 seconds with a new question or escalation; never summarise what was just said.
+- 4-12 scenes, 8-24 spoken words per scene; total spoken words follow the runtime instruction appended to this prompt (about 2.6 words a second). Short spoken sentences with contractions; define any technical term the moment it is used; concrete details over adjectives.
 - "say" is the exact narration in the selected language; "caption" is concise subtitle text in {subtitle_language} matching the spoken meaning (translate naturally when needed)
+- "accent": the 1-2 words of the caption that carry the meaning (a number, name or keyword); the caption renderer colours exactly those words. Copy them verbatim from the caption.
+- "beat_after": only on the reveal scene, true for a short spoken pause (0.5-1s) after that scene's last sentence; omit elsewhere. Never put bracketed delivery cues inside "say" - the voice speaks "say" exactly as written.
+- "delivery_cue": optional bracketed performance cue for that line only (for example "[slow down]", "[lower voice]", "[energetic pace]" or "[beat]"), printed in the script table's audio column; it is never spoken and omitted when the delivery is plain.
+- "sfx": the one sound that belongs on this scene's first frame, chosen from whoosh, riser, impact, tick, shutter, paper, or a plain description of one of those (for example "soft paper rustle"). Omit when the scene needs silence.
 - Finance topics: education only, no personal advice, no promised returns
-- Last scene: concise educational disclaimer + follow call to action
+- Last scene: either end on a line that leads straight back into the first line and set "ending" to "loop" (no call to action, no thank-you, no recap; the loop's last line may itself be a cliffhanger that the first line re-opens), or finish with a concise educational disclaimer + follow call to action. Never end with "thanks for watching".
 - "label": 1-3 short words in the selected language, max 22 characters
-- "image": specific English cinematic visual prompt (no text, logos or invented factual imagery)
+- "image": specific English cinematic visual prompt (no text, logos or invented factual imagery). The renderer reframes this one picture every 1-2 seconds (wide, punch-in, detail), so keep the subject away from the frame edges and leave headroom: a tight close-up cannot be punched in further. For a hero still, name the layers in the image prompt text itself (the subject plus foreground / midground / background) so production can build a 2.5D parallax move on it.
 - "keywords": 2-4 specific English footage search terms relevant to the scene
 - Avoid generic repeated topics and generic stock imagery; each scene must have a distinct visual idea
+- Hooks: write THREE hook options. Each has a spoken line (the first sentence of scene 1 may be the recommended one), the on-screen text for the first frame, and a description of that first frame. The recommended option is the one "hook" carries. Never promise in a hook what the Short does not pay off.
+- Brief: "brief" with logline (one sentence), emotional payoff (what the viewer feels at the end) and curiosity gap (the question the hook opens).
+- Cover frame: "cover" with a concept (one visual idea, at most three elements: expressive face or key object, contrast background), text (2-4 bold words that complement the title and never repeat it) and colors (named high-contrast colours). The recommended hook's first frame is the opening frame; the cover concept is the frame that stops the scroll in feeds.
+- Social post copy: "caption" (one line for the post, built from the hook), "hashtags" (exactly five, each a single #tag with no spaces inside) and "pinned_comment" (one question inviting viewers to answer the curiosity gap in the comments).
 
 Return ONLY valid JSON:
-{{"title":"Title in selected language, max 80 chars","hook":"Hook in selected language, max 50 chars","category":"{category}","scenes":[{{"say":"...","caption":"...","label":"...","image":"...","keywords":["..."]}}]}}"""
+{{"title":"Title in selected language, max 80 chars","hook":"Recommended hook in selected language, max 50 chars","hooks_options":[{{"spoken":"...","on_screen_text":"...","first_frame":"...","recommended":true}}],"brief":{{"logline":"...","emotional_payoff":"...","curiosity_gap":"..."}},"cover":{{"concept":"...","text":"2-4 bold words","colors":"named high-contrast colours"}},"caption":"...","hashtags":["#one","#two","#three","#four","#five"],"pinned_comment":"...","ending":"loop or cta","category":"{category}","scenes":[{{"say":"...","caption":"...","accent":"...","label":"...","image":"...","keywords":[...],"sfx":"...","delivery_cue":"[lower voice]","beat_after":true}}]}}"""
 
 LONGFORM_LANGUAGE_STYLE = {
     "hinglish": (
@@ -129,12 +138,13 @@ CINEMATIC VISUAL STORYBOARD:
 - Aim for a purposeful new visual idea at meaningful narration transitions. Mix establishing wides, medium action, close-up details, environmental cutaways, process shots, maps, diagrams and evidence graphics. Avoid filler, repetitive stock and arbitrary fast cuts.
 - Include visual_type from: stock, archival, ai_reconstruction, diagram, map, chart, timeline, document, person, location, interview, presenter.
 - Include subject, location, time_period, shot_size, camera_movement, search_queries (2-5), and visual_guardrail where useful.
-- Prefer real scene-matched stock footage, verified archival material, accurate maps, period-specific art, document close-ups, macro details, environmental wides, process shots, evidence boards and purposeful presenter moments.
+- Prefer real scene-matched stock footage, verified archival material, accurate maps, period-specific art, document close-ups, macro details, environmental wides, process shots, evidence boards and purposeful presenter moments. For a hero still you want treated with a parallax move, name the subject plus foreground / midground / background layers inside the visual_prompt itself.
 - For charts, provide chart_spec with chart_title, unit, labels, values, source_refs and notes. Only populate numeric values when supported by cited research. Otherwise request a qualitative graphic with no fabricated data.
 - For timelines, provide timeline_events with date, event and source_refs. Never invent dates.
 - For every material statistic, data point or specific reported event, attach source_refs that exactly match the top-level research_sources IDs. Do not leave sourced data visuals uncited.
 - When discussing a specific news report, published article, official announcement or report, include a document/evidence visual beat with the exact source_refs so production can show a real screenshot of that source page at that narration moment.
 - For maps, specify named locations and the relevant historical/current boundary context; do not invent borders.
+- For maps, add "map_spec" {{"places":["place names only, no coordinates"],"route":["place names in travel order, only when a journey is actually narrated"],"period":"the date or era the narration describes, or empty"}}. Production draws the coastline and pins from its bundled gazetteer; a place it cannot find is reported, never placed from an invented coordinate.
 - For documents, use only verified source material; never create fake readable headlines, court records, contracts, screenshots or quotations. The production system captures the real cited webpage; never ask an image model to recreate a news article or website.
 - Archival material must be labelled archival only when its provenance is verified. Before photography, prefer period paintings, engravings, maps, artifacts or a clearly disclosed AI reconstruction.
 - AI reconstructions must be disclosed and must never impersonate real people or be passed off as documentary evidence.
@@ -143,15 +153,26 @@ CINEMATIC VISUAL STORYBOARD:
 - Use varied wide, medium, close-up and macro compositions; camera movement should support the information rather than decorate it.
 - Visual prompts must depict the exact narration moment. No generic city/technology/space filler unless the narration is actually about it.
 
+RETENTION & PACING (the written package is audited against these numbers):
+- Hook inside the first 15 seconds (the cold open), then re-open the curiosity every 60-90 seconds: a new question, a consequence not yet explained, or evidence withheld until later. In each section's "direction" object, name "rehook": the exact sentence, copied verbatim from that section's narration, where the next re-hook lands.
+- Track every open loop in a top-level "open_loops" array: {{"question":"the question the viewer is waiting on","opens_in":"section_id where it opens","pays_off_in":"section_id where it is answered, or empty while deliberately unresolved"}}. Every loop opened in the first half must pay off; the outro resolves the opening question and ends on a lingering thought, never a recap of the chapters.
+- Each section carries a "direction" object: {{"purpose":"what this chapter must establish","temperature":"calm|rising|tense|release","reveals":["exact sentence copied verbatim from this narration after which the film breathes"],"rehook":"exact sentence copied verbatim"}}. "reveals" holds at most two sentences per section; after each, production inserts a silent 2-3 second breathing beat with no narration and no new picture. Never write "[BREATHE]" or any bracketed delivery cue inside narration - the voice speaks the narration exactly as written; cues live in "direction", beat "sfx", "sound_design" and the beat's optional "delivery_cue" (one bracketed cue such as "[lower voice]" for that beat's line) only.
+- Banned filler, in narration and hooks alike: "little did they know", "buckle up", "but wait, there's more", "in today's world", "let's dive in", "in conclusion", "thanks for watching", and any recap ending. Every line must raise a question, deepen the stakes or pay off an earlier one; do not repeat a sentence structure in neighbouring lines.
+- Packaging: a top-level "packaging" object with "titles" (exactly 3, each under 60 characters, each {{"text":"...","trigger":"contrast|mystery|stakes|taboo|how|why|warning|curiosity"}}), "thumbnails" (exactly 3, each {{"subject":"main subject","expression":"facial expression or none","framing":"close-up, medium or wide","background":"contrast background","text":"2-4 bold words that complement the title and never repeat it","text_color":"named high-contrast colour","one_glance_story":"the story readable in one glance"}}), "recommended": index of the title/thumbnail pairing to publish with, and "ab_test": {{"a":"...","b":"...","metric":"click-through rate"}}. A title must not promise what the film cannot pay off.
+- Chapter plan: name each section's job in its "direction" (setup and stakes, rising conflict, climax, resolution) rather than forcing one fixed spine onto every topic; keep the cold open first and the outro last.
+- Strategic brief: a top-level "brief" object {{"logline":"...","emotional_promise":"the single feeling the film pays off","curiosity_gap":"the one central question","angle_advantage":"why this angle beats the obvious one"}}. The cold open serves this gap; naming it is not a licence for clickbait - the film must pay it off where the title promises.
+- Chapter visuals: every chapter carries at least one map beat whenever the story names places and at least one document or headline callout beat whenever cited sources exist; production adds a parallax move on one still per chapter. Never invent a place or a document to fill the quota - leave the beat out and the written package audit will flag the chapter.
+- Bonus post copy: a top-level "pinned_comment" (one question that invites the debate the film opens) and a top-level "end_screen_teaser" (one line sending viewers to the next video, with no recap).
+
 SOUND & EDITORIAL:
-- Suggest restrained cinematic sound design: low room tone, subtle impacts, paper handling, mechanical ambience, risers only at genuine transitions, and music that leaves narration intelligible.
+- Suggest restrained cinematic sound design: low room tone, subtle impacts, paper handling, mechanical ambience, risers only at genuine transitions, and music that leaves narration intelligible. Give every section a "music_cue" field describing its music mood and how it shifts (for example "sparse pulse, rising strings, silence before the reveal"); production labels VO, MUSIC and SFX on every script-table row where they change.
 - Do not use constant trailer booms or manipulate viewers with alarmist sound.
 - Give every chapter a distinct visual/emotional progression while maintaining a coherent warm, dark, investigative palette with restrained deep red and amber accents.
 - On-screen text must be short, accurate and sourced. Numeric claims need a visible source cue in the scene metadata.
 
 OUTPUT:
 Return ONLY valid JSON with this structure:
-{{"title":"Accurate compelling title","description":"Natural SEO description","tags":["..."],"hook":"Cold-open line","category":"{category}","format":"longform","estimated_minutes":{duration_max},"editorial_style":"first_person_investigative","fact_check_notes":["..."],"sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","published_at":"date or unknown","url":"https://...","supports":["specific claim"]}}],"claims":[{{"claim_id":"C1","text":"One concise checkable factual claim","claim_type":"fact|estimate|allegation|analysis","source_ids":["S1"],"evidence":"Relevant source passage, table, dataset or section; paraphrase only","status":"narrated"}}],"sections":[{{"section_id":"sec-1","title":"Chapter title","section_type":"cold_open|context|case_study|mechanism|expert_perspective|consequences|outro","narration":"Complete spoken narration in natural paragraphs","claim_refs":["C1","C2"],"visuals":[{{"narration_anchor":"Exact short phrase copied verbatim from this narration","visual_prompt":"Specific cinematic 16:9 shot depicting this exact narration moment","visual_type":"stock","subject":"Specific subject","location":"Named location or unknown","time_period":"Supported period or unknown","shot_size":"close-up, medium, wide or macro","camera_movement":"subtle push-in, tracking, locked-off, etc.","keywords":["precise stock term one","precise stock term two"],"search_queries":["specific search phrase one","specific search phrase two"],"source_refs":["S1"],"chart_spec":null,"timeline_events":[],"on_screen_text":"Short sourced text or empty string","sound_design":"Subtle scene-specific sound cue","visual_guardrail":"Evidence and authenticity constraints"}}],"image":"Fallback key visual prompt","keywords":["chapter backup term one","chapter backup term two"]}}]}}
+{{"title":"Accurate compelling title","description":"Natural SEO description","tags":["..."],"hook":"Cold-open line","category":"{category}","format":"longform","estimated_minutes":{duration_max},"editorial_style":"first_person_investigative","fact_check_notes":["..."],"sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","published_at":"date or unknown","url":"https://...","supports":["specific claim"]}}],"claims":[{{"claim_id":"C1","text":"One concise checkable factual claim","claim_type":"fact|estimate|allegation|analysis","source_ids":["S1"],"evidence":"Relevant source passage, table, dataset or section; paraphrase only","status":"narrated"}}],"direction":{{"purpose":"What this section establishes","temperature":"calm|rising|tense|release","reveals":["Exact sentence copied verbatim from this narration"],"rehook":"Exact sentence copied verbatim"}},"open_loops":[{{"question":"Unresolved question","opens_in":"sec-1","pays_off_in":"sec-6"}}],"packaging":{{"titles":[{{"text":"Under 60 characters","trigger":"curiosity"}}],"thumbnails":[{{"subject":"...","expression":"...","framing":"...","background":"...","text":"2-4 bold words","text_color":"named high-contrast colour","one_glance_story":"..."}}],"recommended":0,"ab_test":{{"a":"...","b":"...","metric":"click-through rate"}}}},"brief":{{"logline":"...","emotional_promise":"...","curiosity_gap":"...","angle_advantage":"why this angle beats the obvious one"}},"pinned_comment":"...","end_screen_teaser":"...","sections":[{{"section_id":"sec-1","title":"Chapter title","section_type":"cold_open|context|case_study|mechanism|expert_perspective|consequences|outro","narration":"Complete spoken narration in natural paragraphs","music_cue":"music mood for this section and how it shifts","claim_refs":["C1","C2"],"visuals":[{{"narration_anchor":"Exact short phrase copied verbatim from this narration","visual_prompt":"Specific cinematic 16:9 shot depicting this exact narration moment","visual_type":"stock","subject":"Specific subject","location":"Named location or unknown","time_period":"Supported period or unknown","shot_size":"close-up, medium, wide or macro","camera_movement":"subtle push-in, tracking, locked-off, etc.","keywords":["precise stock term one","precise stock term two"],"search_queries":["specific search phrase one","specific search phrase two"],"source_refs":["S1"],"chart_spec":null,"timeline_events":[],"on_screen_text":"Short sourced text or empty string","sound_design":"Subtle scene-specific sound cue","delivery_cue":"[lower voice] or empty","sfx":"One named sound (whoosh, riser, impact, tick, shutter, paper) or empty","map_spec":null,"visual_guardrail":"Evidence and authenticity constraints"}}],"image":"Fallback key visual prompt","keywords":["chapter backup term one","chapter backup term two"]}}]}}
 
 Return raw JSON only. No markdown fences or commentary. Ensure valid JSON and complete narration. Do not invent missing evidence to satisfy the requested structure."""
 
@@ -668,9 +689,53 @@ def _repair_longform_visual_anchors(script: dict) -> dict:
     return script
 
 
+_PROJECT_DETAIL_LABELS = {
+    "platform": "Platform(s)",
+    "tone": "Tone (max 2 words)",
+    "editing_software": "Editing software",
+    "audience": "Target audience",
+    "key_facts": "Key facts, sources or quotes supplied by the creator (grounding material)",
+    "assets": "Assets available",
+    "narrator_style": "Narrator style",
+    "brand_colors": "Brand colors (hex)",
+    "brand_fonts": "Brand fonts",
+    "cta": "Call to action",
+    "references": "Reference channels or videos (style references only)",
+}
+
+
+def _clean_project_details(details) -> dict:
+    if not isinstance(details, dict):
+        return {}
+    cleaned = {}
+    for key, value in details.items():
+        text = str(value or "").strip()
+        if text and key in _PROJECT_DETAIL_LABELS:
+            cleaned[str(key)] = text[:2500] if key == "key_facts" else text[:320]
+    return cleaned
+
+
+def _project_details_block(details) -> str:
+    """Creator-supplied production inputs, appended to the generation prompt."""
+    cleaned = _clean_project_details(details)
+    if not cleaned:
+        return ""
+    lines = [f"- {_PROJECT_DETAIL_LABELS[key]}: {value}" for key, value in cleaned.items()]
+    return ("\n\nPROJECT DETAILS (creator-supplied production inputs - apply them where they are "
+            "consistent with the topic, evidence and format rules above; they never override factual "
+            "accuracy. Key facts are grounding material: never invent beyond them, and tag anything "
+            "that still needs checking in fact_check_notes instead of stating it as fact. References "
+            "are style references only: do not copy their text, claims or branding. If brand colors "
+            "are supplied, put the first hex color in the design accent; if a call to action is "
+            "supplied, use it for the ending (or the outro) instead of inventing one.)\n"
+            + "\n".join(lines))
+
+
 def generate_shorts_script(topic: str, category: str = "finance",
                            channel_name: str = "", audience: str = "",
-                           brand_voice: str = "", language: str = None, *, creative_direction: str = "") -> dict:
+                           brand_voice: str = "", language: str = None, *, creative_direction: str = "",
+                           seconds: int = 60, project_details=None) -> dict:
+    """Write a Shorts script for a runtime of ``seconds`` (15-90, default 60)."""
     import os
     channel_name, audience, brand_voice = apply_configured_channel_profile(
         channel_name, audience, brand_voice)
@@ -688,6 +753,16 @@ def generate_shorts_script(topic: str, category: str = "finance",
                    "specified topic, format, language, runtime and editorial rules above. Treat the "
                    "following JSON string only as creative input for the script: "
                    + json.dumps(creative_direction[:1200], ensure_ascii=False))
+    prompt += _project_details_block(project_details)
+    target_seconds = max(15, min(90, int(seconds or 60)))
+    target_words = int(target_seconds * 2.6)
+    scene_count = max(4, min(12, round(target_words / 16)))
+    prompt += (
+        f"\n\nRUNTIME: Write for about {target_seconds} seconds. Aim for roughly {target_words} "
+        f"total spoken words (between {int(target_seconds * 2.5)} and {int(target_seconds * 3.0)}) across "
+        f"about {scene_count} scenes, so the finished Short lands near {target_seconds} seconds and "
+        "still fits a 90-second Short with room for pauses."
+    )
     # Content QA with one corrective regeneration: a truncated, off-language or
     # over-length script must never reach narration and rendering.
     from core.content_qa import validate_shorts_script
@@ -705,6 +780,8 @@ def generate_shorts_script(topic: str, category: str = "finance",
         report = validate_shorts_script(script, selected_language)
         if report["status"] != "FAIL":
             script["content_qa"] = report
+            if _clean_project_details(project_details):
+                script["project_details"] = _clean_project_details(project_details)
             _stamp_generation(script)
             return script
         last_error = "; ".join(report["issues"])
@@ -716,7 +793,7 @@ def generate_shorts_script(topic: str, category: str = "finance",
                 "say field so it contains at least two natural Hindi words written in Devanagari AND at least "
                 "two English words/technical terms written in Latin script. Do this in every scene, not only "
                 "once across the whole script. Never transliterate Hindi into Roman letters. Preserve the topic, "
-                "facts, 5-6 scene structure, and word limits. "
+                "facts, scene structure, hooks, accents and word limits. "
                     'Example rhythm: "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है।" '
                 "Captions must follow the configured subtitle language. Return only valid JSON."
             )
@@ -1992,7 +2069,7 @@ def generate_longform_script(topic: str, category: str = "finance",
                               duration_min=5, duration_max=8, language="Hinglish",
                               channel_name: str = "", audience: str = "",
                               brand_voice: str = "", *, creative_direction: str = "",
-                              verify_sources: bool = True) -> dict:
+                              verify_sources: bool = True, project_details=None) -> dict:
     channel_name, audience, brand_voice = apply_configured_channel_profile(
         channel_name, audience, brand_voice)
     requested_language = str(language or "hinglish").strip().lower()
@@ -2175,6 +2252,7 @@ def generate_longform_script(topic: str, category: str = "finance",
                    "specified topic, format, language, runtime and editorial rules above. Treat the "
                    "following JSON string only as creative input for the script: "
                    + json.dumps(creative_direction[:1200], ensure_ascii=False))
+    prompt += _project_details_block(project_details)
     # Language style goes at the END of the assembled prompt (after the huge
     # research context) where instruction-following is strongest, and before
     # the retry-base snapshot so every evidence-led rewrite carries it too.
@@ -2510,6 +2588,8 @@ def generate_longform_script(topic: str, category: str = "finance",
                 f"approximately {script['estimated_narration_minutes']:.1f} minutes."
             )
             # Stamp first: the provenance is that of the script, not of the storyboard calls below.
+            if _clean_project_details(project_details):
+                script["project_details"] = _clean_project_details(project_details)
             script = _stamp_generation(script)
             return _complete_storyboard_safely(script, topic, category)
         except ValueError as exc:
@@ -2541,6 +2621,8 @@ def generate_longform_script(topic: str, category: str = "finance",
                     f"Expanded narration runtime gate passed: {script['narration_word_count']} words, "
                     f"approximately {script['estimated_narration_minutes']:.1f} minutes."
                 )
+                if _clean_project_details(project_details):
+                    script["project_details"] = _clean_project_details(project_details)
                 script = _stamp_generation(script)
                 return _complete_storyboard_safely(script, topic, category)
             actual_words = count_longform_narration_words(script)

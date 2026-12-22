@@ -9,6 +9,8 @@ def movement_for(settings: dict | None, index: int = 0) -> str:
 
 def still_motion_parameters(settings: dict | None, index: int, frames: int):
     """Return zoom, x and y expressions for FFmpeg zoompan."""
+    if (settings or {}).get("edit"):
+        return edited_motion(settings["edit"], still=True)
     movement = movement_for(settings, index)
     progress = f"min(on/{max(int(frames), 1)},1)"
     center_x, center_y = "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"
@@ -38,3 +40,67 @@ def video_crop_expressions(settings: dict | None, index: int, duration: float, m
     if movement == "handheld": return f"{cx}+2*sin(t*1.7)", f"{cy}+2*cos(t*1.3)"
     direction = "1" if movement == "slow_push_in" else "-1"
     return f"{cx}+({max_x}*0.12*{progress}*{direction})", f"{cy}-({max_y}*0.08*{progress}*{direction})"
+
+
+# --------------------------------------------------------------------------- cuts inside a shot
+# ``core.edit_rhythm.edit_list`` divides a long shot into pieces and names a framing for each.
+# Here a framing becomes numbers: zoom at the start and end of the piece, then where the view
+# sits in the space the zoom leaves free (0 = left or top, 1 = right or bottom): x at the start,
+# x at the end, y.
+FRAMES_PER_SECOND = 30
+_FRAMING = {
+    # Close framings sit above the middle, where the eyes of a person in the picture are,
+    # but the window top stays within about 3% of the frame height: y*(1-1/zoom) is the
+    # share of the top that is cropped away, and a head near the top must keep its cap.
+    "wide": (1.0, 1.03, .5, .5, .5), "push_in": (1.0, 1.10, .5, .5, .4), "pull_out": (1.12, 1.0, .5, .5, .45),
+    "punch_in": (1.33, 1.36, .5, .5, .12), "tight": (1.72, 1.76, .5, .5, .08),
+    "detail_left": (1.48, 1.48, .04, .14, .3), "detail_right": (1.48, 1.48, .96, .86, .3),
+    "page": (1.0, 1.0, .5, .5, 0.0), "page_detail": (1.0, 1.28, .5, .5, .2),
+    # Fallback only: a parallax piece is rendered as a depth move by the editors
+    # (core.parallax). If that is unavailable the zoompan slowly pushes in.
+    "parallax": (1.02, 1.16, .5, .5, .38),
+}
+
+
+def piece_frames(edit) -> list[int]:
+    """Last frame (exclusive) of every piece. Rounded from running times, so no error adds up."""
+    return [int(round((float(row["offset"]) + float(row["duration"])) * FRAMES_PER_SECOND)) for row in edit]
+
+
+def edited_motion(edit, *, still: bool):
+    """zoompan expressions ``z, x, y`` that change framing at every cut of ``edit``.
+
+    A still gets a slow move inside each piece. Footage already moves, so its framing is held:
+    zoompan works in whole pixels and a slow zoom over video would tremble.
+    """
+    zooms, horizontal, vertical, first = [], [], [], 0
+    for row, last in zip(edit, piece_frames(edit)):
+        z0, z1, x0, x1, y = _FRAMING.get(row.get("framing"), _FRAMING["wide"])
+        if not still:
+            z1, x1 = z0, x0
+        share = f"min((on-{first})/{max(last - first, 1)},1)"
+        zooms.append(f"{z0}" if z1 == z0 else f"{z0}+({z1 - z0:.4f})*{share}")
+        horizontal.append(f"{x0}" if x1 == x0 else f"{x0}+({x1 - x0:.4f})*{share}")
+        vertical.append(f"{y}")
+        first = last
+
+    def choose(values):
+        expression = values[-1]
+        for value, last in reversed(list(zip(values[:-1], piece_frames(edit)))):
+            expression = f"if(lt(on,{last}),{value},{expression})"
+        return expression
+
+    return (choose(zooms), f"(iw-iw/zoom)*({choose(horizontal)})", f"(ih-ih/zoom)*({choose(vertical)})")
+
+
+def edited_clip_filter(edit, width: int, height: int) -> str:
+    """Filter for footage that is cut into pieces: fill the frame, then one framing per piece.
+
+    The working canvas is a third larger than the output, so a punch-in on footage of higher
+    resolution keeps its detail.
+    """
+    canvas_w, canvas_h = width * 4 // 3 // 2 * 2, height * 4 // 3 // 2 * 2
+    z, x, y = edited_motion(edit, still=False)
+    return (f"scale={canvas_w}:{canvas_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={canvas_w}:{canvas_h},fps={FRAMES_PER_SECOND},"
+            f"zoompan=z='{z}':x='{x}':y='{y}':d=1:s={width}x{height}:fps={FRAMES_PER_SECOND},setsar=1")

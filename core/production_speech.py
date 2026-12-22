@@ -179,10 +179,10 @@ def record_session(path, report, language, reference):
         temporary.unlink(missing_ok=True)
 
 
-def synthesise_checked(synth, text, directory, *, language, gender):
+def synthesise_checked(synth, text, directory, *, language, gender, **options):
     """Try one stronger text-conditioning setting after exhausted short Indic repair."""
     try:
-        return synth(text, directory, language=language, gender=gender)
+        return synth(text, directory, language=language, gender=gender, **options)
     except ValueError as exc:
         # Never retry speaker/mastering errors, infrastructure failures or whole films.
         if (not enabled() or language not in {"hindi", "hinglish"}
@@ -194,4 +194,4 @@ def synthesise_checked(synth, text, directory, *, language, gender):
     # Both knobs are part of the phrase cache key. The original evidence
     # remains in its own QA directory. Recheck every phrase and the full track.
     with _settings(CHATTERBOX_CFG_WEIGHT="0.75", CHATTERBOX_EXAGGERATION="0.25"):
-        return synth(text, directory, language=language, gender=gender)
+        return synth(text, directory, language=language, gender=gender, **options)

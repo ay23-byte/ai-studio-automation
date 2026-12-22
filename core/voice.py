@@ -79,9 +79,14 @@ def pick_voice(language="hindi", gender="male"):
 def _sentences(text):
     """Split narration at sentence boundaries, including Hindi danda punctuation."""
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    return [piece for piece in _sentence_pieces(clean) if _speakable(piece)]
+
+
+def _sentence_pieces(clean):
     # A piece with no letter or digit ("...", a stray dash or quote) has nothing to say. Edge TTS
     # answers such text with "No audio was received", which no retry can cure.
-    return [s.strip() for s in re.split(r"(?<=[।!?])\s+|(?<=[.!?])\s+", clean) if _speakable(s)]
+    # ``_sentences`` leaves it out; the phrase builder still has to count its words.
+    return [s.strip() for s in re.split(r"(?<=[।!?])\s+|(?<=[.!?])\s+", clean)]
 
 
 def _speakable(text):
@@ -115,31 +120,47 @@ def _short_error(exc, limit=50):
     return f"{type(cause).__name__}: {' '.join(str(cause).split())[:limit]}"
 
 
-def _speech_chunks(text, max_chars=220, language=None):
+def _paced_chunks(text, max_chars=220, language=None, breaks=None):
+    """``(phrase, authored pause after it)`` rows; see ``_speech_chunks``.
+
+    ``breaks`` maps a number of spoken words to the seconds of silence the script asks for
+    there (``core.edit_rhythm.voice_breaks``). A phrase always ends at such a point. The
+    words and their order never change, only where the phrases are divided.
+    """
+    breaks = {int(words): float(seconds) for words, seconds in (breaks or {}).items()}
+    chunks, current = [], ""
+    current_language, spoken = None, 0
+    hinglish = str(language or "").strip().lower() == "hinglish"
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    for sentence in (_sentence_pieces(clean) if clean else []):
+        spoken += len(sentence.split())
+        if _speakable(sentence):
+            sentence_language = _chatterbox_language_id(sentence, "hinglish") if hinglish else None
+            candidate = f"{current} {sentence}".strip()
+            language_changed = bool(current and hinglish and sentence_language != current_language)
+            if current and (len(candidate) > max_chars or language_changed):
+                chunks.append((current, 0.0))
+                current = sentence
+                current_language = sentence_language
+            else:
+                current = candidate
+                if current_language is None:
+                    current_language = sentence_language
+        if spoken in breaks and current:
+            chunks.append((current, breaks[spoken]))
+            current, current_language = "", None
+    if current:
+        chunks.append((current, 0.0))
+    return chunks
+
+
+def _speech_chunks(text, max_chars=220, language=None, breaks=None):
     """Group sentences without mixing Chatterbox language IDs in Hinglish chunks.
 
     A mixed Hindi-English sentence stays intact and uses the Hindi token. Adjacent
     English-only sentences are kept in a separate chunk so they use the English token.
     """
-    sentences = _sentences(text)
-    chunks, current = [], ""
-    current_language = None
-    hinglish = str(language or "").strip().lower() == "hinglish"
-    for sentence in sentences:
-        sentence_language = _chatterbox_language_id(sentence, "hinglish") if hinglish else None
-        candidate = f"{current} {sentence}".strip()
-        language_changed = bool(current and hinglish and sentence_language != current_language)
-        if current and (len(candidate) > max_chars or language_changed):
-            chunks.append(current)
-            current = sentence
-            current_language = sentence_language
-        else:
-            current = candidate
-            if current_language is None:
-                current_language = sentence_language
-    if current:
-        chunks.append(current)
-    return chunks
+    return [chunk for chunk, _ in _paced_chunks(text, max_chars, language, breaks)]
 
 
 def _apply_pronunciation_map(text, mapping=None):
@@ -1132,13 +1153,20 @@ def narration_playback_speed(engine=None):
     return _playback_speed(selected or "chatterbox")
 
 
-def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False):
+def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False, breaks=None):
+    """Speak ``text`` and return ``(voice.wav, [(start, end, phrase), ...])``.
+
+    ``breaks`` adds the silences the script asks for: ``{words spoken before it: seconds}``.
+    """
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
     # Controlled Hindi and Hinglish neural TTS policy: synthesize and independently
     # verify each full sentence rather than rejoining before recognition.
     # No text or pronunciation change and other callers retain the default.
+    authored = None
     if sentence_chunks:
+        if breaks:
+            raise ValueError("Sentence-boundary narration does not support authored pauses")
         from src.narration_hindi_pronunciation import fixed_hinglish_voice
         provider = os.getenv("TTS_ENGINE", "").strip().lower()
         if not ((language == "hindi" and provider in {"edge", "chatterbox"})
@@ -1155,12 +1183,16 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
         if " ".join(original_chunks) != " ".join(str(text).split()):
             raise ValueError("Sentence segmentation did not preserve the full script")
     else:
-        original_chunks = _speech_chunks(text, language=language)
+        paced = _paced_chunks(text, language=language, breaks=breaks)
+        original_chunks, authored = [chunk for chunk, _ in paced], [pause for _, pause in paced]
     sentences = [_apply_pronunciation_map(chunk) for chunk in original_chunks]
     if not sentences:
         raise ValueError("No narration text was provided.")
     # Pause after the phrase that was just spoken (not the next phrase).
     pauses = [_pause_after(chunk) for chunk in sentences[:-1]] + [0.0]
+    if authored:
+        # A silence written into the script replaces the shorter punctuation pause.
+        pauses = [max(pause, extra) for pause, extra in zip(pauses[:-1], authored)] + [0.0]
 
     global _LAST_EDGE_FAILURES, _LAST_CHATTERBOX_LANGUAGES
     _LAST_EDGE_FAILURES = []
@@ -1337,6 +1369,8 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
         "speech_words_per_minute": completeness["words_per_minute"],
         "speech_seconds": round(sum(durations), 3),
         "inserted_pause_seconds": round(sum(pauses), 3),
+        "authored_pauses": [{"after_phrase": index, "seconds": extra}
+                            for index, extra in enumerate((authored or [])[:-1], start=1) if extra > 0],
         "assembled_duration_seconds": round(assembled["decoded_seconds"], 3),
         "audio_sha256": _file_sha256(out),
         "text_sha256": hashlib.sha256(str(text or "").encode("utf-8")).hexdigest(),

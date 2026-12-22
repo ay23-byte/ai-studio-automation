@@ -170,7 +170,7 @@ def _media_gate(path, content_type):
     info = probe_streams(path)
     landscape = content_type in LANDSCAPE_CONTENT_TYPES
     dimensions = (1920, 1080) if landscape else (1080, 1920)
-    limit = 1800 if landscape else 60
+    limit = 1800 if landscape else 90   # the Shorts framework range is 15-90 seconds
     if (not info["has_video"] or not info["has_audio"] or
             info["video_codec"] != "h264" or
             (info["width"], info["height"]) != dimensions or

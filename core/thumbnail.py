@@ -108,8 +108,27 @@ def _render(base, title, channel, out, style):
     return Path(out)
 
 
-def generate_variants(source_path, title, output_dir, channel="AI Studio"):
-    """Return three thumbnail file paths: bold, cinematic and minimal."""
+def thumbnail_words(title, script=None):
+    """The short text a thumbnail carries: the script's packaging concept, else
+    words from the hook that the title does not already say, else the title's
+    first words. Two to four bold words, readable at phone size."""
+    concepts = ((script or {}).get("packaging") or {}).get("thumbnails") or []
+    for concept in concepts:
+        if isinstance(concept, dict) and str(concept.get("text") or "").strip():
+            return " ".join(str(concept["text"]).split()[:4])
+    title_words = [w for w in str(title or "").split() if w.strip(".,!?")]
+    hook = str((script or {}).get("hook") or "")
+    seen = {w.casefold().strip(".,!?") for w in title_words}
+    extra = [w for w in hook.split() if w.casefold().strip(".,!?") not in seen][:4]
+    words = extra or title_words
+    return " ".join(words[:4]) or "New Video"
+
+
+def generate_variants(source_path, title, output_dir, channel="AI Studio", script=None):
+    """Return three thumbnail file paths: bold, cinematic and minimal.
+
+    The words on the thumbnail come from ``thumbnail_words`` (the script's
+    packaging concept when present), never the full title."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     source = _source_frame(Path(source_path), output_dir)
@@ -118,7 +137,7 @@ def generate_variants(source_path, title, output_dir, channel="AI Studio"):
     with Image.open(source) as opened:
         base = ImageOps.fit(opened.convert("RGB"), SIZE, method=Image.Resampling.LANCZOS)
     return [
-        _render(base, title, channel, output_dir / f"thumbnail_{style}.jpg", style)
+        _render(base, thumbnail_words(title, script), channel, output_dir / f"thumbnail_{style}.jpg", style)
         for style in ("bold", "cinematic", "minimal")
     ]
 
@@ -165,5 +184,6 @@ def generate_topic_variants(title, script, output_dir, channel="AI Studio"):
             draw = ImageDraw.Draw(base)
             draw.ellipse((700, -180, 1450, 650), fill=(25, 70, 105))
             draw.ellipse((850, 120, 1320, 720), fill=(24, 42, 75))
-        outputs.append(_render(base, title, channel, output_dir / f"thumbnail_{style}.jpg", style))
+        outputs.append(_render(base, thumbnail_words(title, script), channel,
+                               output_dir / f"thumbnail_{style}.jpg", style))
     return outputs

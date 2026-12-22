@@ -68,6 +68,7 @@ def script_narration(script, kind: str) -> str:
 
 def _validate_render_narration(kind, script, voice, report):
     """Check the script, synthesis evidence and WAV before recording a render."""
+    from core.edit_rhythm import voice_breaks
     from core.narration_integrity import narration_identity, regular_file
     from core.voice import _speech_chunks
 
@@ -78,7 +79,8 @@ def _validate_render_narration(kind, script, voice, report):
     if not isinstance(language, str) or not language.strip():
         raise ValueError("Narration synthesis report is missing its language.")
     narration_identity(voice, report, text, label="Render narration", language=language,
-                       phrase_count=len(_speech_chunks(text, language=language)))
+                       phrase_count=len(_speech_chunks(text, language=language,
+                                                       breaks=voice_breaks(script_data, kind))))
 
 
 def _render_identity(kind, version, inputs):

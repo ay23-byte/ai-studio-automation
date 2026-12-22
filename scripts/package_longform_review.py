@@ -42,7 +42,7 @@ EVIDENCE_FILES = (
     "documentary_render_identity.json", "voice.wav", "voice_timings.json",
     "audio_quality_report.json", "quality_report.json", "research_verification_report.json",
     "narration_synthesis_report.json", "release_metadata.json", "script.json", "chapter_timing.json",
-    "provider_report.json", "provider_report.md",
+    "provider_report.json", "provider_report.md", "production_package.json", "production_package.md",
 )
 
 

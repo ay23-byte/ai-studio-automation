@@ -77,9 +77,12 @@ LONG-FORM SCRIPT:
 {json.dumps(script, ensure_ascii=False)[:24000]}
 
 Return JSON only:
-{{"source_title":"...","shorts":[{{"title":"Roman Hinglish title max 80 chars","hook":"Roman Hinglish hook","category":"...","format":"shorts","scenes":[{{"say":"Devanagari spoken Hindi, no English letters or digits","caption":"Roman Hinglish equivalent","label":"1-3 Roman words","image":"English visual prompt, no text/logos/faces","keywords":["stock footage keyword"]}}]}}]}}
+{{"source_title":"...","shorts":[{{"title":"Roman Hinglish title max 80 chars","hook":"Roman Hinglish hook","category":"...","format":"shorts","source_moment":{{"section":"section title","anchor":"exact source sentence"}},"closing_line":"one plain line pointing to the full film","scenes":[{{"say":"Devanagari spoken Hindi, no English letters or digits","caption":"Roman Hinglish equivalent","accent":"the keyword in the caption","label":"1-3 Roman words","image":"English visual prompt, no text/logos/faces","keywords":["stock footage keyword"],"sfx":"impact|whoosh|tick|shutter|paper|riser or empty"}}]}}]}}
 Rules:
 - Each Short must make sense independently, with its own hook, explanation and ending CTA.
+- Rewrite a NEW standalone hook for every Short and any needed context line: the Short must be fully understandable with no documentary context, so write the hook as if the viewer has never seen the film (do not reuse the documentary's cold-open line unless it already works alone).
+- Give each Short a "source_moment" {{"section":"section title it comes from","anchor":"an exact narration sentence copied verbatim from the source script"}} and a "closing_line": one plain line that points viewers to the full film without sounding like an advertisement and without boilerplate such as "full video in bio".
+- Use 4-8 scenes of 8-24 spoken words per Short (about 45-75 seconds), each scene naming its caption "accent" and at most one "sfx".
 - 4-6 scenes per Short; 10-22 spoken words per scene; concise, natural narration.
 - Do not simply cut sentences mid-thought. Avoid repeating the same angle across Shorts.
 - Do not add facts, numbers, claims, or examples that are absent from the source script.

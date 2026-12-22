@@ -56,6 +56,7 @@ free paths; empty values fall back to the defaults shown in code.
 | `LONGFORM_LANGUAGE`, `LONGFORM_VISUAL_MODE` | Language and `video_first`/`image_first`. |
 | `LONGFORM_MIN_MEASURED_RUNTIME_FRACTION`, `LONGFORM_MAX_MEASURED_RUNTIME_FRACTION` | Measured runtime bounds (defaults 0.80 / 1.10). |
 | `LONGFORM_MAX_SHOT_SECONDS`, `LONGFORM_WORDS_PER_VISUAL_BEAT` | Shot planning. |
+| `SHORTS_MAX_VISUAL_HOLD_SECONDS`, `LONGFORM_MAX_VISUAL_HOLD_SECONDS` | Longest hold before a reframing cut inside a shot (defaults 2s / 5s, 0 = off). See `docs/MASTER_PRODUCTION_FRAMEWORK.md`. |
 | `VISUAL_SEMANTIC_CHECK`, `VISUAL_SEMANTIC_MAX_SHOTS` | Semantic screening of visuals. |
 | `SOURCE_EVIDENCE_REQUIRE_SCREENSHOT` | Require real source-page screenshots for data/document beats. |
 | `SHORTS_LANGUAGE`, `SHORTS_SUBTITLE_LANGUAGE`, `SHORTS_SCRIPT_ATTEMPTS` | Shorts generation. |
