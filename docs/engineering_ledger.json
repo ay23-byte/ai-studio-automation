@@ -192,7 +192,7 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Probe 51082201267: 'Build Shorts video' step started 14:32:11Z, still running at 15:08Z check (36 min vs ~27 min typical successful daily TOTAL) - abnormally long, inconclusive (dispatch defaults hinglish/studio may differ from schedule path). Job timeout 120min. Verdict pending. Artifact egress blocked; use annotations.",
+      "blockers": "Probe 51082201267 still in build step at 15:22Z check (50 min elapsed; job deadline 16:27Z). Provider-missing-timeout hypothesis REFUTED by audit: core/llm.py (20s/180s), core/images.py (150s, (20,180)), daily_news_pipeline (20s), voice.py (20,180) all bounded. Remaining hypotheses: legitimate CPU slowness (Chatterbox+QA repairs, Blender software-GL, stacked provider fallbacks each bounded but additive). Verdict pending probe completion/timeout.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
@@ -252,7 +252,7 @@
       "implementation_status": "IMPLEMENTED",
       "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Real Manim/Blender renders BLOCKED (not installed); SVG backend in-process (cairosvg unsafe=False); network-namespace isolation not claimed (no generated code executed by design)",
+      "blockers": "PR #554 merged (main 75828bb), validate 7/7 @846c57d. Real Manim/Blender renders BLOCKED (not installed); SVG in-process (unsafe=False); no network-namespace claim (no generated code executed).",
       "evidence_links": [],
       "related_files": [
         "src/code_video_isolation.py",
@@ -261,8 +261,10 @@
         "src/code_video_blender.py",
         "tests/test_code_video_isolation.py"
       ],
-      "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "related_PRs": [
+        "554"
+      ],
+      "last_updated_commit": "210499b"
     },
     {
       "id": "DF-001",
@@ -375,7 +377,7 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PN-015 VERIFIED (run 51082196103). AN-001 hardening in PR #554. CI-002 probe 51082201267 build step abnormally long (36min at 15:08Z vs 27min typical total) - inconclusive, verdict pending.",
+    "current_state": "PR #554 merged (main 75828bb). PN-015 VERIFIED. CI-002 probe 51082201267 still running (50 min in build step at 15:22Z, deadline 16:27Z); missing-timeout hypothesis refuted by audit.",
     "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
     "last_failing_command": "Historical make_shorts 51036571971 phrase QA unresolved=[0,1,2,3]. Probe 51082201267 pending; build step abnormally long.",
     "evidence_paths": [
@@ -384,9 +386,9 @@
       "docs/PRODUCTION_COMPLETION_LEDGER.md (PN-015/PN-016 definitions, lines 288-333)"
     ],
     "next_3_actions": [
-      "Read CI-002 probe verdict + annotations; if retry storm confirmed, bound total QA time per Short in code (never weaken per-phrase gate)",
-      "Merge AN-001 PR on green CI; then P9 QC audit (QC-001) / P7 timing evidence",
-      "Main-head PN-016 duration re-confirm dispatch in background"
+      "Read CI-002 probe verdict at/after 16:27Z deadline (pass/fail/timeout + annotations)",
+      "If probe times out: P13 per-stage time budgets for daily build (gate unchanged). If passes: CI-002 -> intermittent, monitor scheduled runs",
+      "PN-001..014 definitions audit + QC-001 multimodal audit"
     ],
     "completion_percent": {
       "denominator": 31,
