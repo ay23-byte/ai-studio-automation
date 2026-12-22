@@ -1,9 +1,20 @@
 """Short, labelled Manim explainers used only for matching educational narration."""
+import os
 import numpy as np
 from manim import (
     Arrow, Axes, BLUE, Circle, Create, Dot, DOWN, FadeIn, GREEN, LEFT, Line,
     MathTex, ORIGIN, RED, RIGHT, Scene, Text, UP, VGroup, YELLOW, config,
 )
+
+
+def _seconds(base):
+    # All seven scenes have a four-second baseline. Scale their own
+    # trajectories and holds, leaving the narration audio unchanged.
+    fps = float(config.frame_rate)
+    frames = int(os.getenv("PV2_TARGET_FRAMES", str(round(4 * fps))))
+    if not 1 <= frames <= 120 * fps:
+        raise ValueError("Invalid Manim frame budget")
+    return max(1 / fps, base * frames / (4 * fps))
 
 
 def title(text):
@@ -18,8 +29,8 @@ class WaveIllustration(Scene):
         wave = axes.plot(lambda x: np.sin(x * 2), x_range=[-3, 3], color=YELLOW)
         axes.set_color(BLUE)
         self.add(title("SINE WAVE — CONCEPTUAL"), axes)
-        self.play(Create(wave), run_time=3)
-        self.wait(1)
+        self.play(Create(wave), run_time=_seconds(3))
+        self.wait(_seconds(1))
 
 
 
@@ -33,9 +44,9 @@ class CalculusExplainer(Scene):
         tangent = axes.plot(lambda x: 2 * x - 1, x_range=[0, 2], color=GREEN)
         point = Dot(axes.c2p(1, 1), color=RED)
         self.add(title("CALCULUS — TANGENT AND DERIVATIVE"), axes)
-        self.play(Create(curve), run_time=1.8)
-        self.play(Create(tangent), FadeIn(point), run_time=1.6)
-        self.wait(0.6)
+        self.play(Create(curve), run_time=_seconds(1.8))
+        self.play(Create(tangent), FadeIn(point), run_time=_seconds(1.6))
+        self.wait(_seconds(0.6))
 
 
 class FieldLinesExplainer(Scene):
@@ -50,9 +61,9 @@ class FieldLinesExplainer(Scene):
             for y in (-1.2, -0.8, -0.4, 0.0, 0.4, 0.8, 1.2)
         ])
         self.add(title("ELECTRIC FIELD — SCHEMATIC LINES"))
-        self.play(FadeIn(positive), FadeIn(negative), FadeIn(plus), FadeIn(minus), run_time=1)
-        self.play(Create(arrows), run_time=2)
-        self.wait(1)
+        self.play(FadeIn(positive), FadeIn(negative), FadeIn(plus), FadeIn(minus), run_time=_seconds(1))
+        self.play(Create(arrows), run_time=_seconds(2))
+        self.wait(_seconds(1))
 
 
 class FourierExplainer(Scene):
@@ -66,9 +77,9 @@ class FourierExplainer(Scene):
         combined = axes.plot(lambda x: np.sin(x) + 0.5 * np.sin(3 * x),
                              x_range=[-np.pi, np.pi], color=YELLOW)
         self.add(title("FOURIER SERIES — HARMONIC SUM"), axes)
-        self.play(Create(first), Create(third), run_time=1.6)
-        self.play(Create(combined), run_time=1.8)
-        self.wait(0.6)
+        self.play(Create(first), Create(third), run_time=_seconds(1.6))
+        self.play(Create(combined), run_time=_seconds(1.8))
+        self.wait(_seconds(0.6))
 
 
 class NeuralNetworkExplainer(Scene):
@@ -90,9 +101,9 @@ class NeuralNetworkExplainer(Scene):
                 nodes.append(Circle(radius=0.16, color=GREEN if layer_index == 1 else YELLOW)
                              .move_to(point))
         self.add(title("NEURAL NETWORK — LAYERED MODEL"))
-        self.play(Create(VGroup(*edges)), run_time=1.8)
-        self.play(FadeIn(VGroup(*nodes)), run_time=1.2)
-        self.wait(1)
+        self.play(Create(VGroup(*edges)), run_time=_seconds(1.8))
+        self.play(FadeIn(VGroup(*nodes)), run_time=_seconds(1.2))
+        self.wait(_seconds(1))
 
 
 class ProjectileMotion(Scene):
@@ -104,9 +115,9 @@ class ProjectileMotion(Scene):
         path = axes.plot(lambda t: 0.42 * t * (6 - t), x_range=[0, 6], color=YELLOW)
         marker = Dot(axes.c2p(0, 0), color=RED)
         self.add(title("PROJECTILE MOTION — IDEALIZED"), axes)
-        self.play(Create(path), run_time=1.8)
-        self.play(marker.animate.move_to(axes.c2p(6, 0)), run_time=1.8, rate_func=lambda t: t)
-        self.wait(0.4)
+        self.play(Create(path), run_time=_seconds(1.8))
+        self.play(marker.animate.move_to(axes.c2p(6, 0)), run_time=_seconds(1.8), rate_func=lambda t: t)
+        self.wait(_seconds(0.4))
 
 
 class VectorAddition(Scene):
@@ -122,7 +133,7 @@ class VectorAddition(Scene):
         second = Arrow(first_end, result_end, buff=0, color=GREEN, stroke_width=8)
         resultant = Arrow(start, result_end, buff=0, color=YELLOW, stroke_width=8)
         self.add(title("VECTOR ADDITION — HEAD TO TAIL"), axes)
-        self.play(Create(first), run_time=0.9)
-        self.play(Create(second), run_time=0.9)
-        self.play(FadeIn(resultant), run_time=1.2)
-        self.wait(1)
+        self.play(Create(first), run_time=_seconds(0.9))
+        self.play(Create(second), run_time=_seconds(0.9))
+        self.play(FadeIn(resultant), run_time=_seconds(1.2))
+        self.wait(_seconds(1))

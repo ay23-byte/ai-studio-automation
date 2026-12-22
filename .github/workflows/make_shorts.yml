@@ -58,7 +58,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       USE_PRIVATE_VOICE: ${{ (github.event_name == 'workflow_dispatch' && inputs.narration_voice == 'private_reference') || (github.event_name == 'schedule' && vars.GENERAL_SHORTS_VOICE == 'private_reference') }}
     steps:
@@ -150,7 +150,8 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do
             if python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt &&
-               python -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
+               python -m venv "$RUNNER_TEMP/studio-animation" &&
+               "$RUNNER_TEMP/studio-animation/bin/python" -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
               break
             fi
             [[ "$attempt" -lt 3 ]] || { echo "::error::Python dependencies failed after 3 attempts."; exit 1; }
@@ -158,7 +159,7 @@ jobs:
           done
 
       - name: Install Chatterbox multilingual narration (CPU)
-        run: python -m pip install --retries 5 --timeout 120 chatterbox-tts
+        run: bash scripts/ci/install_production_speech.sh
 
       - name: Validate Python syntax
         run: python -m compileall -q core run.py run_daily.py scripts
@@ -214,6 +215,9 @@ jobs:
           OPENVERSE_CLIENT_SECRET: ${{ secrets.OPENVERSE_CLIENT_SECRET }}
           PV2_ANIMATION_MODE: "auto_strict"
           PV2_BLENDER_BACKEND: "bpy"
+          EGL_PLATFORM: "surfaceless"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
           TTS_ENGINE: "chatterbox"
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
           TTS_REQUIRE_ENGINE: "chatterbox"

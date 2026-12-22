@@ -290,12 +290,14 @@ def _validated_voice_timings(timings, text, language, report):
 def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
     """Reuse narration only when its inputs, output bytes and screening evidence match."""
     import json
+    from core.production_speech import production_session, record_session, verify_report
     timings_path = Path(bd) / "voice_timings.json"
     voice_path = Path(bd) / "voice.wav"
     report_path = Path(bd) / "narration_synthesis_report.json"
     engine = os.getenv("TTS_ENGINE", "chatterbox").strip().lower()
     reference = chatterbox_reference_fingerprint() if engine == "chatterbox" else None
-    policy_names = ("TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
+    policy_names = ("STUDIO_PRODUCTION_NARRATION", "STUDIO_STRICT_NARRATION_QA", "TTS_PROSODY_PROFILE",
+                    "STUDIO_SPEAKER_REFERENCE_SHA256", "TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
                     "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS")
     signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine, reference,
@@ -312,10 +314,12 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
                             refuse_robotic, {name: os.getenv(name, "") for name in policy_names})
 
     def run():
-        path, timings = synthesise(text, bd, language=language, gender=gender)
-        if Path(path).resolve() != voice_path.resolve():
-            raise NarrationIncompleteError("Narration provider returned an unexpected audio path.")
-        report = _assert_validated_voice_report(voice_path, report_path, text, language)
+        with production_session(language, gender, synthesise):
+            path, timings = synthesise(text, bd, language=language, gender=gender)
+            if Path(path).resolve() != voice_path.resolve():
+                raise NarrationIncompleteError("Narration provider returned an unexpected audio path.")
+            report = _assert_validated_voice_report(voice_path, report_path, text, language)
+            record_session(report_path, report, language, reference)
         timings = _validated_voice_timings(timings, text, language, report)
         if refuse_robotic:
             # Raised inside the checkpointed step, so a later run speaks the narration again.
@@ -330,6 +334,7 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False):
     if Path(path or voice_path).resolve() != voice_path.resolve():
         raise NarrationIncompleteError("The resumed narration points to an unexpected audio path.")
     report = _assert_validated_voice_report(voice_path, report_path, text, language)
+    verify_report(report, language, reference)
     if refuse_robotic:
         problem = robotic_narration_problem(bd)
         if problem:
@@ -1223,7 +1228,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
     Stages are checkpointed in ``build/job_<id>/checkpoint.json``; re-running the
     same job after a failure reuses the narration and every visual already made.
     """
-    from core.editor_shorts import render as shorts_render
+    from core.editor_shorts import FADE as short_fade, render as shorts_render
     import json
     bd = Path(build_dir) if build_dir else (cfg.BUILD_DIR / f"job_{job_id}")
     bd.mkdir(parents=True, exist_ok=True)
@@ -1274,7 +1279,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             visual_policy = {name: os.getenv(name, "") for name in
                              ("PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
                               "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR")}
-            signature = stable_hash("short-visual-v2", sc, i, len(scenes), cat, visual_policy)
+            signature = stable_hash("short-visual-v3", sc, i, len(scenes), cat, visual_policy, lens[i] + short_fade)
             record = checkpoint.get(f"visual_{i}") or {}
             stored = record.get("result") or {}
             was_card = stored.get("provider") == "fallback_card"
@@ -1293,6 +1298,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                     visual_type=sc.get("visual_type") or sc.get("asset_type") or sc.get("kind", ""),
                     visual_prompt=sc.get("image") or sc.get("visual_prompt", ""),
                     output_dir=attempt_dir, scene_id=f"short_{i + 1:03d}",
+                    duration_seconds=lens[i] + short_fade,
                     content_type="physics_short",
                 )
                 if animation:
@@ -1363,6 +1369,8 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             sidecar_language = "en" if subtitle_target == "english" else str(language).lower()
             write_sidecars(caption_items, bd, "captions", sidecar_language)
         except Exception as exc:
+            if os.getenv("STUDIO_PRODUCTION_NARRATION"):
+                raise
             print(f"WARNING: SRT/VTT caption sidecars could not be written: {exc}")
 
         # Render
@@ -1429,7 +1437,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     checkpointed; re-running the same job reuses narration, subtitle
     translation, acquired visuals and rendered segments.
     """
-    from core.editor_longform import render as lf_render
+    from core.editor_longform import FADE as documentary_fade, render as lf_render
     import subprocess
     bd = build_dir or (cfg.BUILD_DIR / f"job_{job_id}")
     bd.mkdir(parents=True, exist_ok=True)
@@ -2000,6 +2008,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 visual_type=beat.get("visual_type", ""),
                 visual_prompt=beat.get("prompt", ""),
                 output_dir=bd, scene_id=f"documentary_{i + 1}_{j + 1}",
+                duration_seconds=shot["_dur"] + documentary_fade,
                 content_type="documentary",
             )
             if animation:
@@ -2453,6 +2462,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         caption_language = "hi" if any(contains_devanagari(text) for _, _, text in timings) else "en"
         write_sidecars(timings, bd, "captions", caption_language)
     except Exception as exc:
+        if os.getenv("STUDIO_PRODUCTION_NARRATION"):
+            raise
         print(f"WARNING: SRT/VTT caption sidecars could not be written: {exc}")
 
     music = _pick_music()

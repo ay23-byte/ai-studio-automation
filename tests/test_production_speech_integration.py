@@ -1,0 +1,179 @@
+"""Production adapters, cached evidence and real FFmpeg frame sampling."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from core import animation_integration, news_auto, pipeline, production_speech
+from src.narration_qwen_asr import QWEN_ID
+
+
+class VoiceIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.ref = self.root / "speaker.wav"
+        self.ref.write_bytes(b"speaker" * 500)
+        env = patch.dict(os.environ, dict(
+            STUDIO_PRODUCTION_NARRATION="verified-v1", STUDIO_QWEN_ASR_PYTHON=sys.executable,
+            TTS_REQUIRE_ENGINE="chatterbox", TTS_ENGINE="chatterbox", STUDIO_STRICT_NARRATION_QA="0",
+            CHATTERBOX_REFERENCE_AUDIO_PATH=str(self.ref), CHATTERBOX_REFERENCE_REQUIRED="1"))
+        env.start()
+        self.addCleanup(env.stop)
+        for context in (patch.object(production_speech, "_models", return_value=(self.root, self.root)),
+                        patch("core.ffmpeg_utils.probe_streams", return_value={"duration_seconds": 12})):
+            context.start()
+            self.addCleanup(context.stop)
+
+    def test_real_gate_initializes_for_all_routes_and_restores_settings(self):
+        from src.narration_production_gate import NarrationGate
+        for language in ("hindi", "english", "hinglish"):
+            with self.subTest(language=language):
+                with production_speech.production_session(language, "male", None):
+                    self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "1")
+                    gate = NarrationGate(self.root, language, "chatterbox")
+                    self.assertEqual(gate.reference_hash, hashlib.sha256(self.ref.read_bytes()).hexdigest())
+                    self.assertEqual(gate.asr_engine, "local_faster_whisper" if language == "english"
+                                     else "local_qwen3_asr")
+                self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "0")
+
+    def test_bad_reference_and_engine_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, "changed during"):
+            with production_speech.production_session("english", "male", None):
+                self.ref.write_bytes(b"changed")
+        self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "0")
+        os.environ["TTS_ENGINE"] = "edge"
+        with self.assertRaisesRegex(ValueError, "Chatterbox"):
+            with production_speech.production_session("english", "male", None):
+                self.fail("Unexpected provider")
+
+    def test_calibration_is_ephemeral_and_restores_the_environment(self):
+        def synth(text, path, language, gender):
+            self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "0")
+            path.mkdir()
+            wav = path / "voice.wav"
+            wav.write_bytes(self.ref.read_bytes())
+            (path / "narration_synthesis_report.json").write_text(json.dumps(dict(
+                actual_engine="chatterbox", language=language,
+                audio_sha256=hashlib.sha256(wav.read_bytes()).hexdigest(),
+                text_sha256=hashlib.sha256(text.encode()).hexdigest())))
+            return wav, []
+        os.environ.update(CHATTERBOX_REFERENCE_AUDIO_PATH="", CHATTERBOX_REFERENCE_REQUIRED="0")
+        with production_speech.production_session("english", "male", synth):
+            reference = Path(os.environ["STUDIO_SPEAKER_REFERENCE"])
+            self.assertTrue(reference.is_file())
+            self.assertEqual(os.environ["CHATTERBOX_REFERENCE_AUDIO_PATH"], str(reference))
+        self.assertFalse(reference.exists())
+        self.assertEqual(os.environ["CHATTERBOX_REFERENCE_AUDIO_PATH"], "")
+
+    def test_checkpoint_rechecks_exact_narration_and_qa(self):
+        text = "This is a complete sentence."
+        wav = self.root / "voice.wav"
+        report = self.root / "narration_synthesis_report.json"
+        def synth(text, path, language, gender):
+            self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "1")
+            wav.write_bytes(b"test audio")
+            digest = hashlib.sha256(wav.read_bytes()).hexdigest()
+            gate = dict(status="TECHNICAL_PASS", engine="chatterbox", speaker_status="MATCH",
+                        mastering_status="TECHNICAL_PASS", lexical_asr_engine="local_faster_whisper",
+                        repair_status="PASS", uninspected_phrase_count=0, unresolved_phrase_indices=[],
+                        audio_sha256=digest)
+            report.write_text(json.dumps(dict(
+                actual_engine="chatterbox", requested_engine="chatterbox", language=language,
+                text_sha256=hashlib.sha256(text.encode()).hexdigest(), audio_sha256=digest,
+                assembled_duration_seconds=3,
+                signal_screen=dict(version=1, phrase_count=1, minimum_phrase_non_silent_seconds=2,
+                                   assembled_non_silent_seconds=2), strict_narration_qa=gate)))
+            return wav, [(0, 3, text)]
+        checkpoint = Mock()
+        checkpoint.run.side_effect = lambda name, run, **kw: run()
+        args = checkpoint, text, self.root, "english", "male"
+        with patch.object(pipeline, "synthesise", side_effect=synth) as provider:
+            self.assertEqual(pipeline._voice_stage(*args)[0], wav)
+            checkpoint.run.side_effect = None
+            checkpoint.run.return_value = str(wav)
+            self.assertEqual(pipeline._voice_stage(*args)[1], [(0, 3, text)])
+            self.assertEqual(provider.call_count, 1)
+        data = json.loads(report.read_text())
+        for key, value in (("speaker_status", "REVIEW"), ("audio_sha256", "stale"),
+                           ("uninspected_phrase_count", 1), ("unresolved_phrase_indices", [0]),
+                           ("mastering_status", "REVIEW"), ("lexical_asr_engine", "wrong")):
+            broken = dict(data, strict_narration_qa={**data["strict_narration_qa"], key: value})
+            report.write_text(json.dumps(broken))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pipeline._voice_stage(*args)
+        data.update(language="hindi")
+        data["strict_narration_qa"].update(lexical_asr_engine="local_qwen3_asr")
+        with self.assertRaises(ValueError):
+            production_speech.verify_report(data, "hindi", "default-speaker")
+        data["strict_narration_qa"]["lexical_asr_model"] = QWEN_ID
+        production_speech.verify_report(data, "hindi", "default-speaker")
+        with self.assertRaises(ValueError):
+            production_speech.verify_report(data, "hindi", "other-reference")
+
+    def test_three_production_build_steps_are_wired(self):
+        for workflow in ("make_shorts", "make_longform", "daily-news-auto-short"):
+            source = Path(".github/workflows", workflow + ".yml").read_text()
+            self.assertIn('STUDIO_PRODUCTION_NARRATION: "verified-v1"', source)
+            self.assertIn('TTS_REQUIRE_ENGINE: "chatterbox"', source)
+            self.assertIn("bash scripts/ci/install_production_speech.sh", source)
+            self.assertIn("studio-animation/bin/python", source)
+
+
+class NewsEvidenceTests(unittest.TestCase):
+    def test_no_unit_or_publisher_laundering(self):
+        story = {"sources": [{"publisher": "News24", "title": "Revenue rises 8 percent"},
+                             {"title": "A total of 12 million", "text_snippet": "x" * 301 + " 46"}]}
+        script = {"title": "८ प्रतिशत", "hook": "8 million", "scenes": [
+            {"say": "12 million", "label": "24", "caption": "46"}]}
+        rows = news_auto.quantity_evidence(script, story)
+        self.assertEqual([row["source_indices"] for row in rows], [[1], [], [2], [], []])
+        problems = news_auto.validate_news_script(script, story)
+        self.assertTrue(any("8million" in issue and "24" in issue for issue in problems))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+class AnimationChecks(unittest.TestCase):
+    def test_motion_and_bounded_rerender(self):
+        from src.production_v2.config import V2Config
+        from src.production_v2.errors import RenderError
+        from src.production_v2.visuals import animation_frames
+        from dataclasses import replace
+        self.assertEqual(animation_frames(2.25, 30), 68)
+        for bad in (float("nan"), 0, -1, 121, True):
+            with self.assertRaises(ValueError):
+                animation_frames(bad, 30)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, PV2_ANIMATION_MODE="auto_strict"):
+            root = Path(folder)
+            config = V2Config.from_env({"PV2_ANIMATION_MODE": "auto_strict"})
+            config.rules["physics_short"] = replace(config.rules["physics_short"], width=320, height=180)
+            def asset(source, filename, seconds):
+                path = root / filename
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                                f"{source}:s=320x180:r=30:d={seconds}", "-pix_fmt", "yuv420p",
+                                "-c:v", "libx264", str(path)], check=True)
+                return [SimpleNamespace(image_path=path)]
+            frozen = asset("color=c=blue", "static.mp4", 2)
+            moving = asset("testsrc2=alpha=255", "moving.mp4", 2)
+            args = dict(narration="A sine wave.", visual_type="diagram", visual_prompt="",
+                        output_dir=root, scene_id="wave", duration_seconds=2)
+            with patch.object(V2Config, "from_env", return_value=config), \
+                 patch("src.production_v2.visuals.plan_visuals", side_effect=[frozen, moving]) as render:
+                result = animation_integration.render_animation(**args)
+                self.assertEqual(render.call_count, 2)
+                qa = json.loads(result["path"].with_suffix(".mp4.source.json").read_text())["automated_qa"]
+                self.assertEqual(qa["render_retries"], ["RuntimeError"])
+                self.assertEqual(qa["motion"]["sampled_frames"], 10)
+                render.reset_mock()
+                render.side_effect = [RenderError("encode failed"), moving]
+                with self.assertRaisesRegex(RuntimeError, "length"):
+                    animation_integration.render_animation(**dict(args, duration_seconds=3))
+                self.assertEqual(render.call_count, 2)

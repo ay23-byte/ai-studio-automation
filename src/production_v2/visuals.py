@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import os
 import json
 import re
 import sys
@@ -150,6 +151,13 @@ def choose_visuals(scenes: list[Scene], config: V2Config) -> dict[str, dict]:
     return choices
 
 
+def animation_frames(seconds, fps):
+    if (type(seconds) not in (int, float) or not math.isfinite(seconds) or not 0.25 <= seconds <= 120
+            or type(fps) is not int or not 1 <= fps <= 60):
+        raise ValueError("Invalid scientific animation duration or frame rate")
+    return max(1, int(math.floor(seconds * fps + .5)))
+
+
 def plan_visuals(scenes: list[Scene], store_root: Path, library: AssetLibrary,
                  config: V2Config, content_type: str) -> list[VisualAsset]:
     """Generate visuals with explicit provenance and review status."""
@@ -185,9 +193,11 @@ def plan_visuals(scenes: list[Scene], store_root: Path, library: AssetLibrary,
                     raise ValueError(f"unsupported Manim scene: {scene_type}")
                 class_name = scene_names[scene_type]
                 media_dir = Path(tempfile.mkdtemp(prefix=f"manim_{scene.id}_", dir=store_root))
-                run([sys.executable, "-m", "manim", "render", "--disable_caching", "--media_dir", str(media_dir),
+                expected = animation_frames(scene.visual.duration, rules.fps)
+                run([os.environ.get("STUDIO_ANIMATION_PYTHON", sys.executable), "-m", "manim", "render", "--disable_caching", "--media_dir", str(media_dir),
                      "-r", f"{rules.width},{rules.height}", "--fps", str(rules.fps),
                      str(Path(__file__).with_name("manim_wave.py")), class_name],
+                    env=dict(os.environ, PV2_TARGET_FRAMES=str(expected)),
                     timeout=config.ffmpeg_timeout_seconds)
                 candidates = list(media_dir.rglob(f"{class_name}.mp4"))
                 if len(candidates) != 1 or candidates[0].stat().st_size == 0:
@@ -216,13 +226,13 @@ def plan_visuals(scenes: list[Scene], store_root: Path, library: AssetLibrary,
                 if config.blender_backend == "blender":
                     command = [config.blender_binary, "--background", "--factory-startup", "--python", script]
                 elif config.blender_backend == "bpy":
-                    command = [sys.executable, script]
+                    command = [os.environ.get("STUDIO_ANIMATION_PYTHON", sys.executable), script]
                 else:
                     raise ValueError("unsupported Blender backend")
-                run([*command, "--", "--output", str(frames), "--width", str(rules.width),
+                expected = animation_frames(scene.visual.duration, rules.fps)
+                run([*command, "--", "--frames", str(expected), "--output", str(frames), "--width", str(rules.width),
                      "--height", str(rules.height), "--fps", str(rules.fps), "--scene-kind", scene_type],
                     timeout=config.ffmpeg_timeout_seconds)
-                expected = rules.fps * 4
                 if any(not (media_dir / f"frame_{index:04d}.png").is_file()
                        for index in range(1, expected + 1)):
                     raise ValueError("Blender did not produce every expected animation frame")

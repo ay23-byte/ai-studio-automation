@@ -307,8 +307,43 @@ def _evidence_text(story: dict) -> str:
     return "\n".join(lines)
 
 
-def _numbers(text: str) -> set[str]:
-    return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", str(text or ""))}
+_QUANTITY = re.compile(
+    r"(?P<currency>[₹$€£])?\s*(?P<number>\d+(?:,\d+)*(?:\.\d+)?)"
+    r"(?:\s*(?P<unit>%|(?:per\s*cent|thousand|million|billion|trillion|lakhs?|crores?|"
+    r"kilomet(?:re|er)s?|km|kg|प्रतिशत|लाख|करोड़|हज़ार)(?![\w\u0900-\u0963])))?", re.I)
+_UNIT_NAMES = {"percent": "%", "प्रतिशत": "%", "lakhs": "lakh", "लाख": "lakh",
+               "crores": "crore", "करोड़": "crore", "हज़ार": "thousand",
+               "kilometre": "km", "kilometres": "km", "kilometer": "km", "kilometers": "km"}
+
+
+def _quantities(value):
+    for match in _QUANTITY.finditer(str(value or "")):
+        number = "".join(str(int(d)) if d.isdecimal() else d
+                         for d in match["number"].replace(",", ""))
+        unit = "".join((match["unit"] or "").lower().split())
+        yield (match["currency"] or "") + number + _UNIT_NAMES.get(unit, unit)
+
+
+def _news_fields(script):
+    for name in ("title", "hook", "cta"):
+        yield name, str(script.get(name) or "")
+    for i, scene in enumerate(script.get("scenes") or [], 1):
+        if isinstance(scene, dict):
+            for name in ("say", "caption", "label"):
+                yield f"scene_{i}.{name}", str(scene.get(name) or "")
+
+
+def quantity_evidence(script, story):
+    """Match a complete quantity to one excerpt. This cannot verify its context."""
+    support = {}
+    for index, source in enumerate(story["sources"], 1):
+        # The writer sees at most 300 snippet characters. A publisher name
+        # or a number in another record cannot supply a unit.
+        for excerpt in (source.get("title"), str(source.get("text_snippet") or "")[:300]):
+            for quantity in _quantities(excerpt):
+                support.setdefault(quantity, set()).add(index)
+    return [{"field": field, "quantity": q, "source_indices": sorted(support.get(q, ()))}
+            for field, value in _news_fields(script) for q in dict.fromkeys(_quantities(value))]
 
 
 def validate_news_script(script: dict, story: dict, language: str = "english") -> list[str]:
@@ -317,18 +352,17 @@ def validate_news_script(script: dict, story: dict, language: str = "english") -
     problems = list(validate_shorts_script(script, language)["issues"])
     scenes = [s for s in script.get("scenes", []) if isinstance(s, dict)]
     spoken = " ".join(str(s.get("say") or "") for s in scenes)
-    everything = " ".join([spoken, str(script.get("title") or ""),
-                           " ".join(str(s.get("caption") or "") for s in scenes)])
+    everything = " ".join(value for _, value in _news_fields(script))
     lowered = spoken.lower()
     publishers = [str(s["publisher"]) for s in story["sources"] if s.get("publisher")]
     if not any(marker in lowered for marker in ATTRIBUTION_MARKERS):
         problems.append("Narration never attributes the report to its sources.")
     if re.search(r"(?:https?://|www\.)|\b(?:[a-z0-9-]+\.)+(?:com|org|net|in|co|gov|edu)\b", spoken, re.I):
         problems.append("Narration contains a website URL or domain.")
-    evidence = " ".join(f"{s['title']} {s.get('text_snippet', '')}" for s in story["sources"])
-    invented = sorted(_numbers(everything) - _numbers(evidence))
+    invented = sorted({row["quantity"] for row in quantity_evidence(script, story)
+                       if not row["source_indices"]})
     if invented:
-        problems.append("Script contains numbers that are not in the sources: " + ", ".join(invented[:6]))
+        problems.append("Script contains numbers or units that are not in the sources: " + ", ".join(invented[:6]))
     if SENSATIONAL.search(everything):
         problems.append("Script uses sensational wording.")
     # Reject the formulaic fallback language that makes a bulletin sound like
@@ -567,6 +601,7 @@ def run(language: str | None = None, upload: bool = False, candidates: list[dict
         build_dir.mkdir(parents=True, exist_ok=True)
         (build_dir / "verification.json").write_text(json.dumps({
             "status": "PASS", "method": "deterministic source-tier and independence gate",
+            "quantity_evidence": quantity_evidence(script, story),
             "gate": story["gate"], "sources": story["sources"], "checked_at": _now().isoformat(),
             "notice": "Automated source-tier corroboration only; the dedicated private-release gate independently checks script, render QA, MP4 geometry/duration, channel identity, and YouTube privacy read-back.",
         }, ensure_ascii=False, indent=2), encoding="utf-8")

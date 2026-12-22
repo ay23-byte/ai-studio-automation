@@ -185,7 +185,8 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do
             if python -m pip install --retries 5 --timeout 60 -r requirements.txt &&
-               python -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
+               python -m venv "$RUNNER_TEMP/studio-animation" &&
+               "$RUNNER_TEMP/studio-animation/bin/python" -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
               break
             fi
             [ "$attempt" -lt 3 ] || { echo "::error::Python dependency installation failed after 3 attempts."; exit 1; }
@@ -221,6 +222,9 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+
+      - name: Install production narration checks
+        run: bash scripts/ci/install_production_speech.sh
 
       - name: Validate Python syntax
         run: python -m compileall -q core run.py run_daily.py get_refresh_tokens.py
@@ -306,8 +310,11 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PV2_ANIMATION_MODE: "auto_strict"
           PV2_BLENDER_BACKEND: "bpy"
+          EGL_PLATFORM: "surfaceless"
+          LIBGL_ALWAYS_SOFTWARE: "1"
           FOOTAGE_MAX_DOWNLOAD_ATTEMPTS: "8"
           FOOTAGE_CANDIDATE_VISION_MAX_PER_SCENE: "4"
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
           TTS_ENGINE: "chatterbox"
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
           TTS_REQUIRE_ENGINE: "chatterbox"
