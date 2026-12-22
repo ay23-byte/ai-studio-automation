@@ -103,6 +103,40 @@ class RepairTests(unittest.TestCase):
                         self.assertEqual(decode.call_args_list[0].kwargs, {"language": "English"})
                         self.assertTrue(all(not call.kwargs for call in decode.call_args_list[1:]))
 
+    def test_particle_clause_context_after_multiword_english_phrase(self):
+        # Probe 51146374279: 'loud noise whip' + 'की ...' decoded isolated as
+        # कि. The context window must generalize past two-word spans.
+        import os
+        import wave
+        from unittest.mock import patch
+
+        head = "loud noise whip"
+        clause = "की अपने आप से टकराने से नहीं आती। यह"
+        mixed = head + " " + clause
+        isolated = clause.replace("की ", "कि ", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inputs = []
+            for n, text in enumerate((head, clause)):
+                path = root/f"{n}.wav"
+                with wave.open(str(path), "wb") as wav:
+                    wav.setparams((1, 2, 16000, 0, "NONE", ""))
+                    wav.writeframes(bytes(16000))
+                inputs.append({"audio": str(path), "expected": text})
+            with patch.dict(os.environ, STUDIO_HINGLISH_ASR_ENGINE="qwen3"), patch(
+                    "src.narration_qwen_asr.transcribe",
+                    side_effect=[(head, "English"), (mixed, "Hindi"), (clause, "Hindi")]) as decode:
+                result = repair(inputs, root, "hinglish", root/"qa", max_attempts=0,
+                                signature=lambda *_: "fixed", synth=lambda *_: None)
+            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(decode.call_count, 3)
+            self.assertEqual(decode.call_args_list[0].kwargs, {"language": "English"})
+            self.assertTrue(all(not call.kwargs for call in decode.call_args_list[1:]))
+            row = result["history"][1]["attempts"][0]["qa"]["phrases"][0]
+            self.assertEqual(row["audio_context"]["overlap_words"], 3)
+            self.assertEqual(row["audio_context"]["policy"], "previous_phrase_context_v2")
+            self.assertEqual(row["observed_transcript"], clause)
+
     def test_only_defective_phrase_regenerated(self):
         result,calls=self.exercise()
         self.assertEqual(result["status"],"PASS")

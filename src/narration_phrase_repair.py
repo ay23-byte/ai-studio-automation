@@ -81,14 +81,18 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
         # grammatical context. Route BOTH vowel lengths identically before
         # decoding, with no fallback based on a recognition result.
         options = {}
-        if (language == "hinglish" and expected_engine == "local_qwen3_asr"
-                and expected.startswith(("की ", "कि ")) and index > 0
-                and re.fullmatch(r"[A-Za-z]+ [A-Za-z]+", inputs[index-1][1])):
+        # A clause-initial की/कि loses its grammatical context when decoded
+        # alone (probe 51146374279: की heard as कि after a three-word English
+        # span, which the earlier two-word trigger missed). Decode it after
+        # the actual accepted previous audio, whatever that phrase was.
+        if (language in {"hinglish", "hindi"} and expected_engine == "local_qwen3_asr"
+                and expected.startswith(("की ", "कि ")) and index > 0):
             if not accepted or accepted[-1]["phrase_index"] != index-1:
-                raise ValueError("Unverified English context")
+                raise ValueError("Unverified previous context")
             previous = accepted[-1]
             options["verified_previous"] = (candidate.parent / previous["audio"],
-                                            previous["audio_sha256"], index-1)
+                                            previous["audio_sha256"], index-1,
+                                            previous["expected"])
         report=inspector([{"audio":str(candidate),"expected":expected}],model,language,**options)
         rows=report.get("phrases",[])
         if len(rows)!=1:

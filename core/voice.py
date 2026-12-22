@@ -351,6 +351,13 @@ async def _synth_edge(text, voice, rate, pitch, path):
     if policy and voice.startswith("hi-IN-"):
         from src.narration_hindi_pronunciation import provider_text
         text=provider_text(text,policy)
+        # Spoken-form loanwords (the Chatterbox Hindi-token plan): the Hindi
+        # voice reading Latin final consonants is routinely misheard by the
+        # independent decoder (whip->with, Drop->draw in probes 51138604979 /
+        # 51146374279). An explicit native-script spelling gives clean
+        # acoustics; authored text, hashes and the gate's expected
+        # transcript are unchanged, and the exact score still decides.
+        text=_chatterbox_spoken_text(text, "hi")
         if os.getenv("STUDIO_HINGLISH_EDGE_POLICY"):
             from src.narration_hindi_pronunciation import fixed_hinglish_voice, hinglish_provider_text
             if not fixed_hinglish_voice(voice):
@@ -702,6 +709,7 @@ _HINDI_LOANWORDS = {
     "einstein": "आइंस्टाइन", "relativity": "रिलेटिविटी", "cesium": "सीज़ियम",
     "caesium": "सीज़ियम", "rubidium": "रुबिडियम", "microsecond": "माइक्रोसेकंड",
     "microseconds": "माइक्रोसेकंड्स",
+    "whip": "व्हिप", "whips": "व्हिप्स", "drop": "ड्रॉप", "drops": "ड्रॉप्स",
     "superposition": "सुपरपोज़िशन", "entanglement": "एनटैंगलमेंट",
     "thermodynamics": "थर्मोडायनैमिक्स", "entropy": "एंट्रॉपी",
     "semiconductor": "सेमीकंडक्टर", "nanoparticle": "नैनोपार्टिकल",

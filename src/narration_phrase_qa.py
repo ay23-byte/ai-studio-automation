@@ -245,16 +245,18 @@ def local_asr_engine(language):
 def _with_english_context(path, model, previous):
     """Decode the Hindi clause after the actual, independently accepted audio.
 
-    The two words of English overlap already have their own exact score.
-    Retain the raw mixed decoding as evidence. Never search for an expected
-    word, pass text to the decoder or pick between competing transcripts.
+    The previous phrase already has its own exact score. Re-decoding the
+    joined window only restores the grammatical context an isolated
+    clause-initial की/कि lacks. Retain the raw mixed decoding as evidence.
+    Never search for an expected word, pass text to the decoder or pick
+    between competing transcripts.
     """
     from core.voice import _join
     from src.narration_qwen_asr import transcribe
 
-    audio, digest, index = previous
+    audio, digest, index, previous_expected = previous
     if hashlib.sha256(audio.read_bytes()).hexdigest() != digest:
-        raise ValueError("English context audio changed")
+        raise ValueError("Previous context audio changed")
     with tempfile.TemporaryDirectory(dir=path.parent) as folder:
         window = Path(folder) / "window.wav"
         _join([audio, path], [0.0, 0.0], window)
@@ -262,18 +264,28 @@ def _with_english_context(path, model, previous):
         raw, detected = transcribe(window, model)
         if hashlib.sha256(window.read_bytes()).hexdigest() != window_hash:
             raise ValueError("Context window changed during recognition")
-    # Check the segmentation independently. A merged prefix or a lost
-    # leading word must not let an extra word disappear into the overlap.
+    # Check the segmentation independently by token arithmetic: the window
+    # must render exactly the previous phrase's token count, then exactly
+    # the isolated clause's token count. A merged prefix or a lost leading
+    # word breaks the arithmetic and fails closed.
     isolated, _ = transcribe(path, model)
-    spans = raw.split(maxsplit=2)
-    if (len(spans) != 3 or any(len(tokens(word)) != 1 for word in spans[:2])
-            or len(tokens(raw)) != len(tokens(isolated)) + 2):
-        raise ValueError("Ambiguous English overlap boundary")
-    evidence = {"policy": "two_word_english_overlap_v1", "previous_phrase_index": index,
+    overlap = len(tokens(previous_expected))
+    boundary, counted = None, 0
+    if overlap >= 1:
+        for match in re.finditer(r"\S+", raw):
+            counted += len(tokens(match[0]))
+            if counted == overlap:
+                boundary = match.end()
+                break
+            if counted > overlap:
+                break
+    if boundary is None or len(tokens(raw)) != overlap + len(tokens(isolated)):
+        raise ValueError("Ambiguous previous-phrase boundary")
+    evidence = {"policy": "previous_phrase_context_v2", "previous_phrase_index": index,
                 "previous_audio_sha256": digest, "window_sha256": window_hash,
-                "observed_transcript": raw, "overlap_words": 2,
+                "observed_transcript": raw, "overlap_words": overlap,
                 "isolated_boundary_transcript": isolated}
-    return spans[2], detected, evidence
+    return raw[boundary:].strip(), detected, evidence
 
 
 def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=probe_streams,
@@ -285,8 +297,8 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         raise ValueError("Expected 1–500 phrases")
     engine = local_asr_engine(language) if recognizer is None else "injected_test_or_external_recognizer"
     if verified_previous is not None and (
-            language != "hinglish" or engine != "local_qwen3_asr" or len(phrases) != 1):
-        raise ValueError("English overlap needs one Hinglish phrase and the pinned decoder")
+            language not in {"hinglish", "hindi"} or engine != "local_qwen3_asr" or len(phrases) != 1):
+        raise ValueError("Previous-phrase context needs one Indic phrase and the pinned decoder")
     if engine == "local_qwen3_asr":
         from src.narration_qwen_asr import transcribe, QWEN_ID
         model_path=Path(model_path)

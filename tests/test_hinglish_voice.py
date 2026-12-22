@@ -122,6 +122,43 @@ class EdgeScriptChunkTests(unittest.TestCase):
         paused = [c for c, p in rows if p][0]
         self.assertTrue(paused.endswith("समझेंगे।"), paused)
 
+    def _edge_capture(self, text, env):
+        import asyncio
+        import tempfile
+        from pathlib import Path
+
+        captured = []
+
+        class FakeCommunicate:
+            def __init__(self, spoken, voice, rate=None, pitch=None):
+                captured.append(spoken)
+
+            async def save(self, path):
+                Path(path).write_bytes(b"mp3-bytes")
+
+        fake = type("FakeEdgeModule", (), {"Communicate": FakeCommunicate})()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", env), \
+                patch.object(voice, "_edge_module", return_value=fake):
+            asyncio.run(voice._synth_edge(
+                text, "hi-IN-MadhurNeural", "-6%", "+0Hz", Path(tmp) / "x.mp3"))
+        return captured
+
+    def test_edge_synth_respells_loanwords_under_policy(self):
+        captured = self._edge_capture(
+            "यह whip की आवाज़ है और drop देखा।",
+            {"STUDIO_HINDI_TTS_PRONUNCIATION_POLICY": "nasal-mark"})
+        self.assertEqual(len(captured), 1)
+        self.assertIn("व्हिप", captured[0])
+        self.assertIn("ड्रॉप", captured[0])
+        self.assertNotIn("whip", captured[0])
+        self.assertNotIn("drop", captured[0])
+
+    def test_edge_synth_without_policy_keeps_authored_text(self):
+        captured = self._edge_capture(
+            "यह whip की आवाज़ है।",
+            {"STUDIO_HINDI_TTS_PRONUNCIATION_POLICY": ""})
+        self.assertEqual(captured, ["यह whip की आवाज़ है।"])
+
     def test_non_edge_chunking_unchanged(self):
         text = "जब quantum sensor काम करता है, तो tiny signals detect होते हैं।"
         with patch.dict("os.environ", {"TTS_ENGINE": "chatterbox"}):
