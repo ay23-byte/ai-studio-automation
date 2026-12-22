@@ -2,8 +2,9 @@ name: Unified Studio production
 
 # Phase 2 unified controller acceptance (mission 5.6/5.7): one entry point,
 # structured production requests, automatic mode selection and real
-# production runs per engine.  Heavy production jobs are dispatch-only so
-# regular pull requests only pay for the plan matrix.
+# production runs per engine.  Heavy production jobs run on manual dispatch
+# and on pull requests touching the studio paths below, so no production
+# check is skipped on a pull request.
 
 on:
   workflow_dispatch:
@@ -94,7 +95,7 @@ jobs:
           if-no-files-found: error
 
   code-video-production:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -206,7 +207,7 @@ jobs:
           if-no-files-found: error
 
   original-shorts-production:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -358,7 +359,7 @@ jobs:
           if-no-files-found: error
 
   production-v2-smoke:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -495,7 +496,7 @@ jobs:
           if-no-files-found: warn
 
   docuframe-research:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -578,7 +579,7 @@ jobs:
             build/unified_docuframe/*.json
           if-no-files-found: warn
   renderer-acceptance:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
