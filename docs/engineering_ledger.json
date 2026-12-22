@@ -154,7 +154,7 @@
       "implementation_status": "IMPLEMENTED",
       "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Baseline run 50523231349 verified historically; dispatch narration-live-smoke.yml on current head",
+      "blockers": "Live dispatch run 51082196103 on main @6b322e7 in_progress (3 sequential repeats, CPU Chatterbox - hours). Baseline 50523231349 verified historically.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
@@ -177,12 +177,14 @@
       "title": "Devanagari bundled-font resolution in code_video_character",
       "implementation_status": "IMPLEMENTED",
       "integration_status": "INTEGRATED",
-      "verification_status": "NOT_STARTED",
-      "blockers": "Fix in this PR; local 21 passed incl. un-skipped Devanagari render; CI pending",
+      "verification_status": "VERIFIED",
+      "blockers": "PR #552 merged (main 6b322e7); validate run 51079924412 6/6 pass @6824a54 incl unit-tests 9m48s; main validate 51082177225 success",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "related_PRs": [
+        "552"
+      ],
+      "last_updated_commit": "6824a54"
     },
     {
       "id": "CI-002",
@@ -190,7 +192,7 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Recurring intermittent; artifact egress blocked; dispatch make_shorts on current head",
+      "blockers": "Probe run 51082201267 dispatched on main 6b322e7 (schedule defaults), in_progress at 2026-12-22T14:55Z; verdict pending. Artifact egress blocked; use annotations.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
@@ -367,18 +369,18 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "Preflight complete; CI-001 fix implemented locally (uncommitted); ledger docs/engineering_ledger.md+.json created.",
+    "current_state": "PR #552 merged (main 6b322e7); main validate green. PN-015 smoke run 51082196103 and CI-002 probe run 51082201267 dispatched on main, both in progress at last check.",
     "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
-    "last_failing_command": "gh run 51036571971 (make_shorts.yml on bc6d692): step 'Build Shorts video' exit 1 - Independent narration phrase QA failed: unresolved=[0,1,2,3], uninspected=0. Local reproduction pending a live daily-build attempt.",
+    "last_failing_command": "Historical: make_shorts run 51036571971 phrase QA unresolved=[0,1,2,3]. Probe 51082201267 pending verdict.",
     "evidence_paths": [
       "/home/user/tools/full_pytest_main.log (local full suite)",
       "docs/engineering_ledger.md",
       "docs/PRODUCTION_COMPLETION_LEDGER.md (PN-015/PN-016 definitions, lines 288-333)"
     ],
     "next_3_actions": [
-      "Open CI-001 PR, read CI logs, merge on green",
-      "Dispatch narration-live-smoke.yml for PN-015",
-      "Probe CI-002 via make_shorts dispatch on current head"
+      "Read verdicts: smoke 51082196103 (PN-015) and probe 51082201267 (CI-002)",
+      "If CI-002 reproduces: root-cause phrase QA path difference vs duration matrix; never weaken gate",
+      "Update ledger statuses from verdicts; continue P5 sandbox audit"
     ],
     "completion_percent": {
       "denominator": 31,
@@ -391,10 +393,10 @@
         31
       ],
       "verified": [
-        1,
+        2,
         31
       ],
-      "note": "PN-001..014 counted as 14 denominator units; PN-016 VERIFIED at 59cf26a only"
+      "note": "PN-016 VERIFIED @59cf26a (run 51021699138); CI-001 VERIFIED @6824a54 (PR #552, run 51079924412)"
     }
   }
 }
