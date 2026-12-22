@@ -43,7 +43,7 @@ class ProductionGateTests(unittest.TestCase):
             with patch("src.narration_production_gate.repair",return_value=result):
                 with self.assertRaisesRegex(
                         ValueError,
-                        r"first_unresolved\[1\] expected='यह rocket है।' observed='यह रॉकेट है।'"):
+                        r"unresolved_samples: \[1\] expected='यह rocket है।' observed='यह रॉकेट है।'"):
                     gate.repair_phrases([root/"bad.wav"]*2,["ठीक है।","यह rocket है।"])
             self.assertEqual(gate.report["unresolved_phrase_indices"],[1])
 

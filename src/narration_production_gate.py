@@ -305,13 +305,14 @@ class NarrationGate:
         self.report["uninspected_phrase_count"]=len(result.get("uninspected",[]))
         self._write()
         if result["status"]!="PASS":
-            # Bounded evidence for the first unresolved phrase, so a failed
+            # Bounded evidence for the first unresolved phrases, so a failed
             # build's annotation names what the independent decoder heard
             # instead of only the failing positions. The gate still fails.
             detail=""
             unresolved=self.report['unresolved_phrase_indices']
+            samples=[]
             for entry in result.get("history",[]):
-                if entry.get("phrase_index") not in unresolved:
+                if entry.get("phrase_index") not in unresolved or len(samples)>=3:
                     continue
                 checked=[a for a in entry.get("attempts",[]) if "qa" in a]
                 if not checked:
@@ -319,12 +320,12 @@ class NarrationGate:
                 rows=checked[-1]["qa"].get("phrases",[])
                 if not rows:
                     continue
-                expected=str(rows[0].get("expected_transcript",""))[:110]
-                observed=str(rows[0].get("observed_transcript",""))[:110]
+                expected=str(rows[0].get("expected_transcript",""))[:70]
+                observed=str(rows[0].get("observed_transcript",""))[:70]
                 if expected or observed:
-                    detail=(f"; first_unresolved[{entry['phrase_index']}] "
-                            f"expected={expected!r} observed={observed!r}")
-                break
+                    samples.append(f"[{entry['phrase_index']}] expected={expected!r} observed={observed!r}")
+            if samples:
+                detail="; unresolved_samples: " + "; ".join(samples)
             raise ValueError(f"Independent narration phrase QA failed: unresolved={self.report['unresolved_phrase_indices']}, "
                              f"uninspected={self.report['uninspected_phrase_count']}{detail}")
         ready=self.root/"repair"/"accepted"

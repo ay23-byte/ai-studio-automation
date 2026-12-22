@@ -97,7 +97,11 @@ class RepairTests(unittest.TestCase):
                         self.assertEqual(row["observed_transcript"], target)
                         self.assertEqual(row["edits"], [])
                         self.assertEqual(decode.call_count, 3)
-                        self.assertTrue(all(len(call.args)==2 and not call.kwargs for call in decode.call_args_list))
+                        # English head span declares English; the mixed-window
+                        # and isolated Hindi decodes stay unprompted (no kwargs).
+                        self.assertTrue(all(len(call.args)==2 for call in decode.call_args_list))
+                        self.assertEqual(decode.call_args_list[0].kwargs, {"language": "English"})
+                        self.assertTrue(all(not call.kwargs for call in decode.call_args_list[1:]))
 
     def test_only_defective_phrase_regenerated(self):
         result,calls=self.exercise()
