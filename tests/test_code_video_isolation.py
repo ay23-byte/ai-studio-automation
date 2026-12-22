@@ -125,3 +125,66 @@ def test_real_renderer_timeout_stops_descendant(tmp_path):
     assert ready.exists(), "Descendant must actually have started"
     time.sleep(4)
     assert not marker.exists(), "Timed-out renderer left a running descendant"
+
+
+@pytest.mark.skipif(isolated.os.name != "posix", reason="POSIX rlimit regression")
+def test_file_size_limit_stops_unbounded_write(tmp_path):
+    """Adversarial (P5): a runaway child cannot fill the disk."""
+    import sys
+    target = tmp_path / "blob.bin"
+    child = (
+        "import sys; data=b'x'*65536; f=open(sys.argv[1],'wb'); "
+        "[(f.write(data), f.flush()) for _ in range(256)]"
+    )
+    with pytest.raises(RuntimeError):
+        isolated.run_bounded_command(
+            [sys.executable, "-c", child, str(target)],
+            timeout=30, env={}, cwd=tmp_path, max_file_bytes=1 << 20)
+    assert target.stat().st_size <= (1 << 20) + 65536
+
+
+@pytest.mark.skipif(isolated.os.name != "posix", reason="POSIX rlimit regression")
+def test_memory_limit_stops_allocation_bomb(tmp_path):
+    """Adversarial (P5): a runaway allocation is capped, not host-OOM."""
+    import sys
+    child = (
+        "b=bytearray(); "
+        "exec(\"while len(b) < (1<<30):\\n    b.extend(b'x'*65536)\")"
+    )
+    with pytest.raises(RuntimeError):
+        isolated.run_bounded_command(
+            [sys.executable, "-c", child],
+            timeout=30, env={}, cwd=tmp_path, memory_bytes=256 << 20)
+
+
+def test_router_manim_env_stripped_and_fixed_entry(tmp_path, monkeypatch):
+    """Adversarial (P5): orchestrator Manim path forwards no secrets and
+    invokes only the fixed router module with a validated numeric spec."""
+    import json as json_module
+    monkeypatch.setenv("GITHUB_TOKEN", "secret-do-not-forward")
+    monkeypatch.delenv("STUDIO_MOTION_BACKEND", raising=False)
+    captured = {}
+
+    def fake_run(args, **kwargs):
+        captured["args"] = args
+        captured.update(kwargs)
+
+    from src.code_video_router import render_routed
+    scene = {"kind": "wave", "title": "Wave",
+             "labels": ["amplitude", "frequency", "phase"],
+             "values": [1.0, 1.0, 0.0], "seconds": 4}
+    with patch.object(isolated, "run_bounded_command", fake_run):
+        render_routed(scene, tmp_path / "clip.mp4")
+    assert "GITHUB_TOKEN" not in captured["env"]
+    assert captured["args"][1:4] == ["-m", "src.code_video_router", "manim"]
+    spec = json_module.loads(captured["args"][4])
+    assert set(spec) == {"function", "amplitude", "frequency", "phase", "seconds"}
+    assert "code" not in spec
+
+
+def test_blender_spec_rejects_code_injection():
+    from src.code_video_blender import validate_parameters
+    good = {"radius": 3, "cycles": 1, "inclination": 10, "seconds": 4}
+    assert validate_parameters(good) == good
+    with pytest.raises(ValueError):
+        validate_parameters(dict(good, code="import os; os.system('x')"))
