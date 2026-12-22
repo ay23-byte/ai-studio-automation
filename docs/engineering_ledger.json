@@ -137,16 +137,184 @@
   },
   "requirements": [
     {
-      "id": "PN-001..PN-014",
-      "title": "Original production-narration requirements",
+      "id": "PN-001",
+      "title": "Undefined in repository",
       "implementation_status": "NOT_STARTED",
       "integration_status": "NOT_STARTED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Definitions absent from PRODUCTION_COMPLETION_LEDGER.md; audit history next",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-002",
+      "title": "Undefined in repository",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-003",
+      "title": "Undefined in repository",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-004",
+      "title": "Undefined in repository",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-005",
+      "title": "Independent narration phrase inspection (local Whisper/faster-whisper, zero-edit)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "VERIFIED",
+      "blockers": "Run-level evidence: PN-015 run 51082196103 (3 repeats, artifacts 16-19MB) + PN-016 run 51021699138 (18 cases) both required this gate strictly; per-file artifact inspection from sandbox egress-blocked (download via Actions UI).",
+      "evidence_links": [],
+      "related_files": [
+        "docs/NARRATION_PHRASE_QA.md"
+      ],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-006",
+      "title": "Bounded phrase regeneration (<=3-4 attempts/phrase, fixed voice/text)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "VERIFIED",
+      "blockers": "Run-level evidence: PN-015 run 51082196103 (3 repeats, artifacts 16-19MB) + PN-016 run 51021699138 (18 cases) both required this gate strictly; per-file artifact inspection from sandbox egress-blocked (download via Actions UI).",
+      "evidence_links": [],
+      "related_files": [
+        "docs/NARRATION_PHRASE_REPAIR.md",
+        "src/narration_production_gate.py"
+      ],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-007",
+      "title": "Long-form speaker consistency (SpeechBrain ECAPA)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "VERIFIED",
+      "blockers": "Run-level evidence: PN-015 run 51082196103 (3 repeats, artifacts 16-19MB) + PN-016 run 51021699138 (18 cases) both required this gate strictly; per-file artifact inspection from sandbox egress-blocked (download via Actions UI).",
+      "evidence_links": [],
+      "related_files": [
+        "docs/NARRATION_SPEAKER_QA.md"
+      ],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-008",
+      "title": "Measured audio mastering (two-pass loudness, TP, ducking, chapter measures)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "VERIFIED",
+      "blockers": "Run-level evidence: PN-015 run 51082196103 (3 repeats, artifacts 16-19MB) + PN-016 run 51021699138 (18 cases) both required this gate strictly; per-file artifact inspection from sandbox egress-blocked (download via Actions UI).",
+      "evidence_links": [],
+      "related_files": [
+        "docs/NARRATION_MASTERING.md"
+      ],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-009",
+      "title": "Opt-in production narration gate (STUDIO_STRICT_NARRATION_QA)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "VERIFIED",
+      "blockers": "Run-level evidence: PN-015 run 51082196103 (3 repeats, artifacts 16-19MB) + PN-016 run 51021699138 (18 cases) both required this gate strictly; per-file artifact inspection from sandbox egress-blocked (download via Actions UI).",
+      "evidence_links": [],
+      "related_files": [
+        "docs/NARRATION_PRODUCTION_GATE.md",
+        "src/narration_production_gate.py"
+      ],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-010",
+      "title": "Undefined in repository",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-011",
+      "title": "Undefined in repository",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-012",
+      "title": "Undefined in repository",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-013",
+      "title": "Undefined in repository",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
+    },
+    {
+      "id": "PN-014",
+      "title": "Undefined in repository",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "f4931f9"
     },
     {
       "id": "PN-015",
@@ -192,7 +360,7 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Probe 51082201267 still in build step at 15:22Z check (50 min elapsed; job deadline 16:27Z). Provider-missing-timeout hypothesis REFUTED by audit: core/llm.py (20s/180s), core/images.py (150s, (20,180)), daily_news_pipeline (20s), voice.py (20,180) all bounded. Remaining hypotheses: legitimate CPU slowness (Chatterbox+QA repairs, Blender software-GL, stacked provider fallbacks each bounded but additive). Verdict pending probe completion/timeout.",
+      "blockers": "Probe 51082201267 still in build step at 15:38Z check (67 min elapsed; deadline 16:27Z). Subprocess-timeout audit complete: cinematic_renderer/news/character/qwen/recovery all bounded. Provider timeouts all present. Remaining: additive bounded slowness OR in-library hang (Chatterbox/Blender). Verdict at deadline.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
@@ -377,7 +545,7 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PR #554 merged (main 75828bb). PN-015 VERIFIED. CI-002 probe 51082201267 still running (50 min in build step at 15:22Z, deadline 16:27Z); missing-timeout hypothesis refuted by audit.",
+    "current_state": "PN-001..014 audit done: PN-005..009 defined in docs/NARRATION_*.md and VERIFIED via PN-015/016 evidence chain; PN-001..004+010..014 undefined anywhere in repo/history (owner to supply). CI-002 probe still running (67 min step at 15:38Z, deadline 16:27Z); all subprocess/HTTP timeout audits clean.",
     "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
     "last_failing_command": "Historical make_shorts 51036571971 phrase QA unresolved=[0,1,2,3]. Probe 51082201267 pending; build step abnormally long.",
     "evidence_paths": [
@@ -386,25 +554,25 @@
       "docs/PRODUCTION_COMPLETION_LEDGER.md (PN-015/PN-016 definitions, lines 288-333)"
     ],
     "next_3_actions": [
-      "Read CI-002 probe verdict at/after 16:27Z deadline (pass/fail/timeout + annotations)",
-      "If probe times out: P13 per-stage time budgets for daily build (gate unchanged). If passes: CI-002 -> intermittent, monitor scheduled runs",
-      "PN-001..014 definitions audit + QC-001 multimodal audit"
+      "Read CI-002 probe verdict after 16:27Z deadline",
+      "QC-001 multimodal audit (P9) - next capability slice",
+      "LF-001 kill/resume real test (P11)"
     ],
     "completion_percent": {
-      "denominator": 31,
+      "denominator": 32,
       "at_least_implemented": [
-        8,
-        31
+        13,
+        32
       ],
       "at_least_integrated": [
-        7,
-        31
+        12,
+        32
       ],
       "verified": [
-        3,
-        31
+        8,
+        32
       ],
-      "note": "PN-015 VERIFIED run 51082196103; PN-016 run 51021699138; CI-001 PR #552"
+      "note": "CORRECTION: denominator is 32 (16 PN + 3 CI + 11 phase + 2 AC); earlier 31 was a miscount. PN-005..009 VERIFIED via runs 51082196103+51021699138 (run-level evidence; per-file inspection egress-blocked)."
     }
   }
 }
