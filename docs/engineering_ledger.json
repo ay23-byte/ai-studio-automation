@@ -1,0 +1,400 @@
+{
+  "generated_at": "2026-12-22T14:05:00Z",
+  "baseline_commit": "b2c3b6d",
+  "branch": "arena/ac2f4408-ai-studio-automation",
+  "controls": {
+    "no_skip_as_pass": true,
+    "mocked_outputs_cannot_be_verified": true,
+    "no_gate_relaxation_same_pr": true,
+    "evidence_required_for_verified": true
+  },
+  "capability_audit": {
+    "git_repo_read_write": true,
+    "branch_pr_creation": true,
+    "shell": true,
+    "ci_logs": true,
+    "github_remote_state": "verified via git fetch + gh (PR #551 MERGED 2026-12-22T13:54:26Z, head 59cf26a, 32 pass 0 fail)",
+    "gpu": "none: 2 CPUs, no nvidia-smi",
+    "memory": "4.0 GB RAM (3.78 GB available)",
+    "disk": "20 GB free",
+    "network": {
+      "github": true,
+      "pypi_npm": true,
+      "youtube_oauth": "unknown/not configured in local env; local env names only GH_TOKEN, GITHUB_TOKEN. YouTube OAuth test channel BLOCKED pending owner configuration",
+      "media_sources_license_check": "per-asset manifest required by P9/P12; coverage tooling exists in core"
+    },
+    "ffmpeg": "imageio-ffmpeg static 7.0.2 locally; apt ffmpeg in CI",
+    "ffprobe": "npm @ffprobe-installer 5.2.0 locally (CI-locked package)",
+    "manim": "not installed locally; sandbox renderer exists (src/manim_renderer.py) - P5 verifies via sandbox path, real manim render BLOCKED on install (network allows pypi; disk likely insufficient with 4GB RAM: record only)",
+    "blender": "not installed (no bpy); P5 sandbox path is the verification route",
+    "docuframe": "not installed; P6 inspects installed version only - BLOCKED until provisioned",
+    "api_credential_variable_names_only": [
+      "GH_TOKEN",
+      "GITHUB_TOKEN"
+    ],
+    "ci_secret_names_referenced_in_workflows": [
+      "CEREBRAS_API_KEY",
+      "CHATTERBOX_REFERENCE_TOKEN",
+      "CLOUDFLARE_ACCOUNT_ID",
+      "CLOUDFLARE_API_TOKEN",
+      "COVERR_API_KEY",
+      "DISCORD_WEBHOOK_URL",
+      "DVIDS_API_KEY",
+      "DVIDS_API_REFERER",
+      "EUROPEANA_API_KEY",
+      "GEMINI_API_KEY",
+      "GITHUB_MODELS_TOKEN",
+      "GITHUB_TOKEN",
+      "GROQ_API_KEY",
+      "KAGGLE_API_TOKEN",
+      "KAGGLE_KEY",
+      "KAGGLE_USERNAME",
+      "MISTRAL_API_KEY",
+      "NARA_API_KEY",
+      "NASA_API_KEY",
+      "NVIDIA_API_KEY"
+    ],
+    "values_recorded": false
+  },
+  "pull_requests": {
+    "551": {
+      "state": "MERGED",
+      "merged_at": "2026-12-22T13:54:26Z",
+      "head_ref_oid": "59cf26ad3600aac83f55b4e02d77f348727f81b8",
+      "url": "https://github.com/ay23-byte/ai-studio-automation/pull/551",
+      "checks_final": "32 pass, 0 fail",
+      "diff_vs_parent": "from diff stat: 17 new files (assets/maps x4, core/edit_rhythm.py, core/map_scene.py, core/parallax.py, core/production_package.py, core/sound_effects.py, docs/MASTER_PRODUCTION_FRAMEWORK.md, 7 tests/*) plus edits to core/script_engine.py, pipeline.py, voice.py, production_speech.py, visual_integrity.py, documentary_audio_engine.py, cinematic_motion.py, editor_shorts.py, editor_longform.py, graphic_scenes.py, content_qa.py, content_lab.py, thumbnail.py, script_studio.py, run.py, documentary_edl.py, visual_production.py, src/studio_modes.py, src/studio_controller.py, scripts/*, .github/workflows/unified-studio.yml (commit 59cf26a)"
+    }
+  },
+  "recent_ci_failures_main": [
+    {
+      "run": 51036571971,
+      "workflow": "make_shorts.yml (1. Daily general Shorts — build and package)",
+      "head": "bc6d692 (PR #550 merge)",
+      "when": "2026-12-22T10:40:28Z",
+      "failure": "build step 'Build Shorts video': independent narration phrase QA failed, unresolved=[0,1,2,3] (all 4 phrases), uninspected=0",
+      "history": "same workflow failed 2026-12-19 (50471437900) and 2026-12-15 (49676445044); most other days pass",
+      "source_verdict": "HIGH: PR #551 head 59cf26a merged after this run; run 51021699138 (duration matrix on 59cf26a) PASSED all 15 cases incl. 3x 5-min + preflight. The scheduled run used a code path without the 59cf26a-level phrase-repair hardening? NOTE: 59cf26a changed only unified-studio.yml conditions. The duration matrix at same head passed. Daily run differs in topic/script (LLM-generated) and possibly ASR model provisioning path. Exact sub-cause (which provider/ASR, which phrases) needs artifact evidence; artifact download via sandbox network EOF (blob storage not in allowlist). Log zip also EOF. Annotations confirm QA failure only.",
+      "next_probe": "Re-run daily workflow on current main (b2c3b6d) via workflow_dispatch if authorized path exists, or wait for next schedule; or trigger make_shorts workflow_dispatch and inspect failure annotations/artifacts. Bounded: do not weaken QA gate."
+    },
+    {
+      "run": 51049092560,
+      "workflow": "Automatic private release",
+      "when": "2026-12-22T11:45:07Z",
+      "failure": "conclusion skipped (not failed) on bc6d692",
+      "verdict": "By-design skip per workflow conditions; previous same-day run 51024701566 succeeded."
+    },
+    {
+      "run": 51075008346,
+      "workflow": "validate",
+      "when": "2026-12-22T13:54:29Z",
+      "status": "in_progress at ledger creation"
+    }
+  ],
+  "narration_state": {
+    "PN-015": "Repeated multilingual live acceptance: 3 sequential fresh runs x (en,hi,hinglish), strict lexical/speaker/mastering gates, tools/repeated_narration_smoke.py. Status at end of PRODUCTION_COMPLETION_LEDGER.md: IMPLEMENTED / LIVE REPEATS PENDING (baseline single run verified: run 50523231349, artifact hashes matched). Workflow narration-live-smoke.yml is pull_request(path-filtered)+workflow_dispatch. No run on current head b2c3b6d yet (runs listed: latest 50587152170 on 3b928b2 2026-12-20). VERIFY by triggering workflow_dispatch on main/new head.",
+    "PN-016": "Full-duration 18-case matrix (en,hi,hinglish x 1/5/10/15/20/30 min), exact gates: duration 90-110%, immutable hashes, lexical QA, speaker ECAPA, mastering -14 LUFS target family (existing internal target per ledger history), true peak <=-1 dBTP. Run 51021699138 on head 59cf26a: SUCCESS, all 15 longer cases + 3 preflight passes, aggregate pass - per gh pr checks 551 = 32 pass 0 fail, run conclusion success. This is genuine real-audio verification for PN-016 at 59cf26a. Ledger text in repo still says PENDING (stale). Status here: VERIFIED at 59cf26a pending main-head re-confirm (run 51075008346 validate is main-head, duration matrix is PR-triggered; a main-head duration run requires dispatch).",
+    "daily_shorts_phrase_qa_failure": "see recent_ci_failures_main[0]"
+  },
+  "skip_inventory_local_suite": {
+    "command": "pytest tests -q -rs (venv, /home/user/tools/bin on PATH)",
+    "result": "2603 passed, 31 skipped, 1273 subtests, exit 0, 554s on main b2c3b6d",
+    "skips": [
+      {
+        "count": 1,
+        "reason": "test_code_video_character Devanagari font not found by bare font name although assets/fonts/NotoSansDevanagari-Regular.ttf is bundled and used by core/fonts.py - DEFECT (see CI-001)"
+      },
+      {
+        "count": 1,
+        "reason": "test_code_video_longform_acceptance explicit opt-in expensive render"
+      },
+      {
+        "count": 5,
+        "reason": "cairosvg unavailable (no libcairo in sandbox) - env-limited here; CI has cairo"
+      },
+      {
+        "count": 1,
+        "reason": "test_live_motion_speech_acceptance explicit live opt-in"
+      },
+      {
+        "count": 1,
+        "reason": "test_live_motion_sync_qa_acceptance explicit live opt-in"
+      },
+      {
+        "count": 2,
+        "reason": "Remotion not installed"
+      },
+      {
+        "count": 2,
+        "reason": "espeak/espeak-ng not installed"
+      },
+      {
+        "count": 18,
+        "reason": "test_v2_real_animation opt-in (real animation tools not provisioned)"
+      }
+    ],
+    "policy": "No skip counts as pass. Each skip maps to a ledger item with unblocking action."
+  },
+  "requirements": [
+    {
+      "id": "PN-001..PN-014",
+      "title": "Original production-narration requirements",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Definitions absent from PRODUCTION_COMPLETION_LEDGER.md; audit history next",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "PN-015",
+      "title": "Repeated multilingual live acceptance 3x3",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Baseline run 50523231349 verified historically; dispatch narration-live-smoke.yml on current head",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "PN-016",
+      "title": "Full-duration 18-case narration matrix",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "VERIFIED",
+      "blockers": "Run 51021699138 @59cf26a SUCCESS all 18 cases; main-head re-confirm pending",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "CI-001",
+      "title": "Devanagari bundled-font resolution in code_video_character",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Fix in this PR; local 21 passed incl. un-skipped Devanagari render; CI pending",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "CI-002",
+      "title": "Daily Shorts phrase-QA failure run 51036571971",
+      "implementation_status": "PARTIAL",
+      "integration_status": "PARTIAL",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Recurring intermittent; artifact egress blocked; dispatch make_shorts on current head",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "CI-003",
+      "title": "Local suite skip inventory (31 skips)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Categorized; env/opt-in skips tracked to P13",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "RS-001",
+      "title": "Research + fact verification (P1)",
+      "implementation_status": "PARTIAL",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Collector exists; fact-check gate audit pending",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "SC-001",
+      "title": "Script/story stage (P2)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "PR #551; local suites green",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "VD-001",
+      "title": "Visual director (P4)",
+      "implementation_status": "PARTIAL",
+      "integration_status": "PARTIAL",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Maps/parallax/graphic scenes integrated; director audit pending",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "AN-001",
+      "title": "Sandboxed animation + adversarial tests (P5)",
+      "implementation_status": "PARTIAL",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Sandbox renderer exists; audit pending",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "DF-001",
+      "title": "Docuframe (P6)",
+      "implementation_status": "BLOCKED",
+      "integration_status": "BLOCKED",
+      "verification_status": "BLOCKED",
+      "blockers": "Not installed; provision pinned version",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "ED-001",
+      "title": "Audio-timed editing (P7)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "core/edit_rhythm.py wired via #551",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "SD-001",
+      "title": "Sound design (P8)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "core/sound_effects.py wired via #551",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "QC-001",
+      "title": "Multimodal QC + license manifest (P9)",
+      "implementation_status": "PARTIAL",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Audit pending",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "RP-001",
+      "title": "Automatic scene correction <=3 retries (P10)",
+      "implementation_status": "PARTIAL",
+      "integration_status": "PARTIAL",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Narration repair verified via PN-016; scene loop audit pending",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "LF-001",
+      "title": "Long-form checkpoint/resume (P11)",
+      "implementation_status": "PARTIAL",
+      "integration_status": "PARTIAL",
+      "verification_status": "NOT_STARTED",
+      "blockers": "five_minute CI green; kill/resume demo pending",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "PB-001",
+      "title": "Packaging + authorized publishing (P12)",
+      "implementation_status": "PARTIAL",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Package exists; OAuth BLOCKED pending owner",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "AC-001",
+      "title": "15-case acceptance matrix (P14)",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Depends on P1-P13",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    },
+    {
+      "id": "AC-002",
+      "title": "Measured scorecard >=95 (P15)",
+      "implementation_status": "NOT_STARTED",
+      "integration_status": "NOT_STARTED",
+      "verification_status": "NOT_STARTED",
+      "blockers": "Depends on AC-001",
+      "evidence_links": [],
+      "related_files": [],
+      "related_PRs": [],
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+    }
+  ],
+  "handoff": {
+    "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
+    "current_state": "Preflight complete; CI-001 fix implemented locally (uncommitted); ledger docs/engineering_ledger.md+.json created.",
+    "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
+    "last_failing_command": "gh run 51036571971 (make_shorts.yml on bc6d692): step 'Build Shorts video' exit 1 - Independent narration phrase QA failed: unresolved=[0,1,2,3], uninspected=0. Local reproduction pending a live daily-build attempt.",
+    "evidence_paths": [
+      "/home/user/tools/full_pytest_main.log (local full suite)",
+      "docs/engineering_ledger.md",
+      "docs/PRODUCTION_COMPLETION_LEDGER.md (PN-015/PN-016 definitions, lines 288-333)"
+    ],
+    "next_3_actions": [
+      "Open CI-001 PR, read CI logs, merge on green",
+      "Dispatch narration-live-smoke.yml for PN-015",
+      "Probe CI-002 via make_shorts dispatch on current head"
+    ],
+    "completion_percent": {
+      "denominator": 31,
+      "at_least_implemented": [
+        7,
+        31
+      ],
+      "at_least_integrated": [
+        6,
+        31
+      ],
+      "verified": [
+        1,
+        31
+      ],
+      "note": "PN-001..014 counted as 14 denominator units; PN-016 VERIFIED at 59cf26a only"
+    }
+  }
+}

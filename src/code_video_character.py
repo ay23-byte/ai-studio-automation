@@ -253,9 +253,19 @@ def _pick_font(text):
             return ImageFont.truetype(name, 24)
         except OSError:
             continue
+    # Fall back to the repository-bundled fonts (assets/fonts) via the shared
+    # script-aware resolver. Bare-name lookup alone fails on hosts without
+    # system fonts even though the bundle ships covering faces.
+    from core.fonts import font_path
+    bundled = font_path(text, bold=False)
+    if bundled:
+        try:
+            return ImageFont.truetype(bundled, 24)
+        except OSError:
+            pass
     script = "Devanagari" if _DEVANAGARI.search(text) else "Latin"
     _fail(f"No installed font covers {script} text; install a covering font "
-          f"(tried {list(candidates)})")
+          f"(tried {list(candidates)} plus bundled assets/fonts)")
 
 
 def _draw_character(draw, char, box, frame_w):
@@ -462,6 +472,13 @@ def _fonts_for(story):
                 return ImageFont.truetype(cand, px)
             except OSError:
                 continue
+        from core.fonts import font_path
+        bundled = font_path(sample, bold=False)
+        if bundled:
+            try:
+                return ImageFont.truetype(bundled, px)
+            except OSError:
+                pass
         return base
 
     size = base.size
