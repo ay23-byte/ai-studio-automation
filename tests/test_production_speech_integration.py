@@ -212,6 +212,8 @@ class VoiceIntegrationTests(unittest.TestCase):
                     voice_identity_mode="provider_voice")
         data["strict_narration_qa"].update(engine="edge")
         production_speech.verify_report(data, "hindi", "default-speaker")
+        # Resumed Edge reports carry no pre-session expected fingerprint.
+        production_speech.verify_report(data, "hindi", None)
         with self.assertRaises(ValueError):
             production_speech.verify_report(data, "hindi", "other-reference")
         data.update(language="hinglish", voice="hi-IN-SwaraNeural")

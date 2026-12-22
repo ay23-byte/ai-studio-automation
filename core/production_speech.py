@@ -231,7 +231,11 @@ def verify_report(report, language, reference):
         failed.append("voice_identity_mode")
     if not report.get("speaker_reference_sha256"):
         failed.append("speaker_reference_sha256")
-    if reference != "default-speaker" \
+    # reference=None means the caller has no pre-session expected fingerprint
+    # (Edge anchors are synthesized inside the session; the in-session record
+    # is bound to the session fingerprint by the caller, and resumed reports
+    # are bound by narration_identity + the checkpoint signature).
+    if reference is not None and reference != "default-speaker" \
             and report.get("speaker_reference_sha256") != reference:
         failed.append("reference_mismatch")
     if failed:
