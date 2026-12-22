@@ -268,7 +268,7 @@ class PhraseQATests(unittest.TestCase):
             self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"जाए"}],tmp,"hindi",
                 probe=lambda _:{"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
 
-    def test_qwen_hindi_latin_span_decodes_auto_not_declared_hindi(self):
+    def test_qwen_hindi_latin_span_declares_english_not_hindi(self):
         from src.narration_qwen_asr import QWEN_ID
         with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",
                 {"STUDIO_HINDI_ASR_ENGINE":"qwen3"}), patch(
@@ -280,7 +280,21 @@ class PhraseQATests(unittest.TestCase):
             self.assertEqual(report["status"],"PASS")
             self.assertEqual(report["asr_model"],QWEN_ID)
             self.assertEqual(report["recognition_language_policy"],"unprompted_phrase_script_v1")
-            decode.assert_called_once_with(audio,Path(tmp))
+            decode.assert_called_once_with(audio,Path(tmp),language="English")
+
+    def test_qwen_hinglish_latin_span_declares_english(self):
+        from src.narration_qwen_asr import QWEN_ID
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",
+                {"STUDIO_HINGLISH_ASR_ENGINE":"qwen3"}), patch(
+                "src.narration_qwen_asr.transcribe",return_value=("car","English")) as decode:
+            audio=Path(tmp)/"a.wav"
+            audio.write_bytes(b"fixture")
+            report=inspect_phrases([{"audio":str(audio),"expected":"car"}],tmp,"hinglish",
+                probe=lambda _:{"has_audio":True,"duration_seconds":2})
+            self.assertEqual(report["status"],"PASS")
+            self.assertEqual(report["asr_model"],QWEN_ID)
+            self.assertEqual(report["recognition_language_policy"],"unprompted_phrase_script_v1")
+            decode.assert_called_once_with(audio,Path(tmp),language="English")
 
     def test_changed_audio_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

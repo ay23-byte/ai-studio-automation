@@ -11,9 +11,9 @@ from narration_qwen_asr import QWEN_ID, QWEN_REVISION
 def main():
     model_path = Path(sys.argv[1]).resolve()
     mode=sys.argv[2]
-    if mode not in {"auto","Hindi"}:
+    if mode not in {"auto","Hindi","English"}:
         raise ValueError("Unsupported fixed decoder language")
-    language=None if mode=="auto" else "Hindi"
+    language=None if mode=="auto" else mode
     if model_path.name != QWEN_REVISION or not model_path.is_dir():
         raise ValueError("Pinned snapshot required")
     with contextlib.redirect_stdout(sys.stderr):
@@ -27,13 +27,19 @@ def main():
     print(json.dumps({"ready": QWEN_ID, "language": mode}), flush=True)
     for line in sys.stdin:
         request = json.loads(line)
-        if set(request) != {"audio"} or not isinstance(request["audio"], str):
+        if not isinstance(request, dict) or not {"audio"} <= set(request) <= {"audio", "language"} \
+                or not isinstance(request["audio"], str):
             raise ValueError("Only an audio path is permitted")
+        # Per-request decode language from a fixed allowlist only: route by
+        # the phrase's script, never by its words.
+        requested = request.get("language")
+        if requested is not None and requested not in {"Hindi", "English"}:
+            raise ValueError("Unsupported per-request decoder language")
         audio=Path(request["audio"])
         if not audio.is_file() or audio.stat().st_size > 64*1024*1024:
             raise ValueError("Missing or oversized ASR audio")
         with contextlib.redirect_stdout(sys.stderr):
-            result = model.transcribe(audio=str(audio), language=language)[0]
+            result = model.transcribe(audio=str(audio), language=requested or language)[0]
         print(json.dumps({"text": result.text, "language": result.language},
                          ensure_ascii=False), flush=True)
 
