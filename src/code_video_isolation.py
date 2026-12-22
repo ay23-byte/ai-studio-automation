@@ -21,11 +21,45 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 
-def run_bounded_command(args, *, timeout, env, cwd):
+def _posix_preexec(timeout, memory_bytes, max_file_bytes):
+    """Best-effort POSIX rlimits for the child (defense in depth).
+
+    The wall-clock process-group kill in run_bounded_command is the primary
+    control; CPU/file-size/address-space caps bound damage between polls.
+    Each limit is applied independently so an OS refusal of one cap cannot
+    break rendering on unusual hosts.
+    """
+    import resource
+
+    def apply():
+        cpu = int(timeout) * 4 + 60
+        limits = [(resource.RLIMIT_CPU, (cpu, cpu + 5)),
+                  (resource.RLIMIT_NOFILE, (1024, 4096))]
+        if memory_bytes:
+            limits.append((resource.RLIMIT_AS,
+                           (int(memory_bytes), int(memory_bytes))))
+        if max_file_bytes:
+            limits.append((resource.RLIMIT_FSIZE,
+                           (int(max_file_bytes), int(max_file_bytes))))
+        for which, value in limits:
+            try:
+                resource.setrlimit(which, value)
+            except (ValueError, OSError):
+                pass
+
+    return apply
+
+
+def run_bounded_command(args, *, timeout, env, cwd, memory_bytes=None,
+                        max_file_bytes=1 << 30):
     """Execute a fixed module under a bounded subprocess tree.
 
     Stdout/stderr are discarded to avoid unbounded memory consumption or
-    leaking subprocess environment details into CI logs.
+    leaking subprocess environment details into CI logs. ``memory_bytes``
+    caps child address space where the backend's footprint is predictable
+    (native renderer); heavyweight backends (Manim/Blender) pass None
+    because their virtual-memory variance makes a hard cap flaky, and rely
+    on the wall-clock/CPU/file-size bounds instead.
     """
     if type(timeout) not in (int, float) or not 1 <= timeout <= 900:
         raise ValueError("Invalid process timeout")
@@ -33,6 +67,8 @@ def run_bounded_command(args, *, timeout, env, cwd):
               "stderr": subprocess.DEVNULL}
     if os.name == "posix":
         kwargs["start_new_session"] = True
+        kwargs["preexec_fn"] = _posix_preexec(timeout, memory_bytes,
+                                              max_file_bytes)
     elif os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     with subprocess.Popen(args, **kwargs) as proc:
@@ -83,7 +119,10 @@ def run_native(scene, output, *, vertical=False, timeout=None):
             scene_file.unlink(missing_ok=True)
             raise
     try:
-        run_bounded_command(args, timeout=timeout, env=env, cwd=ROOT)
+        # Native renderer footprint is measured (~150 MB VSZ with numpy/PIL);
+        # 2 GiB leaves wide headroom while stopping allocation runaway.
+        run_bounded_command(args, timeout=timeout, env=env, cwd=ROOT,
+                            memory_bytes=2 << 30)
     finally:
         scene_file.unlink(missing_ok=True)
     if not output.is_file() or output.stat().st_size < 1000:

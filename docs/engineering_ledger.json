@@ -25,7 +25,7 @@
     },
     "ffmpeg": "imageio-ffmpeg static 7.0.2 locally; apt ffmpeg in CI",
     "ffprobe": "npm @ffprobe-installer 5.2.0 locally (CI-locked package)",
-    "manim": "not installed locally; sandbox renderer exists (src/manim_renderer.py) - P5 verifies via sandbox path, real manim render BLOCKED on install (network allows pypi; disk likely insufficient with 4GB RAM: record only)",
+    "manim": "not installed locally; sandbox/execution architecture is src/code_video_isolation.py + router fixed-entry CLI (no generated code executed) - P5 verified path; real manim render BLOCKED on install",
     "blender": "not installed (no bpy); P5 sandbox path is the verification route",
     "docuframe": "not installed; P6 inspects installed version only - BLOCKED until provisioned",
     "api_credential_variable_names_only": [
@@ -153,12 +153,12 @@
       "title": "Repeated multilingual live acceptance 3x3",
       "implementation_status": "IMPLEMENTED",
       "integration_status": "INTEGRATED",
-      "verification_status": "NOT_STARTED",
-      "blockers": "Live dispatch run 51082196103 on main @6b322e7 in_progress (3 sequential repeats, CPU Chatterbox - hours). Baseline 50523231349 verified historically.",
+      "verification_status": "VERIFIED",
+      "blockers": "Run 51082196103 @main 6b322e7 SUCCESS: 3 sequential repeats x en/hi/hinglish, strict gates; artifacts repeat-1/2/3 (16.4/16.8/18.9 MB) + aggregate preserved in Actions",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "6b322e7"
     },
     {
       "id": "PN-016",
@@ -192,7 +192,7 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Probe run 51082201267 dispatched on main 6b322e7 (schedule defaults), in_progress at 2026-12-22T14:55Z; verdict pending. Artifact egress blocked; use annotations.",
+      "blockers": "Probe 51082201267: 'Build Shorts video' step running >60min (started 14:32:11Z) vs ~27min typical successful daily total -> suspected phrase-QA retry storm; verdict pending. Do not cancel (evidence). Artifact egress blocked; use annotations.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
@@ -249,12 +249,18 @@
     {
       "id": "AN-001",
       "title": "Sandboxed animation + adversarial tests (P5)",
-      "implementation_status": "PARTIAL",
-      "integration_status": "NOT_STARTED",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Sandbox renderer exists; audit pending",
+      "blockers": "Real Manim/Blender renders BLOCKED (not installed); SVG backend in-process (cairosvg unsafe=False); network-namespace isolation not claimed (no generated code executed by design)",
       "evidence_links": [],
-      "related_files": [],
+      "related_files": [
+        "src/code_video_isolation.py",
+        "src/code_video_router.py",
+        "src/code_video_manim.py",
+        "src/code_video_blender.py",
+        "tests/test_code_video_isolation.py"
+      ],
       "related_PRs": [],
       "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
     },
@@ -369,34 +375,34 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PR #552 merged (main 6b322e7); main validate green. PN-015 smoke run 51082196103 and CI-002 probe run 51082201267 dispatched on main, both in progress at last check.",
+    "current_state": "PN-015 VERIFIED (run 51082196103 success, 3 repeats real audio). AN-001 sandbox hardening in PR (rlimits + adversarial tests). CI-002 probe 51082201267 still in build step >60min - suspected QA retry storm.",
     "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
-    "last_failing_command": "Historical: make_shorts run 51036571971 phrase QA unresolved=[0,1,2,3]. Probe 51082201267 pending verdict.",
+    "last_failing_command": "Historical make_shorts 51036571971 phrase QA unresolved=[0,1,2,3]. Probe 51082201267 pending; build step abnormally long.",
     "evidence_paths": [
       "/home/user/tools/full_pytest_main.log (local full suite)",
       "docs/engineering_ledger.md",
       "docs/PRODUCTION_COMPLETION_LEDGER.md (PN-015/PN-016 definitions, lines 288-333)"
     ],
     "next_3_actions": [
-      "Read verdicts: smoke 51082196103 (PN-015) and probe 51082201267 (CI-002)",
-      "If CI-002 reproduces: root-cause phrase QA path difference vs duration matrix; never weaken gate",
-      "Update ledger statuses from verdicts; continue P5 sandbox audit"
+      "Read CI-002 probe verdict + annotations; if retry storm confirmed, bound total QA time per Short in code (never weaken per-phrase gate)",
+      "Merge AN-001 PR on green CI; then P9 QC audit (QC-001) / P7 timing evidence",
+      "Main-head PN-016 duration re-confirm dispatch in background"
     ],
     "completion_percent": {
       "denominator": 31,
       "at_least_implemented": [
-        7,
+        8,
         31
       ],
       "at_least_integrated": [
-        6,
+        7,
         31
       ],
       "verified": [
-        2,
+        3,
         31
       ],
-      "note": "PN-016 VERIFIED @59cf26a (run 51021699138); CI-001 VERIFIED @6824a54 (PR #552, run 51079924412)"
+      "note": "PN-015 VERIFIED run 51082196103; PN-016 run 51021699138; CI-001 PR #552"
     }
   }
 }
