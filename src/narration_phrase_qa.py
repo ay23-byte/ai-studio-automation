@@ -100,6 +100,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     # Hindwi documents जांचना and uses जाँचना for the same verb.
     # https://www.hindwi.org/hindi-dictionary/meaning-of-jaanchna
     "जांच":"जाँच", "जांचें":"जाँचें", "जांचने":"जाँचने", "जांचना":"जाँचना",
+    # जोर/ज़ोर are the same lexeme ("force, emphasis") with optional nukta —
+    # the nukta spelling is a register variant, unlike distinct lexemes
+    # राज़/राज. Run 51315846920: expected ज़ोर, Qwen transcript जोर.
+    "ज़ोर": "जोर",
 }
 
 
@@ -418,7 +422,25 @@ def score(expected, observed, *, language=None):
     edits.reverse()
     script_equivalences.reverse()
     boundary_equivalences.reverse()
-    wer=dp[n][m]/n
+    # Latin word-boundary redistribution is acoustically null for TTS->ASR QA:
+    # the decoder may split a compound the script writes solid ("freefall" ->
+    # "free fall", run 51315846920) with no spoken difference. Accept only when
+    # both canonical streams are purely Latin, joined characters identical,
+    # and segmentation differs by at most 3 tokens. Any dropped, added or
+    # substituted character still fails closed (REVIEW).
+    boundary_accepted = False
+    if edits and a != b and abs(len(a) - len(b)) <= 3 \
+            and all(re.fullmatch(r"[a-z]+", token) for token in a) \
+            and all(re.fullmatch(r"[a-z]+", token) for token in b) \
+            and "".join(a) == "".join(b):
+        boundary_equivalences.append({
+            "reference_index": 0, "observed_index": 0,
+            "expected": raw_a[0] if raw_a else "", "observed_tokens": raw_b,
+            "canonical": a[0] if a else "", "policy": "latin_word_boundary_v1",
+        })
+        edits = []
+        boundary_accepted = True
+    wer=0.0 if boundary_accepted else dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
             "expected_transcript": expected, "observed_transcript": observed,
             "normalization": ("homorganic_nasal_attested_spelling_exact_script_infinitive_v6" if language == "hinglish"

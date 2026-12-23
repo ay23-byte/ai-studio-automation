@@ -96,6 +96,43 @@ class PhraseQATests(unittest.TestCase):
             with self.subTest(expected=expected, observed=observed):
                 self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
 
+    def test_latin_word_boundary_redistribution_is_acoustically_null(self):
+        # Run 51315846920: ASR split the solid compound "freefall". Boundary-
+        # only redistribution of an identical Latin character stream carries
+        # no spoken difference, so it passes; any character-level difference
+        # (dropped/added/substituted words) still fails closed.
+        for language in ("english", "hindi", "hinglish"):
+            with self.subTest(language=language):
+                row = score("They are in a state of continuous freefall.",
+                            "They are in a state of continuous free fall.",
+                            language=language)
+                self.assertEqual(row["status"], "PASS")
+                self.assertEqual(row["edits"], [])
+                self.assertEqual(row["word_error_rate"], 0.0)
+                self.assertTrue(any(e.get("policy") == "latin_word_boundary_v1"
+                                    for e in row["lexical_boundary_equivalences"]))
+        genuine = [
+            ("The balance between gravity and speed keeps them up.",
+             "The balance between gravity and speed keeps them."),      # dropped word
+            ("They are in a state of continuous freefall.",
+             "They are in a state of continuous free frog."),           # substitution
+            ("They are in a state of continuous freefall.",
+             "They are in a state of continuous free fall now."),       # extra word
+        ]
+        for expected, observed in genuine:
+            with self.subTest(expected=expected, observed=observed):
+                self.assertEqual(score(expected, observed, language="english")["status"], "REVIEW")
+        # Scope guard: Devanagari segmentation is not folded by this rule.
+        self.assertEqual(score("वह जाता है।", "वह जाताहै।", language="hindi")["status"], "REVIEW")
+
+    def test_hindi_same_lexeme_nukta_variant_zor(self):
+        # ज़ोर/जोर are one lexeme ("force") with optional nukta (run
+        # 51315846920); distinct lexemes राज़/राज stay REVIEW (guarded above).
+        row = score("सोचिए, अगर आप एक गेंद को बहुत ज़ोर से फेंकें।",
+                    "सोचिए अगर आप एक गेंद को बहुत जोर से फेंकें।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+
     def test_number_words_and_digits_are_the_same_spoken_number(self):
         cases = [
             ("तापमान माइनस बीस डिग्री है।", "तापमान -20 डिग्री है।", "hindi"),

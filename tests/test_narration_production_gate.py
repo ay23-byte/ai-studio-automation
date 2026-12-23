@@ -103,6 +103,40 @@ class ProductionGateTests(unittest.TestCase):
         self.assertEqual(_focus_parts("आज हम प्रकाश का अध्ययन करते हैं।",2),
                          ["आज हम","प्रकाश","का अध्ययन करते हैं।"])
 
+    def test_focus_edge_isolation_and_latin_clause_parts(self):
+        from src.narration_production_gate import _focus_parts, _latin_clause_parts, synth_hindi_edge_candidate
+        from unittest.mock import AsyncMock
+        # Run 51315846920: recurrently dropped phrase-final "up" (len 2) could
+        # never be focus-isolated, so attempt 2 duplicated attempt 0. Edge
+        # words now isolate as a two-part split; interior shorts stay refused.
+        final = "The balance between gravity and speed keeps them up."
+        self.assertEqual(_focus_parts(final, 8),
+                         ["The balance between gravity and speed keeps them", "up."])
+        leading = "Up the balance between gravity and speed keeps them."
+        self.assertEqual(_focus_parts(leading, 0),
+                         ["Up", "the balance between gravity and speed keeps them."])
+        interior_short = "The balance up gravity and speed keeps them flying."
+        self.assertEqual(_focus_parts(interior_short, 2), [interior_short])
+        self.assertEqual(_focus_parts(final, 3),
+                         ["The balance between", "gravity", "and speed keeps them up."])
+        # Latin clause split for attempt-3 recovery inside Indic productions.
+        comma = "The balance between gravity, and speed, keeps the satellite up in orbit."
+        self.assertEqual(_latin_clause_parts([comma]),
+                         ["The balance between gravity,", "and speed, keeps the satellite up in orbit."])
+        self.assertEqual(" ".join(_latin_clause_parts([comma])), comma)
+        self.assertEqual(_latin_clause_parts(["Short sentence here."]), ["Short sentence here."])
+        no_comma = "The balance between gravity and speed keeps them up in orbit."
+        self.assertEqual(_latin_clause_parts([no_comma]), [no_comma])
+        # Attempt 3 routes Latin sources to the Latin splitter (mocked synth).
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "core.voice._synth_edge", new_callable=AsyncMock) as edge, patch(
+                "core.voice._to_wav"), patch("core.voice._join") as join:
+            detail = synth_hindi_edge_candidate(comma, "hi-IN-MadhurNeural", 3, Path(tmp) / "voice.wav")
+            parts = [c.args[0] for c in edge.await_args_list]
+            self.assertEqual(" ".join(parts), comma)
+            self.assertEqual(parts[0], "The balance between gravity,")
+            self.assertEqual(join.call_count, 1)
+
     def test_verified_repaired_audio_used(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
