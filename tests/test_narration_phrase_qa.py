@@ -174,6 +174,17 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("कुल योगफल निकालिए।", "कूल योगफल निकालिए।",
                                language="hindi")["status"], "REVIEW")
 
+    def test_hinglish_latin_physics_phrase_decoded_in_devanagari(self):
+        # Hinglish probe 51338248735: complete English phrase inside a Hindi
+        # sentence, spoken correctly, decoded in Devanagari script.
+        row = score("इसे हम 'destructive interference' कहते हैं।",
+                    "इसे हम डिस्ट्रक्टिव इंटरफेरेंस कहते हैं।", language="hinglish")
+        self.assertEqual(row["status"], "PASS")
+        # A different English word in Latin stays REVIEW (no fuzzy matching).
+        row = score("इसे हम 'destructive interference' कहते हैं।",
+                    "इसे हम डिस्ट्रक्टिव रेडिएशन कहते हैं।", language="hinglish")
+        self.assertEqual(row["status"], "REVIEW")
+
     def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
         # Invariant: every seeded canonical word folds to a distinct skeleton,
         # so skeleton equivalence can never collapse two curated loanwords.

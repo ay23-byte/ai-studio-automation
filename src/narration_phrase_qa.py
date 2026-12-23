@@ -142,6 +142,9 @@ _HINGLISH_SCRIPT_FORMS = {
     # nukta, decoder writes हेडफ़ोन/माइक्रोफ़ोन. Seeding folds the loanword
     # nukta alternation through the skeleton canonical map.
     "headphone": "हेडफोन", "microphone": "माइक्रोफोन", "noise": "नॉइज़",
+    # Hinglish probe 51338248735: Latin physics phrase inside a Hindi-matrix
+    # sentence is spoken correctly and decoded in Devanagari.
+    "destructive": "डिस्ट्रक्टिव", "interference": "इंटरफेरेंस",
     # Run 50779883567, four contexts. Never accept the translation मापन.
     "measurement": "मेजरमेंट",
 }
