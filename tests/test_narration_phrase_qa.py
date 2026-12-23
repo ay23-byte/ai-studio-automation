@@ -29,6 +29,10 @@ class PhraseQATests(unittest.TestCase):
         coil = score("लेकिन अगर कॉइल के बीच की दूरी बढ़ जाए,",
                      "लेकिन अगर कोयल के बीच की दूरी बढ़ जाए,", language="hinglish")
         self.assertEqual(coil["status"], "PASS")
+        coils = score("इसमें दो अलग-अलग कॉइलें होती हैं। कॉइलों की संख्या गिनें।",
+                      "इसमें दो अलग-अलग कोयले होती हैं। कोयलों की संख्या गिनें।",
+                      language="hindi")
+        self.assertEqual(coils["status"], "PASS")
         faraday = score("माइकल फैराडे के सिद्धांत को समझें।",
                         "माइकल फेयराडे के सिद्धांत को समझें।", language="hinglish")
         self.assertEqual(faraday["status"], "PASS")

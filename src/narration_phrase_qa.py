@@ -62,6 +62,8 @@ _HINDI_LEXICAL_SPELLINGS = {
     # differently from the authored spelling (probes 51242741927, 51234109312).
     "फैराडे": "फेयराडे",
     "\u0915\u0949\u0907\u0932": "कोयल",
+    "\u0915\u0949\u0907\u0932\u0947\u0902": "कोयले",
+    "\u0915\u0949\u0907\u0932\u094b\u0902": "कोयलों",
     "\u0939\u0947\u0930\u0939\u0949\u0932\u094d\u0924\u094d\u0938": "हेयरहोल्ड्स",
     # More decoder-realized variants from hindi probe 51242841183.
     "\u0924\u0947\u091c\u093c\u0940": "तेजी",
