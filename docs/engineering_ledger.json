@@ -360,13 +360,13 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Defect register: D1 pronunciation-map strict validation e3d9fcd + preflight wiring 535471a (doctor fails build on invalid repo var; owner action if var invalid). D2 flat-rate pinning e3d9fcd. D3 Edge routing intentional. D4/D8 repair diversity + boundary equivalence + focus edge isolation + Latin clause split (2359363, policy v11). D5 Gemini/Topic uncorroborated. D6 concurrency verified. D7 probe #111 narration PASS/rendering black 5.8% (intervals reported; Hindi probe 51323896626 later passed rendering+packaging on f42a8e0). D9 probe 51320367770 unresolved=[3,9] -> bounded secondary-ASR rescue (pinned Hindi CTC, ≤2 edits, ≥5 tokens, secondary exact WER=0) + ज़रिए/फ्लूइड lexicon + loanword long-u fold in f42a8e0. Probe 51323896626 (hindi @f42a8e0) SUCCESS build+packaging. D10 hinglish probe 51331210977 FAILED [4,6] (हेडफ़ोन nukta direction; एंटੀ-नॉइज़ solid) -> script-form seeding (headphone/microphone/noise) + एंटीनॉइज़/नॉइज़ canonicals + Devanagari hyphen-join; guards intact. D11 hinglish probe 51334311153 FAILED [8,11] -> attested अंदरूनी/उल्टी pairs + focus isolation >=3 words (4f53f97). Fresh hinglish + confirmatory hindi probes on new head pending. Main #112 baseline narration failure on old code. Acceptance pending: passing probes on head, merge PR #558 on green checks, then 3 consecutive successful runs x 3 pipelines with artifacts; qualify secondary ASR beyond bounded rescue.",
+      "blockers": "Defect register: D1 pronunciation-map strict validation e3d9fcd + preflight wiring 535471a (doctor fails build on invalid repo var; owner action if var invalid). D2 flat-rate pinning e3d9fcd. D3 Edge routing intentional. D4/D8 repair diversity + boundary equivalence + focus edge isolation + Latin clause split (2359363, policy v11). D5 Gemini/Topic uncorroborated. D6 concurrency verified. D7 probe #111 narration PASS/rendering black 5.8% (intervals reported; Hindi probe 51323896626 later passed rendering+packaging on f42a8e0). D9 probe 51320367770 unresolved=[3,9] -> bounded secondary-ASR rescue (pinned Hindi CTC, ≤2 edits, ≥5 tokens, secondary exact WER=0) + ज़रिए/फ्लूइड lexicon + loanword long-u fold in f42a8e0. Probe 51323896626 (hindi @f42a8e0) SUCCESS build+packaging. D10 hinglish probe 51331210977 FAILED [4,6] (हेडफ़ोन nukta direction; एंटੀ-नॉइज़ solid) -> script-form seeding (headphone/microphone/noise) + एंटीनॉइज़/नॉइज़ canonicals + Devanagari hyphen-join; guards intact. D11 hinglish probe 51334311153 FAILED [8,11] -> attested अंदरूनी/उल्टी pairs + focus isolation >=3 words (4f53f97). D12 hinglish probe 51338248735 FAILED [6] only (destructive interference cross-script) -> seeded forms (439e321). Fresh hinglish + confirmatory hindi probes pending. Main #112 baseline narration failure on old code. Acceptance pending: passing probes on head, merge PR #558 on green checks, then 3 consecutive successful runs x 3 pipelines with artifacts; qualify secondary ASR beyond bounded rescue.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
         "#557"
       ],
-      "last_updated_commit": "4f53f97"
+      "last_updated_commit": "439e321"
     },
     {
       "id": "CI-003",
@@ -547,7 +547,7 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PR #558 @4f53f97 (+ledger D11): Hindi probe 51323896626 SUCCESS on f42a8e0; hinglish probes 51331210977/51334311153 failed on successive tail classes, each fixed with regression tests (D9 rescue, D10 seeding/hyphen-join, D11 length variants + focus guard). Fresh hinglish probe next, then confirmatory hindi.",
+    "current_state": "PR #558 @439e321 (+ledger D12): hinglish residuals narrowed to single-phrase tail classes, each fixed with regression tests (D9-D12). Hindi probe 51323896626 SUCCESS on f42a8e0. Fresh hinglish probe next, then confirmatory hindi on same head before merge.",
     "in_progress_branch_pr": "PR #558 OPEN @383a789 (CI-002 steps 1-3s + stabilization).",
     "last_failing_command": "make_shorts #110: voice PASS, packaging identity env bug (fixed b8b2afa). #108: कॉइल inflection tail (generalized by skeleton 383a789).",
     "evidence_paths": [
@@ -556,7 +556,7 @@
       "/home/user/tools/full_pytest_head.log (2630 passed @8a6eb1f)"
     ],
     "next_3_actions": [
-      "Hinglish probe on 4f53f97+ledger head; then hindi confirmatory probe on same head",
+      "Hinglish probe on 439e321+ledger head; then hindi confirmatory probe sequentially",
       "Merge PR #558 on green checks + passing probes; owner fixes repo var TTS_PRONUNCIATION_MAP if doctor FAILs",
       "Post-merge: 3 consecutive successful runs per pipeline (Shorts/Daily/Long-form), en/hi/hinglish, artifacts -> CI-002 VERIFIED"
     ],
