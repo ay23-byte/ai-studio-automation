@@ -185,6 +185,21 @@ class PhraseQATests(unittest.TestCase):
                     "इसे हम डिस्ट्रक्टिव रेडिएशन कहते हैं।", language="hinglish")
         self.assertEqual(row["status"], "REVIEW")
 
+    def test_hyphen_word_split_merge_both_directions(self):
+        # Probe 51342331109: expected एक-दूसरे (hyphenated), observed split
+        # एक दूसरे — hyphen-join on the expected side alone broke this, so
+        # the equivalence is alignment-based and hyphen-explained only.
+        row = score("दोनों लहरें आपस में टकराकर एक-दूसरे को खत्म कर देती हैं।",
+                    "दोनों लहरें आपस में टकराकर एक दूसरे को खत्म कर देती हैं।",
+                    language="hinglish")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+        # Unhyphenated segmentation contrasts stay REVIEW.
+        self.assertEqual(score("वह कल जाँचने आएगा।", "वह कल जांच ने आएगा।",
+                               language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("वह जाता है।", "वह जाताहै।",
+                               language="hindi")["status"], "REVIEW")
+
     def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
         # Invariant: every seeded canonical word folds to a distinct skeleton,
         # so skeleton equivalence can never collapse two curated loanwords.

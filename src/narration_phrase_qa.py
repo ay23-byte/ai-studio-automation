@@ -199,12 +199,6 @@ del _form, _canonical
 
 
 def _hindi_tokens(text):
-    # A hyphen between Devanagari letters is orthographic only in loanword
-    # compounds (एंटी-नॉइज़); the decoder routinely writes them solid
-    # (एंटीनॉइस, hinglish probe 51331210977). Join before tokenizing so the
-    # comparison sees one token on both sides. Latin hyphens are untouched
-    # (handled by the latin_word_boundary equivalence in score()).
-    text = re.sub(r"([\u0900-\u097f])-\s*([\u0900-\u097f])", r"\1\2", text)
     for nasal, following in _HOMORGANIC_NASALS:
         text = re.sub(nasal + "्(?=[" + following + "])", "ं", text)
     resolved = []
@@ -373,6 +367,67 @@ def _canonical_digit_tokens(text):
     return re.sub(r"-?\d+\.\d+|-?\d+", replacement, str(text or ""))
 
 
+def _hyphen_groups(text):
+    """Raw-token index groups per whitespace word; hyphenated words span >1."""
+    groups = []
+    index = 0
+    for word in str(text).split():
+        parts = tokens(word)
+        if parts:
+            groups.append(list(range(index, index + len(parts))))
+            index += len(parts)
+    return groups
+
+
+def _hyphen_boundary_explained(expected_tokens, observed_tokens,
+                               expected_groups, observed_groups):
+    """True when segmentation differences are only hyphen-word split/merge.
+
+    Canonical lists have identical joined streams (caller checks). A
+    deterministic length alignment partitions both lists into minimal
+    segments; a segment spanning multiple tokens on one side is explained
+    only when those tokens belong to one hyphenated raw word on that side.
+    Unhyphenated contrasts (जांचने vs जांच ने) therefore stay REVIEW.
+    """
+    def group_of(groups, idx):
+        for group in groups:
+            if idx in group:
+                return group
+        return None
+
+    i = j = 0
+    while i < len(expected_tokens) or j < len(observed_tokens):
+        xi, yj = i, j
+        x_len = y_len = 0
+        while True:
+            if x_len == y_len and xi > i and yj > j:
+                break
+            if x_len <= y_len:
+                if xi >= len(expected_tokens):
+                    return False
+                x_len += len(expected_tokens[xi])
+                xi += 1
+            else:
+                if yj >= len(observed_tokens):
+                    return False
+                y_len += len(observed_tokens[yj])
+                yj += 1
+        if x_len != y_len:
+            return False
+        x_span = list(range(i, xi))
+        y_span = list(range(j, yj))
+        if len(x_span) > 1:
+            group = group_of(expected_groups, x_span[0])
+            if group is None or not all(k in group for k in x_span):
+                return False
+        if len(y_span) > 1:
+            group = group_of(observed_groups, y_span[0])
+            if group is None or not all(k in group for k in y_span):
+                return False
+        i, j = xi, yj
+    return True
+
+
 def score(expected, observed, *, language=None):
     """Bounded word alignment; distinguish missing, extra and substituted words."""
     if not isinstance(expected, str) or not isinstance(observed, str):
@@ -472,6 +527,29 @@ def score(expected, observed, *, language=None):
         })
         edits = []
         boundary_accepted = True
+    if edits and language in {"hindi", "hinglish"}:
+        # Hyphen-word split/merge (एंटी-नॉइज़ written solid एंटीनॉइस, run
+        # 51331210977) is orthographic only, but unhyphenated segmentation
+        # contrasts (जांचने/जांच ने) must stay REVIEW. Accept only when the
+        # pre-number canonical joined streams are identical and every
+        # segmentation difference is explained by a hyphenated raw word.
+        canon_a = _hindi_tokens(expected_text)
+        canon_b = _hindi_tokens(observed_text)
+        groups_a = _hyphen_groups(expected_text)
+        groups_b = _hyphen_groups(observed_text)
+        if ("".join(canon_a) == "".join(canon_b) and canon_a != canon_b
+                and abs(len(canon_a) - len(canon_b)) <= 3
+                and sum(len(g) for g in groups_a) == len(canon_a)
+                and sum(len(g) for g in groups_b) == len(canon_b)
+                and _hyphen_boundary_explained(canon_a, canon_b, groups_a, groups_b)):
+            boundary_equivalences.append({
+                "reference_index": 0, "observed_index": 0,
+                "expected": raw_a[0] if raw_a else "", "observed_tokens": raw_b,
+                "canonical": canon_a[0] if canon_a else "",
+                "policy": "devanagari_hyphen_boundary_v1",
+            })
+            edits = []
+            boundary_accepted = True
     wer=0.0 if boundary_accepted else dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
             "expected_transcript": expected, "observed_transcript": observed,
