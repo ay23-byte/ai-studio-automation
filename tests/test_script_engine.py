@@ -127,7 +127,7 @@ class GeminiFailoverTests(unittest.TestCase):
 
     def test_shorts_prompt_supports_english_hindi_and_hinglish(self):
         for language, expected in [
-            ("English", "natural English"),
+            ("English", "entire narration in Latin script only"),
             ("Hindi", "natural Hindi in Devanagari"),
             ("Hinglish", "natural spoken Hindi-English code-mixing. Hindi grammar and connectors in Devanagari"),
         ]:
@@ -145,6 +145,15 @@ class GeminiFailoverTests(unittest.TestCase):
             self.assertIn("brisk but comfortable pace", prompt)
             self.assertIn('"scenes"', prompt)
             self.assertIn('"caption" is concise subtitle text in english', prompt)
+
+    def test_english_prompts_forbid_devanagari_explicitly(self):
+        # Run 51374106639: English Shorts script failed content QA twice for
+        # Devanagari narration. Both shared LANGUAGE paragraphs must state
+        # the Latin-only rule unconditionally, not only the appended style.
+        self.assertIn("never Devanagari, not even for names or technical terms",
+                      script_engine.SHORTS_PROMPT)
+        self.assertIn("never Devanagari, not even for names or technical terms",
+                      script_engine.LONGFORM_PROMPT)
 
     def test_hinglish_prompt_requires_both_scripts_in_every_scene(self):
         prompt = script_engine.SHORTS_PROMPT.format(
