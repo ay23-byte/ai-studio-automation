@@ -131,6 +131,19 @@ class PhraseQATests(unittest.TestCase):
         # Mark-only differences keep streams distinct: जांचने/जांच ने stays REVIEW.
         self.assertEqual(score("जाँचने योग्य है।", "जांच ने योग्य है।", language="hindi")["status"], "REVIEW")
 
+    def test_faraday_respelling_variants_all_match(self):
+        # Run 51427393585: फैराडे heard फेराडे (plain े, no glide) — the third
+        # respelling alongside फेयराडे. Skeleton folds ै->े and ेय->े within
+        # the seeded loanword vocabulary; कॉइल/कोयल path verified intact.
+        for observed in ("फेयराडे", "फेराडे"):
+            row = score("माइकल फैराडे के सिद्धांत को समझें।",
+                        f"माइकल {observed} के सिद्धांत को समझें।", language="hinglish")
+            self.assertEqual(row["status"], "PASS")
+        row = score("फैराडे के नियम के मुताबिक, इससे फोन की कॉइल में करंट पैदा हो जाता है।",
+                    "फेराडे के नियम के मुताबिक, इससे फोन की कोयल में करंट पैदा हो जाता है।",
+                    language="hindi")
+        self.assertEqual(row["status"], "PASS")
+
     def test_run51399784683_nasal_and_nukta_lexemes(self):
         # Bird-on-wires script: decoders drop/add nasal marks and nukta.
         cases = [

@@ -179,7 +179,8 @@ def _loanword_skeleton(token):
     """Phonetic-spelling skeleton for curated loanwords only.
 
     The decoder systematically respells English diphthongs in Devanagari
-    loanwords (कॉइल heard कोयल, डाइपोल heard डायपोल, फैराडे heard फेयराडे:
+    loanwords (कॉइल heard कोयल, डाइपोल heard डायपोल, फैराडे heard फेयराडे
+    and फेराडे, run 51427393585):
     probes 51287147625/51251105116) and drops loanword nukta/candrabindu
     marks and destabilizes loanword vowel length (फ्लूइड heard फ्लुइड,
     run 51320367770). Folding those alternation classes here — rather than listing
@@ -199,7 +200,8 @@ def _loanword_skeleton(token):
     token = token.replace("\u0949", "\u094b")  # ॉ -> ो (कॉइल -> कोइल)
     if "\u0948" in token:
         folded = True
-    token = token.replace("\u0948", "\u0947\u092f")  # ै -> ेय (फै -> फेय)
+    token = token.replace("\u0948", "\u0947")  # ै -> े (फैराडे -> फेराडे)
+    token = re.sub(r"(\u0947)\u092f", r"\1", token)  # ेय -> े (फेयराडे -> फेराडे)
     token, count = re.subn(r"([\u093e\u093f\u0940\u0941\u0942\u0947\u094b\u094c\u0949\u0945])\u0907",
                            r"\1" + "\u092f", token)  # V+इ -> V+य (डाइपोल -> डायपोल)
     folded = folded or bool(count)
