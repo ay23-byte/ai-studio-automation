@@ -26,6 +26,12 @@ class PhraseQATests(unittest.TestCase):
                          "क्या गर्म पानी और ठंडे पानी की आवाज में भी फर्क होता है?",
                          language="hindi")
         self.assertEqual(variants["status"], "PASS")
+        coil = score("लेकिन अगर कॉइल के बीच की दूरी बढ़ जाए,",
+                     "लेकिन अगर कोयल के बीच की दूरी बढ़ जाए,", language="hinglish")
+        self.assertEqual(coil["status"], "PASS")
+        faraday = score("माइकल फैराडे के सिद्धांत को समझें।",
+                        "माइकल फेयराडे के सिद्धांत को समझें।", language="hinglish")
+        self.assertEqual(faraday["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_same_inflection_spelling_never_collapses_nasal_contrast(self):
