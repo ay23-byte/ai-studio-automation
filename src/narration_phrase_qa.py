@@ -125,6 +125,12 @@ _HINDI_LEXICAL_SPELLINGS = {
     # आजाद). Distinct lexeme pairs (राज़/राज, क़मर/कमर, फ़न/फन) are NOT
     # listed and stay REVIEW — no general nukta stripping.
     "ख़ास": "खास", "ख़ाली": "खाली", "आज़ाद": "आजाद",
+    # पहुँचना/पहुंचना are one lexeme ("to reach") with candrabindu/anusvara
+    # spelling variants across its finite forms (run 51359120276: पहुँचता
+    # heard पहुंचता). Lexeme-scoped only: nasal contrasts in other words
+    # (जाए/जाएँ, हँस/हंस) are not folded.
+    "पहुँचता": "पहुंचता", "पहुँचती": "पहुंचती", "पहुँचते": "पहुंचते",
+    "पहुँचा": "पहुंचा", "पहुँचे": "पहुंचे", "पहुँची": "पहुंची", "पहुँचें": "पहुंचें",
 }
 
 

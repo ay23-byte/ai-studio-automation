@@ -217,6 +217,14 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("असली राज़ है।", "असली राज है।", language="hindi")["status"], "REVIEW")
         self.assertEqual(score("क़मर चमकता है।", "कमर चमकता है।", language="hindi")["status"], "REVIEW")
 
+    def test_hindi_pahunch_nasal_mark_lexeme_variants(self):
+        # पहुँचना/पहुंचना one lexeme, candrabindu/anusvara variants
+        # (run 51359120276). Genuine nasal contrasts elsewhere stay REVIEW.
+        row = score("अब तापमान माइनस दो सौ तिहत्तर डिग्री सेल्सियस पर पहुँचता है।",
+                    "अब तापमान माइनस दो सौ तिहत्तर डिग्री सेल्सियस पर पहुंचता है।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(score("वह हँसता है।", "वह हंसता है।", language="hindi")["status"], "REVIEW")
+
     def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
         # Invariant: every seeded canonical word folds to a distinct skeleton,
         # so skeleton equivalence can never collapse two curated loanwords.
