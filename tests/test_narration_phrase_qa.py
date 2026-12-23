@@ -35,6 +35,13 @@ class PhraseQATests(unittest.TestCase):
         microwave = score("वॉटर मॉलिक्यूल्स तेज़ी से घूमते हैं।",
                           "वाटर मॉलिक्यूल्स तेजी से घूमते हैं।", language="hindi")
         self.assertEqual(microwave["status"], "PASS")
+        sky = score("नीली लाइट की वेवलेंथ छोटी और तेज़ होती है। लाल रंग आँखों तक पहुँचती है।",
+                    "नीली लाइट की वेवलेंथ छोटी और तेज होती है। लाल रंग आंखों तक पहुंचती है।",
+                    language="hindi")
+        self.assertEqual(sky["status"], "PASS")
+        atmosphere = score("लाइट एटमॉस्फियर में एंटर करती है।",
+                           "लाइट एटमॉस्फेयर में एंटर करती है।", language="hindi")
+        self.assertEqual(atmosphere["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_number_words_and_digits_are_the_same_spoken_number(self):
