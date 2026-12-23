@@ -360,13 +360,13 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "ROOT CAUSE (2 steps): (1) production_session hard-required Chatterbox for ALL languages vs live-verified EN=Chatterbox/HI+Hinglish=Edge Madhur (PR #557 merged, main 28cab39). Post-merge main probe 51127306587 (default Hinglish) still FAILED unresolved=[0..5] on all candidates. (2) Refined: qualified envelope was only verified on pure-language sentences (sentence_chunks + hinglish_phrases); production _paced_chunks merges to 220 chars while the script prompt mandates within-sentence mixing, so Latin spans decode inside Devanagari context (auto Qwen) and Latin words in Hindi programmes decode forced-Hindi -> transliteration -> all repair candidates fail identically. Fix in PR: Edge Indic paced chunks post-split into maximal same-script runs (join-preserving, pauses preserved); Latin-only phrases decode declared-English via allowlisted per-request worker language (script routing only, exact score kept; branch probe 51134793561 proved auto transliterates one-word spans: expected='car' observed='कार'); probe 51146374279: Latin final-consonant mishears (whip->With, Drop->draw) -> loanword spoken-form respelling in _synth_edge (existing _chatterbox_spoken_text plan + whip/drop; expected unchanged); ki-boundary miss -> previous-phrase context decode generalized to any accepted predecessor (token arithmetic, fail-closed); gate failure names first unresolved samples (<=3). STEP 3 (owner-adjudicated prompt alignment, Shorts+Longform): embedded loanwords/names in Devanagari, Latin only complete English sentences/phrases; validators fail isolated embedded Latin singles (Hinglish) / Latin-phrase impurity (Hindi); chunking returns to matrix splitters hinglish_phrases/conditional_phrases (replaces maximal split); attested nukta lexicon entry. Later probes narrowed residuals to systematic respellings + digits-as-words: attested lexicon entries + numbers-in-words prompt rule + Shorts digit ban in Devanagari sentences + bidirectional number-word/digit canonicalization in score() (2.45<->words, -20<->minus words). Verification pending branch probes/merge/main probe. Gates never weakened.",
+      "blockers": "ROOT CAUSE (2 steps): (1) production_session hard-required Chatterbox for ALL languages vs live-verified EN=Chatterbox/HI+Hinglish=Edge Madhur (PR #557 merged, main 28cab39). Post-merge main probe 51127306587 (default Hinglish) still FAILED unresolved=[0..5] on all candidates. (2) Refined: qualified envelope was only verified on pure-language sentences (sentence_chunks + hinglish_phrases); production _paced_chunks merges to 220 chars while the script prompt mandates within-sentence mixing, so Latin spans decode inside Devanagari context (auto Qwen) and Latin words in Hindi programmes decode forced-Hindi -> transliteration -> all repair candidates fail identically. Fix in PR: Edge Indic paced chunks post-split into maximal same-script runs (join-preserving, pauses preserved); Latin-only phrases decode declared-English via allowlisted per-request worker language (script routing only, exact score kept; branch probe 51134793561 proved auto transliterates one-word spans: expected='car' observed='कार'); probe 51146374279: Latin final-consonant mishears (whip->With, Drop->draw) -> loanword spoken-form respelling in _synth_edge (existing _chatterbox_spoken_text plan + whip/drop; expected unchanged); ki-boundary miss -> previous-phrase context decode generalized to any accepted predecessor (token arithmetic, fail-closed); gate failure names first unresolved samples (<=3). STEP 3 (owner-adjudicated prompt alignment, Shorts+Longform): embedded loanwords/names in Devanagari, Latin only complete English sentences/phrases; validators fail isolated embedded Latin singles (Hinglish) / Latin-phrase impurity (Hindi); chunking returns to matrix splitters hinglish_phrases/conditional_phrases (replaces maximal split); attested nukta lexicon entry. Later probes narrowed residuals to systematic respellings + digits-as-words: attested lexicon entries + numbers-in-words prompt rule + Shorts digit ban in Devanagari sentences + bidirectional number-word/digit canonicalization in score() (2.45<->words, -20<->minus words). Probes 51276850971/51294274760 voice-passed but failed review packaging (env-derived chunking; packaging lacks build TTS_ENGINE) - fixed b8b2afa via recorded-engine matrix_split + bounded cause in identity errors. five_minute Hindi+Hinglish CI pass @8a6eb1f. Verification pending fresh branch probes/merge/main probe. Gates never weakened.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
         "#557"
       ],
-      "last_updated_commit": "63b62cf + CI-002 step-3 commits"
+      "last_updated_commit": "b8b2afa"
     },
     {
       "id": "CI-003",
@@ -547,18 +547,18 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "CI-002 root cause fixed in PR (qualified per-language engine routing; probe 51082201267 reproduced all-phrase QA failure on old routing). PN-005..009 VERIFIED via audit. Awaiting PR CI + live hinglish daily probe.",
-    "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
-    "last_failing_command": "make_shorts probe 51082201267: Independent narration phrase QA failed unresolved=[0,1,2,3,4,5] (old blanket-Chatterbox routing).",
+    "current_state": "CI-002 step 3 (prompt alignment + routing + chunking) complete on PR #558 @b8b2afa; packaging env-chunking bug fixed b8b2afa after probes 51276850971/51294274760 voice-passed twice. Local full suite @8a6eb1f: 2630 passed/30 skipped. CI @8a6eb1f: unit-tests+preflights pass, five_minute hi/hinglish pass.",
+    "in_progress_branch_pr": "PR #558 OPEN (branch arena/ac2f4408-ai-studio-automation @b8b2afa): CI-002 steps 1-3s.",
+    "last_failing_command": "Hindi probe 51294274760: voice QA passed; review packaging failed 'render identity or its inputs are missing or invalid' (env-derived chunking) - fixed b8b2afa.",
     "evidence_paths": [
-      "/home/user/tools/full_pytest_main.log (local full suite)",
       "docs/engineering_ledger.md",
-      "docs/PRODUCTION_COMPLETION_LEDGER.md (PN-015/PN-016 definitions, lines 288-333)"
+      "docs/engineering_ledger.json",
+      "/home/user/tools/full_pytest_head.log (2630 passed @8a6eb1f)"
     ],
     "next_3_actions": [
-      "Merge CI-002 fix PR on green CI; dispatch make_shorts (default hinglish) on main as live verification probe",
-      "QC-001 multimodal audit (P9)",
-      "LF-001 kill/resume real test (P11)"
+      "Fresh branch probes (hindi, then hinglish) on b8b2afa; merge PR #558 on green validate + passing probe",
+      "Post-merge main default-Hinglish make_shorts probe; on pass mark CI-002 VERIFIED (9/32)",
+      "QC-001 multimodal audit (P9); LF-001 kill/resume demo (P11); CI-003 skip inventory"
     ],
     "completion_percent": {
       "denominator": 32,
