@@ -2407,14 +2407,38 @@ def generate_longform_script(topic: str, category: str = "finance",
             if (not isinstance(sections, list) or len(sections) < 6 or
                     any(not isinstance(section, dict) or not isinstance(section.get("narration"), str)
                         or not section["narration"].strip() for section in sections)):
-                raise ValueError("Expected six or more complete narrated chapters.")
+                # Self-describing failure (runs 51433028978/51435078954/
+                # 51439321685): name the observed shape so the annotation
+                # alone distinguishes alias keys, wrapper objects and
+                # short/empty section lists without artifact access.
+                _shape = []
+                if isinstance(script, dict):
+                    _shape.append("keys=" + ",".join(sorted(script)[:24]))
+                    for _alias in ("chapters", "script", "documentary"):
+                        if _alias in script:
+                            _shape.append(f"alias:{_alias}")
+                    _secs = script.get("sections")
+                    if isinstance(_secs, list):
+                        _shape.append(f"sections={len(_secs)}")
+                        _empty = [i for i, _s in enumerate(_secs)
+                                  if not isinstance(_s, dict)
+                                  or not isinstance(_s.get("narration"), str)
+                                  or not _s["narration"].strip()]
+                        if _empty:
+                            _shape.append("empty_narration_at=" + ",".join(map(str, _empty)))
+                print("Documentary structure check failed: " + "; ".join(_shape))
+                raise ValueError(
+                    "Expected six or more complete narrated chapters. "
+                    + "; ".join(_shape))
         except ValueError as exc:
             if isinstance(script, dict):
                 diagnostics.record(script, attempt + 1, "structure", exc)
             if attempt == 2:
                 raise
-            prompt += ("\nReturn one complete JSON object. Include separate narrated chapters for cold_open, "
-                       "context, case_study, mechanism, consequences and outro. Keep the research and claims.")
+            prompt += ("\nReturn one complete JSON object. The top-level \"sections\" array must "
+                       "contain at least 6 objects (cold_open, context, case_study, mechanism, "
+                       "consequences, outro), and every object must carry a non-empty \"narration\" "
+                       "string. Keep the research and claims.")
             continue
         script["format"] = "longform"
         if auto_category:
