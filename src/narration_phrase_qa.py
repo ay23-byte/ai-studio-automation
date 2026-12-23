@@ -137,6 +137,13 @@ _HINDI_LEXICAL_SPELLINGS = {
     # normalization of this exact form, not a paradigm fold: other -तीं
     # forms and singular/plural contrasts elsewhere stay REVIEW.
     "\u0915\u0930\u0924\u0940\u0901": "\u0915\u0930\u0924\u0940", "\u0915\u0930\u0924\u0940\u0902": "\u0915\u0930\u0924\u0940",
+    # Same decoder nasal-drop class, feminine-plural मरतीं (run 51399784683). Exact forms only.
+    "\u092e\u0930\u0924\u0940\u0901": "\u092e\u0930\u0924\u0940", "\u092e\u0930\u0924\u0940\u0902": "\u092e\u0930\u0924\u0940",
+    # चिड़िया/चिड़ियाँ: decoders drop or add the plural nasal mark both ways (run 51399784683).
+    "\u091a\u093f\u0921\u093c\u093f\u092f\u093e\u0901": "\u091a\u093f\u0921\u093c\u093f\u092f\u093e", "\u091a\u093f\u0921\u093c\u093f\u092f\u093e\u0902": "\u091a\u093f\u0921\u093c\u093f\u092f\u093e",
+    # गुज़रना/गुजरना one lexeme ("to pass through"), optional nukta; finite family (run 51399784683).
+    "\u0917\u0941\u091c\u093c\u0930\u0924\u093e": "\u0917\u0941\u091c\u0930\u0924\u093e", "\u0917\u0941\u091c\u093c\u0930\u0924\u0940": "\u0917\u0941\u091c\u0930\u0924\u0940", "\u0917\u0941\u091c\u093c\u0930\u0924\u0947": "\u0917\u0941\u091c\u0930\u0924\u0947",
+    "\u0917\u0941\u091c\u093c\u0930\u093e": "\u0917\u0941\u091c\u0930\u093e", "\u0917\u0941\u091c\u093c\u0930\u0940": "\u0917\u0941\u091c\u0930\u0940", "\u0917\u0941\u091c\u093c\u0930\u0947": "\u0917\u0941\u091c\u0930\u0947",
 }
 
 
@@ -527,21 +534,26 @@ def score(expected, observed, *, language=None):
     edits.reverse()
     script_equivalences.reverse()
     boundary_equivalences.reverse()
-    # Latin word-boundary redistribution is acoustically null for TTS->ASR QA:
-    # the decoder may split a compound the script writes solid ("freefall" ->
-    # "free fall", run 51315846920) with no spoken difference. Accept only when
-    # both canonical streams are purely Latin, joined characters identical,
-    # and segmentation differs by at most 3 tokens. Any dropped, added or
-    # substituted character still fails closed (REVIEW).
+    # Word-boundary redistribution is acoustically null for TTS->ASR QA: the
+    # decoder may split a compound the script writes solid ("freefall" ->
+    # "free fall", run 51315846920), merge a separable verb ("छू ले" heard
+    # "छूले", run 51399784683), or redistribute Devanagari spaces with no
+    # spoken difference. Accept only when the joined canonical character
+    # streams are identical and segmentation differs by at most 3 tokens.
+    # Any dropped, added or substituted character still fails closed (REVIEW);
+    # mark-only differences (ँ vs ं) keep streams distinct and are handled
+    # only by the attested lexicon, never by this rule. One deliberate
+    # exclusion: when exactly one side carries a standalone ने token, the
+    # split is the infinitive/ergative ambiguity owned by the contextual
+    # infinitive alignment above (जाँचने vs जांच ने stays REVIEW here).
     boundary_accepted = False
     if edits and a != b and abs(len(a) - len(b)) <= 3 \
-            and all(re.fullmatch(r"[a-z]+", token) for token in a) \
-            and all(re.fullmatch(r"[a-z]+", token) for token in b) \
+            and ("ने" in a) == ("ने" in b) \
             and "".join(a) == "".join(b):
         boundary_equivalences.append({
             "reference_index": 0, "observed_index": 0,
             "expected": raw_a[0] if raw_a else "", "observed_tokens": raw_b,
-            "canonical": a[0] if a else "", "policy": "latin_word_boundary_v1",
+            "canonical": a[0] if a else "", "policy": "word_boundary_v1",
         })
         edits = []
         boundary_accepted = True

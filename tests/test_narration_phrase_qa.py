@@ -98,9 +98,10 @@ class PhraseQATests(unittest.TestCase):
 
     def test_latin_word_boundary_redistribution_is_acoustically_null(self):
         # Run 51315846920: ASR split the solid compound "freefall". Boundary-
-        # only redistribution of an identical Latin character stream carries
-        # no spoken difference, so it passes; any character-level difference
-        # (dropped/added/substituted words) still fails closed.
+        # only redistribution of an identical character stream carries no
+        # spoken difference, so it passes; any character-level difference
+        # (dropped/added/substituted words) still fails closed. Generalized
+        # to Devanagari in run 51399784683 (छू ले heard छूले).
         for language in ("english", "hindi", "hinglish"):
             with self.subTest(language=language):
                 row = score("They are in a state of continuous freefall.",
@@ -109,7 +110,7 @@ class PhraseQATests(unittest.TestCase):
                 self.assertEqual(row["status"], "PASS")
                 self.assertEqual(row["edits"], [])
                 self.assertEqual(row["word_error_rate"], 0.0)
-                self.assertTrue(any(e.get("policy") == "latin_word_boundary_v1"
+                self.assertTrue(any(e.get("policy") == "word_boundary_v1"
                                     for e in row["lexical_boundary_equivalences"]))
         genuine = [
             ("The balance between gravity and speed keeps them up.",
@@ -122,8 +123,30 @@ class PhraseQATests(unittest.TestCase):
         for expected, observed in genuine:
             with self.subTest(expected=expected, observed=observed):
                 self.assertEqual(score(expected, observed, language="english")["status"], "REVIEW")
-        # Scope guard: Devanagari segmentation is not folded by this rule.
-        self.assertEqual(score("वह जाता है।", "वह जाताहै।", language="hindi")["status"], "REVIEW")
+        # Devanagari boundary redistribution is acoustically null too
+        # (run 51399784683: छू ले heard छूले) — joined streams identical.
+        self.assertEqual(score("वह जाता है।", "वह जाताहै।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("लेकिन अगर वह तार को छू ले, तो क्या होगा?",
+                               "लेकिन अगर वह तार को छूले, तो क्या होगा?", language="hinglish")["status"], "PASS")
+        # Mark-only differences keep streams distinct: जांचने/जांच ने stays REVIEW.
+        self.assertEqual(score("जाँचने योग्य है।", "जांच ने योग्य है।", language="hindi")["status"], "REVIEW")
+
+    def test_run51399784683_nasal_and_nukta_lexemes(self):
+        # Bird-on-wires script: decoders drop/add nasal marks and nukta.
+        cases = [
+            ("क्या आपने कभी सोचा है कि चिड़ियाँ बिजली के तारों पर क्यों नहीं मरतीं?",
+             "क्या आपने कभी सोचा है कि चिड़िया बिजली के तारों पर क्यों नहीं मरती?"),
+            ("इसलिए करंट चिड़िया के शरीर से नहीं गुज़रता।",
+             "इसलिए करंट चिड़िया के शरीर से नहीं गुजरता।"),
+            ("लेकिन अगर चिड़िया ज़मीन या किसी दूसरे तार को छू ले, तो क्या होगा?",
+             "लेकिन अगर चिड़ियां ज़मीन या किसी दूसरे तार को छूले, तो क्या होगा?"),
+        ]
+        for expected, observed in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(score(expected, observed, language="hinglish")["status"], "PASS")
+        # Scope locks: unobserved -तीं forms and other nasal contrasts stay REVIEW.
+        self.assertEqual(score("ये बातें होतीं हैं।", "ये बातें होती हैं।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("वह हँसता है।", "वह हंसता है।", language="hindi")["status"], "REVIEW")
 
     def test_hindi_same_lexeme_nukta_variant_zor(self):
         # ज़ोर/जोर are one lexeme ("force") with optional nukta (run
@@ -194,11 +217,14 @@ class PhraseQATests(unittest.TestCase):
                     language="hinglish")
         self.assertEqual(row["status"], "PASS")
         self.assertEqual(row["edits"], [])
-        # Unhyphenated segmentation contrasts stay REVIEW.
+        # The modal ने-split stays REVIEW (owned by the contextual infinitive
+        # rule). Plain space redistribution with identical joined characters
+        # is acoustically null and accepted since D19 (छू ले/छूले, run
+        # 51399784683); see test_latin_word_boundary_redistribution_*.
         self.assertEqual(score("वह कल जाँचने आएगा।", "वह कल जांच ने आएगा।",
                                language="hindi")["status"], "REVIEW")
         self.assertEqual(score("वह जाता है।", "वह जाताहै।",
-                               language="hindi")["status"], "REVIEW")
+                               language="hindi")["status"], "PASS")
 
     def test_hindi_optional_nukta_lexeme_variants(self):
         # Hindi confirmatory probe 51355803046: decoder writes plain
