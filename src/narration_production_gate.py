@@ -133,7 +133,7 @@ def _focus_parts(source, index):
     """
     from src.code_video_sync_qa import tokens
     words = source.split(" ")
-    if (type(index) is not int or not 0 <= index < len(words) or len(words) < 5
+    if (type(index) is not int or not 0 <= index < len(words) or len(words) < 3
             or any(len(tokens(w)) != 1 for w in words)):
         return [source]
     at_edge = index == 0 or index == len(words) - 1

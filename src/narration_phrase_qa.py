@@ -115,6 +115,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     # (एंटी-नॉइज़ heard एंटीनॉइस, hinglish probe 51331210977); canonical is
     # the skeleton-folded form so both spellings resolve identically.
     "एंटीनॉइज़": "एंटीनोइस", "नॉइज़": "नोइस",
+    # Same-lexeme native vowel-length spelling variants (hinglish probe
+    # 51334311153: अंदरूनी heard अंदरुनी, उल्टी heard उलटी). Length contrasts
+    # between distinct lexemes (कुल/कूल) remain REVIEW — attested pairs only.
+    "अंदरूनी": "अंदरुनी", "उल्टी": "उलटी",
 }
 
 

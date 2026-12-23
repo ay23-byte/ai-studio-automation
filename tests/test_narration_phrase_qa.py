@@ -165,6 +165,15 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("वह कल जाँचने आएगा।", "वह कल जांच ने आएगा।",
                                language="hindi")["status"], "REVIEW")
 
+    def test_native_same_lexeme_length_variants_stay_bounded(self):
+        # Hinglish probe 51334311153: अंदरूनी/अंदरुनी and उल्टी/उलटी are
+        # same-lexeme length spellings; distinct lexemes कुल/कूल stay REVIEW.
+        row = score("इसके बाद इसका अंदरूनी सर्किट एक उलटी तरंग यानी",
+                    "इसके बाद, इसका अंदरुनी सर्किट एक उल्टी तरंग यानी", language="hinglish")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(score("कुल योगफल निकालिए।", "कूल योगफल निकालिए।",
+                               language="hindi")["status"], "REVIEW")
+
     def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
         # Invariant: every seeded canonical word folds to a distinct skeleton,
         # so skeleton equivalence can never collapse two curated loanwords.

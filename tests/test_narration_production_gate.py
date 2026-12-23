@@ -137,6 +137,18 @@ class ProductionGateTests(unittest.TestCase):
             self.assertEqual(parts[0], "The balance between gravity,")
             self.assertEqual(join.call_count, 1)
 
+    def test_focus_parts_short_phrases(self):
+        # Hinglish probe 51334311153: a 4-word English phrase ("An exact
+        # opposite wave.") could never focus-isolate its recurrently misheard
+        # final word under the old >=5-word guard. Two-word phrases still
+        # refuse; candidates must still pass whole-phrase ASR.
+        from src.narration_production_gate import _focus_parts
+        self.assertEqual(_focus_parts("An exact opposite wave.", 3),
+                         ["An exact opposite", "wave."])
+        self.assertEqual(_focus_parts("Light moves.", 1), ["Light moves."])
+        self.assertEqual(_focus_parts("Light moves fast.", 2),
+                         ["Light moves", "fast."])
+
     def test_verified_repaired_audio_used(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
