@@ -360,13 +360,13 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Defect register: D1 pronunciation-map invalid JSON -> strict validation e3d9fcd (doctor FAIL + session fail-early); owner action: fix/clear repo var TTS_PRONUNCIATION_MAP if invalid. D2 rate envelope mismatch -> pinned flat -6%/+0Hz e3d9fcd. D3 Edge routing intentional/qualified. D4 repair bounded candidates existed; skeleton equivalence fixed tail class. D5 Gemini/Topic errors uncorroborated in annotations (logs egress-blocked). D6 concurrency verified. Acceptance pending: probes on head, merge, 3 consecutive successful runs x 3 pipelines with artifacts.",
+      "blockers": "Defect register: D1 pronunciation-map invalid JSON -> strict validation e3d9fcd (doctor FAIL + session fail-early); owner action: fix/clear repo var TTS_PRONUNCIATION_MAP if invalid. D2 rate envelope mismatch -> pinned flat -6%/+0Hz e3d9fcd. D3 Edge routing intentional/qualified. D4 repair bounded candidates existed; skeleton equivalence fixed tail class. D5 Gemini/Topic errors uncorroborated in annotations (logs egress-blocked). D6 concurrency verified. D7 probe #111 passed narration, failed rendering QC black 5.8% (intervals now in message; scene cause pending current-head probe). Acceptance pending: probes on head, merge, 3 consecutive successful runs x 3 pipelines with artifacts.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
         "#557"
       ],
-      "last_updated_commit": "e3d9fcd"
+      "last_updated_commit": "pending-quality-intervals"
     },
     {
       "id": "CI-003",
@@ -547,7 +547,7 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "Stabilization on PR #558 @e3d9fcd: skeleton (383a789) + strict pronunciation-map validation + qualified flat-rate pinning (e3d9fcd). Probe #111 (hindi @c5ee252, pre-skeleton) in flight at last check; main #112 queued behind it (concurrency OK).",
+    "current_state": "PR #558 @pending: skeleton + strict pronunciation-map validation + flat-rate pinning + QC black-interval diagnostics. Probe #111 (c5ee252): narration PASS, rendering QC FAIL black 5.8%. Main #112 running (old code). PR production-speech checks all SUCCESS.",
     "in_progress_branch_pr": "PR #558 OPEN @383a789 (CI-002 steps 1-3s + stabilization).",
     "last_failing_command": "make_shorts #110: voice PASS, packaging identity env bug (fixed b8b2afa). #108: कॉइल inflection tail (generalized by skeleton 383a789).",
     "evidence_paths": [
