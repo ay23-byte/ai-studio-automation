@@ -70,6 +70,32 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(ship["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
+    def test_loanword_skeleton_generalizes_diphthong_respelling(self):
+        # Generalized alternation classes (V+इ<->V+य, ै<->ेय, ॉ<->ो, loanword
+        # nukta) scoped to the curated loanword vocabulary: variants never
+        # individually listed still match, unseen inflections included.
+        from src.narration_phrase_qa import _HINDI_LEXICAL_SPELLINGS
+        self.assertNotIn("लायट", _HINDI_LEXICAL_SPELLINGS)
+        self.assertNotIn("लायट", _HINDI_LEXICAL_SPELLINGS.values())
+        row = score("लाइट की गति तेज़ होती है।", "लायट की गति तेज होती है।", language="hinglish")
+        self.assertEqual(row["status"], "PASS")
+        coils = score("इसमें कॉइलें और कॉइलों के लपेटें हैं।", "इसमें कोयले और कोयलों के लपेटें हैं।",
+                      language="hindi")
+        self.assertEqual(coils["status"], "PASS")
+
+    def test_similar_sounding_distinct_meanings_stay_review(self):
+        # False-positive guard: skeleton scope must not collapse genuine
+        # lexical contrasts outside the loanword vocabulary.
+        pairs = [
+            ("प्लेट का एक सिरा धकेलता है।", "लेट का एक सिरा धकेलता है।"),  # genuine defect
+            ("क़मर चमकता है।", "कमर चमकता है।"),                            # moon vs waist
+            ("असली राज़ है।", "असली राज है।"),                              # secret vs rule
+            ("तरंगें उठती हैं।", "तरंगे उठती हैं।"),                        # nasal contrast
+        ]
+        for expected, observed in pairs:
+            with self.subTest(expected=expected, observed=observed):
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
+
     def test_number_words_and_digits_are_the_same_spoken_number(self):
         cases = [
             ("तापमान माइनस बीस डिग्री है।", "तापमान -20 डिग्री है।", "hindi"),

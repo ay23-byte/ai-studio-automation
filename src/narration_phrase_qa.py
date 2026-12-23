@@ -124,10 +124,58 @@ _HINGLISH_SCRIPT_FORMS = {
 }
 
 
+def _loanword_skeleton(token):
+    """Phonetic-spelling skeleton for curated loanwords only.
+
+    The decoder systematically respells English diphthongs in Devanagari
+    loanwords (कॉइल heard कोयल, डाइपोल heard डायपोल, फैराडे heard फेयराडे:
+    probes 51287147625/51251105116) and drops loanword nukta/candrabindu
+    marks. Folding those alternation classes here — rather than listing
+    every observed word — generalizes across the loanword vocabulary
+    (including unseen inflections). Scoped to _LOANWORD_CANONICAL keys:
+    native contrasts (जाए/जाएँ, क़मर/कमर, राज़/राज) are never folded
+    because their tokens are not in the loanword vocabulary.
+    """
+    folded = False
+    token = token.replace("\u0901", "\u0902")  # candrabindu -> anusvara
+    token = (token.replace("\u0958", "\u0915").replace("\u0959", "\u0916")
+             .replace("\u095a", "\u0917").replace("\u095b", "\u091c")
+             .replace("\u095e", "\u092b"))
+    token = re.sub(r"([\u0915\u0916\u0917\u091c\u092b])\u093c", r"\1", token)
+    if "\u0949" in token:
+        folded = True
+    token = token.replace("\u0949", "\u094b")  # ॉ -> ो (कॉइल -> कोइल)
+    if "\u0948" in token:
+        folded = True
+    token = token.replace("\u0948", "\u0947\u092f")  # ै -> ेय (फै -> फेय)
+    token, count = re.subn(r"([\u093e\u093f\u0940\u0941\u0942\u0947\u094b\u094c\u0949\u0945])\u0907",
+                           r"\1" + "\u092f", token)  # V+इ -> V+य (डाइपोल -> डायपोल)
+    folded = folded or bool(count)
+    if folded and token.endswith("\u0902") and len(token) > 3:
+        token = token[:-1]  # inflectional nasal is decoder noise in loanwords (कॉइलें/कोयले)
+    return token
+
+
+# Curated loanword vocabulary: the script-form table plus every attested
+# spelling pair. Skeleton canonicalization is applied only through this map.
+_LOANWORD_CANONICAL = {}
+for _form in (list(_HINGLISH_SCRIPT_FORMS.values())
+              + list(_HINDI_LEXICAL_SPELLINGS)
+              + list(_HINDI_LEXICAL_SPELLINGS.values())):
+    _canonical = _HINDI_LEXICAL_SPELLINGS.get(_form, _form)
+    _LOANWORD_CANONICAL.setdefault(_loanword_skeleton(_form), _canonical)
+    _LOANWORD_CANONICAL.setdefault(_loanword_skeleton(_canonical), _canonical)
+del _form, _canonical
+
+
 def _hindi_tokens(text):
     for nasal, following in _HOMORGANIC_NASALS:
         text = re.sub(nasal + "्(?=[" + following + "])", "ं", text)
-    return [_HINDI_LEXICAL_SPELLINGS.get(word, word) for word in tokens(text)]
+    resolved = []
+    for word in tokens(text):
+        word = _HINDI_LEXICAL_SPELLINGS.get(word, word)
+        resolved.append(_LOANWORD_CANONICAL.get(_loanword_skeleton(word), word))
+    return resolved
 
 
 # Hindi oblique infinitives attach ने to the verb stem. योग्य/लायक
