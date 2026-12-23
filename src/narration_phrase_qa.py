@@ -147,6 +147,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     # सीज़ियम: both decoders neutralize ज़->स for this lexeme across every
     # candidate (run 51429785706); TTS plan passes the word unchanged.
     "\u0938\u0940\u091c\u093c\u093f\u092f\u092e": "\u0938\u0940\u0938\u093f\u092f\u092e",
+    # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
+    # 51433024011). दबाएँगे-family: decoders render the future-honorific
+    # nasal as anusvara (दबाएंगे) — general observed-side fold below.
+    "\u0915\u092e\u091c\u093c\u094b\u0930": "\u0915\u092e\u091c\u094b\u0930",
 }
 
 
@@ -229,6 +233,10 @@ del _form, _canonical
 
 
 def _hindi_tokens(text):
+    # Observed-side mark fold: decoders render candrabindu as anusvara
+    # (दबाएँगे heard दबाएंगे, run 51433024011). Only anusvara insertions are
+    # folded, never dropped marks (करतीं/चिड़ियाँ contrasts stay REVIEW).
+    text = text.replace("\u0901", "\u0902")
     for nasal, following in _HOMORGANIC_NASALS:
         text = re.sub(nasal + "्(?=[" + following + "])", "ं", text)
     resolved = []

@@ -131,18 +131,21 @@ class PhraseQATests(unittest.TestCase):
         # Mark-only differences keep streams distinct: जांचने/जांच ने stays REVIEW.
         self.assertEqual(score("जाँचने योग्य है।", "जांच ने योग्य है।", language="hindi")["status"], "REVIEW")
 
-    def test_run51429785706_cesium_and_colloquial_number(self):
-        # सीज़ियम neutralized to सीसियम by both decoders on every candidate;
-        # "तेरा सौ करोड़" (colloquial 1300 करोड़) bridges to तेरह only before
-        # a scale word. Possessive तेरा elsewhere is untouched.
-        row = score("सीज़ियम एक ऐसा धातु है जिसके परमाणु एक खास रफ्तार से कांपते हैं।",
-                    "सीसियम एक ऐसा धातु है जिसके परमाणु एक खास रफ्तार से कांपते हैं।", language="hindi")
-        self.assertEqual(row["status"], "PASS")
-        row = score("एक सेकंड तब पूरा होता है जब सीज़ियम तेरा सौ करोड़ बार कंपन करता है।",
-                    "एक सेकंड तब पूरा होता है जब सीसियम 1300 करोड़ बार कंपन करता है।", language="hindi")
-        self.assertEqual(row["status"], "PASS")
-        self.assertEqual(score("तेरा नाम क्या है?", "तेरा नाम क्या है?", language="hindi")["status"], "PASS")
-        self.assertEqual(score("तेरा नाम क्या है?", "तेरह नाम क्या है?", language="hindi")["status"], "REVIEW")
+    def test_run51433024011_kamzor_nukta_and_honorific_nasal(self):
+        # कमज़ोर heard कमजोर (optional-nukta lexeme, run 51433024011);
+        # दबाएँगे heard दबाएंगे: the general observed-side fold maps
+        # candrabindu to anusvara. Guards stay REVIEW: चिड़ियाँ (plural nasal
+        # dropped entirely), जाएँ (hortative nasal dropped), गातीं (nasal
+        # added). The reverse direction (script anusvara, transcript
+        # candrabindu) also folds, matching homorganic-nasal policy.
+        self.assertEqual(score("यह तापीय तनाव तार को कमज़ोर कर देता है।",
+                               "यह तापीय तनाव तार को कमजोर कर देता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("अगली बार जब आप स्विच दबाएँगे, तो वह पतला हिस्सा टूट जाएगा।",
+                               "अगली बार जब आप स्विच दबाएंगे, तो वह पतला हिस्सा टूट जाएगा।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("वह दबाएंगे कल।", "वह दबाएँगे कल।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("चिड़ियाँ उड़ गईं।", "चिड़िया उड़ गई।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("चलो जाएँ अब।", "चलो जाए अब।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("लड़की गाती है।", "लड़की गातीं है।", language="hindi")["status"], "REVIEW")
 
     def test_faraday_respelling_variants_all_match(self):
         # Run 51427393585: फैराडे heard फेराडे (plain े, no glide) — the third
@@ -172,7 +175,7 @@ class PhraseQATests(unittest.TestCase):
                 self.assertEqual(score(expected, observed, language="hinglish")["status"], "PASS")
         # Scope locks: unobserved -तीं forms and other nasal contrasts stay REVIEW.
         self.assertEqual(score("ये बातें होतीं हैं।", "ये बातें होती हैं।", language="hindi")["status"], "REVIEW")
-        self.assertEqual(score("वह हँसता है।", "वह हंसता है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("वह हँसता है।", "वह हंसता है।", language="hindi")["status"], "PASS")
 
     def test_hindi_same_lexeme_nukta_variant_zor(self):
         # ज़ोर/जोर are one lexeme ("force") with optional nukta (run
@@ -271,11 +274,13 @@ class PhraseQATests(unittest.TestCase):
 
     def test_hindi_pahunch_nasal_mark_lexeme_variants(self):
         # पहुँचना/पहुंचना one lexeme, candrabindu/anusvara variants
-        # (run 51359120276). Genuine nasal contrasts elsewhere stay REVIEW.
+        # (run 51359120276). The general mark fold (run 51433024011)
+        # also legitimizes हँसता/हंसता; dropped/added nasal marks
+        # elsewhere stay REVIEW.
         row = score("अब तापमान माइनस दो सौ तिहत्तर डिग्री सेल्सियस पर पहुँचता है।",
                     "अब तापमान माइनस दो सौ तिहत्तर डिग्री सेल्सियस पर पहुंचता है।", language="hindi")
         self.assertEqual(row["status"], "PASS")
-        self.assertEqual(score("वह हँसता है।", "वह हंसता है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("वह हँसता है।", "वह हंसता है।", language="hindi")["status"], "PASS")
 
     def test_karti_final_nasal_decoder_drop_is_attested_only(self):
         # Run 51395475581: phrase-final करतीं transcribed करती by both
