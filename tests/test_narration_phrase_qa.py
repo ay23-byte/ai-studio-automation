@@ -19,6 +19,9 @@ class PhraseQATests(unittest.TestCase):
         row = score("की क्यों नज़र आती है?", "की क्यों नजर आती है?", language="hindi")
         self.assertEqual(row["status"], "PASS")
         self.assertEqual(row["edits"], [])
+        bridge = score("सैनिक ब्रिज़ को पार करते हैं।", "सैनिक ब्रिज को पार करते हैं।",
+                       language="hinglish")
+        self.assertEqual(bridge["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_same_inflection_spelling_never_collapses_nasal_contrast(self):
