@@ -98,6 +98,17 @@ class EdgeScriptChunkTests(unittest.TestCase):
         self.assertNotIn("gravity", pieces)
         self.assertTrue(any("gravity" in piece and "काम" in piece for piece in pieces))
 
+    def test_matrix_split_explicit_override_beats_env(self):
+        # Verification must reproduce synthesis-time segmentation from the
+        # recorded engine, not ambient env (packaging runs without it).
+        text = "यह पानी telemetry data के साथ गरम होता है।"
+        with patch.dict("os.environ", {"TTS_ENGINE": ""}):
+            self.assertIn("telemetry data",
+                          voice._speech_chunks(text, language="hindi", matrix_split=True))
+        with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
+            self.assertEqual(len(voice._speech_chunks(
+                text, language="hindi", matrix_split=False)), 1)
+
     def test_hindi_edge_splits_multiword_latin_phrases(self):
         text = "यह पानी telemetry data के साथ गरम होता है।"
         with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):

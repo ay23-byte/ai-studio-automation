@@ -144,12 +144,19 @@ def _matrix_span_split(chunks, language):
     return split
 
 
-def _paced_chunks(text, max_chars=220, language=None, breaks=None):
+def _paced_chunks(text, max_chars=220, language=None, breaks=None, *, matrix_split=None):
     """``(phrase, authored pause after it)`` rows; see ``_speech_chunks``.
 
     ``breaks`` maps a number of spoken words to the seconds of silence the script asks for
     there (``core.edit_rhythm.voice_breaks``). A phrase always ends at such a point. The
     words and their order never change, only where the phrases are divided.
+
+    ``matrix_split`` forces the qualified-matrix span split on/off instead of
+    deriving it from the ambient ``TTS_ENGINE`` env. Verification callers must
+    pass it from the synthesis report's recorded engine: the packaging
+    process does not inherit the build step's env, and env-derived chunking
+    there recomputes a different phrase count than was synthesized
+    (probes 51276850971/51294274760 failed identity verification that way).
     """
     breaks = {int(words): float(seconds) for words, seconds in (breaks or {}).items()}
     chunks, current = [], ""
@@ -180,19 +187,22 @@ def _paced_chunks(text, max_chars=220, language=None, breaks=None):
     # matrix's sentence/span rules; apply the same splitters here so
     # production phrases stay inside that envelope. Chatterbox and English
     # chunking are unchanged.
-    if (hinglish or str(language or "").strip().lower() == "hindi") \
-            and os.getenv("TTS_ENGINE", "").strip().lower() == "edge":
+    indic = hinglish or str(language or "").strip().lower() == "hindi"
+    if matrix_split is None:
+        matrix_split = os.getenv("TTS_ENGINE", "").strip().lower() == "edge"
+    if indic and matrix_split:
         chunks = _matrix_span_split(chunks, language)
     return chunks
 
 
-def _speech_chunks(text, max_chars=220, language=None, breaks=None):
+def _speech_chunks(text, max_chars=220, language=None, breaks=None, *, matrix_split=None):
     """Group sentences without mixing Chatterbox language IDs in Hinglish chunks.
 
     A mixed Hindi-English sentence stays intact and uses the Hindi token. Adjacent
     English-only sentences are kept in a separate chunk so they use the English token.
     """
-    return [chunk for chunk, _ in _paced_chunks(text, max_chars, language, breaks)]
+    return [chunk for chunk, _ in _paced_chunks(text, max_chars, language, breaks,
+                                                matrix_split=matrix_split)]
 
 
 def _apply_pronunciation_map(text, mapping=None):

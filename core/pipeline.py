@@ -248,11 +248,24 @@ def robotic_narration_problem(build_dir):
 
 def _assert_validated_voice_report(voice_path, report_path, text, language, breaks=None):
     """Require the synthesis screen to describe this audio and voice request."""
+    import json
+
     from core.narration_integrity import narration_identity
+    # Reproduce synthesis-time chunking from the report's recorded engine,
+    # not ambient env (see core.visual_integrity._validate_render_narration).
+    matrix_split = None
+    try:
+        recorded = json.loads(Path(report_path).read_text(encoding="utf-8"))
+        engine = recorded.get("actual_engine") if isinstance(recorded, dict) else None
+        if isinstance(engine, str) and engine.strip():
+            matrix_split = engine.strip().lower() == "edge"
+    except (OSError, ValueError):
+        pass
     try:
         _, report = narration_identity(
             voice_path, report_path, text, label="Narration", language=language,
-            phrase_count=len(_speech_chunks(text, language=language, breaks=breaks)))
+            phrase_count=len(_speech_chunks(text, language=language, breaks=breaks,
+                                            matrix_split=matrix_split)))
     except (OSError, ValueError, TypeError) as exc:
         raise NarrationIncompleteError(
             "Narration screening evidence is missing, invalid or does not match the audio and requested text.") from exc
@@ -261,7 +274,11 @@ def _assert_validated_voice_report(voice_path, report_path, text, language, brea
 
 def _validated_voice_timings(timings, text, language, report, breaks=None):
     """Check ordered timing/text coverage for the exact narration being built."""
-    expected = _speech_chunks(text, language=language, breaks=breaks)
+    recorded_engine = (report or {}).get("actual_engine") if isinstance(report, dict) else None
+    matrix_split = (str(recorded_engine).strip().lower() == "edge"
+                    if isinstance(recorded_engine, str) and recorded_engine.strip() else None)
+    expected = _speech_chunks(text, language=language, breaks=breaks,
+                              matrix_split=matrix_split)
     if not expected or not isinstance(timings, (list, tuple)) or len(timings) != len(expected):
         raise NarrationIncompleteError("Narration timings do not cover every requested phrase.")
     try:
