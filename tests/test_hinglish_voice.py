@@ -86,28 +86,28 @@ class HinglishChatterboxLanguageTests(unittest.TestCase):
 class EdgeScriptChunkTests(unittest.TestCase):
     """Qualified Edge Indic chunking: script-pure phrases for Qwen decode."""
 
-    def test_hinglish_edge_splits_mixed_sentence_into_script_runs(self):
+    def test_hinglish_edge_splits_multiword_spans_keeps_singles_embedded(self):
+        # Matrix semantics (hinglish_phrases): multi-word English spans decode
+        # separately; a single loanword stays in Hindi context.
         text = ("क्या आप जानते हैं कि अंतरिक्ष में gravity कैसे काम करती है? "
                 "जब mission launch हुआ।")
         with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
             pieces = voice._speech_chunks(text, language="hinglish")
         self.assertEqual(" ".join(pieces), " ".join(text.split()))
-        self.assertIn("gravity", pieces)
         self.assertIn("mission launch", pieces)
-        for piece in pieces:
-            has_devanagari = any("\u0900" <= c <= "\u097f" for c in piece)
-            has_latin = any(c.isascii() and c.isalpha() for c in piece)
-            self.assertFalse(has_devanagari and has_latin, piece)
+        self.assertNotIn("gravity", pieces)
+        self.assertTrue(any("gravity" in piece and "काम" in piece for piece in pieces))
 
-    def test_hindi_edge_splits_latin_spans_out(self):
-        text = "आज हम telemetry data के बारे में बात करेंगे।"
+    def test_hindi_edge_applies_conditional_clause_split(self):
+        text = ("यदि आप किसी धातु का तापमान धीरे धीरे बहुत अधिक बढ़ाएंगे "
+                "तो वह फैल जाएगी और उसकी लंबाई भी बढ़ जाएगी।")
         with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
             pieces = voice._speech_chunks(text, language="hindi")
+        self.assertEqual(len(pieces), 2)
         self.assertEqual(" ".join(pieces), " ".join(text.split()))
-        self.assertIn("telemetry data", pieces)
 
     def test_edge_split_isolates_clause_final_aap_before_english(self):
-        text = "ध्यान से देखिए आप scientists की टीम से मिलिए।"
+        text = "ध्यान से देखिए आप mission scientists से मिलिए।"
         with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
             pieces = voice._speech_chunks(text, language="hinglish")
         self.assertIn("आप", pieces)
@@ -163,6 +163,9 @@ class EdgeScriptChunkTests(unittest.TestCase):
         text = "जब quantum sensor काम करता है, तो tiny signals detect होते हैं।"
         with patch.dict("os.environ", {"TTS_ENGINE": "chatterbox"}):
             self.assertEqual(len(voice._speech_chunks(text, language="hinglish")), 1)
+            hindi = ("यदि आप किसी धातु का तापमान धीरे धीरे बहुत अधिक बढ़ाएंगे "
+                     "तो वह फैल जाएगी और उसकी लंबाई भी बढ़ जाएगी।")
+            self.assertEqual(len(voice._speech_chunks(hindi, language="hindi")), 1)
         with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
             self.assertGreater(len(voice._speech_chunks(text, language="hinglish")), 1)
 

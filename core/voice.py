@@ -120,60 +120,23 @@ def _short_error(exc, limit=50):
     return f"{type(cause).__name__}: {' '.join(str(cause).split())[:limit]}"
 
 
-def _script_span_pieces(chunk):
-    """Maximal same-script word runs of one phrase (join-preserving).
+def _matrix_span_split(chunks, language):
+    """Split paced chunks with the qualified matrix phrase rules.
 
-    Qualified Edge Indic narration is decoded phrase-by-phrase with Qwen:
-    auto-language for Hinglish, declared Hindi for Hindi text. A Latin span
-    inside a Devanagari chunk is decoded in the surrounding script (and vice
-    versa), so every rate/duplication repair candidate fails identically.
-    Splitting at script switches keeps each decoder in its phrase's script;
-    digits and punctuation-only tokens stay attached to the preceding run.
-    A clause-final आप before an English run becomes its own piece, mirroring
-    ``hinglish_phrases`` in the acceptance matrix.
+    PN-015/PN-016 verified Edge Indic narration synthesized per sentence with
+    ``hinglish_phrases`` (multi-word English spans decoded separately, single
+    loanwords kept in Hindi context) or ``conditional_phrases`` for Hindi.
+    Production paced chunks merge sentences to 220 chars; applying the same
+    splitters keeps every production phrase inside the verified envelope.
+    Join-preserving per chunk; authored pauses stay on the last piece.
     """
-    def script_of(word):
-        if any("\u0900" <= char <= "\u097f" and char.isalpha() for char in word):
-            return "hi"
-        if any(char.isalpha() and char.isascii() for char in word):
-            return "en"
-        return None
+    from src.narration_hindi_pronunciation import conditional_phrases, hinglish_phrases
 
-    pieces, current, current_script = [], [], None
-    for word in chunk.split(" "):
-        script = script_of(word)
-        if script is None:
-            if current:
-                current.append(word)
-            elif word:
-                pieces.append(word)
-            continue
-        if current and script != current_script:
-            pieces.append(" ".join(current))
-            current = [word]
-        else:
-            current.append(word)
-        current_script = script
-    if current:
-        pieces.append(" ".join(current))
-    isolated = []
-    for index, piece in enumerate(pieces):
-        words = piece.split(" ")
-        if (len(words) > 1 and words[-1].rstrip("।,.!?") == "आप"
-                and index + 1 < len(pieces)
-                and script_of(pieces[index + 1].split(" ")[0]) == "en"):
-            isolated.append(" ".join(words[:-1]))
-            isolated.append(words[-1])
-        else:
-            isolated.append(piece)
-    return [piece for piece in isolated if piece.strip()]
-
-
-def _edge_script_split(chunks):
-    """Split paced chunks at script switches; authored pauses stay last."""
+    splitter = hinglish_phrases if str(language or "").strip().lower() == "hinglish" \
+        else conditional_phrases
     split = []
     for chunk, pause in chunks:
-        pieces = _script_span_pieces(chunk)
+        pieces = splitter(_sentences(chunk))
         if pieces and " ".join(pieces) == chunk:
             split.extend((piece, 0.0) for piece in pieces[:-1])
             split.append((pieces[-1], pause))
@@ -214,13 +177,13 @@ def _paced_chunks(text, max_chars=220, language=None, breaks=None):
     if current:
         chunks.append((current, 0.0))
     # Qualified Edge Indic programmes (Hindi/Hinglish) are verified
-    # phrase-by-phrase with the pinned Qwen decoder. Split script runs so a
-    # Latin span is never decoded inside Hindi context or vice versa; the
-    # acceptance matrix's per-language phrases are the qualified envelope.
-    # Chatterbox and English chunking are unchanged.
+    # phrase-by-phrase with the pinned Qwen decoder under the acceptance
+    # matrix's sentence/span rules; apply the same splitters here so
+    # production phrases stay inside that envelope. Chatterbox and English
+    # chunking are unchanged.
     if (hinglish or str(language or "").strip().lower() == "hindi") \
             and os.getenv("TTS_ENGINE", "").strip().lower() == "edge":
-        chunks = _edge_script_split(chunks)
+        chunks = _matrix_span_split(chunks, language)
     return chunks
 
 

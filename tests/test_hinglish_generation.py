@@ -54,7 +54,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
 
     def test_natural_hinglish_is_checked_in_each_chapter(self):
         mixed = " ".join(
-            ["जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है।"] * 35
+            ["जब धातु गरम होती है, तो उसके कण तेज़ी से हिलते हैं। Particles move faster."] * 35
         )
         script = {"sections": [
             {"title": "Origins", "narration": mixed},
@@ -68,7 +68,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
 
     def test_one_english_only_chapter_fails_even_when_other_chapters_are_hinglish(self):
         mixed = " ".join(
-            ["जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है।"] * 35
+            ["जब धातु गरम होती है, तो उसके कण तेज़ी से हिलते हैं। Particles move faster."] * 35
         )
         english = " ".join(["The ship crossed the North Atlantic during its voyage."] * 35)
         script = {"sections": [
@@ -83,7 +83,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
         from core import llm
 
         mixed = " ".join(
-            ["जब quantum system की energy बदलती है, तो उसका measurable state भी change होता है।"] * 35
+            ["जब क्वांटम सिस्टम की ऊर्जा बदलती है, तो उसकी मापी जा सकने वाली अवस्था भी बदल जाती है। The measurable state of the system changes as well."] * 35
         )
         repaired = {"title": "Quantum systems", "sections": [
             {"title": "Origins", "narration": mixed},
@@ -120,8 +120,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
 
         english = ("The Hubble Space Telescope needed careful engineering decisions "
                    "during design and launch and later on orbit. ") * 8
-        good = ("जब Hubble telescope की mirror खराब निकली, तो engineers ने "
-                "careful engineering decisions लिए।") * 8
+        good = ("जब हबल दर्पण खराब निकला, तो इंजीनियर सावधान हो गए। "
+                "Engineers acted carefully. ") * 8
         draft = {"sections": [{"narration": english, "claim_refs": ["C1"]}]}
         with self.assertRaises(script_engine.LongformLanguageError) as caught:
             script_engine.validate_longform_language(draft, "hinglish")
@@ -156,16 +156,15 @@ class LongformHinglishQualityTests(unittest.TestCase):
         prompt = script_engine._longform_language_repair_prompt(
             "Original documentary prompt", "hinglish", ValueError("English-only output")
         )
-        self.assertIn("30-45%", prompt)
         self.assertIn("EVERY chapter", prompt)
-        self.assertIn("Every paragraph must contain both scripts", prompt)
-        self.assertIn("most sentences must mix both languages", prompt)
+        self.assertIn("never a single Latin word", prompt)
+        self.assertIn("spelled in Devanagari", prompt)
         self.assertIn("do not target the validator's bare minimum", prompt)
 
     def test_one_bad_chapter_is_repaired_without_sending_or_replacing_good_chapters(self):
         from core import llm
 
-        good = "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है। " * 20
+        good = "जब धातु गरम होती है, तो उसके कण तेज़ी से हिलते हैं। Particles move faster. " * 20
         bad = "This chapter explains the motion of particles in warm metal and how they move faster. " * 20
         draft = {"sections": [{"narration": good, "claim_refs": ["C1"]},
                               {"narration": bad, "claim_refs": ["C2"]},
@@ -194,7 +193,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
     def test_two_bad_chapters_are_sent_separately(self):
         from core import llm
 
-        good = "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है। " * 20
+        good = "जब धातु गरम होती है, तो उसके कण तेज़ी से हिलते हैं। Particles move faster. " * 20
         bad = "This chapter explains the motion of particles in warm metal and how they move faster. " * 20
         draft = {"sections": [{"narration": text, "claim_refs": [f"C{i}"]}
                               for i, text in enumerate([good, bad, good, bad, good])]}
@@ -232,8 +231,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertTrue(style_prompts, "documentary prompt must carry the language style rules")
         prompt = style_prompts[0]
         self.assertIn("NARRATION LANGUAGE STYLE (Hinglish", prompt)
-        self.assertIn("30-45% Hindi word-groups", prompt)
-        self.assertIn("Every paragraph must contain both scripts", prompt)
+        self.assertIn("never a single Latin word", prompt)
+        self.assertIn("within every paragraph", prompt)
         self.assertIn("never fall below 12%", prompt)
         # claim/evidence text must stay English for passage matching, in every language
         self.assertIn("write every claim's text", prompt)
@@ -265,9 +264,9 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertEqual(caught.exception.chapter_indexes, ())  # global failure
         # Each chapter rewrite stays within the 0.8-1.25 length band of its
         # own original, so the ONLY reason chapter 1 is rejected is the year.
-        bad0 = "मergers 2025 में बंद हुए जब regulators ने approve किया। " * 5
-        bad1 = "जब quarterly timetable पीछे खिसका, तो निवेशकों को नुकसान हुआ। " * 5
-        good0 = "जब regulators ने merger को approve किया, तो वो 2024 में officially बंद हुआ। " * 4
+        bad0 = "जब नियामकों ने विलय को मंज़ूरी दी, तो वह 2025 में बंद हुआ। It officially closed. " * 4
+        bad1 = "जब समय सारणी टली, तो नुकसान हुआ। Investors paid dearly. " * 5
+        good0 = "जब नियामकों ने विलय को मंज़ूरी दी, तो वह 2024 में बंद हुआ। It officially closed. " * 4
         provider = {"name": "groq", "model": "test"}
         with (patch.object(llm, "configured_providers", return_value=[provider]),
               patch.object(llm, "complete",
@@ -342,7 +341,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
         before the provider rotates."""
         from core import llm
 
-        good = "जब metal गरम होता है, तो उसकी particles की motion तेज़ हो जाती है। " * 11
+        good = "जब धातु गरम होती है, तो उसके कण तेज़ी से हिलते हैं। Particles move faster. " * 11
         bad = "This chapter explains the motion of particles in warm metal. " * 15
         draft = {"sections": [{"narration": bad}]}
         with self.assertRaises(script_engine.LongformLanguageError) as caught:
@@ -391,8 +390,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
         abandoned every remaining chapter and escalated the whole build)."""
         from core import llm
 
-        good = ("जब telescope की mirror साफ़ होती है, तो उसकी images फिर से "
-                "sharp हो जाती हैं और scientists नए data collect कर पाते हैं। ") * 10
+        good = ("जब दूरबीन का दर्पण साफ़ होता है, तो तस्वीरें फिर साफ़ हो जाती हैं। "
+                "Scientists collect fresh data again. ") * 10
         bad = "This chapter explains the optics of the telescope mirror cleaning. " * 20
         draft = {"sections": [{"narration": text, "claim_refs": [f"C{i}"]}
                               for i, text in enumerate([good, bad, good])]}
@@ -427,8 +426,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
         org-level token window freed up only ~15s later."""
         from core import llm
 
-        good = ("जब mirror की सफ़ई होती है, तो images फिर से sharp हो जाती हैं "
-                "और scientists नए data collect करते हैं। ") * 10
+        good = ("जब दर्पण साफ़ होता है, तो तस्वीरें फिर से साफ़ हो जाती हैं। "
+                "Scientists collect new data. ") * 10
         bad = "This chapter explains the mirror cleaning in orbit servicing. " * 20
         draft = {"sections": [{"narration": text, "claim_refs": [f"C{i}"]}
                               for i, text in enumerate([good, bad, good])]}
@@ -460,8 +459,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
     def test_chapter_mixing_helper_matches_the_gate_per_chapter_rule(self):
         """The repair-side helper must apply exactly the gate's per-chapter
         criterion (global 20-word floors never apply to a single chapter)."""
-        good = ("जब regulators ने merger को approve किया, तो वो 2024 में "
-                "officially बंद हुआ। ") * 4
+        good = ("जब नियामकों ने विलय को मंज़ूरी दी, तो वह 2024 में "
+                "आधिकारिक रूप से बंद हुआ। The merger officially closed that year. ") * 4
         english_only = "The merger closed in 2024 after regulators approved it. " * 6
         # Passes as a chapter...
         self.assertIsNone(script_engine._hinglish_chapter_mixing_problem(good))
@@ -483,8 +482,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
         from core import llm
 
         # Length bands: bad=180 words -> rewrites must land in [144, 225].
-        good = ("जब telescope की mirror साफ़ होती है, तो उसकी images फिर से "
-                "sharp हो जाती हैं और scientists नए data collect कर पाते हैं। ") * 9
+        good = ("जब दूरबीन का दर्पण साफ़ होता है, तो तस्वीरें फिर साफ़ हो जाती हैं। "
+                "Scientists collect fresh data again. ") * 9
         bad = "This chapter explains the optics of the mirror cleaning. " * 20
         # Length-OK but with a single Hindi token: fails the 8%/floor-5
         # per-chapter mixing rule.
@@ -539,11 +538,11 @@ class HinglishScriptQualityTests(unittest.TestCase):
 
     def test_every_hinglish_scene_must_mix_both_scripts(self):
         lines = [
-            "जब metal को touch करते हैं, तो heat जल्दी बाहर जाती है और हाथ को ठंडा लगता है।",
-            "दोनों का temperature same हो सकता है, लेकिन metal heat तेज़ी से transfer करता है।",
-            "इसीलिए आपकी skin से energy metal में जल्दी जाती है और वह colder लगता है।",
-            "लकड़ी heat को धीरे transfer करती है, इसलिए आपका हाथ उतना cold महसूस नहीं करता।",
-            "तो असली फर्क temperature नहीं, बल्कि thermal conductivity और heat transfer की speed है।",
+            "जब धातु को छूते हैं, तो ऊष्मा जल्दी बाहर जाती है और हाथ को ठंडा लगता है। Heat leaves the surface quickly.",
+            "दोनों का तापमान एक समान हो सकता है, लेकिन धातु ऊष्मा को तेज़ी से स्थानांतरित करती है। Both objects can share the same room temperature.",
+            "इसीलिए आपकी त्वचा से ऊर्जा धातु में जल्दी जाती है और वह अधिक ठंडा लगता है। Your skin loses energy into the metal.",
+            "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है, इसलिए आपका हाथ उतना ठंडा महसूस नहीं करता। Wood slows heat transfer greatly.",
+            "तो असली फ़र्क तापमान नहीं, बल्कि ऊष्मीय चालकता और ऊष्मा स्थानांतरण की गति है। Thermal conductivity explains the feeling.",
         ]
         report = validate_shorts_script(_script(lines), "hinglish")
         self.assertEqual(report["status"], "PASS", report["issues"])
@@ -560,6 +559,30 @@ class HinglishScriptQualityTests(unittest.TestCase):
         self.assertEqual(report["status"], "FAIL")
         self.assertTrue(any("scene 5" in issue.lower() for issue in report["issues"]))
 
+    def test_isolated_latin_single_word_in_hinglish_scene_fails(self):
+        lines = [
+            "जब धातु को छूते हैं, तो ऊष्मा जल्दी बाहर जाती है। Heat leaves quickly.",
+            "दोनों का तापमान एक समान हो सकता है, लेकिन metal ऊष्मा तेज़ी से ले जाती है। Both feel the same room temperature.",
+            "इसीलिए आपकी त्वचा से ऊर्जा धातु में जल्दी जाती है। Your skin loses energy into the metal.",
+            "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है। Wood slows heat transfer greatly.",
+            "तो असली फ़र्क तापमान नहीं, बल्कि ऊष्मीय चालकता है। Thermal conductivity explains the feeling.",
+        ]
+        report = validate_shorts_script(_script(lines), "hinglish")
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("single Latin-script word" in issue for issue in report["issues"]),
+                        report["issues"])
+
+    def test_devanagari_loanwords_with_english_sentences_pass(self):
+        lines = [
+            "जब धातु को छूते हैं, तो ऊष्मा जल्दी बाहर जाती है और हाथ को ठंडा लगता है। Heat leaves the surface quickly.",
+            "दोनों का तापमान एक समान हो सकता है, लेकिन धातु ऊष्मा को तेज़ी से स्थानांतरित करती है। Both objects can share the same room temperature.",
+            "इसीलिए आपकी त्वचा से ऊर्जा धातु में जल्दी जाती है और वह अधिक ठंडा लगता है। Your skin loses energy into the metal.",
+            "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है, इसलिए आपका हाथ उतना ठंडा महसूस नहीं करता। Wood slows heat transfer greatly.",
+            "तो असली फ़र्क तापमान नहीं, बल्कि ऊष्मीय चालकता और ऊष्मा स्थानांतरण की गति है। Thermal conductivity explains the feeling.",
+        ]
+        report = validate_shorts_script(_script(lines), "hinglish")
+        self.assertEqual(report["status"], "PASS", report["issues"])
+
     def test_failed_hinglish_generation_uses_specific_corrective_prompt(self):
         english = _script([
             "Metal feels colder because it transfers heat away from your skin much faster than wood does.",
@@ -569,11 +592,11 @@ class HinglishScriptQualityTests(unittest.TestCase):
             "The temperature is equal, but the rate of heat transfer changes what you feel.",
         ])
         hinglish = _script([
-            "जब metal को touch करते हैं, तो heat जल्दी बाहर जाती है और हाथ को ठंडा लगता है।",
-            "दोनों का temperature same हो सकता है, लेकिन metal heat तेज़ी से transfer करता है।",
-            "इसीलिए आपकी skin से energy metal में जल्दी जाती है और वह colder लगता है।",
-            "लकड़ी heat को धीरे transfer करती है, इसलिए आपका हाथ उतना cold महसूस नहीं करता।",
-            "तो असली फर्क temperature नहीं, बल्कि thermal conductivity और heat transfer की speed है।",
+            "जब धातु को छूते हैं, तो ऊष्मा जल्दी बाहर जाती है और हाथ को ठंडा लगता है। Heat leaves the surface quickly.",
+            "दोनों का तापमान एक समान हो सकता है, लेकिन धातु ऊष्मा को तेज़ी से स्थानांतरित करती है। Both objects can share the same room temperature.",
+            "इसीलिए आपकी त्वचा से ऊर्जा धातु में जल्दी जाती है और वह अधिक ठंडा लगता है। Your skin loses energy into the metal.",
+            "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है, इसलिए आपका हाथ उतना ठंडा महसूस नहीं करता। Wood slows heat transfer greatly.",
+            "तो असली फ़र्क तापमान नहीं, बल्कि ऊष्मीय चालकता और ऊष्मा स्थानांतरण की गति है। Thermal conductivity explains the feeling.",
         ])
         with patch.dict("os.environ", {"SHORTS_SCRIPT_ATTEMPTS": "2"}), \
              patch.object(script_engine, "_ask_gemini",

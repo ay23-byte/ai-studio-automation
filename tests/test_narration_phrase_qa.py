@@ -15,6 +15,12 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(result["lexical_score"], 100)
         self.assertFalse(result["phonetic_accuracy_verified"])
 
+    def test_attested_nukta_variant_matches_without_collapsing_contrast(self):
+        row = score("की क्यों नज़र आती है?", "की क्यों नजर आती है?", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+        self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
+
     def test_same_inflection_spelling_never_collapses_nasal_contrast(self):
         for reference, variants in (("जाएँ",("जाएं","जायें")),("आएँ",("आएं","आयें")),
                                     ("जाए",("जाये",)),("आए",("आये",)),("समझाएँ",("समझाएं","समझायें")),("सीमाएँ",("सीमाएं","सीमायें")),("जाँचें",("जांचें",))):

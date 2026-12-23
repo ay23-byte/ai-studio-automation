@@ -129,7 +129,7 @@ class GeminiFailoverTests(unittest.TestCase):
         for language, expected in [
             ("English", "natural English"),
             ("Hindi", "natural Hindi in Devanagari"),
-            ("Hinglish", "natural spoken Hindi-English code-mixing using Devanagari for Hindi words"),
+            ("Hinglish", "natural spoken Hindi-English code-mixing. Hindi grammar and connectors in Devanagari"),
         ]:
             prompt = script_engine.SHORTS_PROMPT.format(
                 topic="The science of black holes",
@@ -156,7 +156,8 @@ class GeminiFailoverTests(unittest.TestCase):
         )
         self.assertIn("Every scene's spoken", prompt)
         self.assertIn("at least two natural Hindi words in Devanagari", prompt)
-        self.assertIn("at least two English words/technical terms", prompt)
+        self.assertIn("at least one complete English sentence or multi-word English phrase", prompt)
+        self.assertIn("never drop a single Latin-script word", prompt)
 
     def test_shorts_generator_rejects_unknown_language(self):
         with self.assertRaisesRegex(ValueError, "english, hindi, hinglish"):

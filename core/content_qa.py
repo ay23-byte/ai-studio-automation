@@ -45,6 +45,43 @@ def _script_mix(text):
     return len(_DEVANAGARI.findall(value)), len(_LATIN.findall(value))
 
 
+def _word_script(word):
+    if _DEVANAGARI.search(word):
+        return "hi"
+    if _LATIN.search(word):
+        return "en"
+    return None
+
+
+def _has_isolated_latin_word(text) -> bool:
+    """True when a lone Latin-script word sits outside a Latin phrase.
+
+    Single embedded Latin words are outside the qualified narration
+    envelope (decoded transliterated or misheard); embedded loanwords belong
+    in Devanagari spelling, Latin is for phrases of two or more words.
+    """
+    scripts = [s for s in (_word_script(w) for w in str(text or "").split()) if s]
+    run = 0
+    for script in scripts + [None]:
+        if script == "en":
+            run += 1
+        else:
+            if run == 1:
+                return True
+            run = 0
+    return False
+
+
+def _has_embedded_latin_phrase(text) -> bool:
+    """True when some sentence mixes scripts without being mostly Latin."""
+    for sentence in re.split(r"(?<=[।.!?])\s+", str(text or "")):
+        scripts = [s for s in (_word_script(w) for w in sentence.split()) if s]
+        latin = scripts.count("en")
+        if latin and latin < len(scripts) * 0.8:
+            return True
+    return False
+
+
 def validate_shorts_script(script, language: str = "english") -> dict:
     """Return ``{"status": PASS|REVIEW|FAIL, "issues": [...], "warnings": [...], "metrics": {...}}``."""
     issues, warnings = [], []
@@ -98,6 +135,14 @@ def validate_shorts_script(script, language: str = "english") -> dict:
     selected = str(language or "english").strip().lower()
     if selected == "hindi" and devanagari < max(10, latin // 4):
         issues.append("Language is Hindi but the narration is not written in Devanagari.")
+    if selected == "hindi":
+        for number, say in enumerate(spoken, start=1):
+            if _has_embedded_latin_phrase(say):
+                issues.append(
+                    f"Hindi scene {number} mixes Latin words inside Hindi sentences; spell "
+                    "embedded terms and names in Devanagari and reserve Latin script for "
+                    "complete English sentences."
+                )
     if selected == "english" and devanagari > 0:
         issues.append("Language is English but the narration contains Devanagari text.")
     if selected == "hinglish":
@@ -112,6 +157,12 @@ def validate_shorts_script(script, language: str = "english") -> dict:
                 issues.append(
                     f"Hinglish scene {number} must contain at least two Hindi words in Devanagari "
                     "and two English words in Latin script."
+                )
+            if _has_isolated_latin_word(say):
+                issues.append(
+                    f"Hinglish scene {number} drops a single Latin-script word into a Hindi "
+                    "sentence; spell embedded loanwords and names in Devanagari or use a "
+                    "complete English phrase or sentence."
                 )
 
     everything = " ".join([title, str(script.get("hook") or ""), *spoken]).lower()
