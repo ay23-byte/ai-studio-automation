@@ -32,6 +32,9 @@ class PhraseQATests(unittest.TestCase):
         faraday = score("माइकल फैराडे के सिद्धांत को समझें।",
                         "माइकल फेयराडे के सिद्धांत को समझें।", language="hinglish")
         self.assertEqual(faraday["status"], "PASS")
+        microwave = score("वॉटर मॉलिक्यूल्स तेज़ी से घूमते हैं।",
+                          "वाटर मॉलिक्यूल्स तेजी से घूमते हैं।", language="hindi")
+        self.assertEqual(microwave["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_same_inflection_spelling_never_collapses_nasal_contrast(self):

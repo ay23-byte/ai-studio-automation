@@ -583,6 +583,27 @@ class HinglishScriptQualityTests(unittest.TestCase):
         report = validate_shorts_script(_script(lines), "hinglish")
         self.assertEqual(report["status"], "PASS", report["issues"])
 
+    def test_digits_inside_hindi_sentences_fail_shorts_qa(self):
+        lines = [
+            "जब धातु को छूते हैं, तो ऊष्मा जल्दी बाहर जाती है। Heat leaves the surface quickly.",
+            "दोनों का तापमान 25 डिग्री हो सकता है, लेकिन धातु ऊष्मा तेज़ी से ले जाती है। Both objects can share the same room temperature.",
+            "इसीलिए आपकी त्वचा से ऊर्जा धातु में जल्दी जाती है। Your skin loses energy into the metal.",
+            "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है। Wood slows heat transfer greatly.",
+            "तो असली फ़र्क तापमान नहीं, बल्कि ऊष्मीय चालकता है। Thermal conductivity explains the feel.",
+        ]
+        report = validate_shorts_script(_script(lines), "hinglish")
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("digits" in issue for issue in report["issues"]), report["issues"])
+        hindi_lines = [
+            "यह पानी दो सौ पचास डिग्री पर उबलता है और भाप बन जाता है।",
+            "भाप के बुलबुले ऊपर उठते हैं और ठंडी हवा से टकराते हैं।",
+            "इससे कप के भीतर दबाव बढ़ता है और ढक्कन हिलने लगता है।",
+            "जब ढक्कन उठता है, तो भाप बाहर निकल जाती है।",
+            "यही कारण है कि पानी उबलकर गिरता नहीं, भाप बनकर उड़ जाता है।",
+        ]
+        hindi_report = validate_shorts_script(_script(hindi_lines), "hindi")
+        self.assertNotEqual(hindi_report["status"], "FAIL", hindi_report["issues"])
+
     def test_failed_hinglish_generation_uses_specific_corrective_prompt(self):
         english = _script([
             "Metal feels colder because it transfers heat away from your skin much faster than wood does.",

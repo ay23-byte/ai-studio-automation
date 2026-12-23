@@ -26,7 +26,7 @@ SHORTS_PROMPT = """Write ONE polished YouTube Shorts script for the channel "{ch
 
 DELIVERY: Write for a real human host speaking directly to one curious viewer. Use everyday phrasing, varied sentence lengths, natural breath points and smooth spoken transitions. Sound curious, warm, confident and specific—not like an essay, textbook, advertisement or AI summary. Avoid clichés such as "in today's world", "let's dive in" and "in conclusion". Keep every line easy to say aloud at a brisk but comfortable pace.
 
-LANGUAGE: Use the selected language: {language}. If English, write natural English. If Hindi, write natural Hindi in Devanagari. If Hinglish, write natural spoken Hindi-English code-mixing. Hindi grammar and connectors in Devanagari; English loanwords, technical terms and names that sit inside a Hindi sentence spelled in Devanagari (for example कार, रॉकेट, मिशन, गति) — never drop a single Latin-script word into a Hindi sentence. Latin script is reserved for complete English sentences and multi-word English phrases. Every scene's spoken "say" must contain BOTH scripts: at least two natural Hindi words in Devanagari and at least one complete English sentence or multi-word English phrase in Latin script. Do not write an entire scene in English or Hindi. Example of the intended rhythm (adapt it naturally to the topic): "जब धातु गरम होती है, तो उसके कण तेज़ी से हिलने लगते हैं। The particles move faster and faster." Use everyday Indian speech, not formal translation. Spell familiar English terms in Devanagari when they sit inside Hindi sentences (that is how they are actually spoken); do not write Hindi words in Roman transliteration. The title, hook and labels should be in the selected language; the caption must follow the requested subtitle-language setting.
+LANGUAGE: Use the selected language: {language}. If English, write natural English. If Hindi, write natural Hindi in Devanagari. If Hinglish, write natural spoken Hindi-English code-mixing. Hindi grammar and connectors in Devanagari; English loanwords, technical terms and names that sit inside a Hindi sentence spelled in Devanagari (for example कार, रॉकेट, मिशन, गति) — never drop a single Latin-script word into a Hindi sentence. Latin script is reserved for complete English sentences and multi-word English phrases. Every scene's spoken "say" must contain BOTH scripts: at least two natural Hindi words in Devanagari and at least one complete English sentence or multi-word English phrase in Latin script. Do not write an entire scene in English or Hindi. Example of the intended rhythm (adapt it naturally to the topic): "जब धातु गरम होती है, तो उसके कण तेज़ी से हिलने लगते हैं। The particles move faster and faster." Use everyday Indian speech, not formal translation. Spell familiar English terms in Devanagari when they sit inside Hindi sentences (that is how they are actually spoken); do not write Hindi words in Roman transliteration. In Hindi and Hinglish narration, write every number in words (दो दशमलव चार पाँच), never as digits. The title, hook and labels should be in the selected language; the caption must follow the requested subtitle-language setting.
 
 RULES:
 - Structure, in order: hook, one line of context, 2-3 escalating beats, payoff, then a loop ending or a call to action. Re-open the curiosity every 8-12 seconds with a new question or escalation; never summarise what was just said.
@@ -57,6 +57,7 @@ LONGFORM_LANGUAGE_STYLE = {
         "terms and names inside Hindi sentences are spelled in Devanagari (कार, रॉकेट, मिशन). "
         "Latin script is used only for complete English sentences and multi-word English "
         "phrases — never a single Latin word inside a Hindi sentence.\n"
+        "- Write every number in words (\u0926\u094b \u0926\u0936\u092e\u0932\u0935 \u091a\u093e\u0930 \u092a\u093e\u0901\u091a, \u0926\u094b \u0939\u091c\u093c\u093e\u0930 \u091a\u094c\u092c\u0940\u0938); never use digits in narration.\n"
         "- Keep every chapter genuinely bilingual: well over half the word-groups in Devanagari, "
         "and at least about a fifth of word-groups carried by Latin-script English phrases or "
         "sentences; never fall below 12% of either script anywhere.\n"
@@ -72,7 +73,7 @@ LONGFORM_LANGUAGE_STYLE = {
         "\n\nNARRATION LANGUAGE STYLE (Hindi): write narration in natural conversational Hindi "
         "in Devanagari (well over half of all words); spell embedded technical terms and proper "
         "names in Devanagari too (रॉकेट, मिशन); use Latin script only for complete English "
-        "sentences. Do not write English-only narration.\n"
+        "sentences. Write every number in words, never as digits. Do not write English-only narration.\n"
     ),
     "english": (
         "\n\nNARRATION LANGUAGE STYLE (English): write all narration in natural conversational "
@@ -129,7 +130,7 @@ RUNTIME & NARRATION:
 - The requested upper runtime is {duration_max} minutes. Write at least {minimum_words} spoken words across all section narration (excluding titles, visual directions, captions and metadata), target approximately {target_words} words, and do not exceed {maximum_words} words.
 - Distribute narration meaningfully across the cold open, five chapters and outro. Do not make chapters into short summaries.
 - Do not pad or repeat. Expand with sourced context, mechanisms, examples, evidence limitations and consequences. Never invent facts to reach a word count.
-- Write natural spoken narration in the requested language. For Hindi, use conversational Devanagari Hindi, with embedded technical terms and proper names also spelled in Devanagari. For Hinglish, every chapter MUST be genuinely bilingual throughout: most word-groups in Devanagari, and at least about a fifth of word-groups in Latin script (the automated minimum is 12% of either script, but do not aim at that minimum). Script rule, without exception: Hindi grammar/connectors in Devanagari; English loanwords, technical terms and names inside Hindi sentences spelled in Devanagari; Latin script only for complete English sentences and multi-word English phrases — never a single Latin word inside a Hindi sentence. Interweave English phrases/sentences with Hindi sentences in every paragraph; do not place all Hindi in one chapter or all English in another, and do not write an English paragraph followed by a Hindi paragraph. Use a natural professional Indian presenter rhythm, e.g. "जब मिशन लॉन्च हुआ, तो इंजीनियरों ने टेलीमेट्री और प्रोपल्शन डेटा को लगातार मॉनिटर किया। The rocket followed the flight plan exactly as predicted." Never transliterate Hindi words into Roman letters.
+- Write natural spoken narration in the requested language. For Hindi, use conversational Devanagari Hindi, with embedded technical terms and proper names also spelled in Devanagari. For Hinglish, every chapter MUST be genuinely bilingual throughout: most word-groups in Devanagari, and at least about a fifth of word-groups in Latin script (the automated minimum is 12% of either script, but do not aim at that minimum). Script rule, without exception: Hindi grammar/connectors in Devanagari; English loanwords, technical terms and names inside Hindi sentences spelled in Devanagari; Latin script only for complete English sentences and multi-word English phrases — never a single Latin word inside a Hindi sentence. Interweave English phrases/sentences with Hindi sentences in every paragraph; do not place all Hindi in one chapter or all English in another, and do not write an English paragraph followed by a Hindi paragraph. Use a natural professional Indian presenter rhythm, e.g. "जब मिशन लॉन्च हुआ, तो इंजीनियरों ने टेलीमेट्री और प्रोपल्शन डेटा को लगातार मॉनिटर किया। The rocket followed the flight plan exactly as predicted." In Hindi and Hinglish narration, write every number in words (\u0926\u094b \u0926\u0936\u092e\u0932\u0935 \u091a\u093e\u0930 \u092a\u093e\u0901\u091a), never as digits. Never transliterate Hindi words into Roman letters.
 - First-person host narration is welcome ("मैंने इस रिपोर्ट में...", "जब मैंने आंकड़े देखे...") only when it describes the research process, not a fictional real-world visit, call, interview or firsthand observation.
 - No headings, bullets, markdown, camera directions or production notes inside narration.
 - Vary sentence length, use transitions and resolve open loops.\n- Make narration sound unmistakably spoken: contractions where natural, short emphatic lines mixed with fuller explanatory sentences, human curiosity and restrained emotion.\n- Avoid robotic cadence, repeated sentence openings, generic AI phrases, overexplaining and unnatural lists. Read every paragraph aloud mentally; rewrite anything that feels stiff or difficult to say.\n- Keep the delivery brisk and engaging, but leave room for important facts, names and technical explanations to land.
@@ -796,7 +797,7 @@ def generate_shorts_script(topic: str, category: str = "finance",
                 "say field so it contains at least two natural Hindi words written in Devanagari AND at least "
                 "one complete English sentence or multi-word English phrase written in Latin script. Spell "
                 "single English loanwords and names inside Hindi sentences in Devanagari (कार, रॉकेट, मिशन); "
-                "never drop a single Latin word into a Hindi sentence. Do this in every scene, not only "
+                "never drop a single Latin word into a Hindi sentence. Write every number in words, never as digits. Do this in every scene, not only "
                 "once across the whole script. Never transliterate Hindi into Roman letters. Preserve the topic, "
                 "facts, scene structure, hooks, accents and word limits. "
                     'Example rhythm: "जब धातु गरम होती है, तो उसके कण तेज़ी से हिलने लगते हैं। '
@@ -1839,13 +1840,13 @@ def _longform_language_repair_prompt(prompt: str, language: str, error: Exceptio
             "and storyboard structure unchanged. Preserve all narration meaning and approximate word count. "
             'Example rhythm: "जब मिशन लॉन्च हुआ, तो इंजीनियरों ने टेलीमेट्री और प्रोपल्शन डेटा को लगातार मॉनिटर किया। '
             'The rocket followed the flight plan exactly as predicted." '
-            "Do not add facts, remove important details, or alter the research."
+            "Write every number in words, never as digits. Do not add facts, remove important details, or alter the research."
         )
     elif selected == "hindi":
         instruction = (
             "Rewrite all narration in natural conversational Hindi using Devanagari. Spell embedded "
             "technical terms and proper names in Devanagari too; use Latin script only for complete "
-            "English sentences. Preserve all facts, sources, claims, "
+            "English sentences. Write every number in words, never as digits. Preserve all facts, sources, claims, "
             "runtime bounds and storyboard structure."
         )
     else:

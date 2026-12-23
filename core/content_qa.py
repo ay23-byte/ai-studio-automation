@@ -143,6 +143,11 @@ def validate_shorts_script(script, language: str = "english") -> dict:
                     "embedded terms and names in Devanagari and reserve Latin script for "
                     "complete English sentences."
                 )
+            if re.search(r"[0-9\u0966-\u096F]", say):
+                issues.append(
+                    f"Hindi scene {number} contains digits; write numbers in words "
+                    "(the narrator speaks them as words)."
+                )
     if selected == "english" and devanagari > 0:
         issues.append("Language is English but the narration contains Devanagari text.")
     if selected == "hinglish":
@@ -163,6 +168,13 @@ def validate_shorts_script(script, language: str = "english") -> dict:
                     f"Hinglish scene {number} drops a single Latin-script word into a Hindi "
                     "sentence; spell embedded loanwords and names in Devanagari or use a "
                     "complete English phrase or sentence."
+                )
+            if any(_DEVANAGARI.search(sentence)
+                   and re.search(r"[0-9\u0966-\u096F]", sentence)
+                   for sentence in re.split(r"(?<=[।.!?])\s+", say)):
+                issues.append(
+                    f"Hinglish scene {number} contains digits inside a Hindi sentence; "
+                    "write numbers in words (the narrator speaks them as words)."
                 )
 
     everything = " ".join([title, str(script.get("hook") or ""), *spoken]).lower()
