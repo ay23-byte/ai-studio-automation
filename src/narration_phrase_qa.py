@@ -49,9 +49,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     "उष्मा": "ऊष्मा",
     "साफ़": "साफ",
     # Qwen drops the nukta in running speech (probe 51152484170: नज़र heard as नजर;
-    # probe 51233987650: ब्रिज़ heard as ब्रिज).
+    # probe 51233987650: ब्रिज़ heard as ब्रिज). Keys are NFC-decomposed because
+    # tokens() NFC-normalizes before lookup (precomposed U+095B never matches).
     "नज़र": "नजर",
-    "ब्रिज़": "ब्रिज",
+    "\u092c\u094d\u0930\u093f\u091c\u093c": "ब्रिज",
     "जाये": "जाए", "जायें": "जाएँ", "जाएं": "जाएँ",
     "आये": "आए", "आयें": "आएँ", "आएं": "आएँ",
     "समझायें":"समझाएँ", "समझाएं":"समझाएँ",
