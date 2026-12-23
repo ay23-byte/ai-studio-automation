@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-23T15:48:00+00:00",
+  "updated_at": "2026-12-23T16:39:24+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1466,6 +1466,16 @@
       "status": "skipped_duplicate",
       "updated_at": "2026-12-23T15:48:00+00:00",
       "topic": "How GPS finds your position using relativity"
+    },
+    {
+      "kind": "shorts",
+      "key": "418818d61bd29e9f56dc954b",
+      "created_at": "2026-12-23T16:39:24+00:00",
+      "title": "Why Does Ice Float?",
+      "status": "built",
+      "updated_at": "2026-12-23T16:39:24+00:00",
+      "topic": "Why Does Ice Float on Water Instead of Sinking?",
+      "job_id": 1
     }
   ]
 }
