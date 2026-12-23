@@ -75,7 +75,9 @@ _HINDI_LEXICAL_SPELLINGS = {
     "\u0906\u0901\u0916\u094b\u0902": "\u0906\u0902\u0916\u094b\u0902",
     "\u092a\u0939\u0941\u0901\u091a\u0924\u0940": "\u092a\u0939\u0941\u0902\u091a\u0924\u0940",
     "\u090f\u091f\u092e\u0949\u0938\u094d\u092b\u093f\u092f\u0930": "\u090f\u091f\u092e\u0949\u0938\u094d\u092b\u0947\u092f\u0930",
-    # More decoder-realized variants from hinglish probe 51251105116.
+    # More decoder-realized variants from hinglish probes 51251105116/51255713388.
+    "\u0939\u091c\u093c\u093e\u0930\u094b\u0902": "हजारों",
+    "\u0916\u0902\u092d\u0947": "खम्भे",
     "अणु": "अनु",
     "डाइपोल": "डायपोल",
     "\u091c\u093c\u094d\u092f\u093e\u0926\u093e": "ज्यादा",

@@ -46,6 +46,10 @@ class PhraseQATests(unittest.TestCase):
                          "पानी के अनु बंधे होते हैं। इन अणुओं को डायपोल कहा जाता है।",
                          language="hinglish")
         self.assertEqual(molecule["status"], "PASS")
+        wires = score("पक्षी हज़ारों वोल्ट के तार पर बैठते हैं। अगर पक्षी खंभे और तार दोनों को छू ले,",
+                      "पक्षी हजारों वोल्ट के तार पर बैठते हैं। अगर पक्षी खम्भे और तार दोनों को छू ले,",
+                      language="hinglish")
+        self.assertEqual(wires["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_number_words_and_digits_are_the_same_spoken_number(self):
