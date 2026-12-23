@@ -225,6 +225,17 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(row["status"], "PASS")
         self.assertEqual(score("वह हँसता है।", "वह हंसता है।", language="hindi")["status"], "REVIEW")
 
+    def test_karti_final_nasal_decoder_drop_is_attested_only(self):
+        # Run 51395475581: phrase-final करतीं transcribed करती by both
+        # decoders even focus-isolated. Only this exact form is attested;
+        # other agreement/nasal contrasts stay REVIEW.
+        for nasal in ("ँ", "ं"):
+            expected = "लेकिन ये हर चीज़ को गरम नहीं करती" + nasal + "।"
+            row = score(expected, "लेकिन ये हर चीज़ को गरम नहीं करती।", language="hinglish")
+            self.assertEqual(row["status"], "PASS")
+        self.assertEqual(score("वह गाना गाती है।", "वह गाना गातीं है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("ये गाना गातीं हैं।", "ये गाना गाती हैं।", language="hindi")["status"], "REVIEW")
+
     def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
         # Invariant: every seeded canonical word folds to a distinct skeleton,
         # so skeleton equivalence can never collapse two curated loanwords.

@@ -131,6 +131,12 @@ _HINDI_LEXICAL_SPELLINGS = {
     # (जाए/जाएँ, हँस/हंस) are not folded.
     "पहुँचता": "पहुंचता", "पहुँचती": "पहुंचती", "पहुँचते": "पहुंचते",
     "पहुँचा": "पहुंचा", "पहुँचे": "पहुंचे", "पहुँची": "पहुंची", "पहुँचें": "पहुंचें",
+    # Phrase-final feminine-plural करतीं is transcribed without its nasal
+    # mark by both decoders even when focus-isolated (run 51395475581);
+    # the qualified voice is faithful to the diacritic, so this is decoder
+    # normalization of this exact form, not a paradigm fold: other -तीं
+    # forms and singular/plural contrasts elsewhere stay REVIEW.
+    "\u0915\u0930\u0924\u0940\u0901": "\u0915\u0930\u0924\u0940", "\u0915\u0930\u0924\u0940\u0902": "\u0915\u0930\u0924\u0940",
 }
 
 
