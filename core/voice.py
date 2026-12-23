@@ -234,11 +234,16 @@ def parse_pronunciation_map(raw=None):
 def _apply_pronunciation_map(text, mapping=None):
     """Apply optional user-defined word/phrase pronunciation substitutions."""
     if mapping is None:
+        # Env configuration is strict: invalid JSON fails before synthesis
+        # (see parse_pronunciation_map / doctor / production_session).
         mapping = parse_pronunciation_map()
-    elif not isinstance(mapping, dict) or not all(
-            isinstance(key, str) and isinstance(value, str)
-            for key, value in mapping.items()):
-        raise ValueError("TTS_PRONUNCIATION_MAP must be a JSON object mapping strings to strings.")
+    elif isinstance(mapping, dict):
+        # Explicit in-code mappings stay tolerant: entries that are not
+        # string->string are skipped, never applied half-parsed.
+        mapping = {key: value for key, value in mapping.items()
+                   if isinstance(key, str) and isinstance(value, str)}
+    else:
+        mapping = {}
     # Apply all overrides in a single pass: a replacement must never trigger
     # a second override. Unicode letters and combining marks are word parts.
     import unicodedata
