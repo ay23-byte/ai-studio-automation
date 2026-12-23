@@ -119,6 +119,12 @@ _HINDI_LEXICAL_SPELLINGS = {
     # 51334311153: अंदरूनी heard अंदरुनी, उल्टी heard उलटी). Length contrasts
     # between distinct lexemes (कुल/कूल) remain REVIEW — attested pairs only.
     "अंदरूनी": "अंदरुनी", "उल्टी": "उलटी",
+    # Same-lexeme optional-nukta spellings of common Perso-Arabic-register
+    # words; the decoder systematically writes the plain spelling (hindi
+    # confirmatory probe 51355803046: ख़ास/ख़ाली/आज़ाद heard खास/खाली/
+    # आजाद). Distinct lexeme pairs (राज़/राज, क़मर/कमर, फ़न/फन) are NOT
+    # listed and stay REVIEW — no general nukta stripping.
+    "ख़ास": "खास", "ख़ाली": "खाली", "आज़ाद": "आजाद",
 }
 
 

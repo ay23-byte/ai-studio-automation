@@ -200,6 +200,23 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("वह जाता है।", "वह जाताहै।",
                                language="hindi")["status"], "REVIEW")
 
+    def test_hindi_optional_nukta_lexeme_variants(self):
+        # Hindi confirmatory probe 51355803046: decoder writes plain
+        # spellings for ख़ास/ख़ाली/आज़ाद. Same lexemes; genuine contrasts
+        # राज़/राज and क़मर/कमर stay REVIEW (guarded in contrast test).
+        cases = [
+            ("पैनल के अंदर सिलिकॉन की दो ख़ास परतें होती हैं।",
+             "पैनल के अंदर सिलिकॉन की दो खास परतें होती हैं।"),
+            ("नीचे वाली परत ख़ाली रहती है।", "नीचे वाली परत खाली रहती है।"),
+            ("वो इलेक्ट्रिक फील्ड आज़ाद इलेक्ट्रॉन्स को धकेलती है।",
+             "वो इलेक्ट्रिक फील्ड आजाद इलेक्ट्रॉन्स को धकेलती है।"),
+        ]
+        for expected, observed in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "PASS")
+        self.assertEqual(score("असली राज़ है।", "असली राज है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("क़मर चमकता है।", "कमर चमकता है।", language="hindi")["status"], "REVIEW")
+
     def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
         # Invariant: every seeded canonical word folds to a distinct skeleton,
         # so skeleton equivalence can never collapse two curated loanwords.
