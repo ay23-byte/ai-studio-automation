@@ -66,6 +66,9 @@ _HINDI_LEXICAL_SPELLINGS = {
     # More decoder-realized variants from hindi probe 51242841183.
     "\u0924\u0947\u091c\u093c\u0940": "तेजी",
     "\u0935\u0949\u091f\u0930": "वाटर",
+    # Spelling/inflection variants the decoder alternates between (probe 51248226681).
+    "\u0939\u094b\u0901": "हो",
+    "दवाब": "दबाव",
     "\u0917\u0940\u0917\u093e\u0939\u0930\u094d\u091f\u094d\u091c\u093c": "गीगाहर्ट्स",
     "जाये": "जाए", "जायें": "जाएँ", "जाएं": "जाएँ",
     "आये": "आए", "आयें": "आएँ", "आएं": "आएँ",
@@ -135,14 +138,147 @@ def _modal_infinitive_positions(text, *, split):
     return result
 
 
+def _strip_nukta_form(word):
+    """Lookup form for number lexicons: nukta/candrabindu variants folded."""
+    word = word.replace("\u093c", "").replace("\u0901", "\u0902")
+    return "".join({0x0958: "\u0915", 0x0959: "\u0916", 0x095A: "\u0917", 0x095B: "\u091c",
+                    0x095C: "\u0921", 0x095D: "\u0922", 0x095E: "\u092b",
+                    0x095F: "\u092f"}.get(ord(char), char) for char in word)
+
+
+_HINDI_NUMBER_WORDS = {
+    "शून्य": 0, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "छह": 6, "सात": 7,
+    "आठ": 8, "नौ": 9, "दस": 10, "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14,
+    "पंद्रह": 15, "सोलह": 16, "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "बीस": 20,
+    "इक्कीस": 21, "बाईस": 22, "तेईस": 23, "चौबीस": 24, "पच्चीस": 25, "छब्बीस": 26,
+    "सत्ताईस": 27, "अट्ठाईस": 28, "उनतीस": 29, "तीस": 30, "इकतीस": 31, "बत्तीस": 32,
+    "तैंतीस": 33, "चौंतीस": 34, "पैंतीस": 35, "छत्तीस": 36, "सैंतीस": 37, "अड़तीस": 38,
+    "उनतालीस": 39, "चालीस": 40, "इकतालीस": 41, "बयालीस": 42, "तैंतालीस": 43, "चवालीस": 44,
+    "पैंतालीस": 45, "छियालीस": 46, "सैंतालीस": 47, "अड़तालीस": 48, "उनचास": 49, "पचास": 50,
+    "इक्यावन": 51, "बावन": 52, "तिरपन": 53, "चौवन": 54, "पचपन": 55, "छप्पन": 56,
+    "सत्तावन": 57, "अठावन": 58, "उनसठ": 59, "साठ": 60, "इकसठ": 61, "बासठ": 62,
+    "तिरसठ": 63, "चौंसठ": 64, "पैंसठ": 65, "छियासठ": 66, "सड़सठ": 67, "अड़सठ": 68,
+    "उनहत्तर": 69, "सत्तर": 70, "इकहत्तर": 71, "बहत्तर": 72, "तिहत्तर": 73, "चौहत्तर": 74,
+    "पचहत्तर": 75, "छिहत्तर": 76, "सतहत्तर": 77, "अठहत्तर": 78, "उनयासी": 79, "अस्सी": 80,
+    "इक्यासी": 81, "बयासी": 82, "तिरासी": 83, "चौरासी": 84, "पचासी": 85, "छियासी": 86,
+    "सत्तासी": 87, "अठासी": 88, "नवासी": 89, "नब्बे": 90, "इक्यानवे": 91, "बानवे": 92,
+    "तिरानवे": 93, "चौरानवे": 94, "पचानवे": 95, "छियानवे": 96, "सत्तानवे": 97, "अठानवे": 98,
+    "निन्यानवे": 99,
+}
+_HINDI_NUMBER_WORDS = {_strip_nukta_form(k): v for k, v in _HINDI_NUMBER_WORDS.items()}
+_HINDI_NUMBER_SCALES = {_strip_nukta_form(k): v for k, v in
+                        {"हज़ार": 1000, "लाख": 100000, "करोड़": 10000000}.items()}
+_HINDI_DIGIT_WORDS = {k: v for k, v in _HINDI_NUMBER_WORDS.items() if v < 10}
+
+_ENGLISH_NUMBER_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
+    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_ENGLISH_NUMBER_SCALES = {"thousand": 1000, "million": 1000000, "billion": 1000000000}
+_ENGLISH_DIGIT_WORDS = {k: v for k, v in _ENGLISH_NUMBER_WORDS.items() if v < 10}
+
+
+def _parse_number_words(words, start, small, scales, hundred_word, negative_words,
+                          decimal_word, normalize):
+    """Parse one spoken number at words[start:]; return (placeholder, next) or None.
+
+    Digits and number words are the same spoken number in two notations;
+    canonicalizing both sides to one placeholder keeps wrong values failing.
+    ``normalize`` folds nukta/candrabindu variants for lexicon lookup only;
+    non-number words are never rewritten here.
+    """
+    def form(position):
+        return normalize(words[position]) if position < len(words) else None
+
+    index, total, current, seen = start, 0, 0, False
+    sign = ""
+    if form(index) in negative_words:
+        sign = "neg"
+        index += 1
+    while index < len(words):
+        word = form(index)
+        if word == hundred_word:
+            current = (current or 1) * 100
+        elif word in scales:
+            total += (current or 1) * scales[word]
+            current = 0
+        elif word in small:
+            current += small[word]
+        else:
+            break
+        seen = True
+        index += 1
+    if not seen:
+        return None
+    fraction = ""
+    if form(index) == decimal_word:
+        digits = []
+        cursor = index + 1
+        while cursor < len(words):
+            word = form(cursor)
+            digit_words = _HINDI_DIGIT_WORDS if word in _HINDI_DIGIT_WORDS else _ENGLISH_DIGIT_WORDS
+            if word not in digit_words:
+                break
+            digits.append(str(digit_words[word]))
+            cursor += 1
+        if digits:
+            fraction = "p" + "".join(digits)
+            index = cursor
+    return f"num{sign}{total + current}{fraction}", index
+
+
+def _canonical_number_tokens(words, language):
+    normalize = _strip_nukta_form if language in {"hindi", "hinglish"} else (lambda w: w)
+    parsers = []
+    if language in {"hindi", "hinglish"}:
+        parsers.append((_HINDI_NUMBER_WORDS, _HINDI_NUMBER_SCALES, "सौ",
+                        {"माइनस", "ऋणात्मक"}, "दशमलव"))
+    if language in {"english", "hinglish"}:
+        parsers.append((_ENGLISH_NUMBER_WORDS, _ENGLISH_NUMBER_SCALES, "hundred",
+                        {"minus", "negative"}, "point"))
+    out, index = [], 0
+    while index < len(words):
+        parsed = None
+        for small, scales, hundred, negatives, decimal in parsers:
+            parsed = _parse_number_words(words, index, small, scales, hundred,
+                                         negatives, decimal, normalize)
+            if parsed:
+                break
+        if parsed:
+            out.append(parsed[0])
+            index = parsed[1]
+        else:
+            out.append(words[index])
+            index += 1
+    return out
+
+
+def _canonical_digit_tokens(text):
+    """Replace written digits with number placeholders before tokenization."""
+    def replacement(match):
+        raw = match[0]
+        sign = "neg" if raw.startswith("-") else ""
+        body = raw.lstrip("-").replace(".", "p")
+        return f" num{sign}{body} "
+    return re.sub(r"-?\d+\.\d+|-?\d+", replacement, str(text or ""))
+
+
 def score(expected, observed, *, language=None):
     """Bounded word alignment; distinguish missing, extra and substituted words."""
     if not isinstance(expected, str) or not isinstance(observed, str):
         raise ValueError("Expected strings")
     if len(expected) > 16000 or len(observed) > 16000:
         raise ValueError("Text budget exceeded")
-    raw_a, raw_b = tokens(expected), tokens(observed)
-    a, b = (_hindi_tokens(expected), _hindi_tokens(observed)) if language in {"hindi", "hinglish"} else (raw_a, raw_b)
+    expected_text = _canonical_digit_tokens(expected)
+    observed_text = _canonical_digit_tokens(observed)
+    raw_a = _canonical_number_tokens(tokens(expected_text), language)
+    raw_b = _canonical_number_tokens(tokens(observed_text), language)
+    a, b = (_canonical_number_tokens(_hindi_tokens(expected_text), language),
+            _canonical_number_tokens(_hindi_tokens(observed_text), language)) \
+        if language in {"hindi", "hinglish"} else (raw_a, raw_b)
     lexical_spellings = []
     if language in {"hindi", "hinglish"}:
         for side, words in (("expected", raw_a), ("observed", raw_b)):

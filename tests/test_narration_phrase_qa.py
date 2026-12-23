@@ -37,6 +37,26 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(microwave["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
+    def test_number_words_and_digits_are_the_same_spoken_number(self):
+        cases = [
+            ("तापमान माइनस बीस डिग्री है।", "तापमान -20 डिग्री है।", "hindi"),
+            ("दो दशमलव चार पाँच गीगाहर्ट्ज़ पर काम करता है।",
+             "2.45 गीगाहर्ट्स पर काम करता है।", "hindi"),
+            ("यह घटना दो हज़ार चौबीस में हुई।", "यह घटना 2024 में हुई।", "hindi"),
+            ("Apollo landed in two thousand twenty four.",
+             "Apollo landed in 2024.", "english"),
+            ("माइक्रोवेव दो दशमलव चार पाँच पर चलता है।",
+             "माइक्रोवेव 2.45 पर चलता है।", "hinglish"),
+        ]
+        for expected, observed, language in cases:
+            with self.subTest(expected=expected, observed=observed):
+                self.assertEqual(score(expected, observed, language=language)["status"], "PASS")
+        wrong = score("तापमान माइनस बीस डिग्री है।", "तापमान -30 डिग्री है।", language="hindi")
+        self.assertEqual(wrong["status"], "REVIEW")
+        wrong_words = score("घटना दो हज़ार चौबीस में हुई।", "घटना दो हज़ार पच्चीस में हुई।",
+                            language="hindi")
+        self.assertEqual(wrong_words["status"], "REVIEW")
+
     def test_same_inflection_spelling_never_collapses_nasal_contrast(self):
         for reference, variants in (("जाएँ",("जाएं","जायें")),("आएँ",("आएं","आयें")),
                                     ("जाए",("जाये",)),("आए",("आये",)),("समझाएँ",("समझाएं","समझायें")),("सीमाएँ",("सीमाएं","सीमायें")),("जाँचें",("जांचें",))):
