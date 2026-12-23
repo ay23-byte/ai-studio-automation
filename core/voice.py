@@ -205,16 +205,40 @@ def _speech_chunks(text, max_chars=220, language=None, breaks=None, *, matrix_sp
                                                 matrix_split=matrix_split)]
 
 
+def parse_pronunciation_map(raw=None):
+    """Parse and validate ``TTS_PRONUNCIATION_MAP`` strictly.
+
+    Invalid configuration must fail early (doctor/preflight and the
+    production narration session call this before synthesizing), never
+    silently disable pronunciation overrides mid-build. Returns {} for an
+    unset/blank value.
+    """
+    if raw is None:
+        raw = os.getenv("TTS_PRONUNCIATION_MAP", "")
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    try:
+        mapping = json.loads(text)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"TTS_PRONUNCIATION_MAP is not valid JSON ({exc}); expected an object "
+            'such as {"GPU": "G P U"}.') from exc
+    if not isinstance(mapping, dict) or not all(
+            isinstance(key, str) and isinstance(value, str)
+            for key, value in mapping.items()):
+        raise ValueError("TTS_PRONUNCIATION_MAP must be a JSON object mapping strings to strings.")
+    return mapping
+
+
 def _apply_pronunciation_map(text, mapping=None):
     """Apply optional user-defined word/phrase pronunciation substitutions."""
     if mapping is None:
-        try:
-            mapping = json.loads(os.getenv("TTS_PRONUNCIATION_MAP", "{}"))
-        except (TypeError, ValueError):
-            print("TTS_PRONUNCIATION_MAP is invalid JSON; ignoring pronunciation overrides.")
-            mapping = {}
-    if not isinstance(mapping, dict):
-        return str(text or "")
+        mapping = parse_pronunciation_map()
+    elif not isinstance(mapping, dict) or not all(
+            isinstance(key, str) and isinstance(value, str)
+            for key, value in mapping.items()):
+        raise ValueError("TTS_PRONUNCIATION_MAP must be a JSON object mapping strings to strings.")
     # Apply all overrides in a single pass: a replacement must never trigger
     # a second override. Unicode letters and combining marks are word parts.
     import unicodedata

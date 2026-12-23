@@ -51,11 +51,24 @@ class VoiceIntegrationTests(unittest.TestCase):
                 with env, anchor, edge_voice:
                     with production_speech.production_session(language, "male", None):
                         self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "1")
+                        if engine == "edge":
+                            # Qualified PN-015/PN-016 flat delivery, pinned for
+                            # the whole session (repairs included).
+                            self.assertEqual(os.environ["TTS_RATE"], "-6%")
+                            self.assertEqual(os.environ["TTS_OPENING_RATE"], "-6%")
+                            self.assertEqual(os.environ["TTS_CLOSING_RATE"], "-6%")
+                            self.assertEqual(os.environ["TTS_PITCH"], "+0Hz")
                         gate = NarrationGate(self.root, language, engine)
                         self.assertEqual(gate.reference_hash, hashlib.sha256(self.ref.read_bytes()).hexdigest())
                         self.assertEqual(gate.asr_engine, "local_faster_whisper" if language == "english"
                                          else "local_qwen3_asr")
                 self.assertEqual(os.environ["STUDIO_STRICT_NARRATION_QA"], "0")
+
+    def test_invalid_pronunciation_map_fails_session_before_synthesis(self):
+        with patch.dict(os.environ, {"TTS_PRONUNCIATION_MAP": "{broken"}):
+            with self.assertRaisesRegex(ValueError, "TTS_PRONUNCIATION_MAP is not valid JSON"):
+                with production_speech.production_session("english", "male", None):
+                    pass
 
     def test_short_word_recovery_keeps_script_and_inspection_strict(self):
         from src.narration_phrase_qa import score

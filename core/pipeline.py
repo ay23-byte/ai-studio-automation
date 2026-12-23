@@ -320,7 +320,13 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
                     "STUDIO_SPEAKER_REFERENCE_SHA256", "TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
                     "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS")
-    signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine, reference,
+    signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine,
+                            # Qualified Edge Indic delivery is pinned flat-rate inside
+                            # production_session (env-independent); checkpoints made
+                            # under contextual prosody must not be reused.
+                            "qualified-edge-flat-rate-v1"
+                            if engine == "edge" and language in {"hindi", "hinglish"} else None,
+                            reference,
                             CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
                             os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"),
                             os.getenv("TTS_VOICE", ""), pick_voice(language, gender),

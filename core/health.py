@@ -93,6 +93,17 @@ def run_health_check() -> dict:
             "pip install edge-tts (included in requirements.txt and requirements-ci.txt).")
     except Exception as exc:
         add("narration provider", "FAIL", f"{type(exc).__name__}: {exc}", "pip install edge-tts.")
+    try:
+        from core.voice import parse_pronunciation_map
+        configured_map = parse_pronunciation_map()
+        add("TTS pronunciation map", "PASS",
+            f"{len(configured_map)} entries" if configured_map else "unset (no overrides)",
+            "Set TTS_PRONUNCIATION_MAP to a JSON object of string->string, e.g. "
+            '{"GPU": "G P U"}.')
+    except ValueError as exc:
+        add("TTS pronunciation map", "FAIL", str(exc),
+            "Fix TTS_PRONUNCIATION_MAP JSON (repository variable or .env); narration "
+            "refuses to start with an invalid pronunciation map.")
     add("offline voice fallback", "PASS" if shutil.which("espeak-ng") else "WARN",
         shutil.which("espeak-ng") or "espeak-ng not installed; narration needs Edge TTS to be reachable",
         "Install espeak-ng.")

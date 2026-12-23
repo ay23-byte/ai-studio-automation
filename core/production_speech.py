@@ -128,6 +128,11 @@ def production_session(language, gender, synth):
     if language not in {"english", "hindi", "hinglish"}:
         raise ValueError("Unsupported production language")
     expected_engine, voices = _qualified_engine(language)
+    # Fail before any synthesis when pronunciation configuration is invalid;
+    # silently ignoring it (previous behavior) drifted spoken output from
+    # the configured overrides with only a stdout warning.
+    from core.voice import parse_pronunciation_map
+    parse_pronunciation_map()
     if any(os.getenv(k, "").strip().lower() != expected_engine
            for k in ("TTS_ENGINE", "TTS_REQUIRE_ENGINE")):
         raise ValueError(
@@ -144,6 +149,14 @@ def production_session(language, gender, synth):
     # voice identity are fixed for the whole session, repairs included.
     edge_policy = {}
     if expected_engine == "edge":
+        # PN-015/PN-016 qualified flat delivery: -6% at +0Hz for every phrase.
+        # Production previously fell through to contextual prosody suggestions
+        # (-5%..+0%, pitch shifts, +2%/+3% opening/closing defaults) that were
+        # never part of the verified envelope.
+        edge_policy.update({
+            "TTS_RATE": "-6%", "TTS_OPENING_RATE": "-6%", "TTS_CLOSING_RATE": "-6%",
+            "TTS_PITCH": "+0Hz",
+        })
         edge_policy["STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"] = "nasal-mark"
         if language == "hinglish":
             from src.narration_hindi_pronunciation import HINGLISH_POLICY

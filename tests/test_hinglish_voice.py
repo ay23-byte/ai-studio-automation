@@ -98,6 +98,18 @@ class EdgeScriptChunkTests(unittest.TestCase):
         self.assertNotIn("gravity", pieces)
         self.assertTrue(any("gravity" in piece and "काम" in piece for piece in pieces))
 
+    def test_pronunciation_map_validation_is_strict(self):
+        parse = voice.parse_pronunciation_map
+        self.assertEqual(parse(""), {})
+        self.assertEqual(parse('{"GPU": "G P U"}'), {"GPU": "G P U"})
+        for invalid in ("{not json", '["GPU"]', '{"GPU": 3}', "{'GPU': 'x'}"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(ValueError, "TTS_PRONUNCIATION_MAP"):
+                    parse(invalid)
+        with patch.dict("os.environ", {"TTS_PRONUNCIATION_MAP": "{broken"}):
+            with self.assertRaisesRegex(ValueError, "not valid JSON"):
+                voice._apply_pronunciation_map("GPU ships today")
+
     def test_matrix_split_explicit_override_beats_env(self):
         # Verification must reproduce synthesis-time segmentation from the
         # recorded engine, not ambient env (packaging runs without it).
