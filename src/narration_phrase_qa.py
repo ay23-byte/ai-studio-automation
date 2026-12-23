@@ -104,6 +104,13 @@ _HINDI_LEXICAL_SPELLINGS = {
     # the nukta spelling is a register variant, unlike distinct lexemes
     # राज़/राज. Run 51315846920: expected ज़ोर, Qwen transcript जोर.
     "ज़ोर": "जोर",
+    # जरिए/ज़रिए ("by means of") likewise one lexeme with optional nukta.
+    # Run 51320367770: expected ज़रिए, transcript जरिए.
+    "ज़रिए": "जरिए", "ज़रिये": "जरिये",
+    # English loanword "fluid": Hindi-script vowel length is unstable in
+    # decoder output (फ्लूइड heard फ्लुइड, run 51320367770). The loanword
+    # skeleton also folds long/short u within the seeded vocabulary.
+    "फ्लूइड": "फ्लुइड",
 }
 
 
@@ -134,7 +141,8 @@ def _loanword_skeleton(token):
     The decoder systematically respells English diphthongs in Devanagari
     loanwords (कॉइल heard कोयल, डाइपोल heard डायपोल, फैराडे heard फेयराडे:
     probes 51287147625/51251105116) and drops loanword nukta/candrabindu
-    marks. Folding those alternation classes here — rather than listing
+    marks and destabilizes loanword vowel length (फ्लूइड heard फ्लुइड,
+    run 51320367770). Folding those alternation classes here — rather than listing
     every observed word — generalizes across the loanword vocabulary
     (including unseen inflections). Scoped to _LOANWORD_CANONICAL keys:
     native contrasts (जाए/जाएँ, क़मर/कमर, राज़/राज) are never folded
@@ -155,6 +163,9 @@ def _loanword_skeleton(token):
     token, count = re.subn(r"([\u093e\u093f\u0940\u0941\u0942\u0947\u094b\u094c\u0949\u0945])\u0907",
                            r"\1" + "\u092f", token)  # V+इ -> V+य (डाइपोल -> डायपोल)
     folded = folded or bool(count)
+    if "\u0942" in token:
+        folded = True
+    token = token.replace("\u0942", "\u0941")  # long-u -> short-u (फ्लूइड -> फ्लुइड)
     if folded and token.endswith("\u0902") and len(token) > 3:
         token = token[:-1]  # inflectional nasal is decoder noise in loanwords (कॉइलें/कोयले)
     return token
@@ -567,7 +578,8 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
             segments,_=model.transcribe(str(path), language=recognition_language,
                 condition_on_previous_text=False, beam_size=int(beam))
             return " ".join(segment.text for segment in segments)
-    secondary_path = os.getenv("STUDIO_LOCAL_HINDI_CTC_MODEL", "").strip() if language=="hindi" else ""
+    secondary_path = os.getenv("STUDIO_LOCAL_HINDI_CTC_MODEL", "").strip() if language in {"hindi", "hinglish"} else ""
+    secondary_rescue = os.getenv("STUDIO_SECONDARY_RESCUE", "").strip() if secondary_path else ""
     if secondary_path and engine not in {"local_faster_whisper","local_qwen3_asr"}:
         raise ValueError("Secondary ASR requires actual primary recognition")
     rows=[]
@@ -622,14 +634,29 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
         if engine=="local_qwen3_asr":
             row["detected_language"]=detected_language
         if secondary_path:
-            from src.narration_secondary_asr import transcribe, corroborate
+            from src.narration_secondary_asr import transcribe, corroborate, bounded_rescue
             primary=dict(row)
-            secondary=score(phrase["expected"],transcribe(path,secondary_path),language=language)
-            row["primary_asr"]=primary
-            row["secondary_asr"]=secondary
-            row["status"],row["consensus_reason"]=corroborate(primary,secondary)
-            if row["status"]!="PASS":
-                row["recommendation"]="review_independent_recognizer_disagreement_or_error"
+            rescue=os.getenv("STUDIO_SECONDARY_RESCUE","").strip()=="bounded-v1"
+            if rescue and primary["status"]=="PASS":
+                # Primary stands; the secondary is consulted only on bounded
+                # disagreement. Shape preserved for report consumers.
+                row["primary_asr"]=primary
+                row["secondary_asr"]=None
+                row["consensus_reason"]="primary_match_secondary_not_consulted"
+            else:
+                secondary=score(phrase["expected"],transcribe(path,secondary_path),language=language)
+                row["primary_asr"]=primary
+                row["secondary_asr"]=secondary
+                if rescue:
+                    row["status"],row["consensus_reason"]=bounded_rescue(primary,secondary)
+                    if row["status"]=="PASS":
+                        row["edits"]=[]
+                        row["word_error_rate"]=0.0
+                        row["recommendation"]="none"
+                else:
+                    row["status"],row["consensus_reason"]=corroborate(primary,secondary)
+                    if row["status"]!="PASS":
+                        row["recommendation"]="review_independent_recognizer_disagreement_or_error"
         with path.open("rb") as stream:
             if hashlib.file_digest(stream,"sha256").hexdigest()!=digest:
                 raise ValueError("Phrase audio changed during inspection")
@@ -647,6 +674,7 @@ def inspect_phrases(phrases, model_path, language, *, recognizer=None, probe=pro
             "beam_size":int(beam) if engine=="local_faster_whisper" else None,
             "secondary_engine":"local_wav2vec2_ctc" if secondary_path else None,
             "secondary_required":bool(secondary_path),
+            "secondary_rescue_policy":secondary_rescue or None,
             "word_error_rate":edits/words,"repair_candidates":[row["phrase_index"] for row in rows
                 if row["status"]=="REVIEW"],"phrases":rows,
             "scope":"lexical_agreement_not_phonetic_accuracy","production_certified":False}

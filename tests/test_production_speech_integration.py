@@ -29,6 +29,7 @@ class VoiceIntegrationTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         for context in (patch.object(production_speech, "_models", return_value=(self.root, self.root)),
+                        patch.object(production_speech, "_secondary_asr_model", return_value=str(self.root)),
                         patch("core.ffmpeg_utils.probe_streams", return_value={"duration_seconds": 12})):
             context.start()
             self.addCleanup(context.stop)
@@ -58,6 +59,12 @@ class VoiceIntegrationTests(unittest.TestCase):
                             self.assertEqual(os.environ["TTS_OPENING_RATE"], "-6%")
                             self.assertEqual(os.environ["TTS_CLOSING_RATE"], "-6%")
                             self.assertEqual(os.environ["TTS_PITCH"], "+0Hz")
+                            # Indic sessions provision the bounded-rescue CTC
+                            # recognizer; English sessions never consult it.
+                            self.assertEqual(os.environ["STUDIO_SECONDARY_RESCUE"], "bounded-v1")
+                            self.assertEqual(os.environ["STUDIO_LOCAL_HINDI_CTC_MODEL"], str(self.root))
+                        else:
+                            self.assertEqual(os.getenv("STUDIO_SECONDARY_RESCUE", ""), "")
                         gate = NarrationGate(self.root, language, engine)
                         self.assertEqual(gate.reference_hash, hashlib.sha256(self.ref.read_bytes()).hexdigest())
                         self.assertEqual(gate.asr_engine, "local_faster_whisper" if language == "english"

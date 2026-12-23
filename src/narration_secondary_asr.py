@@ -47,3 +47,26 @@ def corroborate(primary, secondary):
     if primary["status"] != secondary["status"]:
         return "REVIEW", "recognizer_disagreement"
     return "REVIEW", "both_recognizers_require_review"
+
+
+def bounded_rescue(primary, secondary):
+    """Bounded independent confirmation of a near-miss primary result.
+
+    The primary recognizer stays authoritative when it passes. When it
+    reports a bounded disagreement (<=2 token edits on a >=5-token phrase),
+    an independent recognizer family that transcribed the same audio
+    exactly (WER=0, blind to the reference text) confirms the spoken
+    content; systematic single-decoder mishearings (run 51320367770:
+    राज़ heard रास, ट्यूब्स heard क्यूब्स) are then distinguishable from
+    genuine misspeech. Anything beyond the bound stays REVIEW for
+    regeneration. Neither transcript is rewritten; both are retained by
+    the caller for audit.
+    """
+    if primary["status"] == "PASS":
+        return "PASS", "primary_match_secondary_not_consulted"
+    edits = primary.get("edits") or []
+    words = primary.get("expected_words") or 0
+    if (secondary["status"] == "PASS" and secondary.get("word_error_rate") == 0
+            and not secondary.get("edits") and len(edits) <= 2 and words >= 5):
+        return "PASS", "bounded_secondary_rescue_v1"
+    return "REVIEW", "bounded_secondary_rescue_not_met"

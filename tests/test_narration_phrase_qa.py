@@ -133,6 +133,36 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(row["status"], "PASS")
         self.assertEqual(row["edits"], [])
 
+    def test_hindi_nukta_lexeme_variants_and_loanword_vowel_length(self):
+        # ज़रिए/जरिए one lexeme with optional nukta; फ्लूइड heard फ्लुइड via
+        # the loanword skeleton long-u fold (run 51320367770).
+        row = score("यह प्रेशर बिना घटे पतली ट्यूब्स के ज़रिए पहियों तक पहुँचता है।",
+                    "यह प्रेशर बिना घटे पतली ट्यूब्स के जरिए पहियों तक पहुँचता है।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        row = score("इसका पूरा राज़ छिपा है पाइप्स में भरे ब्रेक फ्लूइड में।",
+                    "इसका पूरा राज़ छिपा है पाइप्स में भरे ब्रेक फ्लुइड में।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        # Genuine consonant substitutions are not folded by either rule.
+        row = score("इसका पूरा राज़ छिपा है पाइप्स में भरे ब्रेक फ्लूइड में।",
+                    "इसका पूरा रास छिपा है पाइप्स में भरे ब्रेक फ्लुइड में।", language="hindi")
+        self.assertEqual(row["status"], "REVIEW")
+
+    def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
+        # Invariant: every seeded canonical word folds to a distinct skeleton,
+        # so skeleton equivalence can never collapse two curated loanwords.
+        from src.narration_phrase_qa import (_HINDI_LEXICAL_SPELLINGS,
+                                             _HINGLISH_SCRIPT_FORMS, _loanword_skeleton)
+        canonicals = set()
+        for form in (list(_HINGLISH_SCRIPT_FORMS.values()) + list(_HINDI_LEXICAL_SPELLINGS)
+                     + list(_HINDI_LEXICAL_SPELLINGS.values())):
+            canonicals.add(_HINDI_LEXICAL_SPELLINGS.get(form, form))
+        seen = {}
+        for word in canonicals:
+            key = _loanword_skeleton(word)
+            if key in seen and seen[key] != word:
+                self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
+            seen[key] = word
+
     def test_number_words_and_digits_are_the_same_spoken_number(self):
         cases = [
             ("तापमान माइनस बीस डिग्री है।", "तापमान -20 डिग्री है।", "hindi"),
