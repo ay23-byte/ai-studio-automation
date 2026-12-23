@@ -57,6 +57,10 @@ class PhraseQATests(unittest.TestCase):
         only = score("सिर्फ लाल रंग ही हम तक पहुँच पाते हैं।",
                      "सिर्फ़ लाल रंग ही हम तक पहुँच पाते हैं।", language="hindi")
         self.assertEqual(only["status"], "PASS")
+        ship = score("जहाज़ के आगे गोला होता है। पानी एक \u092c\u0921\u093c\u0940\u0901 वेव बनाता है जिससे ड्रैग पैदा होता है।",
+                     "जहाज के आगे गोला होता है। पानी एक \u092c\u0921\u093c\u0940 वेव बनाता है जिससे ड्रेग पैदा होता है।",
+                     language="hinglish")
+        self.assertEqual(ship["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_number_words_and_digits_are_the_same_spoken_number(self):
