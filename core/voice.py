@@ -125,15 +125,14 @@ def _matrix_span_split(chunks, language):
 
     PN-015/PN-016 verified Edge Indic narration synthesized per sentence with
     ``hinglish_phrases`` (multi-word English spans decoded separately, single
-    loanwords kept in Hindi context) or ``conditional_phrases`` for Hindi.
+    loanwords kept in Hindi context; conditional/topic splits included).
     Production paced chunks merge sentences to 220 chars; applying the same
     splitters keeps every production phrase inside the verified envelope.
     Join-preserving per chunk; authored pauses stay on the last piece.
     """
-    from src.narration_hindi_pronunciation import conditional_phrases, hinglish_phrases
+    from src.narration_hindi_pronunciation import hinglish_phrases
 
-    splitter = hinglish_phrases if str(language or "").strip().lower() == "hinglish" \
-        else conditional_phrases
+    splitter = hinglish_phrases
     split = []
     for chunk, pause in chunks:
         pieces = splitter(_sentences(chunk))

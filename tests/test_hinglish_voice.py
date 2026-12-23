@@ -98,6 +98,13 @@ class EdgeScriptChunkTests(unittest.TestCase):
         self.assertNotIn("gravity", pieces)
         self.assertTrue(any("gravity" in piece and "काम" in piece for piece in pieces))
 
+    def test_hindi_edge_splits_multiword_latin_phrases(self):
+        text = "यह पानी telemetry data के साथ गरम होता है।"
+        with patch.dict("os.environ", {"TTS_ENGINE": "edge"}):
+            pieces = voice._speech_chunks(text, language="hindi")
+        self.assertIn("telemetry data", pieces)
+        self.assertEqual(" ".join(pieces), " ".join(text.split()))
+
     def test_hindi_edge_applies_conditional_clause_split(self):
         text = ("यदि आप किसी धातु का तापमान धीरे धीरे बहुत अधिक बढ़ाएंगे "
                 "तो वह फैल जाएगी और उसकी लंबाई भी बढ़ जाएगी।")

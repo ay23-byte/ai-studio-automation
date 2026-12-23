@@ -72,15 +72,6 @@ def _has_isolated_latin_word(text) -> bool:
     return False
 
 
-def _has_embedded_latin_phrase(text) -> bool:
-    """True when some sentence mixes scripts without being mostly Latin."""
-    for sentence in re.split(r"(?<=[।.!?])\s+", str(text or "")):
-        scripts = [s for s in (_word_script(w) for w in sentence.split()) if s]
-        latin = scripts.count("en")
-        if latin and latin < len(scripts) * 0.8:
-            return True
-    return False
-
 
 def validate_shorts_script(script, language: str = "english") -> dict:
     """Return ``{"status": PASS|REVIEW|FAIL, "issues": [...], "warnings": [...], "metrics": {...}}``."""
@@ -137,11 +128,11 @@ def validate_shorts_script(script, language: str = "english") -> dict:
         issues.append("Language is Hindi but the narration is not written in Devanagari.")
     if selected == "hindi":
         for number, say in enumerate(spoken, start=1):
-            if _has_embedded_latin_phrase(say):
+            if _has_isolated_latin_word(say):
                 issues.append(
-                    f"Hindi scene {number} mixes Latin words inside Hindi sentences; spell "
-                    "embedded terms and names in Devanagari and reserve Latin script for "
-                    "complete English sentences."
+                    f"Hindi scene {number} drops a single Latin-script word into a Hindi "
+                    "sentence; spell embedded terms and names in Devanagari or use a "
+                    "complete English phrase or sentence."
                 )
             if re.search(r"[0-9\u0966-\u096F]", say):
                 issues.append(

@@ -73,7 +73,8 @@ LONGFORM_LANGUAGE_STYLE = {
         "\n\nNARRATION LANGUAGE STYLE (Hindi): write narration in natural conversational Hindi "
         "in Devanagari (well over half of all words); spell embedded technical terms and proper "
         "names in Devanagari too (रॉकेट, मिशन); use Latin script only for complete English "
-        "sentences. Write every number in words, never as digits. Do not write English-only narration.\n"
+        "sentences or multi-word English phrases (never a single Latin word inside a Hindi "
+        "sentence). Write every number in words, never as digits. Do not write English-only narration.\n"
     ),
     "english": (
         "\n\nNARRATION LANGUAGE STYLE (English): write all narration in natural conversational "
@@ -1778,12 +1779,12 @@ def validate_longform_language(script: dict, language: str = "hinglish") -> dict
                 f"Hindi narration has only {hindi_words}/{total_words} Devanagari words; "
                 "at least 55% is required."
             )
-        from core.content_qa import _has_embedded_latin_phrase
-        if _has_embedded_latin_phrase(text):
+        from core.content_qa import _has_isolated_latin_word
+        if _has_isolated_latin_word(text):
             problems.append(
-                "Hindi narration mixes Latin words inside Hindi sentences; spell embedded "
-                "terms and names in Devanagari and reserve Latin script for complete "
-                "English sentences."
+                "Hindi narration drops isolated single Latin words into Hindi sentences; "
+                "spell embedded terms and names in Devanagari or use complete English "
+                "phrases or sentences."
             )
     else:
         if hindi_words < max(20, int(total_words * 0.12)):
@@ -1846,7 +1847,8 @@ def _longform_language_repair_prompt(prompt: str, language: str, error: Exceptio
         instruction = (
             "Rewrite all narration in natural conversational Hindi using Devanagari. Spell embedded "
             "technical terms and proper names in Devanagari too; use Latin script only for complete "
-            "English sentences. Write every number in words, never as digits. Preserve all facts, sources, claims, "
+            "English sentences or multi-word English phrases (never a single Latin word inside a "
+            "Hindi sentence). Write every number in words, never as digits. Preserve all facts, sources, claims, "
             "runtime bounds and storyboard structure."
         )
     else:
