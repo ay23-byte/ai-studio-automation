@@ -75,6 +75,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     "\u0906\u0901\u0916\u094b\u0902": "\u0906\u0902\u0916\u094b\u0902",
     "\u092a\u0939\u0941\u0901\u091a\u0924\u0940": "\u092a\u0939\u0941\u0902\u091a\u0924\u0940",
     "\u090f\u091f\u092e\u0949\u0938\u094d\u092b\u093f\u092f\u0930": "\u090f\u091f\u092e\u0949\u0938\u094d\u092b\u0947\u092f\u0930",
+    # More decoder-realized variants from hinglish probe 51251105116.
+    "अणु": "अनु",
+    "डाइपोल": "डायपोल",
+    "\u091c\u093c\u094d\u092f\u093e\u0926\u093e": "ज्यादा",
     "जाये": "जाए", "जायें": "जाएँ", "जाएं": "जाएँ",
     "आये": "आए", "आयें": "आएँ", "आएं": "आएँ",
     "समझायें":"समझाएँ", "समझाएं":"समझाएँ",
@@ -172,7 +176,7 @@ _HINDI_NUMBER_WORDS = {
 }
 _HINDI_NUMBER_WORDS = {_strip_nukta_form(k): v for k, v in _HINDI_NUMBER_WORDS.items()}
 _HINDI_NUMBER_SCALES = {_strip_nukta_form(k): v for k, v in
-                        {"हज़ार": 1000, "लाख": 100000, "करोड़": 10000000}.items()}
+                        {"हज़ार": 1000, "लाख": 100000, "करोड़": 10000000, "अरब": 1000000000, "खरब": 1000000000000}.items()}
 _HINDI_DIGIT_WORDS = {k: v for k, v in _HINDI_NUMBER_WORDS.items() if v < 10}
 
 _ENGLISH_NUMBER_WORDS = {

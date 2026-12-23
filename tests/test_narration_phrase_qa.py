@@ -42,6 +42,10 @@ class PhraseQATests(unittest.TestCase):
         atmosphere = score("लाइट एटमॉस्फियर में एंटर करती है।",
                            "लाइट एटमॉस्फेयर में एंटर करती है।", language="hindi")
         self.assertEqual(atmosphere["status"], "PASS")
+        molecule = score("पानी के अणु बंधे होते हैं। इन अणुओं को डाइपोल कहा जाता है।",
+                         "पानी के अनु बंधे होते हैं। इन अणुओं को डायपोल कहा जाता है।",
+                         language="hinglish")
+        self.assertEqual(molecule["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_number_words_and_digits_are_the_same_spoken_number(self):
