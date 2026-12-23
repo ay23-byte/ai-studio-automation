@@ -111,6 +111,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     # decoder output (फ्लूइड heard फ्लुइड, run 51320367770). The loanword
     # skeleton also folds long/short u within the seeded vocabulary.
     "फ्लूइड": "फ्लुइड",
+    # Hyphenated loanword compound written solid by the decoder
+    # (एंटी-नॉइज़ heard एंटीनॉइस, hinglish probe 51331210977); canonical is
+    # the skeleton-folded form so both spellings resolve identically.
+    "एंटीनॉइज़": "एंटीनोइस", "नॉइज़": "नोइस",
 }
 
 
@@ -130,6 +134,10 @@ _HINGLISH_SCRIPT_FORMS = {
     # Preserve the plural endings and reject translations or approximate sounds.
     "electricity": "इलेक्ट्रिसिटी", "stars": "स्टार्स",
     "materials": "मटेरियल्स", "waves": "वेव्स",
+    # Hinglish probe 51331210977: script writes हेडफोन/माइक्रोफोन without
+    # nukta, decoder writes हेडफ़ोन/माइक्रोफ़ोन. Seeding folds the loanword
+    # nukta alternation through the skeleton canonical map.
+    "headphone": "हेडफोन", "microphone": "माइक्रोफोन", "noise": "नॉइज़",
     # Run 50779883567, four contexts. Never accept the translation मापन.
     "measurement": "मेजरमेंट",
 }
@@ -184,6 +192,12 @@ del _form, _canonical
 
 
 def _hindi_tokens(text):
+    # A hyphen between Devanagari letters is orthographic only in loanword
+    # compounds (एंटी-नॉइज़); the decoder routinely writes them solid
+    # (एंटीनॉइस, hinglish probe 51331210977). Join before tokenizing so the
+    # comparison sees one token on both sides. Latin hyphens are untouched
+    # (handled by the latin_word_boundary equivalence in score()).
+    text = re.sub(r"([\u0900-\u097f])-\s*([\u0900-\u097f])", r"\1\2", text)
     for nasal, following in _HOMORGANIC_NASALS:
         text = re.sub(nasal + "्(?=[" + following + "])", "ं", text)
     resolved = []

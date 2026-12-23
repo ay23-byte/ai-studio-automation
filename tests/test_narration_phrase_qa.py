@@ -147,6 +147,24 @@ class PhraseQATests(unittest.TestCase):
                     "इसका पूरा रास छिपा है पाइप्स में भरे ब्रेक फ्लुइड में।", language="hindi")
         self.assertEqual(row["status"], "REVIEW")
 
+    def test_hinglish_loanword_nukta_and_hyphenated_compound(self):
+        # Hinglish probe 51331210977: script spells हेडफोन/माइक्रोफोन without
+        # nukta, decoder writes फ़; hyphenated एंटी-नॉइज़ is written solid.
+        pair = ("आपके हेडफोन में लगे छोटे माइक्रोफोन इन वेव्स को लगातार सुनते हैं।",
+                "आपके हेडफ़ोन में लगे छोटे माइक्रोफ़ोन इन वेव्स को लगातार सुनते हैं।")
+        self.assertEqual(score(pair[0], pair[1], language="hinglish")["status"], "PASS")
+        pair = ("इसके बाद हेडफोन का प्रोसेसर एक 'एंटी-नॉइज़' वेव बनाता है।",
+                "इसके बाद हेडफोन का प्रोसेसर एक एंटीनॉइस वेव बनाता है।")
+        self.assertEqual(score(pair[0], pair[1], language="hinglish")["status"], "PASS")
+        # Genuine inflectional change stays REVIEW, and the modal ने-split
+        # guard is unaffected by hyphen joining.
+        wrong = score("आपके हेडफोन में लगे छोटे माइक्रोफोन इन वेव्स को लगातार सुनते हैं।",
+                      "आपके हेडफोनी में लगे छोटे माइक्रोफोन इन वेव्स को लगातार सुनते हैं।",
+                      language="hinglish")
+        self.assertEqual(wrong["status"], "REVIEW")
+        self.assertEqual(score("वह कल जाँचने आएगा।", "वह कल जांच ने आएगा।",
+                               language="hindi")["status"], "REVIEW")
+
     def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
         # Invariant: every seeded canonical word folds to a distinct skeleton,
         # so skeleton equivalence can never collapse two curated loanwords.
