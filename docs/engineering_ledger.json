@@ -366,7 +366,7 @@
       "related_PRs": [
         "#557"
       ],
-      "last_updated_commit": "pending-quality-intervals"
+      "last_updated_commit": "48bbe7d"
     },
     {
       "id": "CI-003",
@@ -547,7 +547,7 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PR #558 @pending: skeleton + strict pronunciation-map validation + flat-rate pinning + QC black-interval diagnostics. Probe #111 (c5ee252): narration PASS, rendering QC FAIL black 5.8%. Main #112 running (old code). PR production-speech checks all SUCCESS.",
+    "current_state": "PR #558 @48bbe7d (+ledger fix pending push): skeleton + pronunciation validation + flat-rate pinning + QC intervals. Probe #111 narration PASS / rendering FAIL. Main #112 in_progress; hindi probe 51314930263 queued on 48bbe7d.",
     "in_progress_branch_pr": "PR #558 OPEN @383a789 (CI-002 steps 1-3s + stabilization).",
     "last_failing_command": "make_shorts #110: voice PASS, packaging identity env bug (fixed b8b2afa). #108: कॉइल inflection tail (generalized by skeleton 383a789).",
     "evidence_paths": [
