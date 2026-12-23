@@ -106,11 +106,8 @@ def _invoke(request: dict, output: Path) -> dict:
         env.update(TTS_ENGINE=provider, TTS_REQUIRE_ENGINE=provider, ALLOW_CHATTERBOX_ON_CI="true",
                    CHATTERBOX_REFERENCE_AUDIO_PATH="", CHATTERBOX_REFERENCE_REQUIRED="false")
         if overrides := request.get("pronunciation"):
-            try:
-                configured = json.loads(env.get("TTS_PRONUNCIATION_MAP", "{}"))
-            except ValueError:
-                configured = {}
-            fallback = configured if isinstance(configured, dict) else {}
+            from core.voice import parse_pronunciation_map
+            fallback = parse_pronunciation_map(env.get("TTS_PRONUNCIATION_MAP", ""))
             supplied = {term.casefold() for term in overrides}
             merged = {term: spoken for term, spoken in fallback.items() if term.strip().casefold() not in supplied}
             env["TTS_PRONUNCIATION_MAP"] = json.dumps({**merged, **overrides}, ensure_ascii=False)

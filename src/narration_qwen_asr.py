@@ -20,7 +20,7 @@ QWEN_ID = QWEN_MODEL + "@" + QWEN_REVISION
 
 class Decoder:
     def __init__(self, executable, model, language=None):
-        if language not in {None, "Hindi"}:
+        if language not in {None, "Hindi", "English"}:
             raise ValueError("Unsupported fixed Qwen decoder language")
         model = Path(model).resolve()
         if not model.is_dir() or model.name != QWEN_REVISION:
@@ -66,7 +66,9 @@ class Decoder:
             raise response
         return response
 
-    def transcribe(self, audio):
+    def transcribe(self, audio, language=None):
+        if language not in {None, "Hindi", "English"}:
+            raise ValueError("Unsupported Qwen decoder language")
         audio = Path(audio).resolve()
         if not audio.is_file():
             raise ValueError("Missing Qwen ASR input audio")
@@ -74,8 +76,12 @@ class Decoder:
             try:
                 if self.proc.poll() is not None:
                     raise RuntimeError("Qwen ASR worker exited")
-                # Only an audio path is sent. No expected text, prompt or score.
-                self.proc.stdin.write(json.dumps({"audio": str(audio)}, ensure_ascii=False)+"\n")
+                # Only an audio path (and an allowlisted decode language) is
+                # sent. No expected text, prompt or score.
+                payload = {"audio": str(audio)}
+                if language:
+                    payload["language"] = language
+                self.proc.stdin.write(json.dumps(payload, ensure_ascii=False)+"\n")
                 self.proc.stdin.flush()
                 response = self._response(180)
                 if (not isinstance(response, dict) or set(response) != {"text", "language"}
@@ -104,11 +110,13 @@ _active = None
 
 
 @lru_cache(maxsize=1)
-def _decoder(executable, model, language=None):
+def _decoder(executable, model):
+    # One auto worker per (interpreter, model); decode language is routed
+    # per request, so script-alternating phrases never respawn the model.
     global _active
     if _active is not None:
         _active.close()
-    _active = Decoder(executable, model, language)
+    _active = Decoder(executable, model)
     return _active
 
 
@@ -124,4 +132,4 @@ def transcribe(audio, model, *, language=None):
     executable = os.environ.get("STUDIO_QWEN_ASR_PYTHON", "")
     if not executable:
         raise ValueError("Qwen ASR isolated interpreter not configured")
-    return _decoder(executable, str(Path(model).resolve()), language).transcribe(audio)
+    return _decoder(executable, str(Path(model).resolve())).transcribe(audio, language=language)

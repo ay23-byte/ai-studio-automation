@@ -176,6 +176,9 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          # Pronunciation overrides are validated by the doctor here so an
+          # invalid repository variable fails preflight, not mid-narration.
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
           # No YouTube credentials here: a build workflow never uploads, so it never
           # receives them. The doctor reports their absence as a warning only.
         run: python run.py doctor

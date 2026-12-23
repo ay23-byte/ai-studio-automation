@@ -248,11 +248,24 @@ def robotic_narration_problem(build_dir):
 
 def _assert_validated_voice_report(voice_path, report_path, text, language, breaks=None):
     """Require the synthesis screen to describe this audio and voice request."""
+    import json
+
     from core.narration_integrity import narration_identity
+    # Reproduce synthesis-time chunking from the report's recorded engine,
+    # not ambient env (see core.visual_integrity._validate_render_narration).
+    matrix_split = None
+    try:
+        recorded = json.loads(Path(report_path).read_text(encoding="utf-8"))
+        engine = recorded.get("actual_engine") if isinstance(recorded, dict) else None
+        if isinstance(engine, str) and engine.strip():
+            matrix_split = engine.strip().lower() == "edge"
+    except (OSError, ValueError):
+        pass
     try:
         _, report = narration_identity(
             voice_path, report_path, text, label="Narration", language=language,
-            phrase_count=len(_speech_chunks(text, language=language, breaks=breaks)))
+            phrase_count=len(_speech_chunks(text, language=language, breaks=breaks,
+                                            matrix_split=matrix_split)))
     except (OSError, ValueError, TypeError) as exc:
         raise NarrationIncompleteError(
             "Narration screening evidence is missing, invalid or does not match the audio and requested text.") from exc
@@ -261,7 +274,11 @@ def _assert_validated_voice_report(voice_path, report_path, text, language, brea
 
 def _validated_voice_timings(timings, text, language, report, breaks=None):
     """Check ordered timing/text coverage for the exact narration being built."""
-    expected = _speech_chunks(text, language=language, breaks=breaks)
+    recorded_engine = (report or {}).get("actual_engine") if isinstance(report, dict) else None
+    matrix_split = (str(recorded_engine).strip().lower() == "edge"
+                    if isinstance(recorded_engine, str) and recorded_engine.strip() else None)
+    expected = _speech_chunks(text, language=language, breaks=breaks,
+                              matrix_split=matrix_split)
     if not expected or not isinstance(timings, (list, tuple)) or len(timings) != len(expected):
         raise NarrationIncompleteError("Narration timings do not cover every requested phrase.")
     try:
@@ -303,7 +320,13 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
                     "STUDIO_SPEAKER_REFERENCE_SHA256", "TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
                     "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS")
-    signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine, reference,
+    signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine,
+                            # Qualified Edge Indic delivery is pinned flat-rate inside
+                            # production_session (env-independent); checkpoints made
+                            # under contextual prosody must not be reused.
+                            "qualified-edge-flat-rate-v1"
+                            if engine == "edge" and language in {"hindi", "hinglish"} else None,
+                            reference,
                             CHATTERBOX_PRONUNCIATION_VERSION if engine == "chatterbox" else None,
                             os.getenv("CHATTERBOX_CFG_WEIGHT", "0.3"),
                             os.getenv("TTS_VOICE", ""), pick_voice(language, gender),

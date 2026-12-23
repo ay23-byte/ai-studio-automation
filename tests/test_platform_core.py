@@ -264,12 +264,12 @@ class ContentQaTests(unittest.TestCase):
             content_qa.assert_shorts_script({"scenes": []})
 
     def test_wrong_script_for_language_fails(self):
-        hindi = _script(say="यह ऊर्जा के बारे में एक सरल और साफ़ व्याख्या है जो सबको समझ आएगी")
+        hindi = _script(say="यह ऊर्जा के बारे में एक सरल और साफ़ व्याख्या है जो सबको समझ आएगी। This simple explanation helps everyone understand.")
         self.assertEqual(content_qa.validate_shorts_script(hindi, "english")["status"], "FAIL")
         self.assertNotEqual(content_qa.validate_shorts_script(hindi, "hindi")["status"], "FAIL")
 
     def test_natural_hinglish_allows_and_requires_both_scripts(self):
-        mixed = _script(say="आज हम इस technology को समझेंगे और इसका real world impact देखेंगे")
+        mixed = _script(say="आज हम इस तकनीक को समझेंगे और इसका असली दुनिया पर प्रभाव देखेंगे। Today we study its real world impact.")
         roman_only = _script(say="Aaj hum is technology ko samjhenge aur iska real world impact dekhenge")
         english_only = _script(say="Today we will understand this technology and its real world impact")
         self.assertNotEqual(content_qa.validate_shorts_script(mixed, "hinglish")["status"], "FAIL")

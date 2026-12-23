@@ -360,11 +360,13 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "ROOT CAUSE FOUND + FIX IN PR: production_session hard-required Chatterbox for ALL languages, but live-verified configs (PN-015/016) are English=Chatterbox, Hindi/Hinglish=qualified Edge Madhur. Daily defaults to hinglish+Chatterbox -> strict Qwen phrase QA rejected every phrase (probe 51082201267 unresolved=[0..5]; scheduled bc6d692 [0..3]). Fix: per-language qualified routing in core/production_speech.py + conditional engine env in make_shorts/daily-news/make_longform workflows; identical strict evidence required. Verification pending: merge + dispatch hinglish daily probe on main.",
+      "blockers": "Defect register: D1 strict pronunciation-map validation e3d9fcd + preflight wiring 535471a; doctor SUCCESS on probe 51363096884 proves repo var valid/unset (owner action closed). D2 flat-rate pinning e3d9fcd. D3 Edge routing intentional. D4/D8 repair diversity + boundary equivalence + focus edge isolation + Latin clause split (2359363, policy v11). D5 Gemini/Topic uncorroborated in annotations. D6 concurrency verified. D7 black-frame intervals reported; hindi probe 51323896626 passed rendering+packaging. D9 bounded secondary-ASR rescue f42a8e0 (pinned Hindi CTC, <=2 edits, >=5 tokens, exact WER=0). D10-D14 hinglish/hindi tail fixes (lexicon/skeleton/hyphen equivalence); hinglish 51346585358 SUCCESS. D14 dbfda8a nukta lexemes. D15 pahunchana family 8f59aad. D16 EXTERNAL: visual-provider shortage at packaging (51363096884 build SUCCESS, packaging FAIL 9/10 fallback cards; adjacent runs packaged fine) — transient; gate worked as designed. Acceptance pending: english probe 51371854437, merge PR #558 on green checks, then 3 consecutive successful runs x 3 pipelines with artifacts.",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "related_PRs": [
+        "#557"
+      ],
+      "last_updated_commit": "8f59aad"
     },
     {
       "id": "CI-003",
@@ -545,18 +547,18 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "CI-002 root cause fixed in PR (qualified per-language engine routing; probe 51082201267 reproduced all-phrase QA failure on old routing). PN-005..009 VERIFIED via audit. Awaiting PR CI + live hinglish daily probe.",
-    "in_progress_branch_pr": "Branch arena/ac2f4408-ai-studio-automation (session branch) at b2c3b6d; no PR for new mission yet.",
-    "last_failing_command": "make_shorts probe 51082201267: Independent narration phrase QA failed unresolved=[0,1,2,3,4,5] (old blanket-Chatterbox routing).",
+    "current_state": "PR #558 @8f59aad(+ledger): hindi build SUCCESS 51363096884 (packaging D16 provider flake, external), hinglish SUCCESS 51346585358, english probe 51371854437 in flight. Merge on full green checks.",
+    "in_progress_branch_pr": "PR #558 OPEN @383a789 (CI-002 steps 1-3s + stabilization).",
+    "last_failing_command": "make_shorts #110: voice PASS, packaging identity env bug (fixed b8b2afa). #108: कॉइल inflection tail (generalized by skeleton 383a789).",
     "evidence_paths": [
-      "/home/user/tools/full_pytest_main.log (local full suite)",
       "docs/engineering_ledger.md",
-      "docs/PRODUCTION_COMPLETION_LEDGER.md (PN-015/PN-016 definitions, lines 288-333)"
+      "docs/engineering_ledger.json",
+      "/home/user/tools/full_pytest_head.log (2630 passed @8a6eb1f)"
     ],
     "next_3_actions": [
-      "Merge CI-002 fix PR on green CI; dispatch make_shorts (default hinglish) on main as live verification probe",
-      "QC-001 multimodal audit (P9)",
-      "LF-001 kill/resume real test (P11)"
+      "English probe outcome -> merge PR #558 on green checks",
+      "Post-merge main probes: Shorts en/hi/hinglish sequential (provider availability permitting)",
+      "Daily News + Long-form real runs; 3 consecutive successes per pipeline with artifacts -> CI-002 VERIFIED"
     ],
     "completion_percent": {
       "denominator": 32,

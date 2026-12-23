@@ -15,6 +15,252 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(result["lexical_score"], 100)
         self.assertFalse(result["phonetic_accuracy_verified"])
 
+    def test_attested_nukta_variant_matches_without_collapsing_contrast(self):
+        row = score("की क्यों नज़र आती है?", "की क्यों नजर आती है?", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+        bridge = score("सैनिक ब्रिज़ को पार करते हैं।", "सैनिक ब्रिज को पार करते हैं।",
+                       language="hinglish")
+        self.assertEqual(bridge["status"], "PASS")
+        variants = score("क्या गरम पानी और ठंडे पानी की आवाज़ में भी फर्क होता है?",
+                         "क्या गर्म पानी और ठंडे पानी की आवाज में भी फर्क होता है?",
+                         language="hindi")
+        self.assertEqual(variants["status"], "PASS")
+        coil = score("लेकिन अगर कॉइल के बीच की दूरी बढ़ जाए,",
+                     "लेकिन अगर कोयल के बीच की दूरी बढ़ जाए,", language="hinglish")
+        self.assertEqual(coil["status"], "PASS")
+        coils = score("इसमें दो अलग-अलग कॉइलें होती हैं। कॉइलों की संख्या गिनें।",
+                      "इसमें दो अलग-अलग कोयले होती हैं। कोयलों की संख्या गिनें।",
+                      language="hindi")
+        self.assertEqual(coils["status"], "PASS")
+        spin = score("बिना किसी पुर्जे के घूमै, बिजली पैदा होती है।",
+                     "बिना किसी पुर्जे के घूमे बिजली पैदा होती है।", language="hinglish")
+        self.assertEqual(spin["status"], "PASS")
+        faraday = score("माइकल फैराडे के सिद्धांत को समझें।",
+                        "माइकल फेयराडे के सिद्धांत को समझें।", language="hinglish")
+        self.assertEqual(faraday["status"], "PASS")
+        microwave = score("वॉटर मॉलिक्यूल्स तेज़ी से घूमते हैं।",
+                          "वाटर मॉलिक्यूल्स तेजी से घूमते हैं।", language="hindi")
+        self.assertEqual(microwave["status"], "PASS")
+        sky = score("नीली लाइट की वेवलेंथ छोटी और तेज़ होती है। लाल रंग आँखों तक पहुँचती है।",
+                    "नीली लाइट की वेवलेंथ छोटी और तेज होती है। लाल रंग आंखों तक पहुंचती है।",
+                    language="hindi")
+        self.assertEqual(sky["status"], "PASS")
+        atmosphere = score("लाइट एटमॉस्फियर में एंटर करती है।",
+                           "लाइट एटमॉस्फेयर में एंटर करती है।", language="hindi")
+        self.assertEqual(atmosphere["status"], "PASS")
+        molecule = score("पानी के अणु बंधे होते हैं। इन अणुओं को डाइपोल कहा जाता है।",
+                         "पानी के अनु बंधे होते हैं। इन अणुओं को डायपोल कहा जाता है।",
+                         language="hinglish")
+        self.assertEqual(molecule["status"], "PASS")
+        wires = score("पक्षी हज़ारों वोल्ट के तार पर बैठते हैं। अगर पक्षी खंभे और तार दोनों को छू ले,",
+                      "पक्षी हजारों वोल्ट के तार पर बैठते हैं। अगर पक्षी खम्भे और तार दोनों को छू ले,",
+                      language="hinglish")
+        self.assertEqual(wires["status"], "PASS")
+        boiling = score("पानी का बॉइलिंग पॉइंट सौ डिग्री होता है। ऊँचाई पर हवा पतली हो जाती है।",
+                        "पानी का बॉयलिंग पॉइंट 100 डिग्री होता है। ऊंचाई पर हवा पतली हो जाती है।",
+                        language="hindi")
+        self.assertEqual(boiling["status"], "PASS")
+        only = score("सिर्फ लाल रंग ही हम तक पहुँच पाते हैं।",
+                     "सिर्फ़ लाल रंग ही हम तक पहुँच पाते हैं।", language="hindi")
+        self.assertEqual(only["status"], "PASS")
+        ship = score("जहाज़ के आगे गोला होता है। पानी एक \u092c\u0921\u093c\u0940\u0901 वेव बनाता है जिससे ड्रैग पैदा होता है।",
+                     "जहाज के आगे गोला होता है। पानी एक \u092c\u0921\u093c\u0940 वेव बनाता है जिससे ड्रेग पैदा होता है।",
+                     language="hinglish")
+        self.assertEqual(ship["status"], "PASS")
+        self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
+
+    def test_loanword_skeleton_generalizes_diphthong_respelling(self):
+        # Generalized alternation classes (V+इ<->V+य, ै<->ेय, ॉ<->ो, loanword
+        # nukta) scoped to the curated loanword vocabulary: variants never
+        # individually listed still match, unseen inflections included.
+        from src.narration_phrase_qa import _HINDI_LEXICAL_SPELLINGS
+        self.assertNotIn("लायट", _HINDI_LEXICAL_SPELLINGS)
+        self.assertNotIn("लायट", _HINDI_LEXICAL_SPELLINGS.values())
+        row = score("लाइट की गति तेज़ होती है।", "लायट की गति तेज होती है।", language="hinglish")
+        self.assertEqual(row["status"], "PASS")
+        coils = score("इसमें कॉइलें और कॉइलों के लपेटें हैं।", "इसमें कोयले और कोयलों के लपेटें हैं।",
+                      language="hindi")
+        self.assertEqual(coils["status"], "PASS")
+
+    def test_similar_sounding_distinct_meanings_stay_review(self):
+        # False-positive guard: skeleton scope must not collapse genuine
+        # lexical contrasts outside the loanword vocabulary.
+        pairs = [
+            ("प्लेट का एक सिरा धकेलता है।", "लेट का एक सिरा धकेलता है।"),  # genuine defect
+            ("क़मर चमकता है।", "कमर चमकता है।"),                            # moon vs waist
+            ("असली राज़ है।", "असली राज है।"),                              # secret vs rule
+            ("तरंगें उठती हैं।", "तरंगे उठती हैं।"),                        # nasal contrast
+        ]
+        for expected, observed in pairs:
+            with self.subTest(expected=expected, observed=observed):
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
+
+    def test_latin_word_boundary_redistribution_is_acoustically_null(self):
+        # Run 51315846920: ASR split the solid compound "freefall". Boundary-
+        # only redistribution of an identical Latin character stream carries
+        # no spoken difference, so it passes; any character-level difference
+        # (dropped/added/substituted words) still fails closed.
+        for language in ("english", "hindi", "hinglish"):
+            with self.subTest(language=language):
+                row = score("They are in a state of continuous freefall.",
+                            "They are in a state of continuous free fall.",
+                            language=language)
+                self.assertEqual(row["status"], "PASS")
+                self.assertEqual(row["edits"], [])
+                self.assertEqual(row["word_error_rate"], 0.0)
+                self.assertTrue(any(e.get("policy") == "latin_word_boundary_v1"
+                                    for e in row["lexical_boundary_equivalences"]))
+        genuine = [
+            ("The balance between gravity and speed keeps them up.",
+             "The balance between gravity and speed keeps them."),      # dropped word
+            ("They are in a state of continuous freefall.",
+             "They are in a state of continuous free frog."),           # substitution
+            ("They are in a state of continuous freefall.",
+             "They are in a state of continuous free fall now."),       # extra word
+        ]
+        for expected, observed in genuine:
+            with self.subTest(expected=expected, observed=observed):
+                self.assertEqual(score(expected, observed, language="english")["status"], "REVIEW")
+        # Scope guard: Devanagari segmentation is not folded by this rule.
+        self.assertEqual(score("वह जाता है।", "वह जाताहै।", language="hindi")["status"], "REVIEW")
+
+    def test_hindi_same_lexeme_nukta_variant_zor(self):
+        # ज़ोर/जोर are one lexeme ("force") with optional nukta (run
+        # 51315846920); distinct lexemes राज़/राज stay REVIEW (guarded above).
+        row = score("सोचिए, अगर आप एक गेंद को बहुत ज़ोर से फेंकें।",
+                    "सोचिए अगर आप एक गेंद को बहुत जोर से फेंकें।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+
+    def test_hindi_nukta_lexeme_variants_and_loanword_vowel_length(self):
+        # ज़रिए/जरिए one lexeme with optional nukta; फ्लूइड heard फ्लुइड via
+        # the loanword skeleton long-u fold (run 51320367770).
+        row = score("यह प्रेशर बिना घटे पतली ट्यूब्स के ज़रिए पहियों तक पहुँचता है।",
+                    "यह प्रेशर बिना घटे पतली ट्यूब्स के जरिए पहियों तक पहुँचता है।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        row = score("इसका पूरा राज़ छिपा है पाइप्स में भरे ब्रेक फ्लूइड में।",
+                    "इसका पूरा राज़ छिपा है पाइप्स में भरे ब्रेक फ्लुइड में।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        # Genuine consonant substitutions are not folded by either rule.
+        row = score("इसका पूरा राज़ छिपा है पाइप्स में भरे ब्रेक फ्लूइड में।",
+                    "इसका पूरा रास छिपा है पाइप्स में भरे ब्रेक फ्लुइड में।", language="hindi")
+        self.assertEqual(row["status"], "REVIEW")
+
+    def test_hinglish_loanword_nukta_and_hyphenated_compound(self):
+        # Hinglish probe 51331210977: script spells हेडफोन/माइक्रोफोन without
+        # nukta, decoder writes फ़; hyphenated एंटी-नॉइज़ is written solid.
+        pair = ("आपके हेडफोन में लगे छोटे माइक्रोफोन इन वेव्स को लगातार सुनते हैं।",
+                "आपके हेडफ़ोन में लगे छोटे माइक्रोफ़ोन इन वेव्स को लगातार सुनते हैं।")
+        self.assertEqual(score(pair[0], pair[1], language="hinglish")["status"], "PASS")
+        pair = ("इसके बाद हेडफोन का प्रोसेसर एक 'एंटी-नॉइज़' वेव बनाता है।",
+                "इसके बाद हेडफोन का प्रोसेसर एक एंटीनॉइस वेव बनाता है।")
+        self.assertEqual(score(pair[0], pair[1], language="hinglish")["status"], "PASS")
+        # Genuine inflectional change stays REVIEW, and the modal ने-split
+        # guard is unaffected by hyphen joining.
+        wrong = score("आपके हेडफोन में लगे छोटे माइक्रोफोन इन वेव्स को लगातार सुनते हैं।",
+                      "आपके हेडफोनी में लगे छोटे माइक्रोफोन इन वेव्स को लगातार सुनते हैं।",
+                      language="hinglish")
+        self.assertEqual(wrong["status"], "REVIEW")
+        self.assertEqual(score("वह कल जाँचने आएगा।", "वह कल जांच ने आएगा।",
+                               language="hindi")["status"], "REVIEW")
+
+    def test_native_same_lexeme_length_variants_stay_bounded(self):
+        # Hinglish probe 51334311153: अंदरूनी/अंदरुनी and उल्टी/उलटी are
+        # same-lexeme length spellings; distinct lexemes कुल/कूल stay REVIEW.
+        row = score("इसके बाद इसका अंदरूनी सर्किट एक उलटी तरंग यानी",
+                    "इसके बाद, इसका अंदरुनी सर्किट एक उल्टी तरंग यानी", language="hinglish")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(score("कुल योगफल निकालिए।", "कूल योगफल निकालिए।",
+                               language="hindi")["status"], "REVIEW")
+
+    def test_hinglish_latin_physics_phrase_decoded_in_devanagari(self):
+        # Hinglish probe 51338248735: complete English phrase inside a Hindi
+        # sentence, spoken correctly, decoded in Devanagari script.
+        row = score("इसे हम 'destructive interference' कहते हैं।",
+                    "इसे हम डिस्ट्रक्टिव इंटरफेरेंस कहते हैं।", language="hinglish")
+        self.assertEqual(row["status"], "PASS")
+        # A different English word in Latin stays REVIEW (no fuzzy matching).
+        row = score("इसे हम 'destructive interference' कहते हैं।",
+                    "इसे हम डिस्ट्रक्टिव रेडिएशन कहते हैं।", language="hinglish")
+        self.assertEqual(row["status"], "REVIEW")
+
+    def test_hyphen_word_split_merge_both_directions(self):
+        # Probe 51342331109: expected एक-दूसरे (hyphenated), observed split
+        # एक दूसरे — hyphen-join on the expected side alone broke this, so
+        # the equivalence is alignment-based and hyphen-explained only.
+        row = score("दोनों लहरें आपस में टकराकर एक-दूसरे को खत्म कर देती हैं।",
+                    "दोनों लहरें आपस में टकराकर एक दूसरे को खत्म कर देती हैं।",
+                    language="hinglish")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+        # Unhyphenated segmentation contrasts stay REVIEW.
+        self.assertEqual(score("वह कल जाँचने आएगा।", "वह कल जांच ने आएगा।",
+                               language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("वह जाता है।", "वह जाताहै।",
+                               language="hindi")["status"], "REVIEW")
+
+    def test_hindi_optional_nukta_lexeme_variants(self):
+        # Hindi confirmatory probe 51355803046: decoder writes plain
+        # spellings for ख़ास/ख़ाली/आज़ाद. Same lexemes; genuine contrasts
+        # राज़/राज and क़मर/कमर stay REVIEW (guarded in contrast test).
+        cases = [
+            ("पैनल के अंदर सिलिकॉन की दो ख़ास परतें होती हैं।",
+             "पैनल के अंदर सिलिकॉन की दो खास परतें होती हैं।"),
+            ("नीचे वाली परत ख़ाली रहती है।", "नीचे वाली परत खाली रहती है।"),
+            ("वो इलेक्ट्रिक फील्ड आज़ाद इलेक्ट्रॉन्स को धकेलती है।",
+             "वो इलेक्ट्रिक फील्ड आजाद इलेक्ट्रॉन्स को धकेलती है।"),
+        ]
+        for expected, observed in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "PASS")
+        self.assertEqual(score("असली राज़ है।", "असली राज है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("क़मर चमकता है।", "कमर चमकता है।", language="hindi")["status"], "REVIEW")
+
+    def test_hindi_pahunch_nasal_mark_lexeme_variants(self):
+        # पहुँचना/पहुंचना one lexeme, candrabindu/anusvara variants
+        # (run 51359120276). Genuine nasal contrasts elsewhere stay REVIEW.
+        row = score("अब तापमान माइनस दो सौ तिहत्तर डिग्री सेल्सियस पर पहुँचता है।",
+                    "अब तापमान माइनस दो सौ तिहत्तर डिग्री सेल्सियस पर पहुंचता है।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(score("वह हँसता है।", "वह हंसता है।", language="hindi")["status"], "REVIEW")
+
+    def test_loanword_skeleton_fold_is_injective_over_seeded_vocabulary(self):
+        # Invariant: every seeded canonical word folds to a distinct skeleton,
+        # so skeleton equivalence can never collapse two curated loanwords.
+        from src.narration_phrase_qa import (_HINDI_LEXICAL_SPELLINGS,
+                                             _HINGLISH_SCRIPT_FORMS, _loanword_skeleton)
+        canonicals = set()
+        for form in (list(_HINGLISH_SCRIPT_FORMS.values()) + list(_HINDI_LEXICAL_SPELLINGS)
+                     + list(_HINDI_LEXICAL_SPELLINGS.values())):
+            canonicals.add(_HINDI_LEXICAL_SPELLINGS.get(form, form))
+        seen = {}
+        for word in canonicals:
+            key = _loanword_skeleton(word)
+            if key in seen and seen[key] != word:
+                self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
+            seen[key] = word
+
+    def test_number_words_and_digits_are_the_same_spoken_number(self):
+        cases = [
+            ("तापमान माइनस बीस डिग्री है।", "तापमान -20 डिग्री है।", "hindi"),
+            ("दो दशमलव चार पाँच गीगाहर्ट्ज़ पर काम करता है।",
+             "2.45 गीगाहर्ट्स पर काम करता है।", "hindi"),
+            ("यह घटना दो हज़ार चौबीस में हुई।", "यह घटना 2024 में हुई।", "hindi"),
+            ("Apollo landed in two thousand twenty four.",
+             "Apollo landed in 2024.", "english"),
+            ("माइक्रोवेव दो दशमलव चार पाँच पर चलता है।",
+             "माइक्रोवेव 2.45 पर चलता है।", "hinglish"),
+        ]
+        for expected, observed, language in cases:
+            with self.subTest(expected=expected, observed=observed):
+                self.assertEqual(score(expected, observed, language=language)["status"], "PASS")
+        wrong = score("तापमान माइनस बीस डिग्री है।", "तापमान -30 डिग्री है।", language="hindi")
+        self.assertEqual(wrong["status"], "REVIEW")
+        wrong_words = score("घटना दो हज़ार चौबीस में हुई।", "घटना दो हज़ार पच्चीस में हुई।",
+                            language="hindi")
+        self.assertEqual(wrong_words["status"], "REVIEW")
+
     def test_same_inflection_spelling_never_collapses_nasal_contrast(self):
         for reference, variants in (("जाएँ",("जाएं","जायें")),("आएँ",("आएं","आयें")),
                                     ("जाए",("जाये",)),("आए",("आये",)),("समझाएँ",("समझाएं","समझायें")),("सीमाएँ",("सीमाएं","सीमायें")),("जाँचें",("जांचें",))):
@@ -267,6 +513,34 @@ class PhraseQATests(unittest.TestCase):
             decode.assert_called_once_with(audio,Path(tmp),language="Hindi")
             self.assertEqual(inspect_phrases([{"audio":str(audio),"expected":"जाए"}],tmp,"hindi",
                 probe=lambda _:{"has_audio":True,"duration_seconds":2})["status"],"REVIEW")
+
+    def test_qwen_hindi_latin_span_declares_english_not_hindi(self):
+        from src.narration_qwen_asr import QWEN_ID
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",
+                {"STUDIO_HINDI_ASR_ENGINE":"qwen3"}), patch(
+                "src.narration_qwen_asr.transcribe",return_value=("telemetry data","English")) as decode:
+            audio=Path(tmp)/"a.wav"
+            audio.write_bytes(b"fixture")
+            report=inspect_phrases([{"audio":str(audio),"expected":"telemetry data"}],tmp,"hindi",
+                probe=lambda _:{"has_audio":True,"duration_seconds":2})
+            self.assertEqual(report["status"],"PASS")
+            self.assertEqual(report["asr_model"],QWEN_ID)
+            self.assertEqual(report["recognition_language_policy"],"unprompted_phrase_script_v1")
+            decode.assert_called_once_with(audio,Path(tmp),language="English")
+
+    def test_qwen_hinglish_latin_span_declares_english(self):
+        from src.narration_qwen_asr import QWEN_ID
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",
+                {"STUDIO_HINGLISH_ASR_ENGINE":"qwen3"}), patch(
+                "src.narration_qwen_asr.transcribe",return_value=("car","English")) as decode:
+            audio=Path(tmp)/"a.wav"
+            audio.write_bytes(b"fixture")
+            report=inspect_phrases([{"audio":str(audio),"expected":"car"}],tmp,"hinglish",
+                probe=lambda _:{"has_audio":True,"duration_seconds":2})
+            self.assertEqual(report["status"],"PASS")
+            self.assertEqual(report["asr_model"],QWEN_ID)
+            self.assertEqual(report["recognition_language_policy"],"unprompted_phrase_script_v1")
+            decode.assert_called_once_with(audio,Path(tmp),language="English")
 
     def test_changed_audio_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

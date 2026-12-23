@@ -591,6 +591,16 @@ class HealthCheckTests(unittest.TestCase):
             for item in active:
                 item.stop()
 
+    def test_invalid_pronunciation_map_fails_doctor(self):
+        with patch.dict(os.environ, {"TTS_PRONUNCIATION_MAP": "{not json"}):
+            row = self.checks()["TTS pronunciation map"]
+        self.assertEqual(row["status"], "FAIL")
+        self.assertIn("not valid JSON", row["detail"])
+        with patch.dict(os.environ, {"TTS_PRONUNCIATION_MAP": '{"GPU": "G P U"}'}):
+            row = self.checks()["TTS pronunciation map"]
+        self.assertEqual(row["status"], "PASS")
+        self.assertIn("1 entries", row["detail"])
+
     def test_valid_model_chain_passes_and_names_its_source(self):
         with patch.dict(os.environ, {"GEMINI_MODEL": "", "GEMINI_PROFILE": ""}):
             row = self.checks(GEMINI_MODEL="gemini-a", GEMINI_FALLBACK_MODELS=["gemini-b"])["Gemini model configuration"]

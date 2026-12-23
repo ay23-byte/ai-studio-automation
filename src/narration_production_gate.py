@@ -96,17 +96,54 @@ HINDI_EDGE_REPAIR_RATES = ("-6%", "+0%", "-18%", "-6%")
 UNSPLIT_EDGE_RATE = "-12%"
 
 
+def _latin_clause_parts(sentences):
+    """One bounded split per Latin sentence at a comma/semicolon boundary.
+
+    Mirrors _hindi_clause_parts for complete English sentences inside Indic
+    productions (run 51315846920): keep at least four words on either side,
+    prefer a coordinating conjunction after the punctuation, otherwise the
+    most balanced punctuation cut. Parts rejoin byte-for-byte by construction.
+    """
+    parts = []
+    for sentence in sentences:
+        words = sentence.split(" ")
+        if any(not word for word in words) or len(words) < 9:
+            parts.append(sentence)
+            continue
+        valid = range(4, len(words) - 3)
+        cuts = [i for i in valid if words[i - 1].endswith((",", ";"))
+                and words[i].strip(",;:").casefold() in {"and", "but", "so", "which", "that"}]
+        if not cuts:
+            cuts = [i for i in valid if words[i - 1].endswith((",", ";"))]
+        if not cuts:
+            parts.append(sentence)
+            continue
+        cut = min(cuts, key=lambda i: (abs(len(words) - 2 * i), i))
+        parts.extend((" ".join(words[:cut]), " ".join(words[cut:])))
+    return parts
+
+
 def _focus_parts(source, index):
-    """Separate one repeatedly misheard word from its neighbours for delivery."""
+    """Separate one repeatedly misheard word from its neighbours for delivery.
+
+    Edge words may be isolated even when short (two-part split): a recurrently
+    dropped phrase-final particle needs its own prosodic chunk ("keeps them
+    up", run 51315846920). Interior short particles remain refused — poor
+    standalone TTS inputs.
+    """
     from src.code_video_sync_qa import tokens
     words = source.split(" ")
-    if (type(index) is not int or not 0 <= index < len(words) or len(words) < 5
+    if (type(index) is not int or not 0 <= index < len(words) or len(words) < 3
             or any(len(tokens(w)) != 1 for w in words)):
         return [source]
-    # Single short particles and punctuation are poor standalone TTS inputs.
-    if len(tokens(words[index])[0]) < 3:
+    at_edge = index == 0 or index == len(words) - 1
+    if len(tokens(words[index])[0]) < (2 if at_edge else 3):
         return [source]
-    parts = [" ".join(span) for span in (words[:index], words[index:index+1], words[index+1:]) if span]
+    if at_edge:
+        spans = (words[:index + 1], words[index + 1:]) if index == 0 else (words[:index], words[index:])
+    else:
+        spans = (words[:index], words[index:index + 1], words[index + 1:])
+    parts = [" ".join(span) for span in spans if span]
     return parts if " ".join(parts) == source else [source]
 
 
@@ -135,7 +172,10 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
         if len(parts) > 1:
             rate = "-6%"
     if attempt==3 and " ".join(parts)==source:
-        parts=_hindi_clause_parts(parts)
+        if any("\u0900" <= ch <= "\u097f" for ch in source):
+            parts=_hindi_clause_parts(parts)
+        else:
+            parts=_latin_clause_parts(parts)
     if attempt==0 or len(parts)<=1 or " ".join(parts)!=source:
         # A single unsplittable sentence at -6% would duplicate the first
         # Hindi retry or the original Hinglish recording.
@@ -266,7 +306,7 @@ class NarrationGate:
                          else "whole_then_sentences")
 
         def signature(text,language):
-            policy=["bounded-phrase-repair-v10","strict-original-text",max_attempts,
+            policy=["bounded-phrase-repair-v11","strict-original-text",max_attempts,
                     repair_policy]
             if engine=="edge":
                 pronunciation_policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
@@ -305,8 +345,29 @@ class NarrationGate:
         self.report["uninspected_phrase_count"]=len(result.get("uninspected",[]))
         self._write()
         if result["status"]!="PASS":
+            # Bounded evidence for the first unresolved phrases, so a failed
+            # build's annotation names what the independent decoder heard
+            # instead of only the failing positions. The gate still fails.
+            detail=""
+            unresolved=self.report['unresolved_phrase_indices']
+            samples=[]
+            for entry in result.get("history",[]):
+                if entry.get("phrase_index") not in unresolved or len(samples)>=3:
+                    continue
+                checked=[a for a in entry.get("attempts",[]) if "qa" in a]
+                if not checked:
+                    continue
+                rows=checked[-1]["qa"].get("phrases",[])
+                if not rows:
+                    continue
+                expected=str(rows[0].get("expected_transcript",""))[:70]
+                observed=str(rows[0].get("observed_transcript",""))[:70]
+                if expected or observed:
+                    samples.append(f"[{entry['phrase_index']}] expected={expected!r} observed={observed!r}")
+            if samples:
+                detail="; unresolved_samples: " + "; ".join(samples)
             raise ValueError(f"Independent narration phrase QA failed: unresolved={self.report['unresolved_phrase_indices']}, "
-                             f"uninspected={self.report['uninspected_phrase_count']}")
+                             f"uninspected={self.report['uninspected_phrase_count']}{detail}")
         ready=self.root/"repair"/"accepted"
         rows=json.loads((ready/"manifest.json").read_text(encoding="utf-8"))
         if len(rows)!=len(sentences):

@@ -72,6 +72,22 @@ def _models(language, root):
     return decoder, speaker
 
 
+def _secondary_asr_model():
+    """Provision the pinned Hindi CTC recognizer for bounded rescue.
+
+    Same pinned public model as the diagnostic qualification tool; download
+    is retried through the shared hub helper and cached by Hugging Face
+    Hub for the job. Only consulted (via inspect_phrases) when the primary
+    decoder reports a bounded disagreement.
+    """
+    from huggingface_hub import snapshot_download
+    from tools.narration_hindi_qualification import DIAGNOSTIC_CTC, DIAGNOSTIC_CTC_REVISION
+    from tools.narration_model_cache import retry_hub
+    return retry_hub(lambda: snapshot_download(
+        DIAGNOSTIC_CTC, revision=DIAGNOSTIC_CTC_REVISION,
+        allow_patterns=["*.json", "pytorch_model.bin"]))
+
+
 def _anchor(language, gender, root, synth, probe, expected_engine="chatterbox",
             voices=None):
     from tools.narration_duration_acceptance import (
@@ -128,6 +144,11 @@ def production_session(language, gender, synth):
     if language not in {"english", "hindi", "hinglish"}:
         raise ValueError("Unsupported production language")
     expected_engine, voices = _qualified_engine(language)
+    # Fail before any synthesis when pronunciation configuration is invalid;
+    # silently ignoring it (previous behavior) drifted spoken output from
+    # the configured overrides with only a stdout warning.
+    from core.voice import parse_pronunciation_map
+    parse_pronunciation_map()
     if any(os.getenv(k, "").strip().lower() != expected_engine
            for k in ("TTS_ENGINE", "TTS_REQUIRE_ENGINE")):
         raise ValueError(
@@ -144,6 +165,14 @@ def production_session(language, gender, synth):
     # voice identity are fixed for the whole session, repairs included.
     edge_policy = {}
     if expected_engine == "edge":
+        # PN-015/PN-016 qualified flat delivery: -6% at +0Hz for every phrase.
+        # Production previously fell through to contextual prosody suggestions
+        # (-5%..+0%, pitch shifts, +2%/+3% opening/closing defaults) that were
+        # never part of the verified envelope.
+        edge_policy.update({
+            "TTS_RATE": "-6%", "TTS_OPENING_RATE": "-6%", "TTS_CLOSING_RATE": "-6%",
+            "TTS_PITCH": "+0Hz",
+        })
         edge_policy["STUDIO_HINDI_TTS_PRONUNCIATION_POLICY"] = "nasal-mark"
         if language == "hinglish":
             from src.narration_hindi_pronunciation import HINGLISH_POLICY
@@ -151,6 +180,10 @@ def production_session(language, gender, synth):
     with _LOCK, _fresh_speaker(), tempfile.TemporaryDirectory(prefix="studio-speaker-") as directory:
         root = Path(directory)
         decoder, speaker = _models(language, root)
+        # Indic productions provision the independent CTC recognizer for the
+        # bounded-rescue policy (consulted only on bounded primary
+        # disagreement; see narration_secondary_asr.bounded_rescue).
+        secondary = _secondary_asr_model() if indic else ""
         # Calibration cannot itself require a pre-existing speaker reference.
         with _settings(STUDIO_STRICT_NARRATION_QA="0", CHATTERBOX_CACHE_DIR=str(root/"cache"),
                        TTS_PRONUNCIATION_MAP="{}", TTS_PROSODY_PROFILE="contextual",
@@ -164,6 +197,8 @@ def production_session(language, gender, synth):
                        STUDIO_SPEAKER_REFERENCE_SHA256=fingerprint, STUDIO_LOCAL_SPEAKER_MODEL=speaker,
                        STUDIO_LOCAL_QWEN_ASR_MODEL=decoder if indic else "",
                        STUDIO_LOCAL_WHISPER_MODEL="" if indic else decoder,
+                       STUDIO_LOCAL_HINDI_CTC_MODEL=secondary if indic else "",
+                       STUDIO_SECONDARY_RESCUE="bounded-v1" if indic else "",
                        STUDIO_HINDI_ASR_ENGINE="qwen3" if language == "hindi" else "",
                        STUDIO_HINGLISH_ASR_ENGINE="qwen3" if language == "hinglish" else "",
                        STUDIO_SPEAKER_REFERENCE_VOICE=reference_voice,

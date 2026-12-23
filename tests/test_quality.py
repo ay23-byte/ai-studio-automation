@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
-from core.quality import _seconds, _hamming, _black_frame_issue, _near_duplicate_pairs
+from core.quality import _seconds, _hamming, _black_frame_issue, _near_duplicate_pairs, _interval_summary
 from core.pipeline import _quality_check
 
 
@@ -44,6 +44,13 @@ class QualityInspectorUnitTests(unittest.TestCase):
         issue, ratio = _black_frame_issue(2.0, 100.0)
         self.assertIsNone(issue)
         self.assertAlmostEqual(ratio, 0.02)
+
+    def test_interval_summary_localizes_black_defect(self):
+        events = [{"start": 12.34, "end": 15.9}, {"start": 40.0, "end": 41.25}]
+        self.assertEqual(_interval_summary(events), "12.3-15.9s, 40.0-41.2s")
+        self.assertEqual(_interval_summary(events, limit=1), "12.3-15.9s")
+        self.assertEqual(_interval_summary([]), "")
+        self.assertEqual(_interval_summary([{"start": "x"}]), "")
 
     def test_render_quality_failure_blocks_completion(self):
         report = {"status": "FAIL", "score": 60, "issues": ["No audio stream found."], "warnings": []}

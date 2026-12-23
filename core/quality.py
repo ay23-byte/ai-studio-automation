@@ -86,6 +86,17 @@ def _near_duplicate_pairs(hashes, sample_count):
     return duplicates
 
 
+def _interval_summary(events, limit=6):
+    """Compact ``start-end`` ranges for QC failure messages (bounded)."""
+    parts = []
+    for item in (events or [])[:max(0, int(limit))]:
+        try:
+            parts.append(f"{float(item['start']):.1f}-{float(item['end']):.1f}s")
+        except (TypeError, ValueError, KeyError):
+            continue
+    return ", ".join(parts)
+
+
 def _black_frame_issue(black_seconds, duration, body_seconds=None, limit=0.03):
     """Return a blocking issue and ratio when black footage exceeds the programme limit.
 
@@ -284,7 +295,11 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
     black_issue, black_ratio = _black_frame_issue(black_duration, duration, body_seconds)
     metrics["black_ratio"] = round(black_ratio, 4)
     if black_issue:
-        issues.append(black_issue)
+        # Localize the defect in the failure message itself: CI annotations
+        # are often the only evidence that survives (artifacts expire), and
+        # the interval timestamps identify the offending scene/scene-footage.
+        summary = _interval_summary(black_events)
+        issues.append(f"{black_issue} Black intervals: {summary}." if summary else black_issue)
     if silence_duration > max(5.0, duration * 0.08):
         warnings.append("Long or frequent near-silent audio intervals detected.")
     if duration and freeze_ratio > 0.5:

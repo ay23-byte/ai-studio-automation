@@ -120,12 +120,43 @@ def _short_error(exc, limit=50):
     return f"{type(cause).__name__}: {' '.join(str(cause).split())[:limit]}"
 
 
-def _paced_chunks(text, max_chars=220, language=None, breaks=None):
+def _matrix_span_split(chunks, language):
+    """Split paced chunks with the qualified matrix phrase rules.
+
+    PN-015/PN-016 verified Edge Indic narration synthesized per sentence with
+    ``hinglish_phrases`` (multi-word English spans decoded separately, single
+    loanwords kept in Hindi context; conditional/topic splits included).
+    Production paced chunks merge sentences to 220 chars; applying the same
+    splitters keeps every production phrase inside the verified envelope.
+    Join-preserving per chunk; authored pauses stay on the last piece.
+    """
+    from src.narration_hindi_pronunciation import hinglish_phrases
+
+    splitter = hinglish_phrases
+    split = []
+    for chunk, pause in chunks:
+        pieces = splitter(_sentences(chunk))
+        if pieces and " ".join(pieces) == chunk:
+            split.extend((piece, 0.0) for piece in pieces[:-1])
+            split.append((pieces[-1], pause))
+        else:
+            split.append((chunk, pause))
+    return split
+
+
+def _paced_chunks(text, max_chars=220, language=None, breaks=None, *, matrix_split=None):
     """``(phrase, authored pause after it)`` rows; see ``_speech_chunks``.
 
     ``breaks`` maps a number of spoken words to the seconds of silence the script asks for
     there (``core.edit_rhythm.voice_breaks``). A phrase always ends at such a point. The
     words and their order never change, only where the phrases are divided.
+
+    ``matrix_split`` forces the qualified-matrix span split on/off instead of
+    deriving it from the ambient ``TTS_ENGINE`` env. Verification callers must
+    pass it from the synthesis report's recorded engine: the packaging
+    process does not inherit the build step's env, and env-derived chunking
+    there recomputes a different phrase count than was synthesized
+    (probes 51276850971/51294274760 failed identity verification that way).
     """
     breaks = {int(words): float(seconds) for words, seconds in (breaks or {}).items()}
     chunks, current = [], ""
@@ -151,28 +182,68 @@ def _paced_chunks(text, max_chars=220, language=None, breaks=None):
             current, current_language = "", None
     if current:
         chunks.append((current, 0.0))
+    # Qualified Edge Indic programmes (Hindi/Hinglish) are verified
+    # phrase-by-phrase with the pinned Qwen decoder under the acceptance
+    # matrix's sentence/span rules; apply the same splitters here so
+    # production phrases stay inside that envelope. Chatterbox and English
+    # chunking are unchanged.
+    indic = hinglish or str(language or "").strip().lower() == "hindi"
+    if matrix_split is None:
+        matrix_split = os.getenv("TTS_ENGINE", "").strip().lower() == "edge"
+    if indic and matrix_split:
+        chunks = _matrix_span_split(chunks, language)
     return chunks
 
 
-def _speech_chunks(text, max_chars=220, language=None, breaks=None):
+def _speech_chunks(text, max_chars=220, language=None, breaks=None, *, matrix_split=None):
     """Group sentences without mixing Chatterbox language IDs in Hinglish chunks.
 
     A mixed Hindi-English sentence stays intact and uses the Hindi token. Adjacent
     English-only sentences are kept in a separate chunk so they use the English token.
     """
-    return [chunk for chunk, _ in _paced_chunks(text, max_chars, language, breaks)]
+    return [chunk for chunk, _ in _paced_chunks(text, max_chars, language, breaks,
+                                                matrix_split=matrix_split)]
+
+
+def parse_pronunciation_map(raw=None):
+    """Parse and validate ``TTS_PRONUNCIATION_MAP`` strictly.
+
+    Invalid configuration must fail early (doctor/preflight and the
+    production narration session call this before synthesizing), never
+    silently disable pronunciation overrides mid-build. Returns {} for an
+    unset/blank value.
+    """
+    if raw is None:
+        raw = os.getenv("TTS_PRONUNCIATION_MAP", "")
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    try:
+        mapping = json.loads(text)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"TTS_PRONUNCIATION_MAP is not valid JSON ({exc}); expected an object "
+            'such as {"GPU": "G P U"}.') from exc
+    if not isinstance(mapping, dict) or not all(
+            isinstance(key, str) and isinstance(value, str)
+            for key, value in mapping.items()):
+        raise ValueError("TTS_PRONUNCIATION_MAP must be a JSON object mapping strings to strings.")
+    return mapping
 
 
 def _apply_pronunciation_map(text, mapping=None):
     """Apply optional user-defined word/phrase pronunciation substitutions."""
     if mapping is None:
-        try:
-            mapping = json.loads(os.getenv("TTS_PRONUNCIATION_MAP", "{}"))
-        except (TypeError, ValueError):
-            print("TTS_PRONUNCIATION_MAP is invalid JSON; ignoring pronunciation overrides.")
-            mapping = {}
-    if not isinstance(mapping, dict):
-        return str(text or "")
+        # Env configuration is strict: invalid JSON fails before synthesis
+        # (see parse_pronunciation_map / doctor / production_session).
+        mapping = parse_pronunciation_map()
+    elif isinstance(mapping, dict):
+        # Explicit in-code mappings stay tolerant: entries that are not
+        # string->string are skipped, never applied half-parsed.
+        mapping = {key: value for key, value in mapping.items()
+                   if isinstance(key, str) and isinstance(value, str)}
+    else:
+        mapping = {}
     # Apply all overrides in a single pass: a replacement must never trigger
     # a second override. Unicode letters and combining marks are word parts.
     import unicodedata
@@ -281,6 +352,13 @@ async def _synth_edge(text, voice, rate, pitch, path):
     if policy and voice.startswith("hi-IN-"):
         from src.narration_hindi_pronunciation import provider_text
         text=provider_text(text,policy)
+        # Spoken-form loanwords (the Chatterbox Hindi-token plan): the Hindi
+        # voice reading Latin final consonants is routinely misheard by the
+        # independent decoder (whip->with, Drop->draw in probes 51138604979 /
+        # 51146374279). An explicit native-script spelling gives clean
+        # acoustics; authored text, hashes and the gate's expected
+        # transcript are unchanged, and the exact score still decides.
+        text=_chatterbox_spoken_text(text, "hi")
         if os.getenv("STUDIO_HINGLISH_EDGE_POLICY"):
             from src.narration_hindi_pronunciation import fixed_hinglish_voice, hinglish_provider_text
             if not fixed_hinglish_voice(voice):
@@ -632,6 +710,7 @@ _HINDI_LOANWORDS = {
     "einstein": "आइंस्टाइन", "relativity": "रिलेटिविटी", "cesium": "सीज़ियम",
     "caesium": "सीज़ियम", "rubidium": "रुबिडियम", "microsecond": "माइक्रोसेकंड",
     "microseconds": "माइक्रोसेकंड्स",
+    "whip": "व्हिप", "whips": "व्हिप्स", "drop": "ड्रॉप", "drops": "ड्रॉप्स",
     "superposition": "सुपरपोज़िशन", "entanglement": "एनटैंगलमेंट",
     "thermodynamics": "थर्मोडायनैमिक्स", "entropy": "एंट्रॉपी",
     "semiconductor": "सेमीकंडक्टर", "nanoparticle": "नैनोपार्टिकल",

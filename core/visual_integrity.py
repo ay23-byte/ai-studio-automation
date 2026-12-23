@@ -78,9 +78,17 @@ def _validate_render_narration(kind, script, voice, report):
     language = report_data.get("language")
     if not isinstance(language, str) or not language.strip():
         raise ValueError("Narration synthesis report is missing its language.")
+    # Chunking must reproduce the synthesis-time segmentation from recorded
+    # evidence, not ambient env: packaging runs without the build step's
+    # TTS_ENGINE, which formerly recomputed an unsplit phrase count and
+    # rejected every verified Edge Indic render (probes above).
+    recorded_engine = report_data.get("actual_engine")
+    matrix_split = (str(recorded_engine).strip().lower() == "edge"
+                    if isinstance(recorded_engine, str) and recorded_engine.strip() else None)
     narration_identity(voice, report, text, label="Render narration", language=language,
                        phrase_count=len(_speech_chunks(text, language=language,
-                                                       breaks=voice_breaks(script_data, kind))))
+                                                       breaks=voice_breaks(script_data, kind),
+                                                       matrix_split=matrix_split)))
 
 
 def _render_identity(kind, version, inputs):
@@ -122,7 +130,9 @@ def _verify_render_identity(identity_path, kind, make_identity, *args):
         expected = read_json(regular_file(identity_path, f"{kind} render identity"), what=f"{kind} render identity")
         current = make_identity(*args)
     except (OSError, ValueError, TypeError) as exc:
-        raise ValueError(f"The {kind} render identity or its inputs are missing or invalid; rebuild it.") from exc
+        detail = " ".join(str(exc).split())[:200]
+        raise ValueError(f"The {kind} render identity or its inputs are missing or invalid; rebuild it. "
+                         f"(cause: {type(exc).__name__}: {detail})") from exc
     if expected != current:
         raise ValueError(f"The {kind} render or its narration, script, captions or visual/rights evidence "
                          "changed or lacks a verified render identity; rebuild it.")
