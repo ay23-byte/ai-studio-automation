@@ -50,6 +50,10 @@ class PhraseQATests(unittest.TestCase):
                       "पक्षी हजारों वोल्ट के तार पर बैठते हैं। अगर पक्षी खम्भे और तार दोनों को छू ले,",
                       language="hinglish")
         self.assertEqual(wires["status"], "PASS")
+        boiling = score("पानी का बॉइलिंग पॉइंट सौ डिग्री होता है। ऊँचाई पर हवा पतली हो जाती है।",
+                        "पानी का बॉयलिंग पॉइंट 100 डिग्री होता है। ऊंचाई पर हवा पतली हो जाती है।",
+                        language="hindi")
+        self.assertEqual(boiling["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_number_words_and_digits_are_the_same_spoken_number(self):
