@@ -104,6 +104,10 @@ def run_health_check() -> dict:
         add("TTS pronunciation map", "FAIL", str(exc),
             "Fix TTS_PRONUNCIATION_MAP JSON (repository variable or .env); narration "
             "refuses to start with an invalid pronunciation map.")
+    except Exception as exc:
+        add("TTS pronunciation map", "FAIL", f"could not validate: {type(exc).__name__}: {exc}",
+            "Fix TTS_PRONUNCIATION_MAP JSON (repository variable or .env); narration "
+            "refuses to start with an invalid pronunciation map.")
     add("offline voice fallback", "PASS" if shutil.which("espeak-ng") else "WARN",
         shutil.which("espeak-ng") or "espeak-ng not installed; narration needs Edge TTS to be reachable",
         "Install espeak-ng.")

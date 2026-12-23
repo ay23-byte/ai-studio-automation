@@ -130,6 +130,7 @@ jobs:
           DVIDS_API_REFERER: ${{ vars.DVIDS_API_REFERER }}
           NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
         run: |
           python - <<'PY'
           import os, sys
@@ -163,6 +164,20 @@ jobs:
               print(f"Provider {'READY' if configured else 'NOT CONFIGURED'}: {name}")
           if not any(providers[name] for name in ("Pixabay", "Cloudflare image generation", "Coverr")):
               print("WARNING: No keyed general visual provider is configured; archival/context graphics and keyless fallback may be needed.")
+          import json as _json
+          _raw_map = os.getenv("TTS_PRONUNCIATION_MAP", "").strip()
+          if _raw_map:
+              try:
+                  _parsed_map = _json.loads(_raw_map)
+                  if not isinstance(_parsed_map, dict) or not all(
+                          isinstance(_k, str) and isinstance(_v, str) for _k, _v in _parsed_map.items()):
+                      raise ValueError("must be a JSON object mapping strings to strings")
+              except ValueError as _exc:
+                  print(f"FATAL: TTS_PRONUNCIATION_MAP is invalid ({_exc}); expected an object such as " + '{"GPU": "G P U"}' + ".")
+                  sys.exit(1)
+              print(f"TTS_PRONUNCIATION_MAP: {len(_parsed_map)} entries")
+          else:
+              print("TTS_PRONUNCIATION_MAP: unset (no overrides)")
           PY
 
       - name: Install system dependencies (bounded retries)
