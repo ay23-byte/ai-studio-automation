@@ -360,13 +360,13 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Defect register: D1 pronunciation-map invalid JSON -> strict validation e3d9fcd (doctor FAIL + session fail-early); owner action: fix/clear repo var TTS_PRONUNCIATION_MAP if invalid. D2 rate envelope mismatch -> pinned flat -6%/+0Hz e3d9fcd. D3 Edge routing intentional/qualified. D4 repair bounded candidates existed; skeleton equivalence fixed tail class. D5 Gemini/Topic errors uncorroborated in annotations (logs egress-blocked). D6 concurrency verified. D7 probe #111 passed narration, failed rendering QC black 5.8% (intervals now in message; scene cause pending current-head probe). Acceptance pending: probes on head, merge, 3 consecutive successful runs x 3 pipelines with artifacts.",
+      "blockers": "Defect register: D1 pronunciation-map strict validation e3d9fcd + preflight wiring 535471a (doctor fails build on invalid repo var; owner action if var invalid). D2 flat-rate pinning e3d9fcd. D3 Edge routing intentional. D4 repair diversity: D8 fixes (boundary equivalence, ज़ोर attested, focus edge isolation, Latin clause split, policy v11) in 2359363. D5 Gemini/Topic uncorroborated. D6 concurrency verified. D7 probe #111 narration PASS/rendering black 5.8% (intervals now reported; scene cause pending). D8 probe 51315846920 unresolved=[3,4,11] -> fixes above; fresh probe 51320367770 on 2359363 in flight. Main #112 baseline narration failure on old code. Acceptance pending: passing probe on head, merge, 3 consecutive successful runs x 3 pipelines with artifacts.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
         "#557"
       ],
-      "last_updated_commit": "48bbe7d"
+      "last_updated_commit": "2359363"
     },
     {
       "id": "CI-003",
@@ -547,7 +547,7 @@
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PR #558 @48bbe7d (+ledger fix pending push): skeleton + pronunciation validation + flat-rate pinning + QC intervals. Probe #111 narration PASS / rendering FAIL. Main #112 in_progress; hindi probe 51314930263 queued on 48bbe7d.",
+    "current_state": "PR #558 @2359363 (+ledger): stabilization D1-D8 fixes. Probe 51320367770 (hindi @2359363) in flight. Validate on 535471a SUCCESS; smoke flake rerun SUCCESS. Full suite 73632e9: 2638 passed.",
     "in_progress_branch_pr": "PR #558 OPEN @383a789 (CI-002 steps 1-3s + stabilization).",
     "last_failing_command": "make_shorts #110: voice PASS, packaging identity env bug (fixed b8b2afa). #108: कॉइल inflection tail (generalized by skeleton 383a789).",
     "evidence_paths": [
@@ -556,8 +556,8 @@
       "/home/user/tools/full_pytest_head.log (2630 passed @8a6eb1f)"
     ],
     "next_3_actions": [
-      "When #111 finishes (#112 starts): dispatch hindi probe on e3d9fcd+ledger head; then hinglish",
-      "Merge PR #558 on green validate + passing probe; owner fixes repo var TTS_PRONUNCIATION_MAP if doctor FAILs",
+      "Probe 51320367770 outcome -> fix next class or proceed to hinglish probe",
+      "Merge PR #558 on green checks + passing probe; owner fixes repo var TTS_PRONUNCIATION_MAP if doctor FAILs",
       "3 consecutive successful runs per pipeline (Shorts/Daily/Long-form) with artifacts -> CI-002 VERIFIED; qualify secondary ASR"
     ],
     "completion_percent": {
