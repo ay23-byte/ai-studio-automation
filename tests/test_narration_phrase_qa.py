@@ -131,6 +131,19 @@ class PhraseQATests(unittest.TestCase):
         # Mark-only differences keep streams distinct: जांचने/जांच ने stays REVIEW.
         self.assertEqual(score("जाँचने योग्य है।", "जांच ने योग्य है।", language="hindi")["status"], "REVIEW")
 
+    def test_run51429785706_cesium_and_colloquial_number(self):
+        # सीज़ियम neutralized to सीसियम by both decoders on every candidate;
+        # "तेरा सौ करोड़" (colloquial 1300 करोड़) bridges to तेरह only before
+        # a scale word. Possessive तेरा elsewhere is untouched.
+        row = score("सीज़ियम एक ऐसा धातु है जिसके परमाणु एक खास रफ्तार से कांपते हैं।",
+                    "सीसियम एक ऐसा धातु है जिसके परमाणु एक खास रफ्तार से कांपते हैं।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        row = score("एक सेकंड तब पूरा होता है जब सीज़ियम तेरा सौ करोड़ बार कंपन करता है।",
+                    "एक सेकंड तब पूरा होता है जब सीसियम 1300 करोड़ बार कंपन करता है।", language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(score("तेरा नाम क्या है?", "तेरा नाम क्या है?", language="hindi")["status"], "PASS")
+        self.assertEqual(score("तेरा नाम क्या है?", "तेरह नाम क्या है?", language="hindi")["status"], "REVIEW")
+
     def test_faraday_respelling_variants_all_match(self):
         # Run 51427393585: फैराडे heard फेराडे (plain े, no glide) — the third
         # respelling alongside फेयराडे. Skeleton folds ै->े and ेय->े within

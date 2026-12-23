@@ -144,6 +144,9 @@ _HINDI_LEXICAL_SPELLINGS = {
     # गुज़रना/गुजरना one lexeme ("to pass through"), optional nukta; finite family (run 51399784683).
     "\u0917\u0941\u091c\u093c\u0930\u0924\u093e": "\u0917\u0941\u091c\u0930\u0924\u093e", "\u0917\u0941\u091c\u093c\u0930\u0924\u0940": "\u0917\u0941\u091c\u0930\u0924\u0940", "\u0917\u0941\u091c\u093c\u0930\u0924\u0947": "\u0917\u0941\u091c\u0930\u0924\u0947",
     "\u0917\u0941\u091c\u093c\u0930\u093e": "\u0917\u0941\u091c\u0930\u093e", "\u0917\u0941\u091c\u093c\u0930\u0940": "\u0917\u0941\u091c\u0930\u0940", "\u0917\u0941\u091c\u093c\u0930\u0947": "\u0917\u0941\u091c\u0930\u0947",
+    # सीज़ियम: both decoders neutralize ज़->स for this lexeme across every
+    # candidate (run 51429785706); TTS plan passes the word unchanged.
+    "\u0938\u0940\u091c\u093c\u093f\u092f\u092e": "\u0938\u0940\u0938\u093f\u092f\u092e",
 }
 
 
@@ -333,6 +336,13 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
         elif word in scales:
             total += (current or 1) * scales[word]
             current = 0
+        elif re.fullmatch(r"num(neg)?(\d+)", word or ""):
+            # Digit placeholder continues a spoken number: "1300 करोड़" must
+            # canonicalize like "तेरह सौ करोड़" (run 51429785706), not split.
+            _match = re.fullmatch(r"num(neg)?(\d+)", word)
+            if _match.group(1) and not seen:
+                sign = "neg"
+            current += int(_match.group(2))
         elif word in small:
             current += small[word]
         else:
@@ -359,6 +369,14 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
 
 
 def _canonical_number_tokens(words, language):
+    if language in {"hindi", "hinglish"}:
+        # Colloquial "तेरा सौ करोड़" for 1300 करोड़ (run 51429785706): तेरा is
+        # the possessive pronoun elsewhere, so bridge it to तेरह (13) only
+        # when a scale/hundred word follows. Symmetric on both sides.
+        _scales = set(_HINDI_NUMBER_SCALES) | {"सौ"}
+        words = ["तेरह" if word == "तेरा" and index + 1 < len(words)
+                 and _strip_nukta_form(words[index + 1]) in _scales else word
+                 for index, word in enumerate(words)]
     normalize = _strip_nukta_form if language in {"hindi", "hinglish"} else (lambda w: w)
     parsers = []
     if language in {"hindi", "hinglish"}:
