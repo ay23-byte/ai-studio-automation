@@ -22,6 +22,10 @@ class PhraseQATests(unittest.TestCase):
         bridge = score("सैनिक ब्रिज़ को पार करते हैं।", "सैनिक ब्रिज को पार करते हैं।",
                        language="hinglish")
         self.assertEqual(bridge["status"], "PASS")
+        variants = score("क्या गरम पानी और ठंडे पानी की आवाज़ में भी फर्क होता है?",
+                         "क्या गर्म पानी और ठंडे पानी की आवाज में भी फर्क होता है?",
+                         language="hindi")
+        self.assertEqual(variants["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_same_inflection_spelling_never_collapses_nasal_contrast(self):

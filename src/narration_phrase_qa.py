@@ -53,6 +53,11 @@ _HINDI_LEXICAL_SPELLINGS = {
     # tokens() NFC-normalizes before lookup (precomposed U+095B never matches).
     "नज़र": "नजर",
     "\u092c\u094d\u0930\u093f\u091c\u093c": "ब्रिज",
+    # Free spelling variants the decoder alternates between (hindi probe
+    # 51234109312: गरम/गर्म, आवाज़/आवाज, रेज़ोनेटर/रेजोनेटर in one build).
+    "गरम": "गर्म",
+    "\u0906\u0935\u093e\u091c\u093c": "आवाज",
+    "\u0930\u0947\u091c\u093c\u094b\u0928\u0947\u091f\u0930": "रेजोनेटर",
     "जाये": "जाए", "जायें": "जाएँ", "जाएं": "जाएँ",
     "आये": "आए", "आयें": "आएँ", "आएं": "आएँ",
     "समझायें":"समझाएँ", "समझाएं":"समझाएँ",
