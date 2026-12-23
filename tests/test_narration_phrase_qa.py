@@ -33,6 +33,9 @@ class PhraseQATests(unittest.TestCase):
                       "इसमें दो अलग-अलग कोयले होती हैं। कोयलों की संख्या गिनें।",
                       language="hindi")
         self.assertEqual(coils["status"], "PASS")
+        spin = score("बिना किसी पुर्जे के घूमै, बिजली पैदा होती है।",
+                     "बिना किसी पुर्जे के घूमे बिजली पैदा होती है।", language="hinglish")
+        self.assertEqual(spin["status"], "PASS")
         faraday = score("माइकल फैराडे के सिद्धांत को समझें।",
                         "माइकल फेयराडे के सिद्धांत को समझें।", language="hinglish")
         self.assertEqual(faraday["status"], "PASS")
