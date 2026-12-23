@@ -547,17 +547,18 @@ class HinglishScriptQualityTests(unittest.TestCase):
         report = validate_shorts_script(_script(lines), "hinglish")
         self.assertEqual(report["status"], "PASS", report["issues"])
 
-    def test_scene_without_mixed_language_fails_even_if_other_scenes_are_hinglish(self):
+    def test_scene_without_mixed_language_warns_even_if_other_scenes_are_hinglish(self):
         lines = [
-            "जब metal को touch करते हैं, तो heat जल्दी बाहर जाती है और हाथ को ठंडा लगता है।",
-            "दोनों का temperature same हो सकता है, लेकिन metal heat तेज़ी से transfer करता है।",
-            "इसीलिए आपकी skin से energy metal में जल्दी जाती है और वह colder लगता है।",
-            "लकड़ी heat को धीरे transfer करती है, इसलिए आपका हाथ उतना cold महसूस नहीं करता।",
+            "जब धातु को छूते हैं, तो ऊष्मा जल्दी बाहर जाती है और हाथ को ठंडा लगता है। Heat leaves the surface quickly.",
+            "दोनों का तापमान एक समान हो सकता है, लेकिन धातु ऊष्मा को तेज़ी से स्थानांतरित करती है। Both objects can share the same room temperature.",
+            "इसीलिए आपकी त्वचा से ऊर्जा धातु में जल्दी जाती है और वह अधिक ठंडा लगता है। Your skin loses energy into the metal.",
+            "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है, इसलिए आपका हाथ उतना ठंडा महसूस नहीं करता। Wood slows heat transfer greatly.",
             "The temperature is equal, but the rate of heat transfer changes what you feel.",
         ]
         report = validate_shorts_script(_script(lines), "hinglish")
-        self.assertEqual(report["status"], "FAIL")
-        self.assertTrue(any("scene 5" in issue.lower() for issue in report["issues"]))
+        self.assertNotEqual(report["status"], "FAIL", report["issues"])
+        self.assertTrue(any("scene 5" in warning.lower() for warning in report["warnings"]),
+                        report["warnings"])
 
     def test_isolated_latin_single_word_in_hinglish_scene_fails(self):
         lines = [

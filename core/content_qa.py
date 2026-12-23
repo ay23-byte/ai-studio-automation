@@ -159,8 +159,13 @@ def validate_shorts_script(script, language: str = "english") -> dict:
             hindi_words = re.findall(r"[\u0900-\u097F]+", say)
             english_words = re.findall(r"[A-Za-z]+", say)
             if len(hindi_words) < 2 or len(english_words) < 2:
-                issues.append(
-                    f"Hinglish scene {number} must contain at least two Hindi words in Devanagari "
+                # Scene-level mixing is guidance (the prompt asks for it), not a
+                # hard gate: a scene may legitimately be one complete Hindi or
+                # English passage. Script-level floors above still FAIL a
+                # monolingual script, and the span/digit rules below still
+                # FAIL forms the narration QA cannot verify.
+                warnings.append(
+                    f"Hinglish scene {number} should contain at least two Hindi words in Devanagari "
                     "and two English words in Latin script."
                 )
             if _has_isolated_latin_word(say):
