@@ -81,6 +81,7 @@ _HINDI_LEXICAL_SPELLINGS = {
     # More decoder-realized variants from hindi probe 51255815394.
     "\u092c\u0949\u0907\u0932\u093f\u0902\u0917": "\u092c\u0949\u092f\u0932\u093f\u0902\u0917",
     "\u090a\u0901\u091a\u093e\u0908": "\u090a\u0902\u091a\u093e\u0908",
+    "\u0938\u093f\u0930\u094d\u092b\u093c": "सिर्फ",
     "अणु": "अनु",
     "डाइपोल": "डायपोल",
     "\u091c\u093c\u094d\u092f\u093e\u0926\u093e": "ज्यादा",

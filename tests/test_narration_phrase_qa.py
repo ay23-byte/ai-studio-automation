@@ -54,6 +54,9 @@ class PhraseQATests(unittest.TestCase):
                         "पानी का बॉयलिंग पॉइंट 100 डिग्री होता है। ऊंचाई पर हवा पतली हो जाती है।",
                         language="hindi")
         self.assertEqual(boiling["status"], "PASS")
+        only = score("सिर्फ लाल रंग ही हम तक पहुँच पाते हैं।",
+                     "सिर्फ़ लाल रंग ही हम तक पहुँच पाते हैं।", language="hindi")
+        self.assertEqual(only["status"], "PASS")
         self.assertEqual(score("नज़र", "नज़रे", language="hindi")["status"], "REVIEW")
 
     def test_number_words_and_digits_are_the_same_spoken_number(self):
