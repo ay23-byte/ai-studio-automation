@@ -292,7 +292,7 @@
     "core/openvino_video.py": "31dda50497f3d1c60df4a02b3875eec057066e754e82a89e1fdf912bdc9b326d",
     "core/parallax.py": "abb681040926f7a34bb87826822362e9ec72d1ac5c4e8035520697752da5cf47",
     "core/performance.py": "f06f53896dc687dfcf7a7c5f121ff05fdbc21815e2bb4641638dae0d557f3956",
-    "core/pipeline.py": "fda116a3941d2ce6f3149ea4ee27c823511257502e111d9c6bb96af0c6aaf705",
+    "core/pipeline.py": "82987b293891237323088d2f814b50ee6839dfc736143b4b76cab3b3591b5342",
     "core/presenter.py": "d90218b91ac04246c27c653fc98d58506494d0fff5f2e94f64a477d7df86b877",
     "core/presenter_quality.py": "eadd7bdf2d7284fd954a9fbd85eb94720ac775b7e680bb70263d94ecab19a203",
     "core/presenter_scene.py": "684e3637db45066dc2db4494cd99d2c391a15a147fbf7fa69c216f8e6f7d31c3",
