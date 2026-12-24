@@ -15,6 +15,7 @@ missing packaging, are listed as open items for a person to clear.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -979,12 +980,19 @@ def write_package_scorecard(build_dir, **overrides) -> dict:
     return scorecard
 
 
-def audit_output_package(build_dir) -> dict:
+def audit_output_package(build_dir, final_video=None) -> dict:
     """Audit a build directory against all 15 required §23 output-package items.
 
-    Strictly honesty-first: never marks a missing or empty artifact as present.
+    ``final_video`` is the rendered MP4, which the pipeline writes to the output folder rather than
+    the build folder. Strictly honesty-first: never marks a missing or empty artifact as present.
     """
     root = Path(build_dir)
+
+    def _external_nonempty(path) -> bool:
+        if not path:
+            return False
+        candidate = Path(path)
+        return candidate.is_file() and not candidate.is_symlink() and candidate.stat().st_size > 0
 
     def _has_file(*rels: str) -> bool:
         for rel in rels:
@@ -1022,7 +1030,7 @@ def audit_output_package(build_dir) -> dict:
         return False
 
     checks = {
-        "final_mp4": _has_file("final.mp4", "review_short.mp4"),
+        "final_mp4": _has_file("final.mp4", "review_short.mp4") or _external_nonempty(final_video),
         "srt_subtitles": (
             _has_glob("*.srt")
             or _has_glob("subtitles/*.srt")
@@ -1070,18 +1078,18 @@ def audit_output_package(build_dir) -> dict:
     }
 
 
-def write_package_audit(build_dir) -> dict:
+def write_package_audit(build_dir, final_video=None) -> dict:
     """Audit ``build_dir`` against §23 and persist ``package_audit.json``."""
     root = Path(build_dir)
     root.mkdir(parents=True, exist_ok=True)
-    report = audit_output_package(root)
+    report = audit_output_package(root, final_video=final_video)
     (root / "package_audit.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return report
 
 
-def write_package(build_dir, script, kind, timings=None, total=None) -> dict:
+def write_package(build_dir, script, kind, timings=None, total=None, final_video=None) -> dict:
     """Build the package and write its JSON, Markdown, scorecard, reproducibility manifest, and §23 audit."""
     pkg = build_package(script, kind, timings=timings, total=total)
     root = Path(build_dir)
@@ -1090,5 +1098,27 @@ def write_package(build_dir, script, kind, timings=None, total=None) -> dict:
     (root / "production_package.md").write_text(render_markdown(pkg), encoding="utf-8")
     write_package_scorecard(root)
     write_reproducibility_manifest(root, script, kind)
-    write_package_audit(root)
+    write_package_audit(root, final_video=final_video)
     return pkg
+
+
+def write_final_package(build_dir, script, kind, video_path, timings=None, total=None) -> dict | None:
+    """Package a finished build, but only when ``video_path`` is a probed, non-empty video.
+
+    Packaging before render would audit a video that does not exist yet and record a stale
+    ``package_audit.json``. Returns ``None`` and writes nothing when no valid video exists.
+    """
+    from core import ffmpeg_utils  # local import keeps this module importable without ffmpeg
+
+    if not video_path:
+        return None
+    video = Path(video_path)
+    if not video.is_file() or video.stat().st_size == 0:
+        return None
+    try:
+        seconds = float(ffmpeg_utils.probe_duration(video))
+    except Exception:
+        return None
+    if not math.isfinite(seconds) or seconds <= 0:
+        return None
+    return write_package(build_dir, script, kind, timings=timings, total=total, final_video=video)

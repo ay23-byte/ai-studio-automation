@@ -64,9 +64,10 @@ class ShortsStyleBibleIntegrationTests(unittest.TestCase):
                 "vertical": True,
                 "visual_type": "comparison",
             })
-            # Reproducibility manifest emitted by write_package captured the style bible digest
-            repro = json.loads((bd / "reproducibility_manifest.json").read_text(encoding="utf-8"))
-            self.assertIn("visual_style_bible.json", repro["artifact_sha256"])
+            # Packaging waits for a rendered video: no package may exist before render.
+            # The style-bible digest reaches the manifest after render (see test_final_package_gate).
+            self.assertFalse((bd / "reproducibility_manifest.json").exists())
+            self.assertFalse((bd / "package_audit.json").exists())
 
 
 if __name__ == "__main__":

@@ -1360,11 +1360,8 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                                            breaks=edit_rhythm.voice_breaks(script, edit_rhythm.SHORT))
         voice_binding = _bind_voice_inputs(bd, voice_path, full_text, language, timings, "standard_short", script)
         total = _media_seconds(voice_path)
-        try:
-            from core.production_package import write_package
-            write_package(bd, script, edit_rhythm.SHORT, timings=timings, total=total)
-        except Exception as exc:                       # a review artifact must not sink a render
-            print(f"WARNING: production package could not be written: {exc}")
+        # Packaging runs only after a finished video exists (see write_final_package below).
+        package_timings, package_total = timings, total
 
         # Scene timing follows the measured narration, not an equal split, so
         # each visual and caption changes when its sentence is actually spoken.
@@ -1542,6 +1539,13 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         gated = _apply_fallback_gate(bd / "quality_report.json", fallback_report)
         if gated:
             update_video(job_id, quality_score=gated["score"], quality_status=gated["status"])
+        # Package only a finished, probed video; the audit then sees the real final MP4.
+        try:
+            from core.production_package import write_final_package
+            write_final_package(bd, script, edit_rhythm.SHORT, out,
+                                timings=package_timings, total=package_total)
+        except Exception as exc:                       # a review artifact must not sink a render
+            print(f"WARNING: production package could not be written: {exc}")
         # Refresh scorecard & reproducibility manifest with post-render QA + final MP4 digest.
         try:
             from core.production_package import write_package_scorecard, write_reproducibility_manifest
@@ -1799,11 +1803,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
           f"{runtime_report['words']} words, {runtime_report['words_per_minute']:.0f} words a minute.")
     if runtime_report["status"] == "FAIL":
         raise RuntimeError(runtime_report["issue"])
-    try:
-        from core.production_package import write_package
-        write_package(bd, script, edit_rhythm.DOCUMENTARY, timings=timings, total=total)
-    except Exception as exc:                           # a review artifact must not sink a render
-        print(f"WARNING: production package could not be written: {exc}")
+    # Packaging runs only after a finished video exists (see write_final_package below).
+    package_timings, package_total = timings, total
 
     # Chapter boundaries follow the measured narration (phrase timings from the
     # voice stage) instead of a word-count estimate, so chapter slates, lower
@@ -2793,6 +2794,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     gated = _apply_fallback_gate(bd / "quality_report.json", fallback_report)
     if gated:
         update_video(job_id, quality_score=gated["score"], quality_status=gated["status"])
+    # Package only a finished, probed video; the audit then sees the real final MP4.
+    try:
+        from core.production_package import write_final_package
+        write_final_package(bd, script, edit_rhythm.DOCUMENTARY, out,
+                            timings=package_timings, total=package_total)
+    except Exception as exc:                           # a review artifact must not sink a render
+        print(f"WARNING: production package could not be written: {exc}")
     # Refresh scorecard & reproducibility manifest with post-render QA, EDL, and final MP4 digest.
     try:
         from core.production_package import write_package_scorecard, write_reproducibility_manifest
