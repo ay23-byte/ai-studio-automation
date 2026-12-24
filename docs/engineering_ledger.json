@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-24",
-  "baseline_commit": "6e6fa0a (Merge PR #566; includes PR #565 094979ce, PR #564 c9f25e7, PR #569 d99d6ef)",
+  "baseline_commit": "6730f2a8ff9236bcc32945c8ced1507e1bbea375 (Merge PR #568)",
   "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
@@ -392,8 +392,8 @@
         "563",
         "564"
       ],
-      "last_updated_commit": "6e6fa0a",
-      "notes": "Updated through 6e6fa0a: PRs #560-#564 merged (defects D20-D35 closed), PR #565 passed 12/12 CI checks and merged (094979ce), PR #566 merged (6e6fa0a), PR #569 merged (d99d6ef). Live API-key Doc #271-#273 re-runs & 3x3 consecutive acceptance still pending for VERIFIED."
+      "last_updated_commit": "6730f2a8",
+      "notes": "PRs #560-#569 merged (#565: 12/12 CI; #566: 51555814158; #567: 51555985283; #568: 6/6 CI, 6730f2a8). Scheduled Daily News Short 51555523774 SUCCESS and Automatic private release 51557935855 SUCCESS on main. Open PR #570 (D36) untouched. 3x3 consecutive matrix across all 3 pipelines x en/hi/hinglish still pending."
     },
     {
       "id": "CI-003",
@@ -509,7 +509,8 @@
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)",
+      "notes": "Upgraded core/documentary_audio_engine.py:create_chapter_music_bed to duration-preserving triangular acrossfade chapter transitions (real FFmpeg verified: 12.000s target, 0.0000s drift, RMS mid=39.1 / seam1=40.2 / seam2=37.1); fixed stale limitation note in core/documentary_edl.py."
     },
     {
       "id": "QC-001",
@@ -805,6 +806,36 @@
           "docs/REFERENCE_QUALITY_BENCHMARK.md"
         ],
         "evidence": "/tmp/studio_demos_v2/demo5_geo_map_1080p.mp4 (1550868 bytes, decode_rc=0, black_events=0), d5_map_keyframe_v2.png visually inspected"
+      },
+      {
+        "id": "V2-AUD-CH-001",
+        "title": "Duration-preserving crossfaded per-chapter music beds + stale EDL limitation fix",
+        "status": "VERIFIED",
+        "files": [
+          "core/documentary_audio_engine.py",
+          "core/documentary_edl.py"
+        ],
+        "evidence": "Real FFmpeg 3-chapter bed: dur=12.000s (drift=0.0000s), RMS mid1=39.1, seam1=40.2, seam2=37.1 (zero dropout); 38 tests passed"
+      },
+      {
+        "id": "V2-ACM-15-001",
+        "title": "Honest 15-case Acceptance Matrix Report aggregator & CLI (§24 & §26)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "scripts/acceptance_matrix_report.py",
+          "tests/test_acceptance_matrix_report.py"
+        ],
+        "evidence": "Baseline output: 0/15 executed, 0/15 certified, overall_ready=False; 3 regression tests passed (high score cannot override failed gate)"
+      },
+      {
+        "id": "V2-RTR-SPEC-001",
+        "title": "Expose validate_declarative_spec on src/code_video_router.py backed by 36-capability registry",
+        "status": "INTEGRATED",
+        "files": [
+          "src/code_video_router.py",
+          "core/animation_registry.py"
+        ],
+        "evidence": "tests/test_motion_selection.py + tests/test_animation_registry.py passed"
       }
     ]
   }
