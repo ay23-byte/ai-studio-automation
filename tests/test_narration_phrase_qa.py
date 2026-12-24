@@ -309,6 +309,14 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51532252427_shear_misdecode_stays_review(self):
+        # Loanword शियर ("shear") heard as the common word शीर्ष ("top",
+        # run 51532252427 [7]): a different-word decoder misdecode, like
+        # मुड़ती/मूर्ति. No lexicon pair — passes only via bounded
+        # secondary-ASR rescue when the independent recognizer is exact.
+        self.assertEqual(score("यह शियर थिकनिंग कहलाता है।",
+                               "यह शीर्ष थिकनिंग कहलाता है।", language="hindi")["status"], "REVIEW")
+
     def test_run51513875643_years_possessive_drop_designation_acronym(self):
         # Long-form English QA (run 51513875643): "nineteen ninety" heard as
         # digits 1990 ([1]); script possessive dropped by decoder ("NASA's"
