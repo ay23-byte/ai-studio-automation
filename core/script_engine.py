@@ -792,6 +792,18 @@ def generate_shorts_script(topic: str, category: str = "finance",
         last_error = "; ".join(report["issues"])
         print(f"Shorts script failed content QA (attempt {attempt + 1}/{attempts}): {last_error}")
         correction = ""
+        if selected_language == "hindi" and "Devanagari" in last_error:
+            # Run 51519042409: two attempts returned English narration for a
+            # Hindi Shorts build; the generic rejection text was not enough.
+            correction = (
+                "\n\nLANGUAGE REPAIR REQUIRED: Your last narration was not written in Devanagari. Rewrite every scene's "
+                "say field in natural Hindi using the Devanagari script only. Spell every English loanword, "
+                "technical term and proper name in Devanagari (कार, रॉकेट, मिशन, हबल); never drop a single "
+                "Latin-script word into a Hindi sentence. A complete English sentence is allowed only rarely "
+                "and never as a substitute for Hindi narration. Write every number in words, never as digits. "
+                "Do this in every scene, not only once across the whole script. Preserve the topic, facts, "
+                "scene structure, hooks, accents and word limits. Return only valid JSON."
+            )
         if selected_language == "hinglish" and "Hinglish" in last_error:
             correction = (
                 "\n\nLANGUAGE REPAIR REQUIRED: Your last narration was not valid Hinglish. Rewrite every scene's "
