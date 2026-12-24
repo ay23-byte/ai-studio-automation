@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-24T00:00:00Z",
-  "baseline_commit": "ad7a8de",
+  "generated_at": "2026-12-24",
+  "baseline_commit": "094979ce5811db8e66790524cb98c3a26324cc4c (Merge PR #565 on top of ad7a8de)",
   "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
@@ -390,7 +390,8 @@
         "562",
         "563 (open)"
       ],
-      "last_updated_commit": "ad7a8de"
+      "last_updated_commit": "ad7a8de",
+      "notes": "PR #563 merged (2026-12-24T05:35:48Z). PR #565 passed 12/12 CI checks and merged (094979ce). PR #564 (D28 Hindi retry prompt) remains OPEN; draft PR #566 (daily production outcomes) remains DRAFT. Live API-key Doc #271-#273 re-runs still pending."
     },
     {
       "id": "CI-003",
@@ -402,7 +403,8 @@
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)",
+      "notes": "Full local sandbox run: 2572 passed, 133 skipped, 18 failed (all 18 in untouched files: missing ffmpeg/ffprobe on PATH, offline edge_tts, and pre-PR#563 base test_narration_phrase_repair). Skips categorized: FFmpeg/FFprobe PATH (majority), libcairo2 (4), opt-in real animation (18), Remotion/Chromium (2), espeak/espeak-ng (2), explicit live opt-ins (2)."
     },
     {
       "id": "RS-001",
@@ -760,6 +762,47 @@
           "core/production_package.py",
           "tests/test_production_package_repro.py"
         ]
+      },
+      {
+        "id": "V2-NSP-001",
+        "title": "Unified core/news_short_production.py (editorial_newsroom style bible, honest scorecard, video_encoder_args; preserves approved-media-only rule)",
+        "status": "VERIFIED",
+        "files": [
+          "core/news_short_production.py",
+          "tests/test_e2e_reviewed_news_render.py"
+        ],
+        "evidence": "PR #565 ffmpeg-smoke SUCCESS (run 51530832876) + minimal-env 180 tests OK"
+      },
+      {
+        "id": "V2-SC-WIRE-001",
+        "title": "Post-render scorecard & reproducibility manifest refresh + real pipeline report paths & strict licenses.csv gate",
+        "status": "INTEGRATED",
+        "files": [
+          "core/production_package.py",
+          "core/pipeline.py",
+          "tests/test_production_package_repro.py"
+        ],
+        "evidence": "143 passed, 1 skipped, 78 subtests passed (tests/test_production_package_repro.py & friends)"
+      },
+      {
+        "id": "V2-ANIM-36-001",
+        "title": "Validated 36-capability Animation Registry & non-executable declarative scene-spec contract validator (§12 & §13)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/animation_registry.py",
+          "tests/test_animation_registry.py"
+        ],
+        "evidence": "36/36 unique capabilities mapped to real repo modules; rejects executable code keys & out-of-bounds specs"
+      },
+      {
+        "id": "V2-MAP-QA-001",
+        "title": "Map period-badge auto-fit/word-boundary wrap + video_encoder_args routing + Demo 5 (1080p Indo-Pacific Maritime Corridor)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/map_scene.py",
+          "docs/REFERENCE_QUALITY_BENCHMARK.md"
+        ],
+        "evidence": "/tmp/studio_demos_v2/demo5_geo_map_1080p.mp4 (1550868 bytes, decode_rc=0, black_events=0), d5_map_keyframe_v2.png visually inspected"
       }
     ]
   }
