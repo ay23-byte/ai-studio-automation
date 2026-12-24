@@ -334,6 +334,7 @@
     "core/sound_effects.py": "2e2e1648e916a93f367abfbbf8f69c83b848cf7dc740817a69e411836c61ecb7",
     "core/source_evidence.py": "29dfce44d68acaee9272f5633d73ed162004a8cc355c3616c24226bf09406615",
     "core/source_sanitizer.py": "318459b082eafdb596a2adb4e7f29da919ec5050d1a1a8a0323e4d8144e1a36b",
+    "core/spoken_numbers.py": "2c7cae3a682525a77e054593e187eecbe1c833ed75c17f079e58d94af78228dc",
     "core/studio_backup.py": "06c58565dc10b049ee04d6647aa3d4539f1f4683a77a2c8f17240897c799ae09",
     "core/subtitle_translation.py": "367d3baecbddf529a26b7418d6d4479206f6ae7380f117f3660c992a5110c6c6",
     "core/subtitles_export.py": "04196f91783d46a4c58d416f1729461e3b47c3e58686e731c63bbf4625545d71",

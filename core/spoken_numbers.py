@@ -1,0 +1,112 @@
+"""Deterministic English spoken forms for numbers, years, decimals and percentages (Batch B).
+
+This module is a library. It is not wired into the narration path. Changing the text that the TTS
+engines receive changes the ASR comparison target, so production wiring needs live narration
+verification first (PN-015/PN-016 were verified against the current text). Until then nothing in the
+production pipeline calls this module.
+
+Scope, deliberately narrow:
+
+* Cardinal integers, including thousands separators (``1,000`` -> ``one thousand``).
+* Decimals (``3.5`` -> ``three point five``).
+* Percentages (``12%`` -> ``twelve percent``).
+* Four-digit years 1100-2099 spoken as pairs (``2026`` -> ``twenty twenty-six``, ``1905`` -> ``nineteen oh five``).
+
+Not handled, and left as written: dates, ordinals, currency, units, alphanumeric tokens (``5G``,
+``CO2``, ``v2.1``), and anything that is not a clean standalone number. Those are gaps, not guesses.
+"""
+from __future__ import annotations
+
+import re
+
+_ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+         "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_SCALES = [(10 ** 12, "trillion"), (10 ** 9, "billion"), (10 ** 6, "million"), (10 ** 3, "thousand")]
+MAX_VALUE = 10 ** 15 - 1
+
+_NUMBER = re.compile(r"(?<![\w.,\-])(-?\d{1,3}(?:,\d{3})+|-?\d+)(?:\.(\d+))?(%?)(?!\w|\.\d|,\d|-\d)")
+
+
+def _under_hundred(n: int) -> str:
+    if n < 20:
+        return _ONES[n]
+    tens, ones = divmod(n, 10)
+    return _TENS[tens] if ones == 0 else f"{_TENS[tens]}-{_ONES[ones]}"
+
+
+def _under_thousand(n: int) -> str:
+    hundreds, rest = divmod(n, 100)
+    parts = []
+    if hundreds:
+        parts.append(f"{_ONES[hundreds]} hundred")
+    if rest:
+        if hundreds:
+            parts.append("and")
+        parts.append(_under_hundred(rest))
+    return " ".join(parts)
+
+
+def cardinal(n: int) -> str:
+    """English words for an integer in ``[-MAX_VALUE, MAX_VALUE]``."""
+    if not isinstance(n, int) or isinstance(n, bool):
+        raise TypeError("cardinal() takes an int")
+    if abs(n) > MAX_VALUE:
+        raise ValueError(f"value outside the supported range (+/-{MAX_VALUE})")
+    if n < 0:
+        return f"minus {cardinal(-n)}"
+    if n == 0:
+        return "zero"
+    parts = []
+    for size, name in _SCALES:
+        chunk, n = divmod(n, size)
+        if chunk:
+            parts.append(f"{_under_thousand(chunk)} {name}")
+    if n:
+        parts.append(_under_thousand(n))
+    return " ".join(parts)
+
+
+def year(value: int) -> str:
+    """Spoken four-digit year for 1100-2099; other values use the cardinal form."""
+    if not 1100 <= value <= 2099:
+        return cardinal(value)
+    if 2000 <= value <= 2009:
+        return "two thousand" if value == 2000 else f"two thousand {_ONES[value - 2000]}"
+    high, low = divmod(value, 100)
+    if low == 0:
+        return f"{cardinal(high)} hundred"
+    if low < 10:
+        return f"{cardinal(high)} oh {_ONES[low]}"
+    return f"{_under_hundred(high)} {_under_hundred(low)}"
+
+
+def _looks_like_year(token: str) -> bool:
+    return len(token) == 4 and token.isdigit() and 1100 <= int(token) <= 2099
+
+
+def _spoken_match(match: re.Match) -> str:
+    whole, fraction, percent = match.group(1), match.group(2), match.group(3)
+    digits = whole.replace(",", "")
+    if fraction is None and not percent and "," not in whole and _looks_like_year(digits):
+        return year(int(digits))
+    if abs(int(digits)) > MAX_VALUE:
+        return match.group(0)
+    words = cardinal(int(digits))
+    if fraction is not None:
+        words = f"{words} point {' '.join(_ONES[int(d)] for d in fraction)}"
+    if percent:
+        words = f"{words} percent"
+    return words
+
+
+def normalise_numbers(text: str) -> str:
+    """Replace standalone numbers, years, decimals and percentages with English words.
+
+    Anything ambiguous is left alone: numbers attached to letters or digits (``5G``, ``CO2``, ``v2.1``),
+    ranges (``2024-2025``), and digit grouping that is not thousands grouping (``1,00,000``).
+    Text without numbers is returned unchanged.
+    """
+    if not isinstance(text, str):
+        raise TypeError("normalise_numbers() takes a str")
+    return _NUMBER.sub(_spoken_match, text)

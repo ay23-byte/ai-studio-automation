@@ -927,8 +927,8 @@
       },
       {
         "id": "V2-LIC-VS-001",
-        "title": "VoiceStudio integration BLOCKED. Upstream is AGPL-3.0 and default OmniVoice weights are non-commercial (CC-BY-NC). User decision 2026-12-24: integrate only with commercially licensed weights. Upstream registry (backend/config/model_licenses.json, 94 entries) marks none as commercial_use=true (87 unreviewed, 7 noncommercial), so no weights are cleared. Needs a user-supplied or independently verified commercial model with licence evidence before any code is written.",
-        "status": "BLOCKED",
+        "title": "VoiceStudio: DROPPED by user decision (2026-12-24). Upstream is AGPL-3.0 and its default OmniVoice weights are non-commercial; 0 of 94 registry entries are marked commercial. Batch B continues with Chatterbox, Edge TTS, Whisper and the Qwen3 ASR gate. No VoiceStudio code is vendored or installed.",
+        "status": "DROPPED",
         "files": []
       },
       {
@@ -1133,6 +1133,34 @@
         "status": "BLOCKED",
         "files": [
           "docs/engineering_ledger.json"
+        ]
+      },
+      {
+        "id": "V3-B-VS-001",
+        "title": "VoiceStudio narration adapter: DROPPED by user decision. No adapter, no vendored code, no install.",
+        "status": "DROPPED",
+        "files": []
+      },
+      {
+        "id": "V3-B-NUM-001",
+        "title": "Spoken forms for numbers, years, decimals, percentages (English). Pure library; deterministic; ambiguous forms left unchanged (ranges, alphanumerics, Indian grouping). NOT wired into the narration path: changing synthesized text changes the ASR comparison target, so wiring needs live PN-015/PN-016-style verification first. Unit-tested (15 tests), including a guard that fails if production imports it",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/spoken_numbers.py",
+          "tests/test_spoken_numbers.py"
+        ]
+      },
+      {
+        "id": "V3-B-AUDIT-001",
+        "title": "Batch B audit of existing narration. Verified historically (PN-015/PN-016 live runs): phrase-level independent ASR (faster-whisper for English; Qwen3 ASR for Hindi/Hinglish), bounded phrase repair (<=3 attempts, 4 for Hindi Edge), speaker match, two-pass loudness and true-peak mastering, pronunciation-map strict JSON validation. Confirmed gap: no English number, date or acronym normalisation before synthesis (digits pass to the engine unchanged). Suspected gap: English acronyms are not expanded (Hindi loanwords are mapped in _chatterbox_spoken_text). Not verified here: live TTS and ASR (engines and network unavailable in this sandbox)",
+        "status": "IN_PROGRESS",
+        "files": [
+          "core/voice.py",
+          "core/production_speech.py",
+          "src/narration_production_gate.py",
+          "src/narration_phrase_qa.py",
+          "core/audio_quality.py",
+          "core/spoken_numbers.py"
         ]
       }
     ]
