@@ -6,8 +6,8 @@ Single persistent ledger for the master engineering mission. Machine-readable tw
 mocked/unit evidence never upgrades `VERIFIED`; gates are never relaxed to obtain green
 CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evidence.
 
-**Baseline:** `main` at `a799b172` (Merge PR #573).  
-**Working branch:** `arena/6e6115bb-ai-studio-automation` (PRs #563–#569, #571 `b2f19999` / `main` validate `51564937858` SUCCESS, and #573 `a799b172` / **6/6** CI `51565393174` merged; open PR #570 & draft PR #572 left untouched).  
+**Baseline:** `main` at `4177758e` (Merge PR #574).  
+**Working branch:** `arena/6e6115bb-ai-studio-automation` (PRs #563–#569, #571 `b2f19999` / `main` validate `51564937858` SUCCESS, #573 `a799b172` / `main` validate `51568571051` SUCCESS, and #574 `4177758e` / **6/6** CI `51569205527` merged; open PR #570 & draft PR #572 left untouched).  
 **Benchmark report:** `docs/REFERENCE_QUALITY_BENCHMARK.md`.
 
 ## Capability audit (updated 2026-12-24)
@@ -44,7 +44,7 @@ CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evid
 | PN-015 | Repeated multilingual live acceptance 3×3 | IMPLEMENTED | INTEGRATED | VERIFIED | Run 51082196103 @ `6b322e7` SUCCESS (3 sequential repeats × en/hi/hinglish). |
 | PN-016 | Full-duration 18-case narration matrix | IMPLEMENTED | INTEGRATED | VERIFIED | Run 51021699138 @ `59cf26a` SUCCESS (all 18 cases). |
 | CI-001 | Devanagari font resolution in `code_video_character` | IMPLEMENTED | INTEGRATED | VERIFIED | PR #552 merged (`6b322e7`); validate run 51079924412 6/6 pass. |
-| CI-002 | Daily Shorts / Doc / News phrase-QA & live build stability | PARTIAL | PARTIAL | NOT_STARTED | Updated through `a799b172`: PRs #560–#569, `#571` (`main` validate `51564937858` **SUCCESS**), and `#573` (6/6 CI, `51565393174`) merged. Scheduled Daily News Short `51555523774` **SUCCESS** and Automatic private release `51557935855` **SUCCESS**. `main` run `51541757479` failed on nukta/short-i diffs; open PR #570 (`D36`) & draft PR #572 (visual resilience) left untouched. VERIFIED needs 3×3 consecutive real successes × all 3 pipelines × en/hi/hinglish. |
+| CI-002 | Daily Shorts / Doc / News phrase-QA & live build stability | PARTIAL | PARTIAL | NOT_STARTED | Updated through `4177758e`: PRs #560–#569, `#571` (`51564937858` **SUCCESS**), `#573` (`51568571051` **SUCCESS**), and `#574` (6/6 CI, `51569205527`) merged. Scheduled Daily News Short `51555523774` **SUCCESS** and Automatic private release `51557935855` **SUCCESS**. Scheduled General Shorts `51569346868` (on `a799b172`) failed at step 14 `Build Shorts video`: Hindi phrase QA `unresolved=[0,6,10,12,14,19]` `substitution:'पंछी'->'पंची'` (left untouched to avoid overlapping open PR #570 `D36`). Draft PR #572 left untouched. VERIFIED needs 3×3 consecutive real successes × all 3 pipelines × en/hi/hinglish. |
 | CI-003 | Skip inventory of local suite (31 skips) | IMPLEMENTED | NOT_STARTED | NOT_STARTED | Categorized; env/opt-in skips tracked to P13. |
 | RS-001 | Research + fact verification stage (P1) | IMPLEMENTED | INTEGRATED | NOT_STARTED | Added credibility tiers, canonical URL deduplication, conservative numeric contradiction detection, and ISO Daily News freshness checks in `core/research_verification.py:build_research_verification_report` (`fact_check_complete` stays `False`). Live `gdelt=0`/thin-dossier resilience (Doc #271/#272) pending CI run. |
 | SC-001 | Script/story stage (P2) | IMPLEMENTED | INTEGRATED | NOT_STARTED | PR #551 merged; Hinglish script-ratio failure observed in Doc #273 (51445378566). |
@@ -93,6 +93,7 @@ CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evid
 | V2-ACM-15-001 | Honest 15-case Acceptance Matrix Report aggregator & CLI (§24 & §26; baseline: 0/15 executed, 0/15 certified) | IMPLEMENTED | `scripts/acceptance_matrix_report.py`, `tests/test_acceptance_matrix_report.py` |
 | V2-RTR-SPEC-001 | Expose `validate_declarative_spec` on `src/code_video_router.py` backed by 36-capability registry | INTEGRATED | `src/code_video_router.py`, `core/animation_registry.py` |
 | V2-HLTH-001 | Classified §22 blocker taxonomy diagnostics in `core/health.py` (`run.py doctor`: encoder, manim, blender, docuframe, remotion, cairosvg, 36-capability summary) | INTEGRATED | `core/health.py`, `tests/test_health_studio_blockers.py` |
-| V2-SB-ANIM-001 | Storyboard beats emit canonical `animation_capability_id` from 36-capability registry (§10 & §13) | INTEGRATED | `core/documentary_storyboard.py`, `tests/test_storyboard_and_package_audit.py` |
-| V2-PKG-AUDIT-001 | Honest 15-item §23 output-package completeness auditor (`audit_output_package`) | IMPLEMENTED | `core/production_package.py`, `tests/test_storyboard_and_package_audit.py` |
+| V2-SB-ANIM-001 | Storyboard beats emit validated canonical `animation_capability_id` from 36-capability registry (§10 & §13); rejects unknown explicit IDs | INTEGRATED | `core/documentary_storyboard.py`, `tests/test_storyboard_and_package_audit.py` |
+| V2-PKG-AUDIT-001 | Honest 15-item §23 output-package completeness auditor (`audit_output_package`, `write_package_audit`) wired into `write_package` & Daily News | INTEGRATED | `core/production_package.py`, `core/news_short_production.py`, `tests/test_storyboard_and_package_audit.py` |
+| V2-NSP-REPRO-001 | Daily News emits secret-free `reproducibility_manifest.json` and `package_audit.json` hashing actual render artifacts | INTEGRATED | `core/news_short_production.py`, `core/production_package.py` |
 | V2-RUNBOOK-001 | Reproducible blocker resolution runbook for Docuframe/Manim/Blender/Remotion/OAuth/15-case matrix (§14 & §22) | IMPLEMENTED | `docs/BLOCKER_RESOLUTION_RUNBOOK.md` |
