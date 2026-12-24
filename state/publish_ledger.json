@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-24T08:00:57+00:00",
+  "updated_at": "2026-12-24T20:05:08+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1545,6 +1545,20 @@
       "status": "built",
       "updated_at": "2026-12-24T08:00:57+00:00",
       "topic": "How optical fibre carries the internet with light",
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "c23be62a6092c71574d03c3b",
+      "created_at": "2026-12-24T20:05:08+00:00",
+      "title": "BSNL Breaks Tradition: First Private-Sector CMD Appointed",
+      "status": "built",
+      "updated_at": "2026-12-24T20:05:08+00:00",
+      "topic": "BSNL breaks tradition, appoints Nokia India executive as first private-sector CMD",
+      "source_refs": [
+        "e7df086ba110db3eefaf",
+        "1545ca29b35377e52541"
+      ],
       "job_id": 1
     }
   ]
