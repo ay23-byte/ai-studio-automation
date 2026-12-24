@@ -256,6 +256,14 @@ class CircuitBreaker:
         self._probe_in_flight = True
         return True
 
+    def would_allow(self) -> bool:
+        """Read-only: whether the next ``allow()`` would succeed. Health reporting must not consume a probe."""
+        if self.state == self.CLOSED:
+            return True
+        if self.state == self.OPEN:
+            return self._clock() - self._opened_at >= self.reset_timeout
+        return not self._probe_in_flight
+
     def record_success(self) -> None:
         self.state = self.CLOSED
         self.failures = 0
@@ -540,7 +548,7 @@ class ProviderRuntime:
             status = "not_authorized"
         elif gaps:
             status = "missing_configuration"
-        elif self.breaker(spec.provider_id).state == CircuitBreaker.OPEN:
+        elif not self.breaker(spec.provider_id).would_allow():
             status = "circuit_open"
         else:
             status = "ready"
