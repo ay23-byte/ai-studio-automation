@@ -6,8 +6,8 @@ Single persistent ledger for the master engineering mission. Machine-readable tw
 mocked/unit evidence never upgrades `VERIFIED`; gates are never relaxed to obtain green
 CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evidence.
 
-**Baseline:** `main` at `094979ce` (Merge PR #565 on top of `ad7a8de`).  
-**Working branch:** `arena/6e6115bb-ai-studio-automation` (PR #563 merged `2026-12-24T05:35:48Z`; PR #565 passed **12/12** CI checks and merged `2026-12-24T07:06:16Z`; open PR #564 & draft PR #566 left untouched).  
+**Baseline:** `main` at `6e6fa0a` (Merge PR #566; includes PR #565 `094979ce`, PR #564 `c9f25e7`, PR #569 `d99d6ef`).  
+**Working branch:** `arena/6e6115bb-ai-studio-automation` (PR #563 merged `2026-12-24T05:35:48Z`; PR #564 merged `c9f25e7`; PR #565 passed **12/12** CI checks and merged `2026-12-24T07:06:16Z`; PR #566 merged `6e6fa0a`; PR #569 merged `d99d6ef`).  
 **Benchmark report:** `docs/REFERENCE_QUALITY_BENCHMARK.md`.
 
 ## Capability audit (updated 2026-12-24)
@@ -44,7 +44,7 @@ CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evid
 | PN-015 | Repeated multilingual live acceptance 3×3 | IMPLEMENTED | INTEGRATED | VERIFIED | Run 51082196103 @ `6b322e7` SUCCESS (3 sequential repeats × en/hi/hinglish). |
 | PN-016 | Full-duration 18-case narration matrix | IMPLEMENTED | INTEGRATED | VERIFIED | Run 51021699138 @ `59cf26a` SUCCESS (all 18 cases). |
 | CI-001 | Devanagari font resolution in `code_video_character` | IMPLEMENTED | INTEGRATED | VERIFIED | PR #552 merged (`6b322e7`); validate run 51079924412 6/6 pass. |
-| CI-002 | Daily Shorts / Doc / News phrase-QA & live build stability | PARTIAL | PARTIAL | NOT_STARTED | PR #563 merged (`2026-12-24T05:35:48Z`); PR #565 passed **12/12** CI checks and merged (`094979ce`). PR #564 (D28 Hindi retry prompt) remains open & draft PR #566 remains draft. Live API-key Doc #271–#273 re-runs still pending. |
+| CI-002 | Daily Shorts / Doc / News phrase-QA & live build stability | PARTIAL | PARTIAL | NOT_STARTED | Updated through `6e6fa0a` (PRs #560–#564 merged; defects D20–D35 closed, see JSON ledger; PR #565 passed **12/12** CI checks and merged `094979ce`; PR #566 merged `6e6fa0a`; PR #569 merged `d99d6ef`). Successes: duration matrix `51376416811`; Hindi probes `51513822877`, `51537063486`; main Hinglish Shorts `51418389947` + Daily News Hinglish `51427486750` (@`9c5be26`). Long-form structure+research gates pass; English Long-form `51533969360` pending. VERIFIED needs 3 consecutive real successes × Shorts/Daily News/Long-form × en/hi/hinglish. |
 | CI-003 | Skip inventory of local suite (31 skips) | IMPLEMENTED | NOT_STARTED | NOT_STARTED | Categorized; env/opt-in skips tracked to P13. |
 | RS-001 | Research + fact verification stage (P1) | IMPLEMENTED | INTEGRATED | NOT_STARTED | Added credibility tiers, canonical URL deduplication, conservative numeric contradiction detection, and ISO Daily News freshness checks in `core/research_verification.py:build_research_verification_report` (`fact_check_complete` stays `False`). Live `gdelt=0`/thin-dossier resilience (Doc #271/#272) pending CI run. |
 | SC-001 | Script/story stage (P2) | IMPLEMENTED | INTEGRATED | NOT_STARTED | PR #551 merged; Hinglish script-ratio failure observed in Doc #273 (51445378566). |

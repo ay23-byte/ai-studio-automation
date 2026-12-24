@@ -656,6 +656,38 @@ class HinglishScriptQualityTests(unittest.TestCase):
         self.assertIn("at least two natural Hindi words in Devanagari", ask.call_args_list[1].args[0])
         self.assertIn("Captions must follow the configured subtitle language", ask.call_args_list[1].args[0])
 
+    def test_failed_hindi_generation_uses_specific_corrective_prompt(self):
+        # Run 51519042409: Hindi Shorts generation returned English narration
+        # twice; the retry must carry a Hindi-specific Devanagari repair
+        # block (parity with the hinglish corrective prompt above).
+        english = _script([
+            "Metal feels colder because it transfers heat away from your skin much faster than wood does.",
+            "Both objects can share the same room temperature, but your hand senses heat flow.",
+            "Thermal conductivity explains why the metal surface feels colder when you touch it.",
+            "Wood slows heat transfer, so your skin loses energy more slowly than with metal.",
+            "The temperature is equal, but the rate of heat transfer changes what you feel.",
+        ])
+        hindi = _script([
+            "जब धातु को छूते हैं, तो ऊष्मा जल्दी बाहर जाती है और हाथ को ठंडा लगता है।",
+            "दोनों का तापमान एक समान हो सकता है, लेकिन धातु ऊष्मा को तेज़ी से स्थानांतरित करती है।",
+            "इसीलिए आपकी त्वचा से ऊर्जा धातु में जल्दी जाती है और वह अधिक ठंडा लगता है।",
+            "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है, इसलिए आपका हाथ उतना ठंडा महसूस नहीं करता।",
+            "तो असली फ़र्क तापमान नहीं, बल्कि ऊष्मीय चालकता और ऊष्मा स्थानांतरण की गति है।",
+        ])
+        with patch.dict("os.environ", {"SHORTS_SCRIPT_ATTEMPTS": "2"}), \
+             patch.object(script_engine, "_ask_gemini",
+                          side_effect=[json.dumps(english, ensure_ascii=False),
+                                       json.dumps(hindi, ensure_ascii=False)]) as ask, \
+             patch.object(script_engine, "_stamp_generation"), \
+             patch.object(script_engine, "apply_configured_channel_profile",
+                          return_value=("Engineering Physics", "", "")):
+            result = script_engine.generate_shorts_script(
+                "Why do metals feel colder than wood?", category="science", language="hindi"
+            )
+        self.assertNotEqual(result["content_qa"]["status"], "FAIL")
+        self.assertEqual(ask.call_count, 2)
+        self.assertIn("not written in Devanagari. Rewrite every scene", ask.call_args_list[1].args[0])
+
 
 if __name__ == "__main__":
     unittest.main()

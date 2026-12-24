@@ -142,17 +142,19 @@ class RunDailyTests(_StateSandbox):
         self.write_queue([])
         with patch.object(run_daily, "_has_script_model", return_value=False), \
                 patch.object(run_daily, "build_shorts") as build, patch.object(run_daily, "send") as send:
-            self._run(["--format", "shorts"])
+            with self.assertRaisesRegex(ValueError, "No unused topic and no configured script provider"):
+                self._run(["--format", "shorts"])
         build.assert_not_called()
         self.assertIn("No unused topics", send.call_args.args[0])
 
     def test_empty_queue_generates_a_new_topic_instead_of_repeating(self):
         import run_daily
         self.write_queue([])
-        generated = {"title": "Bernoulli principle explained", "scenes": [{"say": "x"}]}
+        def generated(topic, *args, **kwargs):
+            return {"title": topic, "scenes": [{"say": "x"}]}
         with patch.object(run_daily, "_has_script_model", return_value=True), \
                 patch.object(topics, "propose_topics", return_value=[]), \
-                patch.object(run_daily, "generate_shorts_script", return_value=generated) as write, \
+                patch.object(run_daily, "generate_shorts_script", side_effect=generated) as write, \
                 patch.object(run_daily, "save_video", return_value=43), \
                 patch.object(run_daily, "build_shorts", return_value="o.mp4"), patch.object(run_daily, "send"):
             self._run(["--format", "shorts"])

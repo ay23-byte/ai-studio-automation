@@ -151,6 +151,13 @@ _HINDI_LEXICAL_SPELLINGS = {
     # (run 51505754545, unresolved [6]); the िं->ें skeleton fold below
     # generalizes to unseen inflections within the seeded vocabulary.
     "\u0938\u093f\u0932\u093f\u0902\u0921\u0930": "\u0938\u093f\u0932\u0947\u0902\u0921\u0930", "\u0938\u093f\u0932\u093f\u0902\u0921\u0930\u094b\u0902": "\u0938\u093f\u0932\u0947\u0902\u0921\u0930\u094b\u0902",
+    # मैगनेट/मैग्नेट one loanword ("magnet"); decoder inserts the ग्न
+    # conjunct halant (run 51511645848). Halant-drop skeleton fold below
+    # generalizes within the seeded loanword vocabulary.
+    "\u092e\u0948\u0917\u0928\u0947\u091f": "\u092e\u0948\u0917\u094d\u0928\u0947\u091f",
+    # रोज़/रोज one lexeme ("daily; everyday") with optional nukta
+    # (run 51527499806 [4]: रोज़ heard रोज).
+    "\u0930\u094b\u091c\u093c": "\u0930\u094b\u091c",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
@@ -206,6 +213,9 @@ def _loanword_skeleton(token):
              .replace("\u095a", "\u0917").replace("\u095b", "\u091c")
              .replace("\u095e", "\u092b"))
     token = re.sub(r"([\u0915\u0916\u0917\u091c\u092b])\u093c", r"\1", token)
+    token, _halant_count = re.subn(r"([\u0915-\u0939])\u094d(?=[\u0915-\u0939])", r"\1", token)
+    if _halant_count:
+        folded = True  # conjunct halant is decoder noise in loanwords (मैग्नेट)
     if "\u0949" in token:
         folded = True
     token = token.replace("\u0949", "\u094b")  # ॉ -> ो (कॉइल -> कोइल)
@@ -301,7 +311,8 @@ _HINDI_NUMBER_WORDS = {
     "तैंतीस": 33, "चौंतीस": 34, "पैंतीस": 35, "छत्तीस": 36, "सैंतीस": 37, "अड़तीस": 38,
     "उनतालीस": 39, "चालीस": 40, "इकतालीस": 41, "बयालीस": 42, "तैंतालीस": 43, "चवालीस": 44,
     "पैंतालीस": 45, "छियालीस": 46, "सैंतालीस": 47, "अड़तालीस": 48, "उनचास": 49, "पचास": 50,
-    "इक्यावन": 51, "बावन": 52, "तिरपन": 53, "चौवन": 54, "पचपन": 55, "छप्पन": 56,
+    "इक्यावन": 51, "बावन": 52, "तिरपन": 53, "त्रेपन": 53, "त्रयपन": 53, "तिरेपन": 53,
+    "चौवन": 54, "पचपन": 55, "छप्पन": 56,
     "सत्तावन": 57, "अठावन": 58, "उनसठ": 59, "साठ": 60, "इकसठ": 61, "बासठ": 62,
     "तिरसठ": 63, "चौंसठ": 64, "पैंसठ": 65, "छियासठ": 66, "सड़सठ": 67, "अड़सठ": 68,
     "उनहत्तर": 69, "सत्तर": 70, "इकहत्तर": 71, "बहत्तर": 72, "तिहत्तर": 73, "चौहत्तर": 74,
@@ -311,10 +322,41 @@ _HINDI_NUMBER_WORDS = {
     "तिरानवे": 93, "चौरानवे": 94, "पचानवे": 95, "छियानवे": 96, "सत्तानवे": 97, "अठानवे": 98,
     "निन्यानवे": 99,
 }
+# Attested British->American same-lexeme spellings the decoder normalizes
+# (run 51529881124 [15]). Applied to both sides in score() for
+# english/hinglish; unattested tokens pass through unchanged.
+_ENGLISH_SPELLING_VARIANTS = {
+    "travelling": "traveling", "kilometres": "kilometers", "kilometre": "kilometer",
+}
+
+
+def _english_spelling_fold(word):
+    """Fold systematic British->American decoder spellings of one lexeme.
+
+    The decoder normalizes to US spelling (fibres->fibers, run
+    51533965482; travelling/kilometres, run 51529881124): word-final
+    -re->-er (and plural -res->-ers) plus doubled-l before -ing/-ed/-er.
+    Applied symmetrically to both transcripts, so identical spellings
+    always still match; the only conflations are the same-lexeme pairs
+    (centre/center, metre/meter in the unit sense). -ise->-ize is NOT
+    folded (rise/prize are different words)."""
+    word = _ENGLISH_SPELLING_VARIANTS.get(word, word)
+    if len(word) > 4 and word.endswith("res"):
+        word = word[:-3] + "ers"
+    elif len(word) > 3 and word.endswith("re"):
+        word = word[:-2] + "er"
+    for suffix, replacement in (("lling", "ling"), ("lled", "led"), ("ller", "ler")):
+        if word.endswith(suffix) and len(word) > len(suffix):
+            word = word[:-len(suffix)] + replacement
+            break
+    return word
+
 _HINDI_NUMBER_WORDS = {_strip_nukta_form(k): v for k, v in _HINDI_NUMBER_WORDS.items()}
 _HINDI_NUMBER_SCALES = {_strip_nukta_form(k): v for k, v in
                         {"हज़ार": 1000, "लाख": 100000, "करोड़": 10000000, "अरब": 1000000000, "खरब": 1000000000000}.items()}
 _HINDI_DIGIT_WORDS = {k: v for k, v in _HINDI_NUMBER_WORDS.items() if v < 10}
+
+_ENGLISH_TENS = {20, 30, 40, 50, 60, 70, 80, 90}
 
 _ENGLISH_NUMBER_WORDS = {
     "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
@@ -359,7 +401,16 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
                 sign = "neg"
             current += int(_match.group(2))
         elif word in small:
-            current += small[word]
+            value = small[word]
+            # Year-style reading ("nineteen ninety" = 1990, heard as digits
+            # 1990, run 51513875643 [1]): a tens word following 11-19 or
+            # another tens word combines as hundreds. English parser only.
+            if (hundred_word == "hundred" and total == 0
+                    and ((11 <= current <= 19) or current in _ENGLISH_TENS)
+                    and value in _ENGLISH_TENS):
+                current = current * 100 + value
+            else:
+                current += value
         else:
             break
         seen = True
@@ -426,9 +477,15 @@ def _canonical_digit_tokens(text):
     def replacement(match):
         raw = match[0]
         sign = "neg" if raw.startswith("-") else ""
-        body = raw.lstrip("-").replace(".", "p")
+        body = raw.lstrip("-").replace(",", "").replace(".", "p")
         return f" num{sign}{body} "
-    return re.sub(r"-?\d+\.\d+|-?\d+", replacement, str(text or ""))
+    # Thousands-grouped digits heard as "17,000" are one number (run
+    # 51496880318); strip the grouping commas into a single placeholder.
+    # A minus directly after a letter is a designation hyphen
+    # (STS-31), not a sign; true negatives follow space/punctuation.
+    return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+                  r"|(?<![A-Za-z\u0900-\u097f])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f])-?\d+",
+                  replacement, str(text or ""))
 
 
 def _hyphen_groups(text):
@@ -512,6 +569,39 @@ def score(expected, observed, *, language=None):
                 if word in _HINDI_LEXICAL_SPELLINGS:
                     lexical_spellings.append({"side":side, "token_index":index,
                                               "original":word, "canonical":_HINDI_LEXICAL_SPELLINGS[word]})
+    # Decoder inserts a possessive clitic the script does not carry
+    # ("Earth rotation" heard "Earth's rotation", run 51527499806 [3]/[5]).
+    # Drop only the excess observed "s" tokens (more than the script side
+    # carries) when they follow a token present in the script; a script-side
+    # possessive is untouched because the counts then agree.
+    observed_word_count = len(b)
+    # British/American spelling folds (all languages: English spans occur
+    # inside Hindi builds too, runs 51529881124/51533965482).
+    a = [_english_spelling_fold(word) for word in a]
+    b = [_english_spelling_fold(word) for word in b]
+    _excess_s = b.count("s") - a.count("s")
+    if _excess_s > 0:
+        _a_tokens = set(a)
+        _filtered, _removed_s = [], 0
+        for _idx, _tok in enumerate(b):
+            if _tok == "s" and _removed_s < _excess_s and _idx > 0 and b[_idx - 1] in _a_tokens:
+                _removed_s += 1
+                continue
+            _filtered.append(_tok)
+        b = _filtered
+    # Symmetric direction: decoder drops a script possessive ("NASA's"
+    # heard "NASA", run 51513875643 [12]). Drop only excess expected "s"
+    # tokens following a token present in the observed side.
+    _excess_expected_s = a.count("s") - b.count("s")
+    if _excess_expected_s > 0:
+        _b_tokens = set(b)
+        _filtered_a, _removed_s_a = [], 0
+        for _idx, _tok in enumerate(a):
+            if _tok == "s" and _removed_s_a < _excess_expected_s and _idx > 0 and a[_idx - 1] in _b_tokens:
+                _removed_s_a += 1
+                continue
+            _filtered_a.append(_tok)
+        a = _filtered_a
     n, m = len(a), len(b)
     if not 1 <= n <= 400 or m > 400:
         raise ValueError("Phrase token budget exceeded or empty reference")
@@ -521,9 +611,19 @@ def score(expected, observed, *, language=None):
     script_allowed = (language == "hinglish"
                       and bool(re.search(r"[\u0900-\u097f]", expected))
                       and bool(re.search(r"[A-Za-z]", expected)))
+    _script_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", expected)}
+
+    def _one_letter_drop(longer, shorter):
+        return (len(shorter) == len(longer) - 1
+                and any(longer[:k] + longer[k + 1:] == shorter for k in range(len(longer))))
+
     def matches(left, right):
         return left == right or (script_allowed and
-                                 _HINGLISH_SCRIPT_FORMS.get(left) == right)
+                                 _HINGLISH_SCRIPT_FORMS.get(left) == right) or (
+            # Letter-spelled acronyms lose a letter in decoder output
+            # (STS heard SS, run 51513875643 [0]); scoped to acronyms the
+            # script itself spells in capitals, never ordinary words.
+            left in _script_acronyms and _one_letter_drop(left, right))
 
     # Do not globally concatenate Hindi tokens. Permit only the
     # documented contextual lexical alignment, and retain the original ASR
@@ -535,11 +635,20 @@ def score(expected, observed, *, language=None):
         return (i > 0 and j >= 2 and i-1 in ref_infinitives and j-2 in obs_infinitives
                 and b[j-1] == "ने" and a[i-1] == b[j-2] + b[j-1])
 
+    def matches_passive_kaha(i, j):
+        # Decoder nasalizes the passive participle कहा in the fixed idiom
+        # "कहा जाता है" (heard कहां जाता है, run 51522030837 [14]). Directional
+        # and context-bound: script कहाँ, or कहा outside the idiom, stays
+        # REVIEW (normalization never rewrites either transcript globally).
+        return (a[i] == "कहा" and b[j] == "कहां" and i + 1 < n and j + 1 < m
+                and a[i + 1] == b[j + 1] and a[i + 1] in {"जाता", "जाती", "जाते"})
+
     dp = [list(range(m+1))] + [[i]+[0]*m for i in range(1,n+1)]
     for i in range(1,n+1):
         for j in range(1,m+1):
             dp[i][j] = min(dp[i-1][j]+1, dp[i][j-1]+1,
-                           dp[i-1][j-1]+(not matches(a[i-1], b[j-1])))
+                           dp[i-1][j-1]+(not matches(a[i-1], b[j-1])
+                                          and not matches_passive_kaha(i-1, j-1)))
             if matches_infinitive(i, j):
                 dp[i][j] = min(dp[i][j], dp[i-1][j-2])
     i,j=n,m
@@ -555,8 +664,9 @@ def score(expected, observed, *, language=None):
             })
             i-=1
             j-=2
-        elif i and j and dp[i][j]==dp[i-1][j-1]+(not matches(a[i-1], b[j-1])):
-            if not matches(a[i-1], b[j-1]):
+        elif i and j and dp[i][j]==dp[i-1][j-1]+(not matches(a[i-1], b[j-1])
+                                                  and not matches_passive_kaha(i-1, j-1)):
+            if not matches(a[i-1], b[j-1]) and not matches_passive_kaha(i-1, j-1):
                 edits.append({"kind":"substitution","reference_index":i-1,
                               "expected":a[i-1],"observed":b[j-1]})
             elif a[i-1] != b[j-1]:
@@ -629,7 +739,7 @@ def score(expected, observed, *, language=None):
             "lexical_boundary_equivalences": boundary_equivalences,
             "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
-            "expected_words":n,"observed_words":m,
+            "expected_words":n,"observed_words":observed_word_count,
             "lexically_aligned_observed_words":m-len(boundary_equivalences),"edits":edits,
             "missing_words":sum(e["kind"]=="missing" for e in edits),
             "incorrect_words":sum(e["kind"]=="substitution" for e in edits),

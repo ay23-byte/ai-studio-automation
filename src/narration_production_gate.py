@@ -363,7 +363,14 @@ class NarrationGate:
                 expected=str(rows[0].get("expected_transcript",""))[:70]
                 observed=str(rows[0].get("observed_transcript",""))[:70]
                 if expected or observed:
-                    samples.append(f"[{entry['phrase_index']}] expected={expected!r} observed={observed!r}")
+                    # Truncated transcripts hide the differing tokens in
+                    # long-form phrases (run 51496880318); append the first
+                    # alignment edits so the annotation pinpoints the diff.
+                    edits=[]
+                    for edit in (rows[0].get("edits") or [])[:3]:
+                        edits.append(f"{edit.get('kind')}:{str(edit.get('expected',''))[:24]!r}->{str(edit.get('observed',''))[:24]!r}")
+                    suffix=f" edits={edits}" if edits else ""
+                    samples.append(f"[{entry['phrase_index']}] expected={expected!r} observed={observed!r}{suffix}")
             if samples:
                 detail="; unresolved_samples: " + "; ".join(samples)
             raise ValueError(f"Independent narration phrase QA failed: unresolved={self.report['unresolved_phrase_indices']}, "

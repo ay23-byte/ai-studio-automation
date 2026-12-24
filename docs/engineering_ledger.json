@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-24",
-  "baseline_commit": "094979ce5811db8e66790524cb98c3a26324cc4c (Merge PR #565 on top of ad7a8de)",
+  "baseline_commit": "6e6fa0a (Merge PR #566; includes PR #565 094979ce, PR #564 c9f25e7, PR #569 d99d6ef)",
   "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
@@ -380,18 +380,20 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Updated through ad7a8de (PR #562 merged). Open PR #563 (1fe4e89, 3 narration files — untouched on this branch) targets मैगनेट/मैग्नेट (run 51511645848) and seventeen thousand/17,000 (run 51496880318). Local src.narration_phrase_qa.score() verifies PR #561 D24 (2.45) and PR #562 D25 (सिलिंडरों) PASS. Remaining non-phrase CI failures observed: Doc #273 (51445378566) Hinglish 0/766 Devanagari words + groq 429/nvidia timeout; Doc #272 (51443417507) & #271 (51441467941) thin dossiers (gdelt=0, leads=0) + claim-integrity errors. VERIFIED still requires 3 consecutive clean runs per pipeline on unchanged commit.",
+      "blockers": "Updated through c9f25e7 (PRs #560-#564 merged). Phrase-QA defect register D20-D35 closed on main: loanword skeleton folds (फैराडे/कॉइल/सिलिंडर/मैगनेट families), हिंदी number lexicon incl. 53 variants and English-number parsing in Hindi mode (2.45), comma-grouped digits (17,000), English year-style parsing (nineteen ninety=1990), designation hyphens (STS-31), acronym letter-drop, possessive-clitic excess both directions, US-spelling folds (fibres/travelling/kilometres), कहा-passive idiom equivalence, Hindi Shorts Devanagari corrective prompt (D28), long-form structure diagnostics (D23). Declined fail-closed: मुड़ती/मूर्ति and शियर/शीर्ष different-word misdecodes (bounded secondary-ASR rescue only). Successes on current heads: duration matrix 51376416811; Hindi probes 51513822877 and 51537063486; main Hinglish Shorts 51418389947 and Daily News Hinglish 51427486750 (@9c5be26). Long-form structure+research gates pass; English Long-form QA run 51533969360 pending. VERIFIED still requires 3 consecutive real successes per pipeline (Shorts/Daily News/Long-form) x en/hi/hinglish on unchanged commit.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
         "557",
         "558",
+        "560",
         "561",
         "562",
-        "563 (open)"
+        "563",
+        "564"
       ],
-      "last_updated_commit": "ad7a8de",
-      "notes": "PR #563 merged (2026-12-24T05:35:48Z). PR #565 passed 12/12 CI checks and merged (094979ce). PR #564 (D28 Hindi retry prompt) remains OPEN; draft PR #566 (daily production outcomes) remains DRAFT. Live API-key Doc #271-#273 re-runs still pending."
+      "last_updated_commit": "6e6fa0a",
+      "notes": "Updated through 6e6fa0a: PRs #560-#564 merged (defects D20-D35 closed), PR #565 passed 12/12 CI checks and merged (094979ce), PR #566 merged (6e6fa0a), PR #569 merged (d99d6ef). Live API-key Doc #271-#273 re-runs & 3x3 consecutive acceptance still pending for VERIFIED."
     },
     {
       "id": "CI-003",

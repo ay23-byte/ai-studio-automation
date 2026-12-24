@@ -309,6 +309,108 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51532252427_shear_misdecode_stays_review(self):
+        # Loanword शियर ("shear") heard as the common word शीर्ष ("top",
+        # run 51532252427 [7]): a different-word decoder misdecode, like
+        # मुड़ती/मूर्ति. No lexicon pair — passes only via bounded
+        # secondary-ASR rescue when the independent recognizer is exact.
+        self.assertEqual(score("यह शियर थिकनिंग कहलाता है।",
+                               "यह शीर्ष थिकनिंग कहलाता है।", language="hindi")["status"], "REVIEW")
+
+    def test_run51513875643_years_possessive_drop_designation_acronym(self):
+        # Long-form English QA (run 51513875643): "nineteen ninety" heard as
+        # digits 1990 ([1]); script possessive dropped by decoder ("NASA's"
+        # heard "NASA", [12]); designation STS-31 parsed as negative ([0]);
+        # acronym STS heard SS ([0]). Ordinary values/words stay REVIEW.
+        self.assertEqual(score("Yet, in nineteen ninety, shortly after deployment, NASA discovered that the mirror was flawed.",
+                               "Yet in 1990, shortly after deployment, NASA discovered that the mirror was flawed.", language="english")["status"], "PASS")
+        self.assertEqual(score("The mission in twenty twenty four changed the plan.",
+                               "The mission in 2024 changed the plan.", language="english")["status"], "PASS")
+        self.assertEqual(score("One hundred nine people attended.",
+                               "109 people attended.", language="english")["status"], "PASS")
+        self.assertEqual(score("In nineteen ninety the telescope launched.",
+                               "In 1991 the telescope launched.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("NASA's mirror had a flaw.",
+                               "NASA mirror had a flaw.", language="english")["status"], "PASS")
+        self.assertEqual(score("The telescope was launched into low Earth orbit in 1990 on mission STS-31.",
+                               "The telescope was launched into low-Earth orbit in 1990 on mission SS-31.", language="english")["status"], "PASS")
+        self.assertEqual(score("The engine failed loudly.", "The engne failed loudly.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("Temperature fell to minus thirty one degrees.",
+                               "Temperature fell to -31 degrees.", language="english")["status"], "PASS")
+
+    def test_run51533965482_systematic_us_spelling_folds(self):
+        # fibres heard fibers inside a Hindi build (run 51533965482 [3]):
+        # systematic -re/-res and doubled-l folds, applied in every
+        # language. rise/prize are different words and stay REVIEW.
+        self.assertEqual(score("These are called optical fibres.",
+                               "These are called optical fibers.", language="hindi")["status"], "PASS")
+        self.assertEqual(score("These are called optical fibres.",
+                               "These are called optical fibers.", language="english")["status"], "PASS")
+        self.assertEqual(score("The centre of the ring is empty.",
+                               "The center of the ring is empty.", language="english")["status"], "PASS")
+        self.assertEqual(score("Travelling waves carry energy.",
+                               "Traveling waves carry energy.", language="english")["status"], "PASS")
+        self.assertEqual(score("The water stores heat well.",
+                               "The water stores heat well.", language="english")["status"], "PASS")
+        self.assertEqual(score("Prices will rise soon.", "Prices will prize soon.", language="english")["status"], "REVIEW")
+
+    def test_run51529881124_british_spellings_and_murti_guard(self):
+        # Travelling/kilometres heard Traveling/kilometers (run 51529881124
+        # [15]): same-lexeme spelling normalization. मुड़ती ("bends") heard
+        # मूर्ति ("statue") is a different-word misdecode ([6]) — no pair;
+        # it passes only via the bounded secondary-ASR rescue, else REVIEW.
+        self.assertEqual(score("Travelling at nearly three lakh kilometres per second.",
+                               "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
+        self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
+
+    def test_run51527499806_possessive_clitic_and_roz_nukta(self):
+        # Decoder inserts possessive 's ("Earth rotation" heard "Earth's
+        # rotation", run 51527499806 [3]/[5]); script-side possessives and
+        # other word changes stay aligned/REVIEW. रोज़ heard रोज ([4]).
+        self.assertEqual(score("The Earth rotation was once our ultimate clock.",
+                               "The Earth's rotation was once our ultimate clock.", language="english")["status"], "PASS")
+        self.assertEqual(score("But our planet rotation is actually slowing down.",
+                               "But our planet's rotation is actually slowing down.", language="english")["status"], "PASS")
+        self.assertEqual(score("The Earth's rotation is slowing down.",
+                               "The Earth's rotation is slowing down.", language="english")["status"], "PASS")
+        self.assertEqual(score("The Earth rotation is slowing down.",
+                               "The Earth's rotations are slowing down.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("लेकिन हमारी धरती रोज़ थोड़ी सुस्त हो जाती है।",
+                               "लेकिन हमारी धरती रोज थोड़ी सुस्त हो जाती है।", language="hindi")["status"], "PASS")
+
+    def test_run51525148242_number53_spelling_variants(self):
+        # 53 spelled त्रेपन in script, heard त्रयपन (run 51525148242 [7]);
+        # dictionary form is तिरपन. All spellings are the same number word;
+        # a different value (54) stays REVIEW.
+        exp = "यह संख्या नौ अरब उन्नीस करोड़ छियासी लाख त्रेपन हजार सात सौ सत्तर है।"
+        obs = "यह संख्या नौ अरब उन्नीस करोड़ छियासी लाख त्रयपन हजार सात सौ सत्तर है।"
+        self.assertEqual(score(exp, obs, language="hindi")["status"], "PASS")
+        self.assertEqual(score("त्रेपन लोग आए।", "तिरपन लोग आए।", language="hindi")["status"], "PASS")
+        self.assertEqual(score(exp, exp.replace("त्रेपन", "चौवन"))["status"], "REVIEW")
+
+    def test_run51522030837_passive_kaha_nasalization(self):
+        # "कहा जाता है" heard "कहाँ जाता है" (run 51522030837 [14]): directional,
+        # idiom-bound equivalence. Script कहाँ and non-idiom कहा stay REVIEW.
+        self.assertEqual(score("कहा जाता है।", "कहाँ जाता है?", language="hindi")["status"], "PASS")
+        self.assertEqual(score("इस घटना को इतिहास में कहा जाता है।",
+                               "इस घटना को इतिहास में कहाँ जाता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("यह बात कही जाती है।", "यह बात कहीं जाती है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("उसने कहा कल।", "उसने कहां कल।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("कहाँ जाता है पैसा?", "कहा जाता है पैसा?", language="hindi")["status"], "REVIEW")
+
+    def test_run51511645848_magnet_conjunct_and_comma_digits(self):
+        # मैगनेट heard मैग्नेट (conjunct halant insertion, run 51511645848);
+        # "17,000" heard with grouping comma is one number (run
+        # 51496880318, long-form unresolved [5]). Wrong values stay REVIEW.
+        self.assertEqual(score("इस कॉइल को एक परमानेंट मैगनेट के बीच में रखा जाता है।",
+                               "इस कोइल को एक परमानेंट मैग्नेट के बीच में रखा जाता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("moving at seventeen thousand miles per hour",
+                               "moving at 17,000 miles per hour", language="english")["status"], "PASS")
+        self.assertEqual(score("moving at seventeen thousand miles per hour",
+                               "moving at 18,000 miles per hour", language="english")["status"], "REVIEW")
+        self.assertEqual(score("यह 17,000 मील प्रति घंटा है।",
+                               "यह सत्रह हज़ार मील प्रति घंटा है।", language="hindi")["status"], "PASS")
+
     def test_run51505754545_cylinder_loanword_vowel(self):
         # सिलिंडरों heard सिलेंडरों (run 51505754545): loanword "cylinder"
         # vowel alternation िं->ें. Native िं/ें contrasts outside the seeded
