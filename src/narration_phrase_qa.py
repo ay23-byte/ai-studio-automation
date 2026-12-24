@@ -621,6 +621,20 @@ def score(expected, observed, *, language=None):
     # inside Hindi builds too, runs 51529881124/51533965482).
     a = [_english_spelling_fold(word) for word in a]
     b = [_english_spelling_fold(word) for word in b]
+    # Contraction expansion: decoder writes "You are" where the script has
+    # "You're" (run 51566680093 [19]). Fold the clitic token after a pronoun
+    # to its full form on both sides; other contractions stay fail-closed
+    # until attested.
+    def _expand_re_contraction(words):
+        expanded = []
+        for word in words:
+            if word == "re" and expanded and expanded[-1] in {"you", "we", "they", "there"}:
+                expanded.append("are")
+            else:
+                expanded.append(word)
+        return expanded
+    a = _expand_re_contraction(a)
+    b = _expand_re_contraction(b)
     _excess_s = b.count("s") - a.count("s")
     if _excess_s > 0:
         _a_tokens = set(a)

@@ -384,6 +384,17 @@ class PhraseQATests(unittest.TestCase):
                                "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
         self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
 
+    def test_run51566680093_contraction_expansion(self):
+        # "You're" heard "You are" twice (run 51566680093 [19]): the 're
+        # clitic after a pronoun folds to "are" on both sides. Other
+        # contractions are not folded until attested.
+        self.assertEqual(score("You’re not just heating food, you’re vibrating water molecules.",
+                               "You are not just heating food. You are vibrating water molecules.", language="hindi")["status"], "PASS")
+        self.assertEqual(score("You’re not just heating food, you’re vibrating water molecules.",
+                               "You are not just heating food. You are vibrating water molecules.", language="english")["status"], "PASS")
+        self.assertEqual(score("They're ready now.", "They are ready now.", language="english")["status"], "PASS")
+        self.assertEqual(score("We've seen this before.", "We have seen this before.", language="english")["status"], "REVIEW")
+
     def test_run51564121223_asammit_geminate_and_plural(self):
         # असममित heard असमित and पनडुब्बियां inflected (run 51564121223
         # [10]/[16]). Compound-prefix drops ("low-pressure" heard
