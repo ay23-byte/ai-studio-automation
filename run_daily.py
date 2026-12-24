@@ -154,35 +154,37 @@ def main():
         if not _has_script_model():
             send("⚠️ No unused topics in topics.json and no script model key is set "
                  "(GEMINI_API_KEY or a fallback provider).")
-            return
+            raise ValueError("No unused topic and no configured script provider.")
         language = _language_for(args.format)
         print("No pending topics in topics.json. Selecting a fresh, non-duplicate topic...")
-        candidate = topic_queue.pick_fresh_topic(args.format, language=language)
-        if not candidate:
-            send("⚠️ Every proposed and curated topic has already been produced. "
-                 "Add new topics to topics.json or config/topic_bank.json.")
-            return
-        topic_title, category = candidate["topic"], candidate.get("category", "physics")
-        print(f"Selected topic ({candidate.get('source')}): {topic_title} [{category}]")
-        try:
-            if kind == "shorts":
-                script = generate_shorts_script(topic_title, category, language=language)
-            else:
-                script = generate_longform_script(topic_title, category, language=language)
-            # The generated title can still collide with something already made.
-            clash = dedupe.find_duplicate(kind, script.get("title", ""), topic=topic_title)
-            if clash:
-                send(f"⚠️ Generated script '{script.get('title')}' duplicates '{clash['match']}'; skipped.")
-                dedupe.Ledger().record(kind, topic_title, topic=topic_title, status="skipped_duplicate")
+        for attempt in range(3):
+            candidate = topic_queue.pick_fresh_topic(args.format, language=language)
+            if not candidate:
+                send("⚠️ Every proposed and curated topic has already been produced. "
+                     "Add new topics to topics.json or config/topic_bank.json.")
+                raise ValueError("No eligible fresh topic is available; no video was built.")
+            topic_title, category = candidate["topic"], candidate.get("category", "physics")
+            print(f"Selected topic ({candidate.get('source')}): {topic_title} [{category}]")
+            try:
+                if kind == "shorts":
+                    script = generate_shorts_script(topic_title, category, language=language)
+                else:
+                    script = generate_longform_script(topic_title, category, language=language)
+                # The generated title can still collide with something already made.
+                clash = dedupe.find_duplicate(kind, script.get("title", ""), topic=topic_title)
+                if clash:
+                    send(f"⚠️ Generated script '{script.get('title')}' duplicates '{clash['match']}'; skipped.")
+                    dedupe.Ledger().record(kind, topic_title, topic=topic_title, status="skipped_duplicate")
+                    continue
+                vid_id, out = _build(script, args.format, language, category, topic_title)
+                print(f"Built auto-generated video: {out}")
+                if args.upload:
+                    prepare_review(vid_id)
                 return
-            vid_id, out = _build(script, args.format, language, category, topic_title)
-            print(f"Built auto-generated video: {out}")
-            if args.upload:
-                prepare_review(vid_id)
-            return
-        except Exception as e:
-            send(f"❌ Auto-generate failed for '{topic_title}': {str(e)[:300]}")
-            raise
+            except Exception as e:
+                send(f"❌ Auto-generate failed for '{topic_title}': {str(e)[:300]}")
+                raise
+        raise ValueError("Three generated scripts collided with existing topics; no video was built.")
 
     title = t.get("title") or t.get("topic", "")
     print(f"Building: {title}")
@@ -199,8 +201,7 @@ def main():
             else:
                 script = generate_longform_script(topic_text, category, language=language)
         else:
-            send("❌ Topic has no script and no script model key is set.")
-            return
+            raise ValueError("Topic has no script and no configured script provider.")
 
         vid_id, out = _build(script, args.format, language, category, t.get("topic") or title)
         mark_done(topics, t)
