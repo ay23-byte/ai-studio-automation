@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-24",
-  "baseline_commit": "6730f2a8ff9236bcc32945c8ced1507e1bbea375 (Merge PR #568)",
+  "baseline_commit": "b2f1999982d586f3a5a7c4544f568601085308a2 (Merge PR #571)",
   "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
@@ -392,8 +392,8 @@
         "563",
         "564"
       ],
-      "last_updated_commit": "6730f2a8",
-      "notes": "PRs #560-#569 merged (#565: 12/12 CI; #566: 51555814158; #567: 51555985283; #568: 6/6 CI, 6730f2a8). Scheduled Daily News Short 51555523774 SUCCESS and Automatic private release 51557935855 SUCCESS on main. Open PR #570 (D36) untouched. 3x3 consecutive matrix across all 3 pipelines x en/hi/hinglish still pending."
+      "last_updated_commit": "b2f19999",
+      "notes": "PRs #560-#569 and #571 merged (#571: 6/6 CI, b2f19999, run 51560025085). Main run 51541757479 (Daily general Shorts) failed on nukta/short-i diffs (फ़्रीक्वेंसी/पॉज़िटिव/मॉलिक्यूल्स) — open PR #570 (D36) targets this area; draft PR #572 targets visual resilience. Both left untouched."
     },
     {
       "id": "CI-003",
@@ -836,6 +836,16 @@
           "core/animation_registry.py"
         ],
         "evidence": "tests/test_motion_selection.py + tests/test_animation_registry.py passed"
+      },
+      {
+        "id": "V2-HLTH-001",
+        "title": "Classified §22 blocker taxonomy diagnostics in core/health.py (run.py doctor)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/health.py",
+          "tests/test_health_studio_blockers.py"
+        ],
+        "evidence": "Reports video encoder, manim, blender, docuframe, remotion, cairosvg, and 36-capability summary (24 integrated, 7 partial, 5 blocked) with zero secret leaks"
       }
     ]
   }
