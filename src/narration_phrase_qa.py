@@ -175,6 +175,9 @@ _HINDI_LEXICAL_SPELLINGS = {
     # 51560665411 [4]); पनडुब्बी/पंडुब्बी ("submarine") nasal-placement
     # spelling variants ([14]).
     "\u0916\u093c\u0924\u094d\u092e": "\u0916\u0924\u094d\u092e", "\u092a\u0928\u0921\u0941\u092c\u094d\u092c\u0940": "\u092a\u0902\u0921\u0941\u092c\u094d\u092c\u0940",
+    # असममित/असमित ("asymmetric") geminate simplification and the
+    # पनडुब्बियां plural inflection (run 51564121223 [10]/[16]).
+    "\u0905\u0938\u092e\u092e\u093f\u0924": "\u0905\u0938\u092e\u093f\u0924", "\u092a\u0928\u0921\u0941\u092c\u094d\u092c\u093f\u092f\u093e\u0901": "\u092a\u0902\u0921\u0941\u092c\u094d\u092c\u093f\u092f\u093e\u0901",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.

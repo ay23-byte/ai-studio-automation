@@ -384,6 +384,17 @@ class PhraseQATests(unittest.TestCase):
                                "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
         self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
 
+    def test_run51564121223_asammit_geminate_and_plural(self):
+        # असममित heard असमित and पनडुब्बियां inflected (run 51564121223
+        # [10]/[16]). Compound-prefix drops ("low-pressure" heard
+        # "pressure", [3]) stay REVIEW like mid-air (D39 guard).
+        self.assertEqual(score("असममित दबाव के कारण बुलबुले के आर-पार पानी का एक तीर निकलता है।",
+                               "असमित दबाव के कारण बुलबुले के आरपार पानी का एक तीर निकलता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("पनडुब्बियां सोनार पर पकड़ी जाती हैं।",
+                               "पंडुब्बियां सोनार पर पकड़ी जाती हैं।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("It creates an intense low-pressure zone.",
+                               "It creates an intense pressure zone.", language="english")["status"], "REVIEW")
+
     def test_run51560665411_khatm_and_pandubbi(self):
         # ख़त्म heard खत्म and पनडुब्बी heard पंडुब्बी (run 51560665411
         # [4]/[14]): optional-nukta lexeme and nasal-placement variants.
