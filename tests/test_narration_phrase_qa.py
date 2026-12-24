@@ -309,6 +309,19 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51511645848_magnet_conjunct_and_comma_digits(self):
+        # मैगनेट heard मैग्नेट (conjunct halant insertion, run 51511645848);
+        # "17,000" heard with grouping comma is one number (run
+        # 51496880318, long-form unresolved [5]). Wrong values stay REVIEW.
+        self.assertEqual(score("इस कॉइल को एक परमानेंट मैगनेट के बीच में रखा जाता है।",
+                               "इस कोइल को एक परमानेंट मैग्नेट के बीच में रखा जाता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("moving at seventeen thousand miles per hour",
+                               "moving at 17,000 miles per hour", language="english")["status"], "PASS")
+        self.assertEqual(score("moving at seventeen thousand miles per hour",
+                               "moving at 18,000 miles per hour", language="english")["status"], "REVIEW")
+        self.assertEqual(score("यह 17,000 मील प्रति घंटा है।",
+                               "यह सत्रह हज़ार मील प्रति घंटा है।", language="hindi")["status"], "PASS")
+
     def test_run51505754545_cylinder_loanword_vowel(self):
         # सिलिंडरों heard सिलेंडरों (run 51505754545): loanword "cylinder"
         # vowel alternation िं->ें. Native िं/ें contrasts outside the seeded

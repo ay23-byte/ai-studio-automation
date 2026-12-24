@@ -151,6 +151,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     # (run 51505754545, unresolved [6]); the िं->ें skeleton fold below
     # generalizes to unseen inflections within the seeded vocabulary.
     "\u0938\u093f\u0932\u093f\u0902\u0921\u0930": "\u0938\u093f\u0932\u0947\u0902\u0921\u0930", "\u0938\u093f\u0932\u093f\u0902\u0921\u0930\u094b\u0902": "\u0938\u093f\u0932\u0947\u0902\u0921\u0930\u094b\u0902",
+    # मैगनेट/मैग्नेट one loanword ("magnet"); decoder inserts the ग्न
+    # conjunct halant (run 51511645848). Halant-drop skeleton fold below
+    # generalizes within the seeded loanword vocabulary.
+    "\u092e\u0948\u0917\u0928\u0947\u091f": "\u092e\u0948\u0917\u094d\u0928\u0947\u091f",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
@@ -206,6 +210,9 @@ def _loanword_skeleton(token):
              .replace("\u095a", "\u0917").replace("\u095b", "\u091c")
              .replace("\u095e", "\u092b"))
     token = re.sub(r"([\u0915\u0916\u0917\u091c\u092b])\u093c", r"\1", token)
+    token, _halant_count = re.subn(r"([\u0915-\u0939])\u094d(?=[\u0915-\u0939])", r"\1", token)
+    if _halant_count:
+        folded = True  # conjunct halant is decoder noise in loanwords (मैग्नेट)
     if "\u0949" in token:
         folded = True
     token = token.replace("\u0949", "\u094b")  # ॉ -> ो (कॉइल -> कोइल)
@@ -426,9 +433,11 @@ def _canonical_digit_tokens(text):
     def replacement(match):
         raw = match[0]
         sign = "neg" if raw.startswith("-") else ""
-        body = raw.lstrip("-").replace(".", "p")
+        body = raw.lstrip("-").replace(",", "").replace(".", "p")
         return f" num{sign}{body} "
-    return re.sub(r"-?\d+\.\d+|-?\d+", replacement, str(text or ""))
+    # Thousands-grouped digits heard as "17,000" are one number (run
+    # 51496880318); strip the grouping commas into a single placeholder.
+    return re.sub(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+\.\d+|-?\d+", replacement, str(text or ""))
 
 
 def _hyphen_groups(text):
