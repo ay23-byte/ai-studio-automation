@@ -1006,6 +1006,57 @@
           "core/provider_runtime.py",
           "tests/test_provider_dedupe.py"
         ]
+      },
+      {
+        "id": "V3-A-API-002",
+        "title": "Authorized API contract inspection, offline: sanitize_har removes credentials, cookies, secret-looking query values and keeps response bodies as shape only; endpoint inventory. Works on any HAR, not only Reverse API Engineer output. Unit-tested with a fake capture containing secrets",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-004",
+        "title": "Response schema validation: fail-closed validator for the JSON-Schema subset providers use (unknown keywords rejected; bool is not integer). Contract breach raises InvalidOutput and is not retried. Unit-tested",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-010",
+        "title": "Contract-change detection: value-free shape fingerprint and added/removed/retyped path report. Unit-tested; no production contract is yet recorded against a live provider",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-011",
+        "title": "Credential protection in captures: authorization, cookie, token, key headers and secret query values redacted; URL userinfo stripped; response values never stored. Tested end to end against a fake capture",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-RAE-001",
+        "title": "Reverse API Engineer optional probe: reports not_installed / broken / version_mismatch / ready against pinned 0.19.0 (schema 1). Verified ready against the PyPI wheel installed in an isolated venv. Tests enforce that no production module imports or references it and no requirements file pins it",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/rae_probe.py",
+          "tests/test_rae_probe.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-003",
+        "title": "Reviewed client generation: NOT STARTED. Generated clients are not yet produced or reviewed. Requires an authorized target API and a review step before any generated code is used",
+        "status": "NOT_STARTED",
+        "files": []
       }
     ]
   }
