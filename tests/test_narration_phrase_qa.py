@@ -384,6 +384,13 @@ class PhraseQATests(unittest.TestCase):
                                "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
         self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
 
+    def test_run51554725538_pedal_nukta(self):
+        # पेड़ल heard पेडल (run 51554725538 [8]): loanword nukta drop, seeded
+        # only. Native पेड़ ("tree") vs पेड stays REVIEW.
+        self.assertEqual(score("पेड़ल दबाते ही छोटा पिस्टन उस फ्लूइड पर प्रेशर बनाता है।",
+                               "पेडल दबाते ही छोटा पिस्टन उस फ्लुइड पर प्रेशर बनाता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("पेड़ के नीचे बैठो।", "पेड के नीचे बैठो।", language="hindi")["status"], "REVIEW")
+
     def test_run51547878713_lagti_nasal_and_jet_guard(self):
         # लगती heard लगतीं (run 51547878713 [8]): exact-form pair mirroring
         # करतीं. जेट ("jet") heard जेठ (month name) is a different-word

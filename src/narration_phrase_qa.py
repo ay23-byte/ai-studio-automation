@@ -168,6 +168,9 @@ _HINDI_LEXICAL_SPELLINGS = {
     # 51547878713 [8]); exact-form pair mirroring करतीं above. Other
     # -तीं forms (जातीं) are not paired and stay REVIEW.
     "\u0932\u0917\u0924\u0940\u0901": "\u0932\u0917\u0924\u0940", "\u0932\u0917\u0924\u0940\u0902": "\u0932\u0917\u0924\u0940",
+    # पेड़ल/पेडल one loanword ("pedal"); decoder drops the ड़ nukta
+    # (run 51554725538 [8]). Native पेड़ ("tree") is unseeded, stays REVIEW.
+    "\u092a\u0947\u0921\u093c\u0932": "\u092a\u0947\u0921\u0932",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
@@ -222,7 +225,7 @@ def _loanword_skeleton(token):
     token = (token.replace("\u0958", "\u0915").replace("\u0959", "\u0916")
              .replace("\u095a", "\u0917").replace("\u095b", "\u091c")
              .replace("\u095e", "\u092b"))
-    token = re.sub(r"([\u0915\u0916\u0917\u091c\u092b])\u093c", r"\1", token)
+    token = re.sub(r"([\u0915\u0916\u0917\u091c\u0921\u0922\u092b\u092f])\u093c", r"\1", token)
     token, _halant_count = re.subn(r"([\u0915-\u0939])\u094d(?=[\u0915-\u0939])", r"\1", token)
     if _halant_count:
         folded = True  # conjunct halant is decoder noise in loanwords (मैग्नेट)
