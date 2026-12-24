@@ -422,7 +422,11 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
 
     # Persist the shared project-wide style bible & honest scorecard (without
     # replacing approved news footage/stills with generic cards).
-    from core.production_package import write_package_scorecard
+    from core.production_package import (
+        write_package_audit,
+        write_package_scorecard,
+        write_reproducibility_manifest,
+    )
     from core.visual_style_bible import resolve_style_bible
     style_bible = resolve_style_bible(
         topic=str(script.get("topic") or script.get("title") or "daily news"),
@@ -452,6 +456,8 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         "visual_style": "actual_licensed_media_and_approved_stills_with_subtle_motion",
         "production_scorecard": str(outdir / "production_scorecard.json"),
         "production_scorecard_status": scorecard["status"],
+        "reproducibility_manifest": str(outdir / "reproducibility_manifest.json"),
+        "package_audit": str(outdir / "package_audit.json"),
         "voice": str(voice_path),
         "audio_production_report": str(outdir / "audio_production_report.json"),
         "captions": str(ass_path),
@@ -462,4 +468,17 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         "publishable": False,
     }
     write_json(outdir / "production_manifest.json", manifest)
+    write_reproducibility_manifest(
+        outdir,
+        script,
+        "news",
+        extra_artifacts=[
+            "production_manifest.json",
+            "captions.ass",
+            "voice.wav",
+            licence_path.name,
+            credits_path.name,
+        ],
+    )
+    write_package_audit(outdir)
     return manifest

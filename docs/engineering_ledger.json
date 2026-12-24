@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-24",
-  "baseline_commit": "a799b172bbb5d9dbe51a2adfab22b9e5d23de59e (Merge PR #573)",
+  "baseline_commit": "4177758e5b3e1e02dd475ad542484cdda927a9ed (Merge PR #574)",
   "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
@@ -392,8 +392,8 @@
         "563",
         "564"
       ],
-      "last_updated_commit": "a799b172",
-      "notes": "PRs #560-#569, #571 (main validate 51564937858 SUCCESS), and #573 (6/6 CI, run 51565393174, merged a799b172) are merged. Open PR #570 (D36) and draft PR #572 (visual resilience) left untouched."
+      "last_updated_commit": "4177758e",
+      "notes": "PRs #560-#569, #571 (main validate 51564937858 SUCCESS), #573 (main validate 51568571051 SUCCESS, merged a799b172), and #574 (6/6 CI 51569205527, merged 4177758e) are merged. New scheduled failure 51569346868 (1. Daily general Shorts on a799b172, step 14 Build Shorts video): Hindi phrase QA unresolved=[0,6,10,12,14,19] substitution 'पंछी'->'पंची' (left to avoid overlap with open PR #570 D36). Draft PR #572 (visual resilience) left untouched."
     },
     {
       "id": "CI-003",
@@ -849,23 +849,24 @@
       },
       {
         "id": "V2-SB-ANIM-001",
-        "title": "Storyboard beats emit canonical animation_capability_id from 36-capability registry (§10 & §13)",
+        "title": "Storyboard beats emit validated canonical animation_capability_id from 36-capability registry (§10 & §13)",
         "status": "INTEGRATED",
         "files": [
           "core/documentary_storyboard.py",
           "tests/test_storyboard_and_package_audit.py"
         ],
-        "evidence": "Maps map/chart/timeline/document/archival/diagram beats to ANIM-* IDs; honors explicit overrides"
+        "evidence": "Maps map/chart/timeline/document/archival/diagram beats to ANIM-* IDs; rejects unknown explicit IDs with ValueError"
       },
       {
         "id": "V2-PKG-AUDIT-001",
-        "title": "Honest 15-item §23 output-package completeness auditor",
-        "status": "IMPLEMENTED",
+        "title": "Honest 15-item §23 output-package completeness auditor wired into write_package and Daily News",
+        "status": "INTEGRATED",
         "files": [
           "core/production_package.py",
+          "core/news_short_production.py",
           "tests/test_storyboard_and_package_audit.py"
         ],
-        "evidence": "audit_output_package(build_dir) checks all 15 required deliverables strictly without fabricating missing items"
+        "evidence": "Merges metadata across manifests without shadowing, checks nested caption sidecars, rejects mix-only report as narration QA, persists package_audit.json after repro manifest"
       },
       {
         "id": "V2-RUNBOOK-001",
@@ -875,6 +876,16 @@
           "docs/BLOCKER_RESOLUTION_RUNBOOK.md"
         ],
         "evidence": "Aligned with core/health.py blocker_class taxonomy and scripts/acceptance_matrix_report.py"
+      },
+      {
+        "id": "V2-NSP-REPRO-001",
+        "title": "Daily News emits secret-free reproducibility_manifest.json and package_audit.json (§14 & §23)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/news_short_production.py",
+          "core/production_package.py"
+        ],
+        "evidence": "Hashes production_manifest.json, captions.ass, voice.wav, licence csv, and credits file after render, then writes package_audit.json"
       }
     ]
   }
