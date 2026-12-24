@@ -973,6 +973,69 @@ def write_package_scorecard(build_dir, **overrides) -> dict:
     return scorecard
 
 
+def audit_output_package(build_dir) -> dict:
+    """Audit a build directory against all 15 required §23 output-package items.
+
+    Strictly honesty-first: never marks a missing or empty artifact as present.
+    """
+    root = Path(build_dir)
+
+    def _has_file(*rels: str) -> bool:
+        for rel in rels:
+            cand = root / rel
+            if cand.is_file() and not cand.is_symlink() and cand.stat().st_size > 0:
+                return True
+        return False
+
+    def _has_glob(pattern: str) -> bool:
+        return any(p.is_file() and not p.is_symlink() and p.stat().st_size > 0 for p in root.glob(pattern))
+
+    meta = _load_first_json(root, "release_metadata.json", "script.json", "production_package.json") or {}
+    if not isinstance(meta, dict):
+        meta = {}
+    brief = meta.get("packaging") if isinstance(meta.get("packaging"), dict) else {}
+
+    def _has_meta(*keys: str) -> bool:
+        for src in (meta, brief):
+            for k in keys:
+                v = src.get(k)
+                if isinstance(v, str) and v.strip():
+                    return True
+                if isinstance(v, (list, dict)) and len(v) > 0:
+                    return True
+        return False
+
+    checks = {
+        "final_mp4": _has_file("final.mp4", "review_short.mp4"),
+        "srt_subtitles": _has_glob("*.srt"),
+        "vtt_subtitles": _has_glob("*.vtt"),
+        "thumbnail": _has_glob("thumbnails/*.jpg") or _has_glob("thumbnails/*.png") or _has_file("thumbnail.jpg", "thumbnail.png"),
+        "title": _has_meta("title"),
+        "description": _has_meta("description"),
+        "hashtags": _has_meta("hashtags", "tags"),
+        "source_citations": _has_meta("sources", "citations") or _has_file("research_verification.json", "sources.json"),
+        "chapter_timestamps": _has_meta("chapters", "chapter_timestamps") or _has_file("edit_decision_list.json"),
+        "asset_licensing_manifest": _has_file("licenses.csv", "asset_licensing_report.json"),
+        "research_dossier": _has_file("research_verification.json", "research_dossier.json"),
+        "narration_qa_report": _has_file("narration_qa.json", "qa/narration_qa.json", "audio_quality_report.json", "qa/advanced_qa/audio_quality_report.json"),
+        "visual_qa_report": _has_file("quality_report.json", "qa/technical.json", "visual_review_report.json"),
+        "production_scorecard": _has_file("production_scorecard.json"),
+        "reproducibility_manifest": _has_file("reproducibility_manifest.json"),
+    }
+    present = [k for k, ok in checks.items() if ok]
+    missing = [k for k, ok in checks.items() if not ok]
+    return {
+        "schema_version": 1,
+        "total_items": len(checks),
+        "present_count": len(present),
+        "missing_count": len(missing),
+        "present": present,
+        "missing": missing,
+        "checks": checks,
+        "complete": not missing,
+    }
+
+
 def write_package(build_dir, script, kind, timings=None, total=None) -> dict:
     """Build the package and write its JSON, Markdown, scorecard, and reproducibility manifest."""
     pkg = build_package(script, kind, timings=timings, total=total)

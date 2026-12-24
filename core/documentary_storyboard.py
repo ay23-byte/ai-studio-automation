@@ -54,6 +54,16 @@ def infer_visual_type(beat: dict) -> str:
     return "stock"
 
 
+_CAPABILITY_BY_VISUAL_TYPE = {
+    "map": "ANIM-01",
+    "chart": "ANIM-07",
+    "timeline": "ANIM-13",
+    "document": "ANIM-16",
+    "archival": "ANIM-15",
+    "diagram": "ANIM-22",
+}
+
+
 def enrich_visual_beat(beat: dict, category: str = "general") -> dict:
     """Return normalized editorial metadata and a safer, more specific prompt."""
     item = dict(beat)
@@ -93,8 +103,11 @@ def enrich_visual_beat(beat: dict, category: str = "general") -> dict:
     if archival_requested:
         guardrails["archival"] = ("Prefer genuine, dated archival film or period photographs from an identifiable archive. " "Record the item page, creator/holding institution, date or date range, rights statement and required credit. " "Do not label a modern reenactment or AI image as archival.")
     context = "; ".join(part for part in (subject, location, period) if part)
+    explicit_cap = str(item.get("animation_capability_id") or "").strip().upper()
+    cap_id = explicit_cap or _CAPABILITY_BY_VISUAL_TYPE.get(kind)
     item.update({
         "visual_type": kind,
+        "animation_capability_id": cap_id,
         "subject": subject,
         "location": location,
         "time_period": period,
