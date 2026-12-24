@@ -1006,6 +1006,134 @@
           "core/provider_runtime.py",
           "tests/test_provider_dedupe.py"
         ]
+      },
+      {
+        "id": "V3-A-API-002",
+        "title": "Authorized API contract inspection, offline: sanitize_har removes credentials, cookies, secret-looking query values and keeps response bodies as shape only; endpoint inventory. Works on any HAR, not only Reverse API Engineer output. Unit-tested with a fake capture containing secrets",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-004",
+        "title": "Response schema validation: fail-closed validator for the JSON-Schema subset providers use (unknown keywords rejected; bool is not integer). Contract breach raises InvalidOutput and is not retried. Unit-tested",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-010",
+        "title": "Contract-change detection: value-free shape fingerprint and added/removed/retyped path report. Unit-tested; no production contract is yet recorded against a live provider",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-011",
+        "title": "Credential protection in captures: authorization, cookie, token, key headers and secret query values redacted; URL userinfo stripped; response values never stored. Tested end to end against a fake capture",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-RAE-001",
+        "title": "Reverse API Engineer optional probe: reports not_installed / broken / version_mismatch / ready against pinned 0.19.0 (schema 1). Verified ready against the PyPI wheel installed in an isolated venv. Tests enforce that no production module imports or references it and no requirements file pins it",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/rae_probe.py",
+          "tests/test_rae_probe.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-003",
+        "title": "Reviewed client generation: NOT STARTED. Generated clients are not yet produced or reviewed. Requires an authorized target API and a review step before any generated code is used",
+        "status": "NOT_STARTED",
+        "files": []
+      },
+      {
+        "id": "V3-A-API-005",
+        "title": "API health monitoring: availability() reports ready / not_authorized / missing_configuration / circuit_open. Regression fix: reporting read a stale OPEN state after the reset timeout; it now uses a read-only would_allow() and never consumes the recovery probe. Tests in tests/test_provider_api_regressions.py",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_api_regressions.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-006",
+        "title": "Provider failover: call_first skips an open or unauthorized provider and serves from the next capable one; all-unavailable reports every reason. End-to-end tests through call()",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_api_regressions.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-007",
+        "title": "Rate-limit handling: RateLimited retry_after is honored before retry; retries bounded by max_attempts. End-to-end tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_api_regressions.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-008",
+        "title": "Response caching: artifact cache hits skip the operation, corrupt entries are evicted, authorization is checked before cache lookup. Covered by existing runtime tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_runtime.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-009",
+        "title": "Circuit-breaker recovery: half-open probe after reset timeout closes the circuit on success and reopens it on failure; a single probe at a time. End-to-end tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_api_regressions.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-012",
+        "title": "Data provenance: CallResult carries provider, version, signature and cache provenance; secrets are never recorded. Covered by existing runtime tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_runtime.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-013",
+        "title": "Shared pipeline integration: NOT STARTED. The runtime is used by the Higgsfield and SEO adapters only. The production pipelines (narration, visuals, research) do not route through it yet",
+        "status": "NOT_STARTED",
+        "files": []
+      },
+      {
+        "id": "V3-A-API-015",
+        "title": "Provider diagnostics: write_diagnostics records redacted attempt and availability events. Covered by existing runtime tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_runtime.py"
+        ]
+      },
+      {
+        "id": "V3-A-AUDIT-001",
+        "title": "Phase 0 audit, make_shorts: BLOCKED. Failing step 'Build Shorts video' in make_shorts.yml; repeated failures on arena/ac2f4408 (12:04, 10:49, 10:34, 10:18, 09:58, 09:22, 09:12, 08:41 UTC) and on main (scheduled 10:50 and 08:04 UTC, both before the 6987978 merge). Job logs and the run artifact are on the blocked blob host, so the cause is not diagnosed. No rerun until a diagnosis exists",
+        "status": "BLOCKED",
+        "files": [
+          "docs/engineering_ledger.json"
+        ]
       }
     ]
   }
