@@ -105,6 +105,32 @@ def _matches_format(item: dict, fmt: str) -> bool:
     return not declared or _kind(declared) == _kind(fmt)
 
 
+RANKING_ENV = "STUDIO_TOPIC_RANKING"
+RANKING_MODES = ("file_order", "seo_editorial")
+
+
+def ranking_mode(env: dict | None = None) -> str:
+    """How pending topics are ordered. The default ``file_order`` keeps the queue order unchanged.
+
+    ``seo_editorial`` orders by editorial signals from core.seo_signals. It never calls a paid service.
+    """
+    raw = (os.environ if env is None else env).get(RANKING_ENV) or "file_order"
+    value = str(raw).strip().lower()
+    if value not in RANKING_MODES:
+        raise ValueError(f"{RANKING_ENV} must be one of {', '.join(RANKING_MODES)}; got {raw!r}")
+    return value
+
+
+def order_candidates(items: list, mode: str) -> list:
+    """Order eligible queue entries. Ties keep their file position, so unscored entries are never reshuffled."""
+    if mode == "file_order":
+        return list(items)
+    from core import seo_signals
+    scored = [(-seo_signals.editorial_score(item), index, item) for index, item in enumerate(items)]
+    scored.sort(key=lambda row: (row[0], row[1]))
+    return [item for _, _, item in scored]
+
+
 def next_topic(fmt: str = "shorts", path: Path | None = None, ledger: dedupe.Ledger | None = None):
     """Return ``(topics, topic)``: the first approved pending entry that is not a duplicate.
 
@@ -114,14 +140,13 @@ def next_topic(fmt: str = "shorts", path: Path | None = None, ledger: dedupe.Led
     path = Path(path or TOPICS_PATH)
     ledger = ledger or dedupe.Ledger()
     topics = load_topics(path)
-    for item in topics:
-        if item.get("done") or item.get("skipped") or item.get("approved") is False:
-            continue
-        if not _matches_format(item, fmt):
-            continue
+    eligible = [
+        item for item in topics
+        if not (item.get("done") or item.get("skipped") or item.get("approved") is False)
+        and _matches_format(item, fmt) and _title_of(item)
+    ]
+    for item in order_candidates(eligible, ranking_mode()):
         title = _title_of(item)
-        if not title:
-            continue
         duplicate = dedupe.find_duplicate(_kind(fmt), title, topic=str(item.get("topic") or ""),
                                           ledger=ledger)
         if duplicate and not item.get("allow_duplicate"):

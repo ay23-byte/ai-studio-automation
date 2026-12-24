@@ -962,6 +962,50 @@
         "title": "Blender Python (Phase 5) BLOCKED: blender not installed and the download host (blender.org) is not on the sandbox allow list",
         "status": "BLOCKED",
         "files": []
+      },
+      {
+        "id": "V2-EXEC-001",
+        "title": "Execution profiles (LOCAL_CPU default, LOCAL_GPU, FREE_CLOUD, AUTHORIZED_PAID): a paid provider is reachable only when AUTHORIZED_PAID is requested explicitly; unit-tested in tests/test_execution_profiles.py",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/execution_profiles.py",
+          "tests/test_execution_profiles.py"
+        ]
+      },
+      {
+        "id": "V2-REG-001",
+        "title": "Approved external-service registry (API-001): validates service id, env-var NAMES only, https endpoints, terms review and permitted use; seed file lists DataForSEO and OpenHiggsfield, both paid and disabled. Terms are not verified and the OpenHiggsfield endpoint is not pinned.",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/service_registry.py",
+          "config/providers/approved_services.json",
+          "tests/test_service_registry.py"
+        ]
+      },
+      {
+        "id": "V2-RAE-001",
+        "title": "Reverse API Engineer (kalil0321/reverse-api-engineer, MIT, pinned 0.19.0 at 6330142): assessed. Wheel installs from PyPI and runs --json-schema-version. Engineering-time tool only; not integrated, not in the production path, no network use by the studio.",
+        "status": "NOT_STARTED",
+        "files": []
+      },
+      {
+        "id": "V2-SEO-WIRE-001",
+        "title": "SEO editorial ranking wired into topic selection, opt-in via STUDIO_TOPIC_RANKING=seo_editorial. Default file_order is unchanged. Editorial signals only; no paid call. Ties keep file order; duplicate check still runs. Unit-tested; not yet exercised by a live run",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/topics.py",
+          "core/seo_signals.py",
+          "tests/test_topic_ranking.py"
+        ]
+      },
+      {
+        "id": "V2-DEDUP-001",
+        "title": "Provider runtime single-flight deduplication: concurrent identical requests share one in-flight call (joined calls charge no budget; failures shared; authorization gates still apply; sequential repeats are not coalesced, the artifact cache owns reuse). Unit-tested with threads; the join window uses a 0.3 s pause and is not a deterministic proof",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_dedupe.py"
+        ]
       }
     ]
   }
