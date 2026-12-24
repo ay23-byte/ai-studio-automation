@@ -987,6 +987,16 @@
         "title": "Reverse API Engineer (kalil0321/reverse-api-engineer, MIT, pinned 0.19.0 at 6330142): assessed. Wheel installs from PyPI and runs --json-schema-version. Engineering-time tool only; not integrated, not in the production path, no network use by the studio.",
         "status": "NOT_STARTED",
         "files": []
+      },
+      {
+        "id": "V2-SEO-WIRE-001",
+        "title": "SEO editorial ranking wired into topic selection, opt-in via STUDIO_TOPIC_RANKING=seo_editorial. Default file_order is unchanged. Editorial signals only; no paid call. Ties keep file order; duplicate check still runs. Unit-tested; not yet exercised by a live run",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/topics.py",
+          "core/seo_signals.py",
+          "tests/test_topic_ranking.py"
+        ]
       }
     ]
   }

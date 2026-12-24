@@ -44,6 +44,8 @@ _CHANNEL_SCOPED_SIGNALS = ("audience_relevance", "educational_value", "timelines
                            "channel_relevance", "source_availability", "visual_potential",
                            "research_feasibility")
 
+EDITORIAL_SIGNALS = _CHANNEL_SCOPED_SIGNALS  # public names; scored from the topic's own fields, never paid data
+
 # Weights sum to 1.0 over the full signal set; absent signals are dropped and the rest renormalized.
 DEFAULT_WEIGHTS: dict[str, float] = {
     "search_demand": 0.20,
@@ -286,6 +288,17 @@ def rank_topics(candidates: Sequence[Mapping[str, Any]], *, demand: Mapping[str,
         })
     ranked.sort(key=lambda item: (-item["score"], item["title"]))
     return ranked
+
+
+def editorial_score(candidate: Mapping[str, Any]) -> float:
+    """Score one topic from editorial signals only. No demand data, so no paid call is made.
+
+    A candidate with no editorial signals scores 0.0. Callers must treat that as "no information".
+    """
+    return float(rank_topics([{
+        "title": candidate.get("title") or candidate.get("topic") or "",
+        **{name: candidate[name] for name in EDITORIAL_SIGNALS if name in candidate},
+    }])[0]["score"])
 
 
 def build_seo_registry(env: Mapping[str, str] | None = None) -> pr.ProviderRegistry:
