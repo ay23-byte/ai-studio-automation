@@ -447,6 +447,18 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
     return f"num{sign}{total + current}{fraction}", index
 
 
+# Single-token English ordinal words -> digit-placeholder suffix form.
+_ENGLISH_ORDINALS = {
+    "first": "1st", "second": "2nd", "third": "3rd", "fourth": "4th", "fifth": "5th",
+    "sixth": "6th", "seventh": "7th", "eighth": "8th", "ninth": "9th", "tenth": "10th",
+    "eleventh": "11th", "twelfth": "12th", "thirteenth": "13th", "fourteenth": "14th",
+    "fifteenth": "15th", "sixteenth": "16th", "seventeenth": "17th", "eighteenth": "18th",
+    "nineteenth": "19th", "twentieth": "20th", "thirtieth": "30th", "fortieth": "40th",
+    "fiftieth": "50th", "sixtieth": "60th", "seventieth": "70th", "eightieth": "80th",
+    "ninetieth": "90th", "hundredth": "100th",
+}
+
+
 def _canonical_number_tokens(words, language):
     if language in {"hindi", "hinglish"}:
         # Colloquial "तेरा सौ करोड़" for 1300 करोड़ (run 51429785706): तेरा is
@@ -470,6 +482,10 @@ def _canonical_number_tokens(words, language):
                         {"minus", "negative"}, "point"))
     out, index = [], 0
     while index < len(words):
+        if normalize(words[index]) in _ENGLISH_ORDINALS:
+            out.append("num" + _ENGLISH_ORDINALS[normalize(words[index])])
+            index += 1
+            continue
         parsed = None
         for small, scales, hundred, negatives, decimal in parsers:
             parsed = _parse_number_words(words, index, small, scales, hundred,
@@ -496,7 +512,10 @@ def _canonical_digit_tokens(text):
     # 51496880318); strip the grouping commas into a single placeholder.
     # A minus directly after a letter is a designation hyphen
     # (STS-31), not a sign; true negatives follow space/punctuation.
-    return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+    # Ordinal digits ("20th") keep their suffix in the placeholder so they
+    # align with ordinal words (twentieth, run 51533969360 [4]).
+    return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d+(?:st|nd|rd|th)(?![A-Za-z])"
+                  r"|(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
                   r"|(?<![A-Za-z\u0900-\u097f])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f])-?\d+",
                   replacement, str(text or ""))
 

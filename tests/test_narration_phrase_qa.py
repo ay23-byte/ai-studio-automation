@@ -317,6 +317,19 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("यह शियर थिकनिंग कहलाता है।",
                                "यह शीर्ष थिकनिंग कहलाता है।", language="hindi")["status"], "REVIEW")
 
+    def test_run51533969360_ordinal_words_and_digits(self):
+        # "twentieth" heard as digits "20th" (run 51533969360 [4]): ordinal
+        # words and ordinal digits share one placeholder. Cardinal/ordinal
+        # confusion (20 vs 21st) stays REVIEW.
+        self.assertEqual(score("It enters its twentieth year in orbit.",
+                               "It enters its 20th year in orbit.", language="english")["status"], "PASS")
+        self.assertEqual(score("The first servicing mission arrived in December.",
+                               "The 1st servicing mission arrived in December.", language="english")["status"], "PASS")
+        self.assertEqual(score("It enters its twentieth year in orbit.",
+                               "It enters its 21st year in orbit.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("It enters its twentieth year in orbit.",
+                               "It enters its 20 year in orbit.", language="english")["status"], "REVIEW")
+
     def test_run51513875643_years_possessive_drop_designation_acronym(self):
         # Long-form English QA (run 51513875643): "nineteen ninety" heard as
         # digits 1990 ([1]); script possessive dropped by decoder ("NASA's"
