@@ -1,7 +1,7 @@
 {
   "generated_at": "2026-12-24T00:00:00Z",
-  "baseline_commit": "ad7a8de",
-  "branch": "arena/6e6115bb-ai-studio-automation",
+  "baseline_commit": "c9f25e7",
+  "branch": "arena/ac2f4408-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
     "mocked_outputs_cannot_be_verified": true,
@@ -380,17 +380,19 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Updated through ad7a8de (PR #562 merged). Open PR #563 (1fe4e89, 3 narration files — untouched on this branch) targets मैगनेट/मैग्नेट (run 51511645848) and seventeen thousand/17,000 (run 51496880318). Local src.narration_phrase_qa.score() verifies PR #561 D24 (2.45) and PR #562 D25 (सिलिंडरों) PASS. Remaining non-phrase CI failures observed: Doc #273 (51445378566) Hinglish 0/766 Devanagari words + groq 429/nvidia timeout; Doc #272 (51443417507) & #271 (51441467941) thin dossiers (gdelt=0, leads=0) + claim-integrity errors. VERIFIED still requires 3 consecutive clean runs per pipeline on unchanged commit.",
+      "blockers": "Updated through c9f25e7 (PRs #560-#564 merged). Phrase-QA defect register D20-D35 closed on main: loanword skeleton folds (फैराडे/कॉइल/सिलिंडर/मैगनेट families), हिंदी number lexicon incl. 53 variants and English-number parsing in Hindi mode (2.45), comma-grouped digits (17,000), English year-style parsing (nineteen ninety=1990), designation hyphens (STS-31), acronym letter-drop, possessive-clitic excess both directions, US-spelling folds (fibres/travelling/kilometres), कहा-passive idiom equivalence, Hindi Shorts Devanagari corrective prompt (D28), long-form structure diagnostics (D23). Declined fail-closed: मुड़ती/मूर्ति and शियर/शीर्ष different-word misdecodes (bounded secondary-ASR rescue only). Successes on current heads: duration matrix 51376416811; Hindi probes 51513822877 and 51537063486; main Hinglish Shorts 51418389947 and Daily News Hinglish 51427486750 (@9c5be26). Long-form structure+research gates pass; English Long-form QA run 51533969360 pending. VERIFIED still requires 3 consecutive real successes per pipeline (Shorts/Daily News/Long-form) x en/hi/hinglish on unchanged commit.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
         "557",
         "558",
+        "560",
         "561",
         "562",
-        "563 (open)"
+        "563",
+        "564"
       ],
-      "last_updated_commit": "ad7a8de"
+      "last_updated_commit": "c9f25e7"
     },
     {
       "id": "CI-003",
