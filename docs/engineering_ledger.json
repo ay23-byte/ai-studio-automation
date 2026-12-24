@@ -886,6 +886,50 @@
           "core/production_package.py"
         ],
         "evidence": "Hashes production_manifest.json, captions.ass, voice.wav, licence csv, and credits file after render, then writes package_audit.json"
+      },
+      {
+        "id": "V2-PROV-001",
+        "title": "Shared provider runtime: specs, authorization gate before cache, retry/backoff with classification, circuit breaker, run budgets, redaction, corrupt-cache eviction (unit-tested only; no production caller yet)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_runtime.py"
+        ]
+      },
+      {
+        "id": "V2-HF-001",
+        "title": "OpenHiggsfield adapter pinned to upstream b16a0ef: generated catalog (38 models), plan_request, submit/poll/download with magic-byte validation and provenance sidecars; post-submission failures never retried. Unit-tested against a fake platform only; no live paid run",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/higgsfield_client.py",
+          "tests/test_higgsfield_client.py",
+          "config/providers/higgsfield_catalog.json",
+          "scripts/providers/extract_higgsfield_catalog.ts"
+        ]
+      },
+      {
+        "id": "V2-SEO-001",
+        "title": "DataForSEO search-volume adapter pinned to open-seo 0c8af8d (India 2356, 20000 envelope+task checks, unmeasured is not zero, renormalized topic ranking, fail-closed cost cap). Unit-tested only; no paid request made",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/seo_signals.py",
+          "tests/test_seo_signals.py"
+        ]
+      },
+      {
+        "id": "V2-AUTH-PAID-001",
+        "title": "Paid generation (OpenHiggsfield) and paid search data (DataForSEO) are registered but disabled. Enablement requires explicit user authorization via STUDIO_AUTHORIZE_<PROVIDER_ID> plus a credential; not granted",
+        "status": "BLOCKED",
+        "files": [
+          "core/provider_runtime.py",
+          "core/seo_signals.py"
+        ]
+      },
+      {
+        "id": "V2-LIC-VS-001",
+        "title": "VoiceStudio integration blocked: upstream is AGPL-3.0 and default OmniVoice weights are non-commercial (CC-BY-NC). Requires a licence decision before any code or weights are vendored",
+        "status": "BLOCKED",
+        "files": []
       }
     ]
   }
