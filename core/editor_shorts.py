@@ -9,6 +9,10 @@ W, H = 1080, 1920
 FADE = 0.3
 ENC = ["-c:v","libx264","-preset","fast","-crf","19","-profile:v","high",
        "-level","4.0","-pix_fmt","yuv420p","-r","30","-video_track_timescale","15360"]
+
+def _enc():
+    """Active encoder args; defaults identically to ENC unless VIDEO_ENCODER opts into Intel GPU."""
+    return ffmpeg_utils.video_encoder_args(ENC, quality=20, fps=30)
 TRANSITIONS = ["fade","smoothleft","fade","smoothright"]
 # JPEG stills and some phone footage are full-range ("yuvj420p"). Convert to
 # broadcast range up front so the export is standard yuv420p everywhere.
@@ -40,11 +44,12 @@ def _wants_parallax(settings):
 def _parallax_seg(src, idx, dur, bd, out, size, grade=""):
     """Render a marked still as a depth move, then apply this editor's finish."""
     from core.parallax import render_depth_move
+    enc = _enc()
     raw = bd / f"seg{idx}_depth.mp4"
-    render_depth_move(src, dur, size, raw, ENC)
+    render_depth_move(src, dur, size, raw, enc)
     vf = ((grade + ",") if grade else "") + "format=yuv420p"
     _run([ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(raw), "-vf", vf,
-          "-an", "-t", f"{dur:.3f}", *ENC, str(out)])
+          "-an", "-t", f"{dur:.3f}", *enc, str(out)])
     return out
 
 
@@ -69,7 +74,7 @@ def _img_seg(src, idx, dur, bd, settings=None):
         vf = (f"{RANGE}scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,"
               f"zoompan=z='{z}':{pos}:d=1:s={W}x{H}:fps=30,"
               "eq=brightness=-0.03:saturation=1.05,vignette=PI/7,format=yuv420p")
-        _run(base + ["-vf",vf,"-an",*ENC,str(out)])
+        _run(base + ["-vf",vf,"-an",*_enc(),str(out)])
     else:
         fh = min(int(round(W*h/max(w,1)/2))*2, H)
         fc = (f"[0:v]{RANGE}split=2[a][b];"
@@ -77,7 +82,7 @@ def _img_seg(src, idx, dur, bd, settings=None):
               f"gblur=sigma=40,eq=brightness=-0.22:saturation=0.9[bg];"
               f"[b]scale={W*2}:-2:flags=lanczos,zoompan=z='{z}':{pos}:d=1:s={W}x{fh}:fps=30[fg];"
               f"[bg][fg]overlay=0:(H-h)/2,vignette=PI/7,format=yuv420p[v]")
-        _run(base + ["-filter_complex",fc,"-map","[v]","-an",*ENC,str(out)])
+        _run(base + ["-filter_complex",fc,"-map","[v]","-an",*_enc(),str(out)])
     return out
 
 def _clip_seg(src, idx, dur, bd, settings=None):
@@ -96,7 +101,7 @@ def _clip_seg(src, idx, dur, bd, settings=None):
                    f"crop={W}:{H}:x='{x}':y='{y}',setsar=1")
     vf = f"{RANGE}{framing},eq=brightness=-0.08:saturation=0.85,vignette=PI/6,format=yuv420p"
     _run([ffmpeg_bin(),"-y","-loglevel","error","-stream_loop","-1",
-          "-i",str(src),"-t",f"{dur:.3f}","-vf",vf,"-an",*ENC,str(out)])
+          "-i",str(src),"-t",f"{dur:.3f}","-vf",vf,"-an",*_enc(),str(out)])
     return out
 
 def render(media, lens, cuts, voice, ass, total, out, music=None, music_vol=0.45, sfx_vol=0.15,
@@ -188,6 +193,6 @@ def _render(media, lens, cuts, voice, ass, total, out, bd, music, music_vol, sfx
                  f"normalize=0,{fade},{shorts_audio_master_filter()}[aout]")
     filt += ";".join(afilt)
     _run([ffmpeg_bin(),"-y","-loglevel","error",*inputs,"-filter_complex",filt,
-          "-map","[vout]","-map","[aout]","-t",f"{T:.3f}",*ENC,
+          "-map","[vout]","-map","[aout]","-t",f"{T:.3f}",*_enc(),
           "-c:a","aac","-b:a","192k","-ar","48000","-ac","2","-movflags","+faststart",str(out)])
     return out

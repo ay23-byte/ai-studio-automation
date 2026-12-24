@@ -1335,6 +1335,21 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
     disclaimer = cat in ("finance", "markets", "money")
     checkpoint = Checkpoint(job_id, bd)
     (bd / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Resolve and persist one project-wide visual style bible shared by General
+    # Shorts and Daily News Shorts (same architecture as build_longform).
+    from core.visual_style_bible import resolve_style_bible
+    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
+    _short_pd = script.get("project_details") if isinstance(script.get("project_details"), dict) else {}
+    style_bible = resolve_style_bible(
+        topic=str(script.get("title") or script.get("topic") or ""),
+        category=str(cat or ""),
+        pipeline=short_pipeline,
+        brand_colors=_short_pd.get("brand_colors"),
+        style_override=script.get("visual_style") or script.get("style"),
+    )
+    (bd / "visual_style_bible.json").write_text(
+        json.dumps(style_bible, ensure_ascii=False, indent=2, default=list), encoding="utf-8"
+    )
     update_video(job_id, status="building", error=None)
 
     try:
@@ -1404,6 +1419,17 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                 if animation:
                     return {"type": animation["type"], "path": str(animation["path"]),
                             "provider": animation["provider"]}
+                # Route explicit editorial graphics (maps, charts, timelines, KPIs,
+                # comparisons, lower thirds) through the shared 9:16 graphic engine
+                # using this build's persistent visual style bible.
+                from core.graphic_scenes import render_graphic_scene
+                graphic_path = render_graphic_scene(
+                    sc, lens[i] + short_fade, attempt_dir, f"short_gfx_{i + 1:03d}",
+                    style=style_bible, vertical=True,
+                )
+                if graphic_path:
+                    return {"type": "video", "path": str(graphic_path),
+                            "provider": "graphic_scene"}
                 item = _short_scene_visual(i, sc, scenes, script, attempt_dir, used_ids, state)
                 return {"type": item["type"], "path": str(item["path"]), "provider": item["provider"]}
 
@@ -1858,6 +1884,22 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         from core.avatar_clip_generation import generate_chapter_avatar_clips
         generate_chapter_avatar_clips(voice_path, sections, voice_gender, bd)
         presenter_mode = "talking_avatar"
+    # Resolve ONE project-wide Visual Style Bible so every chapter slate, map,
+    # chart, timeline, and context card shares a coherent visual identity.
+    from core.visual_style_bible import resolve_style_bible
+    _pd = script.get("project_details") if isinstance(script.get("project_details"), dict) else {}
+    style_bible = resolve_style_bible(
+        topic=str(script.get("title") or script.get("topic") or ""),
+        category=str(script.get("category") or "general"),
+        pipeline="documentary",
+        brand_colors=_pd.get("brand_colors"),
+        style_override=script.get("visual_style") or os.getenv("DOCUMENTARY_VISUAL_STYLE") or None,
+    )
+    (bd / "visual_style_bible.json").write_text(
+        json.dumps(style_bible, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(f"  visual style bible: {style_bible['theme_id']} ({style_bible['label']})")
+
     for i, sec in enumerate(sections):
         narration = str(sec.get("narration", ""))
         beats = _visual_beats_for_section(sec, script.get('category', 'general'))
@@ -2064,7 +2106,9 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             try:
                 from core.graphic_scenes import render_chapter_title
                 title_clip = render_chapter_title(slate_title,
-                                                  i + 1, title_duration, bd / "chapter_slates")
+                                                  i + 1, title_duration, bd / "chapter_slates",
+                                                  period=str(sec.get("time_period") or sec.get("period") or ""),
+                                                  style=style_bible)
             except Exception as exc:
                 print(f"WARNING: chapter title slate skipped: {exc}")
                 title_clip = None
@@ -2241,7 +2285,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             graphic_path = None
             try:
                 from core.graphic_scenes import render_graphic_scene
-                graphic_path = render_graphic_scene(shot, shot_dur, bd, f"graphic_{i}_{j}")
+                graphic_path = render_graphic_scene(shot, shot_dur, bd, f"graphic_{i}_{j}",
+                                                    style=style_bible)
             except Exception as exc:
                 print(f"WARNING: graphic scene {i+1}.{j+1} failed; trying B-roll: {exc}")
             if graphic_path:
@@ -2299,7 +2344,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 else:
                     if str(beat.get("visual_type") or "").lower() == "archival":
                         from core.graphic_scenes import render_context_graphic
-                        context_path = render_context_graphic(shot, shot_dur, attempt_dir, f"archival_context_{i}_{j}")
+                        context_path = render_context_graphic(shot, shot_dur, attempt_dir, f"archival_context_{i}_{j}",
+                                                              style=style_bible)
                         if context_path:
                             shot["_media"] = {"type": "image", "path": str(context_path)}
                             shot["visual_type"] = "context_graphic"

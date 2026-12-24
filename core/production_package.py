@@ -765,11 +765,136 @@ def both_markdown(plan: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def build_reproducibility_manifest(
+    build_dir,
+    script,
+    kind,
+    *,
+    extra_artifacts=None,
+) -> dict:
+    """Build a secret-free reproducibility manifest for a packaged production.
+
+    Records SHA-256 digests of the contract files present in ``build_dir`` plus
+    runtime versions (Python, platform, FFmpeg binary name/version when
+    available, and git HEAD SHA if inside a git checkout). Never records
+    environment variables or credentials.
+    """
+    import hashlib
+    import platform
+    import subprocess
+    import sys
+
+    root = Path(build_dir)
+
+    def _file_sha(path: Path):
+        if not path.is_file() or path.is_symlink():
+            return None
+        h = hashlib.sha256()
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    def _git_head():
+        try:
+            r = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    tracked = [
+        "script.json",
+        "visual_style_bible.json",
+        "asset_manifest.json",
+        "licenses.csv",
+        "production_package.json",
+        "production_scorecard.json",
+        "research_verification.json",
+        "narration_qa.json",
+    ]
+    if extra_artifacts:
+        tracked.extend(str(name) for name in extra_artifacts if str(name) not in tracked)
+
+    digests = {}
+    for name in tracked:
+        digest = _file_sha(root / name)
+        if digest is not None:
+            digests[name] = digest
+
+    script_bytes = json.dumps(script, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    return {
+        "schema_version": 1,
+        "format": str(kind),
+        "title": str((script or {}).get("title") or ""),
+        "git_head": _git_head(),
+        "python_version": sys.version.split()[0],
+        "platform": platform.platform(),
+        "script_sha256": hashlib.sha256(script_bytes).hexdigest(),
+        "artifact_sha256": digests,
+    }
+
+
+def write_reproducibility_manifest(build_dir, script, kind, *, extra_artifacts=None) -> dict:
+    """Write ``reproducibility_manifest.json`` into ``build_dir`` and return it."""
+    root = Path(build_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    manifest = build_reproducibility_manifest(root, script, kind, extra_artifacts=extra_artifacts)
+    (root / "reproducibility_manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return manifest
+
+
+def _load_optional_json(path: Path):
+    if not path.is_file() or path.is_symlink():
+        return None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else None
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+
+
+def write_package_scorecard(build_dir, **overrides) -> dict:
+    """Evaluate and write an honest production scorecard from build_dir reports.
+
+    Unmeasured dimensions remain ``None`` / 0 points; never fabricates scores.
+    """
+    from core.production_scorecard import evaluate_production_scorecard, write_scorecard
+
+    root = Path(build_dir)
+    kwargs = {
+        "quality_report": _load_optional_json(root / "quality_report.json"),
+        "visual_consistency": _load_optional_json(root / "visual_consistency.json"),
+        "narration_qa": _load_optional_json(root / "narration_qa.json"),
+        "semantic_qa": _load_optional_json(root / "semantic_qa.json"),
+        "sync_qa": _load_optional_json(root / "sync_qa.json"),
+        "claim_report": _load_optional_json(root / "research_verification.json"),
+        "audio_report": _load_optional_json(root / "audio_production_report.json"),
+        "edit_report": _load_optional_json(root / "edit_report.json"),
+        "mg_summary": _load_optional_json(root / "mg_summary.json"),
+        "licence_report": _load_optional_json(root / "asset_licensing_report.json"),
+        "auth_report": _load_optional_json(root / "auth_report.json"),
+        "reliability_report": _load_optional_json(root / "reliability_report.json"),
+    }
+    for key, val in overrides.items():
+        if val is not None and key in kwargs:
+            kwargs[key] = val
+    scorecard = evaluate_production_scorecard(**kwargs)
+    write_scorecard(scorecard, root)
+    return scorecard
+
+
 def write_package(build_dir, script, kind, timings=None, total=None) -> dict:
-    """Build the package and write its JSON and Markdown into the build folder."""
+    """Build the package and write its JSON, Markdown, scorecard, and reproducibility manifest."""
     pkg = build_package(script, kind, timings=timings, total=total)
     root = Path(build_dir)
     root.mkdir(parents=True, exist_ok=True)
     (root / "production_package.json").write_text(json.dumps(pkg, ensure_ascii=False, indent=2), encoding="utf-8")
     (root / "production_package.md").write_text(render_markdown(pkg), encoding="utf-8")
+    write_package_scorecard(root)
+    write_reproducibility_manifest(root, script, kind)
     return pkg

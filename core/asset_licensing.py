@@ -123,7 +123,8 @@ def build_licence_register(shot_timeline: list[dict], build_dir: str | Path) -> 
             licence_status = "AI-generated; not a real-world source; provider terms require separate review"
         elif is_project_graphic:
             licensed = True
-            licence_status = "project_created_original_graphic; DejaVu font licence recorded; human review required"
+            _font_note = str(metadata.get("font_licence") or "recorded").split(";")[0][:80]
+            licence_status = f"project_created_original_graphic; font licence: {_font_note}; human review required"
         url = str(metadata.get("page_url") or metadata.get("url") or "")
         author = str(metadata.get("creator") or metadata.get("author") or metadata.get("user") or "")
         licence = str(metadata.get("licence") or metadata.get("license") or

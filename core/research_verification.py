@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,155 @@ from urllib.parse import urlparse
 SCHEMA_VERSION = 1
 CLAIM_STATES = {"pending", "verified", "disputed", "unsupported"}
 SOURCE_STATES = {"pending", "reviewed", "needs_correction"}
+
+_PRIMARY_SUFFIXES = (".gov", ".gov.in", ".edu", ".ac.in", ".ac.uk", ".int")
+_PRIMARY_HOSTS = {
+    "arxiv.org", "nature.com", "science.org", "thelancet.com", "nejm.org",
+    "pubmed.ncbi.nlm.nih.gov", "nasa.gov", "esa.int", "isro.gov.in",
+    "worldbank.org", "imf.org", "oecd.org", "who.int", "un.org", "ipcc.ch",
+    "nist.gov", "cern.ch", "ieee.org", "aps.org",
+}
+_REFERENCE_HOSTS = {
+    "wikipedia.org", "britannica.com", "reuters.com", "apnews.com",
+    "bbc.com", "bbc.co.uk", "thehindu.com", "pib.gov.in", "ft.com",
+}
+_STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "were", "was", "are",
+    "has", "have", "had", "into", "over", "about", "after", "before", "between",
+    "during", "their", "there", "which", "would", "could", "should", "than",
+}
+_NUMBER_RE = re.compile(r"\b\d+(?:[.,]\d+)?%?\b")
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+
+
+def assess_source_credibility(url: str, publisher: str = "") -> dict[str, Any]:
+    """Heuristic source-tier classification (metadata aid, never a truth proof)."""
+    parsed = urlparse(str(url or "").strip())
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    if not host:
+        return {"host": "", "tier": "unverified", "score": 0.0}
+    if host in _PRIMARY_HOSTS or any(host.endswith(sfx) for sfx in _PRIMARY_SUFFIXES):
+        return {"host": host, "tier": "primary_institutional", "score": 1.0}
+    if host in _REFERENCE_HOSTS or any(host.endswith("." + ref) for ref in _REFERENCE_HOSTS):
+        return {"host": host, "tier": "established_reference", "score": 0.75}
+    pub = str(publisher or "").strip().lower()
+    if any(tok in pub for tok in ("university", "ministry", "institute", "agency", "journal", "survey")):
+        return {"host": host, "tier": "established_reference", "score": 0.7}
+    return {"host": host, "tier": "secondary_media", "score": 0.5}
+
+
+def deduplicate_sources(sources: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Collapse duplicate canonical HTTP(S) URLs, retaining highest-tier record."""
+    kept: dict[str, tuple[float, dict[str, Any]]] = {}
+    passthrough: list[dict[str, Any]] = []
+    duplicates: list[str] = []
+    for raw in sources or []:
+        if not isinstance(raw, dict):
+            continue
+        norm = _normal_url(raw.get("url") or "")
+        if not norm:
+            passthrough.append(raw)
+            continue
+        tier_score = assess_source_credibility(raw.get("url") or "", raw.get("publisher") or "")["score"]
+        if norm in kept:
+            duplicates.append(norm)
+            if tier_score > kept[norm][0]:
+                kept[norm] = (tier_score, raw)
+        else:
+            kept[norm] = (tier_score, raw)
+    return [row for _, row in kept.values()] + passthrough, sorted(set(duplicates))
+
+
+def _content_tokens(text: str) -> set[str]:
+    words = re.findall(r"[a-z]{3,}", str(text or "").lower())
+    return {w for w in words if w not in _STOPWORDS}
+
+
+def _extract_non_year_numbers(text: str) -> set[str]:
+    nums = set()
+    for match in _NUMBER_RE.findall(str(text or "")):
+        cleaned = match.replace(",", "")
+        if re.fullmatch(r"(1[5-9]|20)\d{2}", cleaned):
+            continue
+        nums.add(cleaned)
+    return nums
+
+
+def detect_numeric_contradictions(claims: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Flag pairs of claims on the same subject stating conflicting numeric values.
+
+    Conservative traceability guard: never resolves the conflict automatically;
+    surfaces explicit candidates for editorial verification.
+    """
+    candidates: list[dict[str, Any]] = []
+    items = []
+    for raw in claims or []:
+        if not isinstance(raw, dict):
+            continue
+        cid = str(raw.get("claim_id") or raw.get("id") or "")
+        text = str(raw.get("text") or raw.get("claim") or "")
+        nums = _extract_non_year_numbers(text)
+        toks = _content_tokens(text)
+        if cid and nums and len(toks) >= 2:
+            years = set(re.findall(r"\b(?:1[5-9]|20)\d{2}\b", text))
+            items.append((cid, text, nums, toks, years))
+    for i in range(len(items)):
+        id_a, txt_a, nums_a, toks_a, yrs_a = items[i]
+        for j in range(i + 1, len(items)):
+            id_b, txt_b, nums_b, toks_b, yrs_b = items[j]
+            # Only compare claims mentioning the same year (or neither mentions a year)
+            if yrs_a and yrs_b and not (yrs_a & yrs_b):
+                continue
+            overlap = toks_a & toks_b
+            union = toks_a | toks_b
+            jaccard = len(overlap) / max(1, len(union))
+            if len(overlap) >= 2 and jaccard >= 0.45 and nums_a != nums_b:
+                candidates.append({
+                    "claim_ids": [id_a, id_b],
+                    "shared_terms": sorted(overlap)[:8],
+                    "values_a": sorted(nums_a),
+                    "values_b": sorted(nums_b),
+                    "jaccard": round(jaccard, 3),
+                })
+    return candidates
+
+
+def check_news_freshness(
+    sources: list[dict[str, Any]],
+    *,
+    max_age_days: int = 7,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Assess ISO publication-date freshness for Daily News source lists."""
+    ref = now or datetime.now(timezone.utc)
+    fresh, stale, undated = [], [], []
+    for idx, raw in enumerate(sources or []):
+        if not isinstance(raw, dict):
+            continue
+        sid = str(raw.get("source_id") or raw.get("id") or f"S{idx + 1}")
+        pub = str(raw.get("published_at") or "").strip()
+        m = _ISO_DATE_RE.match(pub)
+        if not m:
+            undated.append(sid)
+            continue
+        try:
+            dt = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)), tzinfo=timezone.utc)
+        except ValueError:
+            undated.append(sid)
+            continue
+        age = (ref - dt).days
+        if 0 <= age <= max_age_days:
+            fresh.append(sid)
+        elif age > max_age_days:
+            stale.append(sid)
+        else:
+            undated.append(sid)
+    return {
+        "max_age_days": int(max_age_days),
+        "fresh_source_ids": fresh,
+        "stale_source_ids": stale,
+        "undated_source_ids": undated,
+    }
 
 
 def _now() -> str:
@@ -66,6 +216,7 @@ def build_research_verification_report(script: dict[str, Any],
             issues.append({"level": "info", "message": f"Source {source_id} has no confirmed publication date.", "source_id": source_id})
         if valid and not in_discovery:
             issues.append({"level": "warning", "message": f"Source {source_id} was not among retrieved discovery leads; independently inspect the URL and publisher.", "source_id": source_id})
+        cred = assess_source_credibility(url, raw.get("publisher") or "")
         row = {
             "source_id": source_id,
             "title": str(raw.get("title") or "")[:500],
@@ -73,6 +224,8 @@ def build_research_verification_report(script: dict[str, Any],
             "published_at": published or "unknown",
             "url": url,
             "url_valid": valid,
+            "credibility_tier": cred["tier"],
+            "credibility_score": cred["score"],
             "metadata_complete": bool(raw.get("title") and raw.get("publisher")),
             "matched_discovery_lead": bool(in_discovery),
             "supports": [str(item)[:800] for item in (raw.get("supports") or [])[:30]],
@@ -122,6 +275,16 @@ def build_research_verification_report(script: dict[str, Any],
         }
         claim_rows.append(row)
 
+    _, duplicate_urls = deduplicate_sources(source_rows)
+    contradictions = detect_numeric_contradictions(claim_rows)
+    for dup in duplicate_urls:
+        issues.append({"level": "warning", "message": f"Duplicate source URL detected: {dup}"})
+    for cand in contradictions:
+        issues.append({
+            "level": "warning",
+            "message": f"Potential numeric contradiction between claims {cand['claim_ids']}: {cand['values_a']} vs {cand['values_b']}",
+            "claim_ids": cand["claim_ids"],
+        })
     if not source_rows:
         issues.append({"level": "warning", "message": "No source records were supplied."})
     if not claim_rows:
@@ -132,6 +295,9 @@ def build_research_verification_report(script: dict[str, Any],
         "source_count": len(source_rows),
         "discovery_lead_count": sum(row["matched_discovery_lead"] for row in source_rows),
         "claim_count": len(claim_rows),
+        "duplicate_urls": duplicate_urls,
+        "contradiction_candidates": contradictions,
+        "freshness_summary": check_news_freshness(source_rows),
         "sources": source_rows,
         "claims": claim_rows,
         "fact_check_complete": False,
