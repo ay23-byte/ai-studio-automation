@@ -322,6 +322,13 @@ _HINDI_NUMBER_WORDS = {
     "तिरानवे": 93, "चौरानवे": 94, "पचानवे": 95, "छियानवे": 96, "सत्तानवे": 97, "अठानवे": 98,
     "निन्यानवे": 99,
 }
+# Attested British->American same-lexeme spellings the decoder normalizes
+# (run 51529881124 [15]). Applied to both sides in score() for
+# english/hinglish; unattested tokens pass through unchanged.
+_ENGLISH_SPELLING_VARIANTS = {
+    "travelling": "traveling", "kilometres": "kilometers", "kilometre": "kilometer",
+}
+
 _HINDI_NUMBER_WORDS = {_strip_nukta_form(k): v for k, v in _HINDI_NUMBER_WORDS.items()}
 _HINDI_NUMBER_SCALES = {_strip_nukta_form(k): v for k, v in
                         {"हज़ार": 1000, "लाख": 100000, "करोड़": 10000000, "अरब": 1000000000, "खरब": 1000000000000}.items()}
@@ -532,6 +539,12 @@ def score(expected, observed, *, language=None):
     # possessive is untouched because the counts then agree.
     observed_word_count = len(b)
     if language in {"english", "hinglish"}:
+        # British/American spelling variants of the same lexeme are decoder
+        # normalization, not wording changes (travelling->traveling,
+        # kilometres->kilometers, run 51529881124 [15]). Attested tokens
+        # only; applied symmetrically so either script spelling passes.
+        a = [_ENGLISH_SPELLING_VARIANTS.get(word, word) for word in a]
+        b = [_ENGLISH_SPELLING_VARIANTS.get(word, word) for word in b]
         _excess_s = b.count("s") - a.count("s")
         if _excess_s > 0:
             _a_tokens = set(a)

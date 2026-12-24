@@ -309,6 +309,15 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51529881124_british_spellings_and_murti_guard(self):
+        # Travelling/kilometres heard Traveling/kilometers (run 51529881124
+        # [15]): same-lexeme spelling normalization. मुड़ती ("bends") heard
+        # मूर्ति ("statue") is a different-word misdecode ([6]) — no pair;
+        # it passes only via the bounded secondary-ASR rescue, else REVIEW.
+        self.assertEqual(score("Travelling at nearly three lakh kilometres per second.",
+                               "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
+        self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
+
     def test_run51527499806_possessive_clitic_and_roz_nukta(self):
         # Decoder inserts possessive 's ("Earth rotation" heard "Earth's
         # rotation", run 51527499806 [3]/[5]); script-side possessives and
