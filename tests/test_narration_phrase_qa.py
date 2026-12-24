@@ -309,6 +309,17 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51505754545_cylinder_loanword_vowel(self):
+        # सिलिंडरों heard सिलेंडरों (run 51505754545): loanword "cylinder"
+        # vowel alternation िं->ें. Native िं/ें contrasts outside the seeded
+        # loanword vocabulary stay REVIEW.
+        self.assertEqual(score("कल्पना कीजिए दो अलग आकार के सिलिंडरों की।",
+                               "कल्पना कीजिए दो अलग आकार के सिलेंडरों की।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("सिलिंडर में गैस भरी है।",
+                               "सिलेंडर में गैस भरी है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("सिलिंडर में गैस भरी है।",
+                               "बेलन में गैस भरी है।", language="hindi")["status"], "REVIEW")
+
     def test_run51496876459_english_decimal_inside_hindi_phrase(self):
         # A whole English sentence inside a Hindi build: expected number
         # words, decoder heard digits "2.45" (run 51496876459, unresolved

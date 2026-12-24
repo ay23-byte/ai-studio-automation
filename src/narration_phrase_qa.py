@@ -147,6 +147,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     # सीज़ियम: both decoders neutralize ज़->स for this lexeme across every
     # candidate (run 51429785706); TTS plan passes the word unchanged.
     "\u0938\u0940\u091c\u093c\u093f\u092f\u092e": "\u0938\u0940\u0938\u093f\u092f\u092e",
+    # सिलिंडर family: decoders write सिलेंडर for the loanword "cylinder"
+    # (run 51505754545, unresolved [6]); the िं->ें skeleton fold below
+    # generalizes to unseen inflections within the seeded vocabulary.
+    "\u0938\u093f\u0932\u093f\u0902\u0921\u0930": "\u0938\u093f\u0932\u0947\u0902\u0921\u0930", "\u0938\u093f\u0932\u093f\u0902\u0921\u0930\u094b\u0902": "\u0938\u093f\u0932\u0947\u0902\u0921\u0930\u094b\u0902",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
@@ -208,6 +212,9 @@ def _loanword_skeleton(token):
     if "\u0948" in token:
         folded = True
     token = token.replace("\u0948", "\u0947")  # ै -> े (फैराडे -> फेराडे)
+    if "\u093f\u0902" in token:
+        folded = True
+    token = token.replace("\u093f\u0902", "\u0947\u0902")  # िं -> ें (सिलिंडर loanword, run 51505754545)
     token = re.sub(r"(\u0947)\u092f", r"\1", token)  # ेय -> े (फेयराडे -> फेराडे)
     token, count = re.subn(r"([\u093e\u093f\u0940\u0941\u0942\u0947\u094b\u094c\u0949\u0945])\u0907",
                            r"\1" + "\u092f", token)  # V+इ -> V+य (डाइपोल -> डायपोल)
