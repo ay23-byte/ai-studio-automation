@@ -34,8 +34,9 @@ import random
 import re
 import shutil
 import tempfile
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 from urllib.parse import urlsplit, urlunsplit
@@ -499,6 +500,15 @@ class CallResult:
     provenance: dict = field(default_factory=dict)
 
 
+class _Flight:
+    """One in-flight provider call that concurrent identical requests can join."""
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.result: CallResult | None = None
+        self.error: BaseException | None = None
+
+
 class ProviderRuntime:
     def __init__(self, registry: ProviderRegistry, *, env: Mapping[str, str] | None = None,
                  cache: ArtifactCache | None = None, budget: RunBudget | None = None,
@@ -515,6 +525,8 @@ class ProviderRuntime:
         self._breakers: dict[str, CircuitBreaker] = {}
         self.diagnostics: list[dict] = []
         self._secrets = secret_values_from_env(self.env)
+        self._flight_lock = threading.Lock()
+        self._flights: dict[str, _Flight] = {}
 
     # -- helpers ---------------------------------------------------------- #
     def breaker(self, provider_id: str) -> CircuitBreaker:
@@ -543,8 +555,45 @@ class ProviderRuntime:
     def call(self, provider_id: str, request: Mapping[str, Any],
              operation: Callable[..., Any], *, validate: Callable[[Any], None] | None = None,
              cacheable: bool | None = None) -> CallResult:
+        """Single-flight wrapper: a concurrent identical request joins the call already in progress.
+
+        The signature includes the provider id and version, and both callers share this runtime's
+        gates, so a joining caller receives only what it could have obtained itself. A joined call
+        charges no budget and sends no request. Failures are shared with every joiner.
+        """
         spec = self.registry.get(provider_id)
         signature = request_signature(spec.provider_id, spec.version, request)
+        with self._flight_lock:
+            flight = self._flights.get(signature)
+            leader = flight is None
+            if leader:
+                flight = _Flight()
+                self._flights[signature] = flight
+        if not leader:
+            bound = spec.max_total_seconds + 5.0
+            if not flight.done.wait(timeout=bound):
+                raise ProviderUnavailable(spec.provider_id, "timeout", "joined in-flight call did not finish")
+            self._record(event="provider_call", provider_id=spec.provider_id, outcome="deduplicated",
+                         signature=signature[:16])
+            if flight.error is not None:
+                raise flight.error
+            return replace(flight.result, from_cache=False, attempts=0, elapsed_seconds=0.0,
+                           provenance={**flight.result.provenance, "deduplicated": True})
+        try:
+            result = self._execute(spec, signature, request, operation, validate=validate, cacheable=cacheable)
+            flight.result = result
+            return result
+        except BaseException as exc:
+            flight.error = exc
+            raise
+        finally:
+            with self._flight_lock:
+                self._flights.pop(signature, None)
+            flight.done.set()
+
+    def _execute(self, spec: ProviderSpec, signature: str, request: Mapping[str, Any],
+                 operation: Callable[..., Any], *, validate: Callable[[Any], None] | None,
+                 cacheable: bool | None) -> CallResult:
         use_cache = (spec.cacheable if cacheable is None else cacheable) and self.cache is not None
         started = self._clock()
 

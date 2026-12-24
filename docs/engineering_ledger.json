@@ -997,6 +997,15 @@
           "core/seo_signals.py",
           "tests/test_topic_ranking.py"
         ]
+      },
+      {
+        "id": "V2-DEDUP-001",
+        "title": "Provider runtime single-flight deduplication: concurrent identical requests share one in-flight call (joined calls charge no budget; failures shared; authorization gates still apply; sequential repeats are not coalesced, the artifact cache owns reuse). Unit-tested with threads; the join window uses a 0.3 s pause and is not a deterministic proof",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_dedupe.py"
+        ]
       }
     ]
   }
