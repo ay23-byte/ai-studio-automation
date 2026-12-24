@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-24",
-  "baseline_commit": "b2f1999982d586f3a5a7c4544f568601085308a2 (Merge PR #571)",
+  "baseline_commit": "a799b172bbb5d9dbe51a2adfab22b9e5d23de59e (Merge PR #573)",
   "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
@@ -392,8 +392,8 @@
         "563",
         "564"
       ],
-      "last_updated_commit": "b2f19999",
-      "notes": "PRs #560-#569 and #571 merged (#571: 6/6 CI, b2f19999, run 51560025085). Main run 51541757479 (Daily general Shorts) failed on nukta/short-i diffs (फ़्रीक्वेंसी/पॉज़िटिव/मॉलिक्यूल्स) — open PR #570 (D36) targets this area; draft PR #572 targets visual resilience. Both left untouched."
+      "last_updated_commit": "a799b172",
+      "notes": "PRs #560-#569, #571 (main validate 51564937858 SUCCESS), and #573 (6/6 CI, run 51565393174, merged a799b172) are merged. Open PR #570 (D36) and draft PR #572 (visual resilience) left untouched."
     },
     {
       "id": "CI-003",
@@ -846,6 +846,35 @@
           "tests/test_health_studio_blockers.py"
         ],
         "evidence": "Reports video encoder, manim, blender, docuframe, remotion, cairosvg, and 36-capability summary (24 integrated, 7 partial, 5 blocked) with zero secret leaks"
+      },
+      {
+        "id": "V2-SB-ANIM-001",
+        "title": "Storyboard beats emit canonical animation_capability_id from 36-capability registry (§10 & §13)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/documentary_storyboard.py",
+          "tests/test_storyboard_and_package_audit.py"
+        ],
+        "evidence": "Maps map/chart/timeline/document/archival/diagram beats to ANIM-* IDs; honors explicit overrides"
+      },
+      {
+        "id": "V2-PKG-AUDIT-001",
+        "title": "Honest 15-item §23 output-package completeness auditor",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/production_package.py",
+          "tests/test_storyboard_and_package_audit.py"
+        ],
+        "evidence": "audit_output_package(build_dir) checks all 15 required deliverables strictly without fabricating missing items"
+      },
+      {
+        "id": "V2-RUNBOOK-001",
+        "title": "Reproducible blocker resolution runbook for Docuframe/Manim/Blender/Remotion/OAuth/15-case matrix (§14 & §22)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "docs/BLOCKER_RESOLUTION_RUNBOOK.md"
+        ],
+        "evidence": "Aligned with core/health.py blocker_class taxonomy and scripts/acceptance_matrix_report.py"
       }
     ]
   }
