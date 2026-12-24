@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 49,
+    "protected_workflow_count": 50,
     "protected_config_count": 3
   },
   "schedules": {
@@ -141,6 +141,7 @@
     "production-speech-${{ matrix.language }}",
     "remotion-render-acceptance-${{ github.run_id }}",
     "renderer-acceptance-${{ github.run_id }}",
+    "renderer-smoke",
     "research-acceptance-${{ github.run_id }}",
     "resource-exhaustion-drill",
     "shorts-review-${{ github.run_id }}",
@@ -206,7 +207,8 @@
     ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505",
     ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
     ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
-    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6"
+    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6",
+    ".github/workflows/renderer-provisioning.yml": "2509ecf286ad3964d2307d2fc4d595fca9a38a109f571140ecee5196899e9ad4"
   },
   "monitored_files": {
     "core/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -2826,6 +2828,36 @@
       "privacy_lines": [
         "PRIVACY: \"private\""
       ],
+      "upload_lines": []
+    },
+    "renderer-provisioning.yml": {
+      "sha256": "2509ecf286ad3964d2307d2fc4d595fca9a38a109f571140ecee5196899e9ad4",
+      "display_name": "Renderer provisioning",
+      "on_sha256": "00fafd73f50273337a09c6291dbd551cb79843efa820ed7ab85e4b7e270a810f",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "renderer-smoke"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-node@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v7"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "45"
+      ],
+      "privacy_lines": [],
       "upload_lines": []
     }
   }
