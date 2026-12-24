@@ -1393,8 +1393,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         for i, sc in enumerate(scenes):
             visual_policy = {name: os.getenv(name, "") for name in
                              ("PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
-                              "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR")}
-            signature = stable_hash("short-visual-v3", sc, i, len(scenes), cat, visual_policy, lens[i] + short_fade)
+                              "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR",
+                              "SHORTS_IMAGE_GENERATION_RETRIES", "IMAGE_PROVIDER_FAILURE_LIMIT")}
+            signature = stable_hash("short-visual-v4", sc, i, len(scenes), cat, visual_policy,
+                                    style_bible, lens[i] + short_fade)
             record = checkpoint.get(f"visual_{i}") or {}
             stored = record.get("result") or {}
             was_card = stored.get("provider") == "fallback_card"
