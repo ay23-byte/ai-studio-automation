@@ -338,6 +338,22 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("Temperature fell to minus thirty one degrees.",
                                "Temperature fell to -31 degrees.", language="english")["status"], "PASS")
 
+    def test_run51533965482_systematic_us_spelling_folds(self):
+        # fibres heard fibers inside a Hindi build (run 51533965482 [3]):
+        # systematic -re/-res and doubled-l folds, applied in every
+        # language. rise/prize are different words and stay REVIEW.
+        self.assertEqual(score("These are called optical fibres.",
+                               "These are called optical fibers.", language="hindi")["status"], "PASS")
+        self.assertEqual(score("These are called optical fibres.",
+                               "These are called optical fibers.", language="english")["status"], "PASS")
+        self.assertEqual(score("The centre of the ring is empty.",
+                               "The center of the ring is empty.", language="english")["status"], "PASS")
+        self.assertEqual(score("Travelling waves carry energy.",
+                               "Traveling waves carry energy.", language="english")["status"], "PASS")
+        self.assertEqual(score("The water stores heat well.",
+                               "The water stores heat well.", language="english")["status"], "PASS")
+        self.assertEqual(score("Prices will rise soon.", "Prices will prize soon.", language="english")["status"], "REVIEW")
+
     def test_run51529881124_british_spellings_and_murti_guard(self):
         # Travelling/kilometres heard Traveling/kilometers (run 51529881124
         # [15]): same-lexeme spelling normalization. मुड़ती ("bends") heard

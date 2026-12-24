@@ -329,6 +329,28 @@ _ENGLISH_SPELLING_VARIANTS = {
     "travelling": "traveling", "kilometres": "kilometers", "kilometre": "kilometer",
 }
 
+
+def _english_spelling_fold(word):
+    """Fold systematic British->American decoder spellings of one lexeme.
+
+    The decoder normalizes to US spelling (fibres->fibers, run
+    51533965482; travelling/kilometres, run 51529881124): word-final
+    -re->-er (and plural -res->-ers) plus doubled-l before -ing/-ed/-er.
+    Applied symmetrically to both transcripts, so identical spellings
+    always still match; the only conflations are the same-lexeme pairs
+    (centre/center, metre/meter in the unit sense). -ise->-ize is NOT
+    folded (rise/prize are different words)."""
+    word = _ENGLISH_SPELLING_VARIANTS.get(word, word)
+    if len(word) > 4 and word.endswith("res"):
+        word = word[:-3] + "ers"
+    elif len(word) > 3 and word.endswith("re"):
+        word = word[:-2] + "er"
+    for suffix, replacement in (("lling", "ling"), ("lled", "led"), ("ller", "ler")):
+        if word.endswith(suffix) and len(word) > len(suffix):
+            word = word[:-len(suffix)] + replacement
+            break
+    return word
+
 _HINDI_NUMBER_WORDS = {_strip_nukta_form(k): v for k, v in _HINDI_NUMBER_WORDS.items()}
 _HINDI_NUMBER_SCALES = {_strip_nukta_form(k): v for k, v in
                         {"हज़ार": 1000, "लाख": 100000, "करोड़": 10000000, "अरब": 1000000000, "खरब": 1000000000000}.items()}
@@ -553,37 +575,33 @@ def score(expected, observed, *, language=None):
     # carries) when they follow a token present in the script; a script-side
     # possessive is untouched because the counts then agree.
     observed_word_count = len(b)
-    if language in {"english", "hinglish"}:
-        # British/American spelling variants of the same lexeme are decoder
-        # normalization, not wording changes (travelling->traveling,
-        # kilometres->kilometers, run 51529881124 [15]). Attested tokens
-        # only; applied symmetrically so either script spelling passes.
-        a = [_ENGLISH_SPELLING_VARIANTS.get(word, word) for word in a]
-        b = [_ENGLISH_SPELLING_VARIANTS.get(word, word) for word in b]
-        _excess_s = b.count("s") - a.count("s")
-        if _excess_s > 0:
-            _a_tokens = set(a)
-            _filtered, _removed_s = [], 0
-            for _idx, _tok in enumerate(b):
-                if _tok == "s" and _removed_s < _excess_s and _idx > 0 and b[_idx - 1] in _a_tokens:
-                    _removed_s += 1
-                    continue
-                _filtered.append(_tok)
-            b = _filtered
-    if language in {"english", "hinglish"}:
-        # Symmetric direction: decoder drops a script possessive ("NASA's"
-        # heard "NASA", run 51513875643 [12]). Drop only excess expected "s"
-        # tokens following a token present in the observed side.
-        _excess_expected_s = a.count("s") - b.count("s")
-        if _excess_expected_s > 0:
-            _b_tokens = set(b)
-            _filtered_a, _removed_s_a = [], 0
-            for _idx, _tok in enumerate(a):
-                if _tok == "s" and _removed_s_a < _excess_expected_s and _idx > 0 and a[_idx - 1] in _b_tokens:
-                    _removed_s_a += 1
-                    continue
-                _filtered_a.append(_tok)
-            a = _filtered_a
+    # British/American spelling folds (all languages: English spans occur
+    # inside Hindi builds too, runs 51529881124/51533965482).
+    a = [_english_spelling_fold(word) for word in a]
+    b = [_english_spelling_fold(word) for word in b]
+    _excess_s = b.count("s") - a.count("s")
+    if _excess_s > 0:
+        _a_tokens = set(a)
+        _filtered, _removed_s = [], 0
+        for _idx, _tok in enumerate(b):
+            if _tok == "s" and _removed_s < _excess_s and _idx > 0 and b[_idx - 1] in _a_tokens:
+                _removed_s += 1
+                continue
+            _filtered.append(_tok)
+        b = _filtered
+    # Symmetric direction: decoder drops a script possessive ("NASA's"
+    # heard "NASA", run 51513875643 [12]). Drop only excess expected "s"
+    # tokens following a token present in the observed side.
+    _excess_expected_s = a.count("s") - b.count("s")
+    if _excess_expected_s > 0:
+        _b_tokens = set(b)
+        _filtered_a, _removed_s_a = [], 0
+        for _idx, _tok in enumerate(a):
+            if _tok == "s" and _removed_s_a < _excess_expected_s and _idx > 0 and a[_idx - 1] in _b_tokens:
+                _removed_s_a += 1
+                continue
+            _filtered_a.append(_tok)
+        a = _filtered_a
     n, m = len(a), len(b)
     if not 1 <= n <= 400 or m > 400:
         raise ValueError("Phrase token budget exceeded or empty reference")
