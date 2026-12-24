@@ -309,6 +309,16 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51525148242_number53_spelling_variants(self):
+        # 53 spelled त्रेपन in script, heard त्रयपन (run 51525148242 [7]);
+        # dictionary form is तिरपन. All spellings are the same number word;
+        # a different value (54) stays REVIEW.
+        exp = "यह संख्या नौ अरब उन्नीस करोड़ छियासी लाख त्रेपन हजार सात सौ सत्तर है।"
+        obs = "यह संख्या नौ अरब उन्नीस करोड़ छियासी लाख त्रयपन हजार सात सौ सत्तर है।"
+        self.assertEqual(score(exp, obs, language="hindi")["status"], "PASS")
+        self.assertEqual(score("त्रेपन लोग आए।", "तिरपन लोग आए।", language="hindi")["status"], "PASS")
+        self.assertEqual(score(exp, exp.replace("त्रेपन", "चौवन"))["status"], "REVIEW")
+
     def test_run51522030837_passive_kaha_nasalization(self):
         # "कहा जाता है" heard "कहाँ जाता है" (run 51522030837 [14]): directional,
         # idiom-bound equivalence. Script कहाँ and non-idiom कहा stay REVIEW.
