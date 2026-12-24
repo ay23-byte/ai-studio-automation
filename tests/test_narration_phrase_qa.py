@@ -317,6 +317,14 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("यह शियर थिकनिंग कहलाता है।",
                                "यह शीर्ष थिकनिंग कहलाता है।", language="hindi")["status"], "REVIEW")
 
+    def test_run51552898795_midair_drop_stays_review(self):
+        # "mid-air" heard as "air" (run 51552898795 [1]): the decoder dropped
+        # a content word; missing-word edits are never normalized away.
+        self.assertEqual(score("It bends like magic in mid-air.",
+                               "It bends like magic in air.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("It bends like magic in mid-air.",
+                               "It bends like magic in mid-air.", language="english")["status"], "PASS")
+
     def test_run51533969360_ordinal_words_and_digits(self):
         # "twentieth" heard as digits "20th" (run 51533969360 [4]): ordinal
         # words and ordinal digits share one placeholder. Cardinal/ordinal
