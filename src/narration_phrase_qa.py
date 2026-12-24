@@ -390,7 +390,11 @@ def _canonical_number_tokens(words, language):
     if language in {"hindi", "hinglish"}:
         parsers.append((_HINDI_NUMBER_WORDS, _HINDI_NUMBER_SCALES, "सौ",
                         {"माइनस", "ऋणात्मक"}, "दशमलव"))
-    if language in {"english", "hinglish"}:
+    if language in {"english", "hinglish", "hindi"}:
+        # Hindi builds legitimately embed whole English sentences (matrix
+        # Latin spans); their number words canonicalize like hinglish
+        # (run 51496876459: "two point four five" heard "2.45" under
+        # language=hindi). Hindi parser above still wins for Hindi words.
         parsers.append((_ENGLISH_NUMBER_WORDS, _ENGLISH_NUMBER_SCALES, "hundred",
                         {"minus", "negative"}, "point"))
     out, index = [], 0
