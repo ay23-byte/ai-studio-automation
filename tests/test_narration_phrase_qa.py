@@ -309,6 +309,18 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51496876459_english_decimal_inside_hindi_phrase(self):
+        # A whole English sentence inside a Hindi build: expected number
+        # words, decoder heard digits "2.45" (run 51496876459, unresolved
+        # [1] under language=hindi). Hindi mode must canonicalize English
+        # number words too; genuine number mismatches stay REVIEW.
+        exp = "Why does it use two point four five gigahertz?"
+        obs = "Why does it use 2.45 gigahertz?"
+        self.assertEqual(score(exp, obs, language="hindi")["status"], "PASS")
+        self.assertEqual(score(exp, "Why does it use 2.46 gigahertz?", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("यह दो दशमलव चार पाँच गीगाहर्ट्ज़ है।",
+                               "यह दो दशमलव चार पाँच गीगाहर्ट्ज़ है।", language="hindi")["status"], "PASS")
+
     def test_number_words_and_digits_are_the_same_spoken_number(self):
         cases = [
             ("तापमान माइनस बीस डिग्री है।", "तापमान -20 डिग्री है।", "hindi"),
