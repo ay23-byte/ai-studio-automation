@@ -178,6 +178,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     # असममित/असमित ("asymmetric") geminate simplification and the
     # पनडुब्बियां plural inflection (run 51564121223 [10]/[16]).
     "\u0905\u0938\u092e\u092e\u093f\u0924": "\u0905\u0938\u092e\u093f\u0924", "\u092a\u0928\u0921\u0941\u092c\u094d\u092c\u093f\u092f\u093e\u0901": "\u092a\u0902\u0921\u0941\u092c\u094d\u092c\u093f\u092f\u093e\u0901",
+    # ट्रायंगल heard as its standard Hindi equivalent त्रिकोण (run
+    # 51569177225 [0]/[7], twice in one build): loanword translated by
+    # the decoder, same meaning. बीम/बीन are different words (declined).
+    "\u091f\u094d\u0930\u093e\u092f\u0902\u0917\u0932": "\u0924\u094d\u0930\u093f\u0915\u094b\u0923",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.

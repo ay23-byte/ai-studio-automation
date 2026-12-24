@@ -395,6 +395,17 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("They're ready now.", "They are ready now.", language="english")["status"], "PASS")
         self.assertEqual(score("We've seen this before.", "We have seen this before.", language="english")["status"], "REVIEW")
 
+    def test_run51569177225_triangle_translation_and_beam_guard(self):
+        # ट्रायंगल heard त्रिकोण (run 51569177225 [0]/[7]): decoder translates
+        # the loanword to its exact Hindi equivalent — paired. बीम ("beam")
+        # heard बीन ("bean") is a different word ([11]) — declined, REVIEW.
+        self.assertEqual(score("किसी भी बड़े ब्रिज को अगर आप ध्यान से देखें, तो हर तरफ ट्रायंगल दिखेंगे।",
+                               "किसी भी बड़े ब्रिज को अगर आप ध्यान से देखें, तो हर तरफ त्रिकोण दिखेंगे।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("लेकिन तीन छड़ों का ट्रायंगल अपनी शेप कभी नहीं बदलता।",
+                               "लेकिन तीन छड़ों का त्रिकोण अपनी शेप कभी नहीं बदलता।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("ऊपर के बीम दबते हैं, और नीचे के बीम खिंचते हैं।",
+                               "ऊपर के बीन दबते हैं, और नीचे के बीन खिंचते हैं।", language="hindi")["status"], "REVIEW")
+
     def test_run51564121223_asammit_geminate_and_plural(self):
         # असममित heard असमित and पनडुब्बियां inflected (run 51564121223
         # [10]/[16]). Compound-prefix drops ("low-pressure" heard
