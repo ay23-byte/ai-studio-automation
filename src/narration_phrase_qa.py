@@ -158,6 +158,12 @@ _HINDI_LEXICAL_SPELLINGS = {
     # रोज़/रोज one lexeme ("daily; everyday") with optional nukta
     # (run 51527499806 [4]: रोज़ heard रोज).
     "\u0930\u094b\u091c\u093c": "\u0930\u094b\u091c",
+    # Microwave-topic loanwords (run 51541757479): decoder drops nukta
+    # (फ़्रीक्वेंसी/पॉज़िटिव) and writes ि as े (मॉलिक्यूल्स); pairs seed
+    # the skeleton, whose ि->े fold generalizes within seeded vocab.
+    "\u092b\u093c\u094d\u0930\u0940\u0915\u094d\u0935\u0947\u0902\u0938\u0940": "\u092b\u094d\u0930\u0940\u0915\u094d\u0935\u0947\u0902\u0938\u0940",
+    "\u092a\u0949\u091c\u093c\u093f\u091f\u093f\u0935": "\u092a\u0949\u091c\u093f\u091f\u093f\u0935",
+    "\u092e\u0949\u0932\u093f\u0915\u094d\u092f\u0942\u0932": "\u092e\u0949\u0932\u0947\u0915\u094d\u092f\u0942\u0932", "\u092e\u0949\u0932\u093f\u0915\u094d\u092f\u0942\u0932\u094d\u0938": "\u092e\u0949\u0932\u0947\u0915\u094d\u092f\u0942\u0932\u094d\u0938",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
@@ -225,6 +231,9 @@ def _loanword_skeleton(token):
     if "\u093f\u0902" in token:
         folded = True
     token = token.replace("\u093f\u0902", "\u0947\u0902")  # िं -> ें (सिलिंडर loanword, run 51505754545)
+    if "\u093f" in token:
+        folded = True
+    token = token.replace("\u093f", "\u0947")  # ि -> े in seeded loanwords (मॉलिक्यूल्स, run 51541757479)
     token = re.sub(r"(\u0947)\u092f", r"\1", token)  # ेय -> े (फेयराडे -> फेराडे)
     token, count = re.subn(r"([\u093e\u093f\u0940\u0941\u0942\u0947\u094b\u094c\u0949\u0945])\u0907",
                            r"\1" + "\u092f", token)  # V+इ -> V+य (डाइपोल -> डायपोल)

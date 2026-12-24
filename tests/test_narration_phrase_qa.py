@@ -363,6 +363,16 @@ class PhraseQATests(unittest.TestCase):
                                "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
         self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
 
+    def test_run51541757479_loanword_nukta_and_short_i(self):
+        # फ़्रीक्वेंसी/पॉज़िटिव heard without nukta and मॉलिक्यूल्स with े for
+        # ि (run 51541757479 [4]/[8]): seeded-loanword respellings only.
+        # Native ि/े contrasts (दिन/देन) are unseeded and stay REVIEW.
+        self.assertEqual(score("ओवन का मैग्नेट्रॉन बहुत ही हाई फ़्रीक्वेंसी रेडियो वेव्स पैदा करता है।",
+                               "ओवन का मैग्नेट्रॉन बहुत ही हाई फ्रीक्वेंसी रेडियो वेव्स पैदा करता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("इन मॉलिक्यूल्स में एक सिरा पॉज़िटिव और दूसरा सिरा नेगेटिव होता है।",
+                               "इन मॉलेक्यूल्स में एक सिरा पॉजिटिव और दूसरा सिरा नेगेटिव होता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("दिन भर काम किया।", "देन भर काम किया।", language="hindi")["status"], "REVIEW")
+
     def test_run51527499806_possessive_clitic_and_roz_nukta(self):
         # Decoder inserts possessive 's ("Earth rotation" heard "Earth's
         # rotation", run 51527499806 [3]/[5]); script-side possessives and
