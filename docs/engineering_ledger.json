@@ -941,6 +941,27 @@
           "tests/test_final_package_gate.py",
           "tests/test_shorts_style_bible_integration.py"
         ]
+      },
+      {
+        "id": "V2-DUP-QUEUE-001",
+        "title": "Queued topics whose generated script title repeats earlier work are checked before build. Each duplicate is recorded as skipped_duplicate and the next eligible queued topic is tried, bounded to 3 scripts. Previously only fresh topics were checked. Unit-tested; 3 of 4 new tests fail on the pre-change code. Not yet exercised by a live run",
+        "status": "IMPLEMENTED",
+        "files": [
+          "run_daily.py",
+          "tests/test_daily_production_outcome.py"
+        ]
+      },
+      {
+        "id": "V2-MANIM-001",
+        "title": "Manim Community Edition (Phase 5) BLOCKED in this sandbox. pip install manim fails building pycairo: no libcairo, no cairo headers, no pkg-config. No binary wheel exists for pycairo or manimpango. apt archive (archive.ubuntu.com) is unreachable; only github, npm and pypi are allowed. Needs a runner or host with libcairo2-dev and pkg-config",
+        "status": "BLOCKED",
+        "files": []
+      },
+      {
+        "id": "V2-BLENDER-001",
+        "title": "Blender Python (Phase 5) BLOCKED: blender not installed and the download host (blender.org) is not on the sandbox allow list",
+        "status": "BLOCKED",
+        "files": []
       }
     ]
   }

@@ -18,6 +18,10 @@ from core.notify import send
 from core import dedupe, topics as topic_queue
 
 
+# Bounded retries when a generated script repeats an existing subject (no unbounded regeneration).
+MAX_QUEUED_SCRIPT_ATTEMPTS = 3
+
+
 def _kind(fmt):
     return "longform" if fmt in ("long", "longform") else "shorts"
 
@@ -189,19 +193,41 @@ def main():
     title = t.get("title") or t.get("topic", "")
     print(f"Building: {title}")
     try:
-        language = _language_for(args.format, t)
-        category = t.get("category", "physics")
-        # If the topic has a pre-written script (from topics.json)
-        if t.get("scenes") or t.get("sections"):
-            script = t
-        elif _has_script_model():
-            topic_text = t.get("title") or t.get("topic", "")
-            if kind == "shorts":
-                script = generate_shorts_script(topic_text, category, language=language)
+        # A queued topic can still generate a script whose title repeats earlier work, so the
+        # generated title is checked before anything is built. Each duplicate is recorded and
+        # skipped, and the next eligible queued topic is tried, bounded by MAX_QUEUED_SCRIPT_ATTEMPTS.
+        for _attempt in range(MAX_QUEUED_SCRIPT_ATTEMPTS):
+            language = _language_for(args.format, t)
+            category = t.get("category", "physics")
+            gen_text = t.get("title") or t.get("topic", "")
+            # If the topic has a pre-written script (from topics.json)
+            if t.get("scenes") or t.get("sections"):
+                script = t
+            elif _has_script_model():
+                if kind == "shorts":
+                    script = generate_shorts_script(gen_text, category, language=language)
+                else:
+                    script = generate_longform_script(gen_text, category, language=language)
             else:
-                script = generate_longform_script(topic_text, category, language=language)
+                raise ValueError("Topic has no script and no configured script provider.")
+            clash = dedupe.find_duplicate(kind, script.get("title", ""), topic=gen_text)
+            if not clash:
+                break
+            reason = (f"generated script '{script.get('title')}' duplicates "
+                      f"'{clash['match']}' ({clash['layer']})")
+            send(f"⚠️ Queued topic '{title}': {reason}; skipped.")
+            dedupe.Ledger().record(kind, title, topic=gen_text, status="skipped_duplicate")
+            topic_queue.update_topic(title, skipped=True, skip_reason=reason)
+            topics, nxt = next_topic(args.format)
+            if not nxt:
+                raise ValueError("Queued topics duplicate existing videos and no eligible topic "
+                                 "remains; no video was built.")
+            t = nxt
+            title = t.get("title") or t.get("topic", "")
+            print(f"Trying next queued topic: {title}")
         else:
-            raise ValueError("Topic has no script and no configured script provider.")
+            raise ValueError(f"{MAX_QUEUED_SCRIPT_ATTEMPTS} queued topics produced duplicate scripts; "
+                             "no video was built.")
 
         vid_id, out = _build(script, args.format, language, category, t.get("topic") or title)
         mark_done(topics, t)
