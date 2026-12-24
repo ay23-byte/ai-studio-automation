@@ -918,7 +918,7 @@
       },
       {
         "id": "V2-AUTH-PAID-001",
-        "title": "Paid generation (OpenHiggsfield) and paid search data (DataForSEO) are registered but disabled. Enablement requires explicit user authorization via STUDIO_AUTHORIZE_<PROVIDER_ID> plus a credential; not granted",
+        "title": "Paid generation (OpenHiggsfield) and paid search data (DataForSEO) are registered but disabled. User decision 2026-12-24: keep both disabled; no paid authorization granted. Enablement requires STUDIO_AUTHORIZE_<PROVIDER_ID>=1 plus the user's own credential and a later explicit decision.",
         "status": "BLOCKED",
         "files": [
           "core/provider_runtime.py",
@@ -927,7 +927,7 @@
       },
       {
         "id": "V2-LIC-VS-001",
-        "title": "VoiceStudio integration blocked: upstream is AGPL-3.0 and default OmniVoice weights are non-commercial (CC-BY-NC). Requires a licence decision before any code or weights are vendored",
+        "title": "VoiceStudio integration BLOCKED. Upstream is AGPL-3.0 and default OmniVoice weights are non-commercial (CC-BY-NC). User decision 2026-12-24: integrate only with commercially licensed weights. Upstream registry (backend/config/model_licenses.json, 94 entries) marks none as commercial_use=true (87 unreviewed, 7 noncommercial), so no weights are cleared. Needs a user-supplied or independently verified commercial model with licence evidence before any code is written.",
         "status": "BLOCKED",
         "files": []
       }
