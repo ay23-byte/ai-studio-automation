@@ -930,6 +930,17 @@
         "title": "VoiceStudio integration BLOCKED. Upstream is AGPL-3.0 and default OmniVoice weights are non-commercial (CC-BY-NC). User decision 2026-12-24: integrate only with commercially licensed weights. Upstream registry (backend/config/model_licenses.json, 94 entries) marks none as commercial_use=true (87 unreviewed, 7 noncommercial), so no weights are cleared. Needs a user-supplied or independently verified commercial model with licence evidence before any code is written.",
         "status": "BLOCKED",
         "files": []
+      },
+      {
+        "id": "V2-PKG-GATE-001",
+        "title": "Packaging runs only after a finished, probed video exists. Previously `write_package` ran before render in `build_shorts` and `build_longform`, so `package_audit.json` was written before `final.mp4` existed and never refreshed. Now `write_final_package` runs post-render, and the §23 audit accepts the rendered MP4 path. Narration timings are captured at the original call sites, because `build_longform` reassigns `timings` later. Unit-tested with real ffmpeg output; not yet exercised by a full production render",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/production_package.py",
+          "core/pipeline.py",
+          "tests/test_final_package_gate.py",
+          "tests/test_shorts_style_bible_integration.py"
+        ]
       }
     ]
   }
