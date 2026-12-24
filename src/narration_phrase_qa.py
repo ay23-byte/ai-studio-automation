@@ -171,6 +171,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     # पेड़ल/पेडल one loanword ("pedal"); decoder drops the ड़ nukta
     # (run 51554725538 [8]). Native पेड़ ("tree") is unseeded, stays REVIEW.
     "\u092a\u0947\u0921\u093c\u0932": "\u092a\u0947\u0921\u0932",
+    # ख़त्म/खत्म one lexeme ("finished"), optional nukta (run
+    # 51560665411 [4]); पनडुब्बी/पंडुब्बी ("submarine") nasal-placement
+    # spelling variants ([14]).
+    "\u0916\u093c\u0924\u094d\u092e": "\u0916\u0924\u094d\u092e", "\u092a\u0928\u0921\u0941\u092c\u094d\u092c\u0940": "\u092a\u0902\u0921\u0941\u092c\u094d\u092c\u0940",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.

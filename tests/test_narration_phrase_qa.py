@@ -384,6 +384,14 @@ class PhraseQATests(unittest.TestCase):
                                "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
         self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
 
+    def test_run51560665411_khatm_and_pandubbi(self):
+        # ख़त्म heard खत्म and पनडुब्बी heard पंडुब्बी (run 51560665411
+        # [4]/[14]): optional-nukta lexeme and nasal-placement variants.
+        self.assertEqual(score("लेकिन जैसे ही ये वेव्स पानी से टकराती हैं, वे कुछ ही सेंटीमीटर में ख़त्म हो जाती हैं।",
+                               "लेकिन जैसे ही ये वेव्स पानी से टकराती हैं, वे कुछ ही सेंटीमीटर में खत्म हो जाती हैं।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("जब सोनार एक तेज़ पल्स छोड़ता है, तो वह पनडुब्बी से टकराकर वापस लौटती है।",
+                               "जब सोनार एक तेज पल्स छोड़ता है, तो वह पंडुब्बी से टकराकर वापस लौटती है।", language="hindi")["status"], "PASS")
+
     def test_run51554725538_pedal_nukta(self):
         # पेड़ल heard पेडल (run 51554725538 [8]): loanword nukta drop, seeded
         # only. Native पेड़ ("tree") vs पेड stays REVIEW.
