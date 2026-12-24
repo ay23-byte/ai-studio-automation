@@ -1,4 +1,4 @@
-"""Animated location maps drawn from the bundled Natural Earth data.
+"""Animated location & trade-route maps drawn from bundled Natural Earth data.
 
 A map beat is drawn, never photographed or generated: the coastline comes from
 ``assets/maps/land-50m.json`` and every pin uses coordinates from the bundled
@@ -8,11 +8,14 @@ carry are ignored — the pin is only ever placed where the bundled data puts th
 place. There are deliberately no political borders: a coastline makes no border
 claim, and this repository's visual rules allow none without support.
 
-Animation order (the framework's "what animates, in what order"): the land and
-title are established first, the view eases in, each pin drops in turn with its
-label, and a route — only when the storyboard asks for one — is drawn between
-the pins in the order given. A place that is in neither gazetteer is named in
-the footer as not plotted, rather than being placed from a guessed coordinate.
+Visual upgrades integrated with ``core.visual_style_bible``:
+- Topic-matched color themes (dark cinematic crimson, vintage archival paper,
+  blueprint cyan, economic gold, editorial newsroom, space observatory).
+- Curved quadratic trade/migration routes with dashed preview trail & glowing
+  animated lead marker.
+- Concentric expanding pulse rings around active regions.
+- Degree-labelled lat/lon graticule + subtle compass rose + era badge.
+- Supports both 16:9 (1920x1080) and 9:16 (1080x1920) vertical framing.
 """
 from __future__ import annotations
 
@@ -25,18 +28,28 @@ from functools import lru_cache
 from pathlib import Path
 
 from core.ffmpeg_utils import ffmpeg_bin
-from core.fonts import load_font
+from core.visual_style_bible import (
+    clamp01,
+    ease_in_out_cubic,
+    ease_out_cubic,
+    ensure_style,
+    load_body_font,
+    load_headline_font,
+    load_mono_font,
+    render_background,
+)
 
 MAP_DIR = Path(__file__).resolve().parent.parent / "assets" / "maps"
 W, H = 1920, 1080
-BG = (10, 15, 24)
-LAND = (38, 52, 66)
-LAND_EDGE = (88, 110, 128)
-WHITE = (238, 236, 229)
-MUTED = (157, 168, 180)
-RED = (171, 133, 74)
-YELLOW = (218, 184, 115)
-PIN = (232, 84, 72)
+# Legacy constants kept for backward compatibility.
+BG = (14, 15, 20)
+LAND = (48, 52, 62)
+LAND_EDGE = (118, 112, 106)
+WHITE = (242, 238, 230)
+MUTED = (162, 166, 178)
+RED = (204, 48, 46)
+YELLOW = (212, 172, 106)
+PIN = (204, 48, 46)
 
 # Requests whose modern spelling the older gazetteer rows do not carry.
 ALIASES = {
@@ -54,7 +67,7 @@ def _norm(text) -> str:
 
 
 @lru_cache(maxsize=1)
-def _gazetteer() -> tuple[dict, ...]:
+def _gazetteer() -> tuple[tuple, ...]:
     rows = []
     for name in ("places-50m.json", "places-supplement-10m.json"):
         path = MAP_DIR / name
@@ -71,7 +84,7 @@ def _index() -> dict:
     for row in _gazetteer():
         by_name.setdefault(_norm(row[0]), []).append(row)
     for rows in by_name.values():
-        rows.sort(key=lambda r: -r[4])            # the London with 8.5m people, not the township
+        rows.sort(key=lambda r: -r[4])
     return by_name
 
 
@@ -81,13 +94,10 @@ def resolve_place(name) -> dict | None:
     if not wanted:
         return None
     by_name = _index()
-    candidates = [wanted, ALIASES.get(wanted, "")]
-    for key in candidates:
+    for key in (wanted, ALIASES.get(wanted, "")):
         if key in by_name:
             row = by_name[key][0]
             return {"name": row[0], "country": row[1], "lat": row[2], "lon": row[3], "population": row[4]}
-    # A token-exact or substring match ("Pripyat, Ukraine" handled by the caller;
-    # "New York" inside "New York City" here), preferring the largest place.
     tokens = set(wanted.split())
     matches = [rows[0] for key, rows in by_name.items()
                if set(key.split()) == tokens or key in wanted or wanted in key]
@@ -97,7 +107,7 @@ def resolve_place(name) -> dict | None:
     return {"name": row[0], "country": row[1], "lat": row[2], "lon": row[3], "population": row[4]}
 
 
-def _place_entries(shot) -> list[dict]:
+def _place_entries(shot) -> tuple[list[dict], list[str]]:
     """Requested places for one shot: explicit map_spec first, then its location."""
     spec = shot.get("map_spec") if isinstance(shot.get("map_spec"), dict) else {}
     entries = []
@@ -126,7 +136,6 @@ def places_for_shot(shot) -> tuple[list[dict], list[str]]:
     entries, _route = _place_entries(shot)
     plotted, missing, seen = [], [], set()
     for entry in entries:
-        # "Pripyat, Ukraine" resolves by its first part; the country is context.
         record = resolve_place(entry["request"]) or resolve_place(entry["request"].split(",")[0])
         if record is None:
             if entry["request"] not in missing:
@@ -151,18 +160,16 @@ def _land() -> tuple[list, list]:
 
 def _bounds(plotted):
     lons = sorted(p["lon"] for p in plotted)
-    # Unwrap across the antimeridian when the short way crosses it.
     span = lons[-1] - lons[0]
     if span > 180:
         lons = [lon + 360 if lon < 0 else lon for lon in lons]
         lons.sort()
         span = lons[-1] - lons[0]
     lats = [p["lat"] for p in plotted]
-    pad_lon = max(span * 0.22, 3.5 if len(plotted) == 1 else 1.5)
-    pad_lat = max((max(lats) - min(lats)) * 0.25, 2.5 if len(plotted) == 1 else 1.2)
+    pad_lon = max(span * 0.24, 3.5 if len(plotted) == 1 else 1.8)
+    pad_lat = max((max(lats) - min(lats)) * 0.28, 2.5 if len(plotted) == 1 else 1.5)
     lon_lo, lon_hi = min(lons) - pad_lon, max(lons) + pad_lon
     lat_lo, lat_hi = min(lats) - pad_lat, max(lats) + pad_lat
-    # Places a few kilometres apart still need a landscape around them.
     if lon_hi - lon_lo < 20:
         mid = (lon_lo + lon_hi) / 2
         lon_lo, lon_hi = mid - 10, mid + 10
@@ -172,70 +179,163 @@ def _bounds(plotted):
     return lon_lo, lon_hi, max(lat_lo, -84), min(lat_hi, 84)
 
 
-def _projector(bounds, zoom=1.0):
+def _projector(bounds, panel, zoom=1.0):
     lon0, lon1, lat0, lat1 = bounds
     mid_lat = math.radians((lat0 + lat1) / 2)
     span_lon = max((lon1 - lon0) * math.cos(mid_lat), 1e-6)
     span_lat = max(lat1 - lat0, 1e-6)
     cx, cy = (lon0 + lon1) / 2, (lat0 + lat1) / 2
-    left, top, right, bottom = 110, 250, W - 110, H - 180
+    left, top, right, bottom = panel
+    pcx, pcy = (left + right) / 2, (top + bottom) / 2
     scale = min((right - left) / span_lon, (bottom - top) / span_lat) / zoom
 
     def project(lon, lat, scale_lon=math.cos(mid_lat)):
-        x = W / 2 + (lon - cx) * scale_lon * scale
-        y = H / 2 + 35 - (lat - cy) * scale
-        return x, y
+        return pcx + (lon - cx) * scale_lon * scale, pcy - (lat - cy) * scale
 
     return project
 
 
-def _frame(plotted, route_names, title, period, missing, progress, zoom):
+def _curved_arc(start, end, steps=48):
+    """Smooth quadratic arc lifting perpendicular to the chord for route clarity."""
+    x0, y0 = start
+    x1, y1 = end
+    dx, dy = x1 - x0, y1 - y0
+    dist = math.hypot(dx, dy)
+    lift = min(130.0, dist * 0.22)
+    nx, ny = (-dy / dist, dx / dist) if dist > 1 else (0.0, -1.0)
+    # Curve gently upward on screen whenever possible
+    if ny > 0:
+        nx, ny = -nx, -ny
+    cx = (x0 + x1) / 2 + nx * lift
+    cy = (y0 + y1) / 2 + ny * lift
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        inv = 1.0 - t
+        pts.append((inv * inv * x0 + 2 * inv * t * cx + t * t * x1,
+                    inv * inv * y0 + 2 * inv * t * cy + t * t * y1))
+    return pts
+
+
+def _fmt_deg(val, pos, neg):
+    while val > 180:
+        val -= 360
+    while val < -180:
+        val += 360
+    hemi = pos if val >= 0 else neg
+    return f"{abs(int(round(val)))}°{hemi}"
+
+
+def _draw_compass(draw, cx, cy, r, style):
+    ink = style["ink"]
+    accent = style["accent"]
+    muted = style["muted"]
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r),
+                 fill=(*style["panel"][:3], 185), outline=(*style["grid"][:3], 220), width=2)
+    draw.polygon([(cx, cy - r + 5), (cx - 6, cy), (cx + 6, cy)], fill=accent)
+    draw.polygon([(cx, cy + r - 5), (cx - 6, cy), (cx + 6, cy)], fill=muted)
+    nf = load_body_font(max(12, int(r * 0.42)), "N", bold=True)
+    nb = draw.textbbox((0, 0), "N", font=nf)
+    draw.text((cx - (nb[2] - nb[0]) // 2, cy - r - int(r * 0.58)), "N", font=nf, fill=ink)
+
+
+def _frame(plotted, route_names, title, period, missing, progress, zoom,
+           style=None, size=None):
     from PIL import Image, ImageDraw
 
+    s = ensure_style(style, topic=str(title or ""))
+    w, h = (int(size[0]), int(size[1])) if size else (W, H)
+    sc = min(w, h) / 1080.0
+    margin = int(w * (0.068 if h > w else 0.058))
+    panel = (margin, int(h * (0.21 if h > w else 0.235)),
+             w - margin, h - int(h * (0.14 if h > w else 0.135)))
+
     bounds = _bounds(plotted)
-    project = _projector(bounds, zoom)
+    project = _projector(bounds, panel, zoom)
     lon0, lon1, lat0, lat1 = bounds
     shift = 360.0 if lon0 > 180 else 0.0
-    panel = (110, 250, W - 110, H - 180)
 
-    image = Image.new("RGB", (W, H), BG)
-    draw = ImageDraw.Draw(image)
-    draw.rectangle(panel, fill=(13, 24, 38))            # ocean
+    image = render_background(s, (w, h))
+    draw = ImageDraw.Draw(image, "RGBA")
+    draw.rectangle(panel, fill=s["ocean"])
 
-    # Land on its own layer, clipped to the panel, so a coastline can never
-    # paint over the header or spill outside the map.
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # Land polygons on dedicated masked RGBA layer so coastlines never spill
+    # outside the panel AND ocean background stays 100% intact.
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay)
-    land, holes = _land()
+    land, _holes = _land()
+    land_fill = (*s["land"][:3], 255)
+    land_edge = (*s["land_edge"][:3], 255)
+    min_lon_box, max_lon_box = lon0 - 25.0, lon1 + 25.0
+    min_lat_box, max_lat_box = lat0 - 20.0, lat1 + 20.0
     for polygon in land:
-        points = []
-        for lon, lat in polygon:
-            lon2 = lon + shift if lon < lon0 - 180 else lon
-            if lon0 - 25 <= lon2 <= lon1 + 25 and lat0 - 20 <= lat <= lat1 + 20:
-                points.append(project(lon2, lat))
-        if len(points) >= 3:
-            odraw.polygon(points, fill=LAND + (255,), outline=LAND_EDGE + (255,))
-    # Lakes are already holes in the land polygons; nothing to draw for them.
-    mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(mask).rectangle(panel, fill=255)
-    image.paste(overlay, (0, 0), mask)
-    draw = ImageDraw.Draw(image)
-    draw.rectangle(panel, outline=(54, 65, 79), width=2)
-    for lon in range(int(lon0 // 5 * 5), int(lon1) + 1, 5):
-        x1, _y1 = project(lon, max(lat0, -84))
-        if panel[0] <= x1 <= panel[2]:
-            draw.line((x1, panel[1], x1, panel[3]), fill=(28, 42, 58), width=1)
-    for lat in range(int(lat0 // 5 * 5), int(lat1) + 1, 5):
-        _x1, y1 = project(lon0, lat)
-        if panel[1] <= y1 <= panel[3]:
-            draw.line((panel[0], y1, panel[2], y1), fill=(28, 42, 58), width=1)
+        if len(polygon) < 3:
+            continue
+        # Test bounding box only — NEVER drop individual vertices from a kept
+        # polygon or coastlines get joined by false diagonal chords across land!
+        shifted = [(lon + shift if lon < lon0 - 180 else lon, lat) for lon, lat in polygon]
+        plons = [pt[0] for pt in shifted]
+        plats = [pt[1] for pt in shifted]
+        if max(plons) < min_lon_box or min(plons) > max_lon_box:
+            continue
+        if max(plats) < min_lat_box or min(plats) > max_lat_box:
+            continue
+        points = [project(lon2, lat) for lon2, lat in shifted]
+        odraw.polygon(points, fill=land_fill, outline=land_edge)
+    from PIL import ImageChops
+    clip = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(clip).rectangle(panel, fill=255)
+    alpha = ImageChops.multiply(overlay.split()[3], clip)
+    overlay.putalpha(alpha)
+    image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
 
-    # The header is drawn after the land so no coastline can cover it.
-    draw.rectangle((0, 0, W, 12), fill=RED)
-    draw.text((110, 72), "LOCATION MAP", font=load_font(25, True), fill=YELLOW)
-    draw.text((110, 125), str(title)[:90], font=load_font(54, True, title), fill=WHITE)
-    draw.line((110, 220, W - 110, 220), fill=(54, 65, 79), width=2)
+    # Graticule grid + degree labels
+    draw = ImageDraw.Draw(image, "RGBA")
+    grid_step = 5 if (lon1 - lon0) < 40 else (10 if (lon1 - lon0) < 95 else 20)
+    deg_font = load_mono_font(max(12, int(15 * sc)))
+    grid_col = (*s["grid"][:3], 125)
+    for lon in range(int(lon0 // grid_step * grid_step), int(lon1) + grid_step, grid_step):
+        x1, _ = project(lon, max(lat0, -84))
+        if panel[0] + 18 <= x1 <= panel[2] - 18:
+            draw.line((x1, panel[1], x1, panel[3]), fill=grid_col, width=1)
+            draw.text((x1 + 5, panel[1] + 6), _fmt_deg(lon, "E", "W"), font=deg_font, fill=(*s["muted"][:3], 185))
+    for lat in range(int(lat0 // grid_step * grid_step), int(lat1) + grid_step, grid_step):
+        _, y1 = project(lon0, lat)
+        if panel[1] + 18 <= y1 <= panel[3] - 18:
+            draw.line((panel[0], y1, panel[2], y1), fill=grid_col, width=1)
+            draw.text((panel[0] + 8, y1 + 4), _fmt_deg(lat, "N", "S"), font=deg_font, fill=(*s["muted"][:3], 185))
 
+    draw.rectangle(panel, outline=s["land_edge"], width=2)
+
+    # Editorial header (drawn on top so coastlines never clip it)
+    top_y = int(h * (0.068 if h > w else 0.062))
+    k_font = load_body_font(max(16, int(23 * sc)), "LOCATION MAP", bold=True)
+    draw.rectangle((margin, top_y + int(10 * sc), margin + int(32 * sc), top_y + int(14 * sc)), fill=s["accent"])
+    draw.text((margin + int(44 * sc), top_y), "GEOGRAPHICAL MAP", font=k_font, fill=s["accent"])
+
+    # Prominent historical era / period stamp in top-right; reserve its width
+    # so long titles shrink/truncate cleanly and NEVER collide with the badge.
+    reserve_w = 0
+    if period:
+        p_txt = str(period)[:22]
+        pf = load_headline_font(max(22, int((34 if h > w else 40) * sc)), p_txt, style=s, bold=True)
+        pb = draw.textbbox((0, 0), p_txt, font=pf)
+        pw = pb[2] - pb[0]
+        reserve_w = pw + int(48 * sc)
+        px = w - margin - pw
+        py = top_y + int(36 * sc)
+        draw.text((px, py), p_txt, font=pf, fill=s["secondary"])
+
+    t_str = str(title)[:90]
+    avail_w = w - margin * 2 - reserve_w
+    t_size = int((44 if h > w else 50) * sc)
+    t_font = load_headline_font(max(24, t_size), t_str, style=s, bold=True)
+    while t_size > int(26 * sc) and draw.textbbox((0, 0), t_str, font=t_font)[2] > avail_w:
+        t_size -= 2
+        t_font = load_headline_font(t_size, t_str, style=s, bold=True)
+    draw.text((margin, top_y + int(42 * sc)), t_str, font=t_font, fill=s["ink"])
+
+    # Map pin screen positions
     points = {}
     for place in plotted:
         lon = place["lon"] + shift if place["lon"] < lon0 - 180 else place["lon"]
@@ -243,7 +343,7 @@ def _frame(plotted, route_names, title, period, missing, progress, zoom):
         points[_norm(place["label"])] = spot
         points.setdefault(_norm(place["name"]), spot)
 
-    # Route first, so the pins sit on top of it.
+    # Curved trade/migration routes drawn beneath pins
     if route_names and len(route_names) >= 2:
         route_points = []
         for name in route_names:
@@ -253,44 +353,73 @@ def _frame(plotted, route_names, title, period, missing, progress, zoom):
                 spot = points.get(_norm(record["name"])) if record else None
             if spot:
                 route_points.append(spot)
-        for segment, (start, end) in enumerate(zip(route_points, route_points[1:])):
-            frac = min(1.0, max(0.0, progress * 2 - 1 - segment))
+        segs = list(zip(route_points, route_points[1:]))
+        for seg_idx, (start, end) in enumerate(segs):
+            arc = _curved_arc(start, end, steps=48)
+            # Subtle dashed full trajectory preview
+            for k in range(0, len(arc) - 2, 3):
+                draw.line([arc[k], arc[k + 1]], fill=(*s["secondary"][:3], 90), width=max(2, int(2 * sc)))
+            frac = clamp01((progress * 1.45 - 0.35) * len(segs) - seg_idx)
             if frac <= 0:
                 continue
-            mid = (start[0] + (end[0] - start[0]) * frac, start[1] + (end[1] - start[1]) * frac)
-            draw.line([start, mid], fill=YELLOW, width=4)
+            upto = max(2, int(len(arc) * frac))
+            active_arc = arc[:upto]
+            draw.line(active_arc, fill=s["secondary"], width=max(3, int(5 * sc)), joint="curve")
+            hx, hy = active_arc[-1]
+            r_head = max(5, int(7 * sc))
+            draw.ellipse((hx - r_head - 5, hy - r_head - 5, hx + r_head + 5, hy + r_head + 5),
+                         outline=(*s["secondary"][:3], 170), width=2)
+            draw.ellipse((hx - r_head, hy - r_head, hx + r_head, hy + r_head),
+                         fill=s["ink"], outline=s["secondary"], width=2)
 
+    # Animated city/region focus rings & labels
+    lbl_font_cache = {}
     for index, place in enumerate(plotted):
-        start_at = 0.15 + 0.55 * (index / max(len(plotted), 1))
+        start_at = 0.12 + 0.50 * (index / max(len(plotted), 1))
         if progress < start_at:
             continue
-        age = min(1.0, (progress - start_at) / 0.12)
+        age = ease_out_cubic(clamp01((progress - start_at) / 0.18))
         x, y = points[_norm(place["label"])]
-        pulse = 14 + 26 * age
-        draw.ellipse((x - pulse, y - pulse, x + pulse, y + pulse), outline=PIN, width=3)
-        draw.ellipse((x - 9, y - 9, x + 9, y + 9), fill=PIN, outline=WHITE, width=2)
-        draw.line((x, y, x, y - 26 * age), fill=PIN, width=3)
-        label = place["label"][:36]
-        font = load_font(30, True, label)
-        box = draw.textbbox((0, 0), label, font=font)
-        width_label = box[2] - box[0]
-        lx = x + 18 if index % 2 == 0 else x - width_label - 18
-        lx = min(max(lx, 120), W - 130 - width_label)
-        ly = max(y - 52, 248)
-        draw.rounded_rectangle((lx - 10, ly - 6, lx + (box[2] - box[0]) + 12, ly + (box[3] - box[1]) + 12),
-                               radius=8, fill=(21, 29, 40), outline=(54, 65, 79), width=2)
-        draw.text((lx, ly), label, font=font, fill=WHITE)
+        # Double concentric focus ring
+        outer = int((18 + 30 * age) * sc)
+        inner = int((11 + 14 * age) * sc)
+        draw.ellipse((x - outer, y - outer, x + outer, y + outer),
+                     outline=(*s["accent"][:3], int(150 * (1.0 - 0.35 * age))), width=max(2, int(2 * sc)))
+        draw.ellipse((x - inner, y - inner, x + inner, y + inner),
+                     outline=s["accent"], width=max(2, int(3 * sc)))
+        draw.ellipse((x - 9 * sc, y - 9 * sc, x + 9 * sc, y + 9 * sc),
+                     fill=s["accent"], outline=s["ink"], width=2)
+        draw.line((x, y, x, y - 28 * age * sc), fill=s["accent"], width=max(2, int(3 * sc)))
 
+        label = place["label"][:36]
+        if label not in lbl_font_cache:
+            lbl_font_cache[label] = load_body_font(max(18, int(27 * sc)), label, bold=True)
+        font = lbl_font_cache[label]
+        box = draw.textbbox((0, 0), label, font=font)
+        wl, hl = box[2] - box[0], box[3] - box[1]
+        lx = x + int(20 * sc) if index % 2 == 0 else x - wl - int(20 * sc)
+        lx = min(max(lx, panel[0] + int(16 * sc)), panel[2] - int(18 * sc) - wl)
+        ly = max(y - int(58 * sc), panel[1] + int(22 * sc))
+        draw.rounded_rectangle((lx - 12, ly - 7, lx + wl + 14, ly + hl + 12),
+                               radius=int(7 * sc), fill=(*s["panel"][:3], 238),
+                               outline=s["accent"] if index == 0 else s["grid"], width=2)
+        draw.text((lx, ly), label, font=font, fill=s["ink"])
+
+    # Subtle compass rose in panel bottom-right
+    _draw_compass(draw, panel[2] - int(52 * sc), panel[3] - int(52 * sc), int(26 * sc), s)
+
+    # Honest Natural Earth attribution & unplotted notice
     footer = "Coastlines: Natural Earth (public domain) · no political borders shown"
     if period:
-        footer += f" · geography as today; events: {period}"[:140]
+        footer += f" · geography as today; events: {period}"[:110]
     if missing:
-        footer += " · not plotted (not in the bundled gazetteer): " + ", ".join(missing[:3])[:90]
-    draw.text((110, H - 110), footer, font=load_font(22, False, footer), fill=MUTED)
+        footer += " · not plotted (not in bundled gazetteer): " + ", ".join(missing[:3])[:70]
+    ff = load_body_font(max(13, int(20 * sc)), footer, bold=False)
+    draw.text((margin, h - int(h * 0.088)), footer, font=ff, fill=s["muted"])
     return image
 
 
-def render_map_scene(shot, duration, build_dir, scene_id):
+def render_map_scene(shot, duration, build_dir, scene_id, *, style=None, vertical=False):
     """Render one animated map clip, or ``None`` when no named place can be plotted."""
     if str(shot.get("visual_type") or "").strip().lower() != "map":
         return None
@@ -301,21 +430,29 @@ def render_map_scene(shot, duration, build_dir, scene_id):
     spec = shot.get("map_spec") if isinstance(shot.get("map_spec"), dict) else {}
     title = str(spec.get("title") or shot.get("on_screen_text") or shot.get("title") or "Where it happened")
     period = str(spec.get("period") or spec.get("date") or shot.get("time_period") or "")
+    resolved_style = ensure_style(style or shot.get("style_bible"), topic=title,
+                                  pipeline="shorts" if vertical else "documentary")
+    size = (1080, 1920) if vertical else (W, H)
+
     root = Path(build_dir) / "map_frames" / scene_id
     root.mkdir(parents=True, exist_ok=True)
-    fps = 15
-    count = max(30, min(180, int(max(float(duration), 2) * fps)))
+    fps = 24
+    count = max(24, min(240, int(max(float(duration), 2.0) * fps)))
     for index in range(count):
         progress = (index + 1) / count
-        eased = progress * progress * (3 - 2 * progress)
-        frame = _frame(plotted, route_names, title, period, missing, eased, zoom=1.14 - 0.14 * eased)
-        frame.save(root / f"frame_{index:04d}.png", optimize=True)
+        eased = ease_in_out_cubic(progress)
+        frame = _frame(plotted, route_names, title, period, missing, eased,
+                       zoom=1.18 - 0.18 * eased, style=resolved_style, size=size)
+        frame.save(root / f"frame_{index:04d}.png", compress_level=1)
     out = Path(build_dir) / (scene_id + ".mp4")
-    command = [ffmpeg_bin(), "-y", "-loglevel", "error", "-framerate", str(fps), "-i", str(root / "frame_%04d.png"),
-               "-t", f"{float(duration):.3f}", "-vf", "fps=30,format=yuv420p", "-c:v", "libx264",
-               "-preset", "veryfast", "-crf", "20", "-movflags", "+faststart", str(out)]
+    command = [
+        ffmpeg_bin(), "-y", "-loglevel", "error", "-framerate", str(fps),
+        "-i", str(root / "frame_%04d.png"), "-t", f"{float(duration):.3f}",
+        "-vf", "fps=30,format=yuv420p", "-c:v", "libx264",
+        "-preset", "veryfast", "-crf", "20", "-movflags", "+faststart", str(out),
+    ]
     try:
-        subprocess.run(command, check=True, timeout=max(90, int(duration * 20)))
+        subprocess.run(command, check=True, timeout=max(90, int(duration * 25)))
     except (OSError, subprocess.SubprocessError):
         return None
     if not out.is_file() or out.stat().st_size <= 1000:

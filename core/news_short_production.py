@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from core.asset_licensing import build_licence_register
-from core.ffmpeg_utils import PROBE_TIMEOUT, ffmpeg_bin, ffprobe_bin, render_timeout, subtitles_filter
+from core.ffmpeg_utils import PROBE_TIMEOUT, ffmpeg_bin, ffprobe_bin, render_timeout, subtitles_filter, video_encoder_args
 from core.news_short_evidence import NEWS_FPS, NEWS_SCENE_GAP, NEWS_TAIL, NEWS_TIMELINE_VERSION, visual_frame_spans
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -173,9 +173,10 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
                 "crop=1080:1920,setsar=1,fps=30,"
                 "eq=contrast=1.035:saturation=0.92:brightness=0.005,"
                 "vignette=PI/6,noise=alls=3:allf=t",
-                "-an", "-c:v", "libx264", "-preset", "veryfast",
-                "-crf", "18", "-pix_fmt", "yuv420p",
-                "-r", str(NEWS_FPS), "-frames:v", str(frame_count), str(segment),
+                "-an", *video_encoder_args(["-c:v", "libx264", "-preset", "veryfast",
+                                          "-crf", "18", "-pix_fmt", "yuv420p",
+                                          "-r", str(NEWS_FPS)], quality=19, fps=NEWS_FPS),
+                "-frames:v", str(frame_count), str(segment),
             ]
         else:
             args = common + [
@@ -188,9 +189,10 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
                 f"s=1080x1920:fps=30,setsar=1,"
                 "eq=contrast=1.035:saturation=0.92:brightness=0.005,"
                 "vignette=PI/6,noise=alls=3:allf=t",
-                "-an", "-c:v", "libx264", "-preset", "veryfast",
-                "-crf", "18", "-pix_fmt", "yuv420p",
-                "-r", str(NEWS_FPS), "-frames:v", str(frame_count), str(segment),
+                "-an", *video_encoder_args(["-c:v", "libx264", "-preset", "veryfast",
+                                          "-crf", "18", "-pix_fmt", "yuv420p",
+                                          "-r", str(NEWS_FPS)], quality=19, fps=NEWS_FPS),
+                "-frames:v", str(frame_count), str(segment),
             ]
         subprocess.run(args, check=True, timeout=render_timeout())
         verify_visual(source, identity, label=f"News scene {index}", require_sidecar=True)
@@ -211,8 +213,11 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
     )
     subprocess.run([
         ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
-        "-i", str(concat_list), "-an", "-c:v", "libx264", "-preset", "veryfast",
-        "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(NEWS_FPS), str(output),
+        "-i", str(concat_list), "-an",
+        *video_encoder_args(["-c:v", "libx264", "-preset", "veryfast",
+                             "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(NEWS_FPS)],
+                            quality=19, fps=NEWS_FPS),
+        str(output),
     ], check=True, timeout=render_timeout())
     total_frames = sum(count for _, count in spans)
     _assert_video_frames(output, total_frames)
@@ -382,8 +387,9 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
             "-filter_complex", audio_graph,
             "-map", "0:v:0", "-map", "[aout]",
             "-t", f"{mux_duration:.9f}", "-frames:v", str(visual_report["total_frames"]),
-            "-c:v", "libx264", "-preset", "fast",
-            "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+            *video_encoder_args(["-c:v", "libx264", "-preset", "fast",
+                                 "-crf", "19", "-pix_fmt", "yuv420p"], quality=20, fps=NEWS_FPS),
+            "-c:a", "aac", "-b:a", "192k",
             "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(candidate)
         ], check=True, timeout=render_timeout())
         if not candidate.is_file() or candidate.stat().st_size == 0:
@@ -414,6 +420,19 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         })
         shot_cursor += duration + (NEWS_SCENE_GAP if index < len(scenes) else 0.0)
 
+    # Persist the shared project-wide style bible & honest scorecard (without
+    # replacing approved news footage/stills with generic cards).
+    from core.production_package import write_package_scorecard
+    from core.visual_style_bible import resolve_style_bible
+    style_bible = resolve_style_bible(
+        topic=str(script.get("topic") or script.get("title") or "daily news"),
+        category="current_affairs",
+        pipeline="news",
+        style_override=script.get("visual_style") or script.get("style"),
+    )
+    write_json(outdir / "visual_style_bible.json", style_bible)
+    scorecard = write_package_scorecard(outdir)
+
     manifest = {
         "status": "rendered_for_human_review",
         "video_path": str(final_path),
@@ -429,7 +448,10 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         "resolution": "1080x1920",
         "fps": 30,
         "visual_renderer": visual_report,
+        "visual_style_bible_theme": style_bible["theme_id"],
         "visual_style": "actual_licensed_media_and_approved_stills_with_subtle_motion",
+        "production_scorecard": str(outdir / "production_scorecard.json"),
+        "production_scorecard_status": scorecard["status"],
         "voice": str(voice_path),
         "audio_production_report": str(outdir / "audio_production_report.json"),
         "captions": str(ass_path),

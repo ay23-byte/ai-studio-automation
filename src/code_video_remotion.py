@@ -14,11 +14,21 @@ PROJECT = ROOT / "motion_graphics"
 KINDS = {"text", "bars", "timeline", "diagram"}
 FPS = 24
 
-def composition_props(scene, vertical=False, *, words=None):
+def composition_props(scene, vertical=False, *, words=None, style_bible=None):
     validate(scene)
     if scene["kind"] not in KINDS:
         raise ValueError("Unsupported Remotion scene kind")
     props = {"scene": scene, "vertical": bool(vertical)}
+    if style_bible is not None:
+        if not isinstance(style_bible, dict):
+            raise ValueError("style_bible must be a dict")
+        hex_pal = style_bible.get("palette_hex")
+        if isinstance(hex_pal, dict):
+            props["styleBible"] = {
+                "themeId": str(style_bible.get("theme_id") or "default"),
+                "headlineFamily": str(style_bible.get("headline_family") or "sans"),
+                "palette": {k: str(v) for k, v in hex_pal.items() if isinstance(v, str) and v.startswith("#")},
+            }
     if words is not None:
         if not isinstance(words, list) or not 1 <= len(words) <= 600:
             raise ValueError("Expected bounded scene-local word timings")

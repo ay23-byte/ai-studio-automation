@@ -9,6 +9,10 @@ W, H = 1920, 1080
 FADE = 0.4
 ENC = ["-c:v","libx264","-preset","medium","-crf","18","-profile:v","high",
        "-level","4.1","-pix_fmt","yuv420p","-r","30","-video_track_timescale","15360"]
+
+def _enc():
+    """Active encoder args; defaults identically to ENC unless VIDEO_ENCODER opts into Intel GPU."""
+    return ffmpeg_utils.video_encoder_args(ENC, quality=19, fps=30)
 TRANSITIONS = ["fade", "smoothleft", "fade", "circlecrop", "fade", "wipeleft"]
 # Normalise full-range ("yuvj420p") stills/footage to broadcast range first.
 RANGE = "scale=out_range=tv,format=yuv420p,"
@@ -77,11 +81,12 @@ def _parallax_seg(src, idx, dur, bd, out):
     """Render a marked still as a 2.5D depth move, then apply the documentary grade."""
     from core.parallax import render_depth_move
     from core.visual_consistency import color_grade_filter
+    enc = _enc()
     raw = bd / f"lseg{idx}_depth.mp4"
-    render_depth_move(src, dur, (W, H), raw, ENC)
+    render_depth_move(src, dur, (W, H), raw, enc)
     _run([ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(raw),
           "-vf", f"{color_grade_filter()},format=yuv420p",
-          "-an", "-t", f"{dur:.3f}", *ENC, str(out)])
+          "-an", "-t", f"{dur:.3f}", *enc, str(out)])
     return out
 
 
@@ -105,7 +110,7 @@ def _seg(src, idx, dur, is_image, bd, shot=None):
               f"crop={W*2}:{H*2},zoompan=z='{z}':{pos}:d=1:s={W}x{H}:fps=30,"
               f"{grade},format=yuv420p")
         _run([ffmpeg_bin(),"-y","-loglevel","error","-loop","1","-framerate","30",
-              "-t",f"{dur:.3f}","-i",str(src),"-vf",vf,"-an",*ENC,str(out)])
+              "-t",f"{dur:.3f}","-i",str(src),"-vf",vf,"-an",*_enc(),str(out)])
     else:
         from core.visual_consistency import color_grade_filter
         from core.source_sanitizer import sanitize_clip
@@ -126,7 +131,7 @@ def _seg(src, idx, dur, is_image, bd, shot=None):
                        f"crop={W}:{H}:x='{x_motion}':y='{y_motion}',fps=30,setsar=1")
         vf = f"{RANGE}{framing},{grade},format=yuv420p"
         _run([ffmpeg_bin(),"-y","-loglevel","error","-stream_loop","-1",
-              "-i",str(src),"-t",f"{dur:.3f}","-vf",vf,"-an",*ENC,str(out)])
+              "-i",str(src),"-t",f"{dur:.3f}","-vf",vf,"-an",*_enc(),str(out)])
     return out
 
 
@@ -237,7 +242,7 @@ def _segment_key(src, idx, dur, is_image, shot, identity):
     payload = {
         "schema": 2, "source": identity, "index": idx, "duration": float(dur),
         "image": bool(is_image), "settings": (shot or {}).get("cinema_settings") or {},
-        "grade": color_grade_filter(), "width": W, "height": H, "encoding": ENC,
+        "grade": color_grade_filter(), "width": W, "height": H, "encoding": _enc(),
         "renderer_sha256": sha256_file(__file__),
         "motion_sha256": sha256_file(cinematic_motion.__file__),
         "parallax_sha256": sha256_file(parallax.__file__), "ffmpeg_sha256": binary,
@@ -402,7 +407,7 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
                  f"normalize=0,alimiter=limit=0.95,{fade},{_audio_master_filter()}[aout]")
     filt += ";".join(afilt)
     _run([ffmpeg_bin(),"-y","-loglevel","error",*inputs,"-filter_complex",filt,
-          "-map","[vout]","-map","[aout]","-t",f"{T:.3f}",*ENC,
+          "-map","[vout]","-map","[aout]","-t",f"{T:.3f}",*_enc(),
           "-c:a","aac","-b:a","256k","-ar","48000","-ac","2","-movflags","+faststart",str(out)])
     if credits_path:
         _append_credits_card(out, credits_path)

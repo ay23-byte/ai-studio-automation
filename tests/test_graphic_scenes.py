@@ -48,3 +48,38 @@ class ContextGraphicFallbackTests(unittest.TestCase):
             self.assertIsNotNone(output)
             self.assertTrue(Path(output).is_file())
             self.assertGreater(Path(output).stat().st_size, 1000)
+
+
+def test_extended_editorial_chart_forms_and_vertical_layout():
+    from core.graphic_scenes import _chart, _kpi_counter, _comparison_chart, _lower_third
+    from core.visual_style_bible import resolve_style_bible
+
+    paper = resolve_style_bible("Silk Road", style_override="vintage_archival_paper")
+    dark = resolve_style_bible("Industrial Rebirth", style_override="dark_cinematic_editorial")
+    news = resolve_style_bible("Breaking Update", pipeline="news")
+
+    line = _chart({"chart_type": "area", "title": "Industrial output",
+                   "labels": ["1950", "1960", "1970", "1980"],
+                   "values": [12, 38, 92, 160], "source": "Example series"},
+                  0.85, style=dark)
+    assert line is not None and line.size == (1920, 1080)
+
+    donut = _chart({"chart_type": "donut", "title": "Sector share",
+                    "labels": ["Industry", "Services", "Agriculture"],
+                    "values": [42, 46, 12], "suffix": "%"}, 0.9, style=paper)
+    assert donut is not None and donut.size == (1920, 1080)
+
+    kpi = _kpi_counter({"title": "Peak growth", "value": 9.8, "suffix": "%",
+                        "delta": "+3.4 pts vs decade prior"}, 0.9, style=dark)
+    assert kpi is not None and kpi.size == (1920, 1080)
+
+    comp = _comparison_chart({"title": "Capacity shift",
+                              "left": {"label": "1955", "value": 100, "suffix": " GW"},
+                              "right": {"label": "1985", "value": 420, "suffix": " GW"}},
+                             0.9, style=news, size=(1080, 1920))
+    assert comp is not None and comp.size == (1080, 1920)
+
+    lt = _lower_third({"name": "Dr. A. Mehta", "role": "Chief Systems Engineer",
+                       "meta": "Bengaluru · 2026"}, 0.9, style=news, size=(1080, 1920))
+    assert lt is not None and lt.size == (1080, 1920)
+

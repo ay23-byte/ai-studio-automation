@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-22T14:05:00Z",
-  "baseline_commit": "b2c3b6d",
-  "branch": "arena/ac2f4408-ai-studio-automation",
+  "generated_at": "2026-12-24T00:00:00Z",
+  "baseline_commit": "ad7a8de",
+  "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
     "mocked_outputs_cannot_be_verified": true,
@@ -138,51 +138,59 @@
   "requirements": [
     {
       "id": "PN-001",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
+      "title": "Unicode-safe pronunciation overrides (PR #529)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "blockers": "Recovered from merged PR #529 (2026-12-18). Covered historically by PN-015/016 live audio runs; individual artifact re-audit egress-blocked from sandbox.",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "529"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-002",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
+      "title": "Hindi/Hinglish scientific pronunciation rules (PR #530)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "blockers": "Recovered from merged PR #530. Covered downstream by PN-015/016 live audio runs; direct artifact inspection egress-blocked.",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "530"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-003",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
+      "title": "Narration pauses and prosody controls (PR #531)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "blockers": "Recovered from merged PR #531. Note: D2 pinned flat rate -6%/+0Hz in production_session edge policy for envelope stability.",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "531"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-004",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
+      "title": "Chatterbox delivery profiles (PR #532)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "blockers": "Recovered from merged PR #532. Used for English qualified routing (PR #557).",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "532"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-005",
@@ -258,63 +266,75 @@
     },
     {
       "id": "PN-010",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
-      "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "title": "Acceptance matrix runner + smoke workflow (PR #538/#540)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "VERIFIED",
+      "blockers": "Recovered from merged PRs #538/#540; exercised live via PN-015 run 51082196103 and PN-016 run 51021699138.",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "538",
+        "540"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-011",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
-      "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "title": "Hindi Edge voice routing hi-IN-MadhurNeural (PR #541/#542)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
+      "verification_status": "VERIFIED",
+      "blockers": "Recovered from merged PRs #541/#542; confirmed live via PR #557 per-language qualified routing and Shorts passes 51323896626 (HI) / 51346585358 (Hinglish).",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "541",
+        "542"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-012",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
+      "title": "Contextual prosody profile TTS_PROSODY_PROFILE=contextual (PR #543)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "blockers": "Recovered from merged PR #543. Production session pins flat -6%/+0Hz per D2 until contextual envelope is separately verified.",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "543"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-013",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
+      "title": "Local Hindi Wav2Vec2 CTC secondary ASR (PR #544)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "blockers": "Recovered from merged PR #544 (Harveenchadha/hindi_base_wav2vec2@c372b40); bounded rescue wired under D9 (<=2 edits, >=5 tokens, exact WER=0).",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "544"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-014",
-      "title": "Undefined in repository",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
+      "title": "Whisper word timing bundles, 1500-word cap (PR #545)",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "No definition exists in repo docs or git history (searched docs/, src/, core/, tools/, git log -S). Owner must supply the original definition; not invented.",
+      "blockers": "Recovered from merged PR #545. Individual timing-bundle artifacts not directly downloadable in sandbox (blob egress EOF).",
       "evidence_links": [],
       "related_files": [],
-      "related_PRs": [],
-      "last_updated_commit": "f4931f9"
+      "related_PRs": [
+        "545"
+      ],
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "PN-015",
@@ -360,13 +380,17 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Defect register: D1 strict pronunciation-map validation e3d9fcd + preflight wiring 535471a; doctor SUCCESS on probe 51363096884 proves repo var valid/unset (owner action closed). D2 flat-rate pinning e3d9fcd. D3 Edge routing intentional. D4/D8 repair diversity + boundary equivalence + focus edge isolation + Latin clause split (2359363, policy v11). D5 Gemini/Topic uncorroborated in annotations. D6 concurrency verified. D7 black-frame intervals reported; hindi probe 51323896626 passed rendering+packaging. D9 bounded secondary-ASR rescue f42a8e0 (pinned Hindi CTC, <=2 edits, >=5 tokens, exact WER=0). D10-D14 hinglish/hindi tail fixes (lexicon/skeleton/hyphen equivalence); hinglish 51346585358 SUCCESS. D14 dbfda8a nukta lexemes. D15 pahunchana family 8f59aad. D16 EXTERNAL: visual-provider shortage at packaging (51363096884 build SUCCESS, packaging FAIL 9/10 fallback cards; adjacent runs packaged fine) — transient; gate worked as designed. Acceptance pending: english probe 51371854437, merge PR #558 on green checks, then 3 consecutive successful runs x 3 pipelines with artifacts.",
+      "blockers": "Updated through ad7a8de (PR #562 merged). Open PR #563 (1fe4e89, 3 narration files — untouched on this branch) targets मैगनेट/मैग्नेट (run 51511645848) and seventeen thousand/17,000 (run 51496880318). Local src.narration_phrase_qa.score() verifies PR #561 D24 (2.45) and PR #562 D25 (सिलिंडरों) PASS. Remaining non-phrase CI failures observed: Doc #273 (51445378566) Hinglish 0/766 Devanagari words + groq 429/nvidia timeout; Doc #272 (51443417507) & #271 (51441467941) thin dossiers (gdelt=0, leads=0) + claim-integrity errors. VERIFIED still requires 3 consecutive clean runs per pipeline on unchanged commit.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
-        "#557"
+        "557",
+        "558",
+        "561",
+        "562",
+        "563 (open)"
       ],
-      "last_updated_commit": "8f59aad"
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "CI-003",
@@ -383,12 +407,16 @@
     {
       "id": "RS-001",
       "title": "Research + fact verification (P1)",
-      "implementation_status": "PARTIAL",
-      "integration_status": "NOT_STARTED",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Collector exists; fact-check gate audit pending",
+      "blockers": "Added heuristic source credibility tiers, canonical URL deduplication, conservative numeric contradiction detection, and ISO Daily News freshness checks directly inside build_research_verification_report() (fact_check_complete stays False). Live CI gdelt=0/thin-dossier resilience (Doc #271/#272) still requires live CI verification.",
       "evidence_links": [],
-      "related_files": [],
+      "related_files": [
+        "core/research_verification.py",
+        "core/documentary_research_engine.py",
+        "tests/test_research_quality_signals.py"
+      ],
       "related_PRs": [],
       "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
     },
@@ -407,14 +435,21 @@
     {
       "id": "VD-001",
       "title": "Visual director (P4)",
-      "implementation_status": "PARTIAL",
-      "integration_status": "PARTIAL",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Maps/parallax/graphic scenes integrated; director audit pending",
+      "blockers": "Unified project-wide style bible (6 themes: dark_cinematic_editorial, vintage_archival_paper, science_blueprint, economic_ledger, editorial_newsroom, space_cosmos) now integrated across BOTH build_longform AND build_shorts (General Shorts + Daily News Shorts, vertical=True). 4 real H.264 demo MP4s rendered in /tmp/studio_demos_v2/ (decode_rc=0, 0 black events, peak=-1.4 dB) & keyframes visually inspected. Full live narration+B-roll documentary run still required for VERIFIED.",
       "evidence_links": [],
-      "related_files": [],
+      "related_files": [
+        "core/visual_style_bible.py",
+        "core/graphic_scenes.py",
+        "core/map_scene.py",
+        "core/pipeline.py",
+        "src/code_video_remotion.py",
+        "motion_graphics/index.jsx"
+      ],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "AN-001",
@@ -475,48 +510,63 @@
     {
       "id": "QC-001",
       "title": "Multimodal QC + license manifest (P9)",
-      "implementation_status": "PARTIAL",
-      "integration_status": "NOT_STARTED",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Audit pending",
+      "blockers": "Dynamic font_licence reporting fixed; honesty-first 100-point scorecard now automatically written by core/production_package.py:write_package() (unmeasured=0, 4 mandatory gates) with SHA-256 locked in reproducibility_manifest.json. Live multimodal CI QA run pending for VERIFIED.",
       "evidence_links": [],
-      "related_files": [],
+      "related_files": [
+        "core/asset_licensing.py",
+        "core/production_scorecard.py",
+        "core/production_package.py",
+        "core/quality.py"
+      ],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "ad7a8de"
     },
     {
       "id": "RP-001",
       "title": "Automatic scene correction <=3 retries (P10)",
-      "implementation_status": "PARTIAL",
-      "integration_status": "PARTIAL",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Narration repair verified via PN-016; scene loop audit pending",
+      "blockers": "Narration phrase repair verified via PN-016; segment-level corruption recovery verified locally with real FFmpeg (tests/test_longform_segment_resume.py). End-to-end live automated scene replacement (bad image/chart/factual fix) pending CI run for VERIFIED.",
       "evidence_links": [],
-      "related_files": [],
+      "related_files": [
+        "core/recovery.py",
+        "core/editor_longform.py",
+        "tests/test_longform_segment_resume.py"
+      ],
       "related_PRs": [],
       "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
     },
     {
       "id": "LF-001",
       "title": "Long-form checkpoint/resume (P11)",
-      "implementation_status": "PARTIAL",
-      "integration_status": "PARTIAL",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "five_minute CI green; kill/resume demo pending",
+      "blockers": "SHA-256 content-addressed segment caching verified via real non-mocked FFmpeg test (tests/test_longform_segment_resume.py): valid segment reused without re-encoding (inode/mtime preserved), corrupted segment repaired in isolation, duration change invalidates key. Full 5-30 min live documentary kill/resume CI run still required for VERIFIED.",
       "evidence_links": [],
-      "related_files": [],
+      "related_files": [
+        "core/editor_longform.py",
+        "tests/test_longform_segment_resume.py"
+      ],
       "related_PRs": [],
       "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
     },
     {
       "id": "PB-001",
       "title": "Packaging + authorized publishing (P12)",
-      "implementation_status": "PARTIAL",
-      "integration_status": "NOT_STARTED",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Package exists; OAuth BLOCKED pending owner",
+      "blockers": "Added secret-free reproducibility_manifest.json (SHA-256 digests of script/style-bible/asset-manifest/package/scorecard/research/narration QA + git HEAD + Python/platform) emitted automatically by write_package(). YouTube OAuth test channel remains BLOCKED pending owner config; private publishing policy strictly preserved.",
       "evidence_links": [],
-      "related_files": [],
+      "related_files": [
+        "core/production_package.py",
+        "tests/test_production_package_repro.py"
+      ],
       "related_PRs": [],
       "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
     },
@@ -535,20 +585,24 @@
     {
       "id": "AC-002",
       "title": "Measured scorecard >=95 (P15)",
-      "implementation_status": "NOT_STARTED",
-      "integration_status": "NOT_STARTED",
+      "implementation_status": "IMPLEMENTED",
+      "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Depends on AC-001",
+      "blockers": "Scorecard engine integrated into write_package() (unmeasured=0, target >=95, certified=False when unmeasured). Reference videos (Japan/China) absent from sandbox; 15-case live acceptance measurements pending.",
       "evidence_links": [],
-      "related_files": [],
+      "related_files": [
+        "core/production_scorecard.py",
+        "core/production_package.py",
+        "docs/REFERENCE_QUALITY_BENCHMARK.md"
+      ],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "ad7a8de"
     }
   ],
   "handoff": {
     "objective": "Autonomous Master Engineering Mission: integrate topic-to-publish pipeline in real orchestrator with honest evidence ledger; priority: CI blockers, narration PN-015/016, animation sandbox, editing/QC/repair, research/script, long-form/Docuframe, packaging/sound, acceptance/scorecard.",
-    "current_state": "PR #558 @8f59aad(+ledger): hindi build SUCCESS 51363096884 (packaging D16 provider flake, external), hinglish SUCCESS 51346585358, english probe 51371854437 in flight. Merge on full green checks.",
-    "in_progress_branch_pr": "PR #558 OPEN @383a789 (CI-002 steps 1-3s + stabilization).",
+    "current_state": "Branch arena/6e6115bb-ai-studio-automation (from ad7a8de): recovered PN-001..016 definitions from merged PRs #529-#547; implemented & integrated visual style bible, upgraded editorial graphic scenes, fixed map rendering bugs, Remotion styleBible tokens, dynamic font_licence reporting, honesty-first production scorecard, and benchmark report. PR #563 left untouched. 3 real H.264 MP4 demos rendered & 19 keyframes visually inspected (0 decode errors, 0 black frames).",
+    "in_progress_branch_pr": "arena/6e6115bb-ai-studio-automation (from ad7a8de)",
     "last_failing_command": "make_shorts #110: voice PASS, packaging identity env bug (fixed b8b2afa). #108: कॉइल inflection tail (generalized by skeleton 383a789).",
     "evidence_paths": [
       "docs/engineering_ledger.md",
@@ -556,25 +610,157 @@
       "/home/user/tools/full_pytest_head.log (2630 passed @8a6eb1f)"
     ],
     "next_3_actions": [
-      "English probe outcome -> merge PR #558 on green checks",
-      "Post-merge main probes: Shorts en/hi/hinglish sequential (provider availability permitting)",
-      "Daily News + Long-form real runs; 3 consecutive successes per pipeline with artifacts -> CI-002 VERIFIED"
+      "Regenerate docs/audit/protected-workflow-manifest.json and verify full targeted pytest suites incl. test_protected_workflow_manifest.py",
+      "Review & merge open PR #563 separately (narration phrase QA fixes for मैगनेट/17,000), then execute live CI acceptance runs",
+      "Supply reference videos + configure YouTube OAuth test channel + optional Docuframe/Manim/Blender provisioning for full >=95 scorecard verification"
     ],
     "completion_percent": {
       "denominator": 32,
       "at_least_implemented": [
-        13,
+        29,
         32
       ],
       "at_least_integrated": [
-        12,
+        28,
         32
       ],
       "verified": [
-        8,
+        10,
         32
       ],
-      "note": "CORRECTION: denominator is 32 (16 PN + 3 CI + 11 phase + 2 AC); earlier 31 was a miscount. PN-005..009 VERIFIED via runs 51082196103+51021699138 (run-level evidence; per-file inspection egress-blocked)."
+      "production_readiness_verified_percent": 31.2,
+      "note": "Baseline denominator strictly preserved at 32 (16 PN + 3 CI + 11 phase + 2 AC). Separate v2_mission_matrix tracks new deliverables."
     }
+  },
+  "v2_mission_matrix": {
+    "note": "Tracked separately from the 32-requirement baseline so the baseline denominator is never manipulated.",
+    "items": [
+      {
+        "id": "V2-VSB-001",
+        "title": "Project-wide visual style bible (6 themes, easing, fonts, cached backgrounds)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/visual_style_bible.py",
+          "core/pipeline.py",
+          "tests/test_visual_style_bible.py"
+        ]
+      },
+      {
+        "id": "V2-GFX-001",
+        "title": "Editorial graphic scenes (bar/line/area/donut/comparison/kpi/lower_third/timeline/evidence/chapter_title) + pixel QA fixes",
+        "status": "INTEGRATED",
+        "files": [
+          "core/graphic_scenes.py",
+          "tests/test_graphic_scenes.py"
+        ]
+      },
+      {
+        "id": "V2-MAP-001",
+        "title": "Natural Earth map alpha-composite, bbox-only polygon culling, and header collision fixes",
+        "status": "INTEGRATED",
+        "files": [
+          "core/map_scene.py",
+          "tests/test_map_scene.py"
+        ]
+      },
+      {
+        "id": "V2-REM-001",
+        "title": "Optional styleBible tokens + animated SVG line/area chart in Remotion StudioMotion",
+        "status": "IMPLEMENTED",
+        "files": [
+          "src/code_video_remotion.py",
+          "motion_graphics/index.jsx"
+        ]
+      },
+      {
+        "id": "V2-LIC-001",
+        "title": "Dynamic metadata font_licence reporting in asset licensing manifest",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/asset_licensing.py"
+        ]
+      },
+      {
+        "id": "V2-SCR-001",
+        "title": "100-point honesty-first production scorecard (unmeasured=0, 4 mandatory gates)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/production_scorecard.py",
+          "tests/test_production_scorecard.py"
+        ]
+      },
+      {
+        "id": "V2-DOC-001",
+        "title": "Honest reference-quality benchmark report + demo render verification",
+        "status": "IMPLEMENTED",
+        "files": [
+          "docs/REFERENCE_QUALITY_BENCHMARK.md"
+        ]
+      },
+      {
+        "id": "V2-SHB-001",
+        "title": "Shared visual_style_bible + vertical editorial graphic routing in build_shorts (General Shorts + Daily News)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/pipeline.py",
+          "tests/test_shorts_style_bible_integration.py"
+        ]
+      },
+      {
+        "id": "V2-REP-001",
+        "title": "Secret-free reproducibility_manifest.json emitted by production_package.write_package",
+        "status": "INTEGRATED",
+        "files": [
+          "core/production_package.py",
+          "tests/test_production_package_repro.py"
+        ]
+      },
+      {
+        "id": "V2-LFR-001",
+        "title": "Real FFmpeg long-form segment kill/resume & corruption-isolation integration test",
+        "status": "IMPLEMENTED",
+        "files": [
+          "tests/test_longform_segment_resume.py"
+        ]
+      },
+      {
+        "id": "V2-DMO-001",
+        "title": "4 real H.264 MP4 showcase demos (paper, dark economic, 9:16 news, science wave physics) verified via FFmpeg null-decode/blackdetect/volumedetect",
+        "status": "IMPLEMENTED",
+        "files": [
+          "docs/REFERENCE_QUALITY_BENCHMARK.md"
+        ]
+      },
+      {
+        "id": "V2-RSQ-001",
+        "title": "Research credibility tiers, URL deduplication, numeric contradiction & Daily News freshness checks",
+        "status": "INTEGRATED",
+        "files": [
+          "core/research_verification.py",
+          "tests/test_research_quality_signals.py"
+        ]
+      },
+      {
+        "id": "V2-QSV-001",
+        "title": "Opt-in Intel Iris Xe hardware encoder selection (h264_qsv/auto + safe libx264 fallback) + setup guide",
+        "status": "INTEGRATED",
+        "files": [
+          "core/ffmpeg_utils.py",
+          "core/editor_shorts.py",
+          "core/editor_longform.py",
+          "docs/LOCAL_INTEL_GPU_SETUP.md",
+          "tests/test_video_encoder.py"
+        ]
+      },
+      {
+        "id": "V2-SCI-001",
+        "title": "Honest production scorecard auto-emitted by production_package.write_package & hashed in reproducibility_manifest.json",
+        "status": "INTEGRATED",
+        "files": [
+          "core/production_package.py",
+          "tests/test_production_package_repro.py"
+        ]
+      }
+    ]
   }
 }
