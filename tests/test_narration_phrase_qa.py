@@ -363,6 +363,16 @@ class PhraseQATests(unittest.TestCase):
                                "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
         self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
 
+    def test_run51547878713_lagti_nasal_and_jet_guard(self):
+        # लगती heard लगतीं (run 51547878713 [8]): exact-form pair mirroring
+        # करतीं. जेट ("jet") heard जेठ (month name) is a different-word
+        # misdecode ([0]) — declined, stays REVIEW (bounded rescue only).
+        self.assertEqual(score("अब ये हवा की तरंगें आगे नहीं भाग पातीं और एक जगह जमने लगती हैं।",
+                               "अब ये हवा की तरंगें आगे नहीं भाग पातीं और एक जगह जमने लगतीं हैं।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("वह जाती है।", "वह जातीं है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("जब एक लड़ाकू जेट हवा को चीरते हुए निकलता है, तो धमाका क्यों होता है?",
+                               "जब एक लड़ाकू जेठ हवा को चीरते हुए निकलता है, तो धमाका क्यों होता है?", language="hindi")["status"], "REVIEW")
+
     def test_run51541757479_loanword_nukta_and_short_i(self):
         # फ़्रीक्वेंसी/पॉज़िटिव heard without nukta and मॉलिक्यूल्स with े for
         # ि (run 51541757479 [4]/[8]): seeded-loanword respellings only.

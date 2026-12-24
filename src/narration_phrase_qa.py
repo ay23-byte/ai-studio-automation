@@ -164,6 +164,10 @@ _HINDI_LEXICAL_SPELLINGS = {
     "\u092b\u093c\u094d\u0930\u0940\u0915\u094d\u0935\u0947\u0902\u0938\u0940": "\u092b\u094d\u0930\u0940\u0915\u094d\u0935\u0947\u0902\u0938\u0940",
     "\u092a\u0949\u091c\u093c\u093f\u091f\u093f\u0935": "\u092a\u0949\u091c\u093f\u091f\u093f\u0935",
     "\u092e\u0949\u0932\u093f\u0915\u094d\u092f\u0942\u0932": "\u092e\u0949\u0932\u0947\u0915\u094d\u092f\u0942\u0932", "\u092e\u0949\u0932\u093f\u0915\u094d\u092f\u0942\u0932\u094d\u0938": "\u092e\u0949\u0932\u0947\u0915\u094d\u092f\u0942\u0932\u094d\u0938",
+    # लगतीं decoder-nasalized ("जमने लगती हैं" heard लगतीं हैं, run
+    # 51547878713 [8]); exact-form pair mirroring करतीं above. Other
+    # -तीं forms (जातीं) are not paired and stay REVIEW.
+    "\u0932\u0917\u0924\u0940\u0901": "\u0932\u0917\u0924\u0940", "\u0932\u0917\u0924\u0940\u0902": "\u0932\u0917\u0924\u0940",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
