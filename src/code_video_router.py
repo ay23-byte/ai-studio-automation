@@ -73,6 +73,12 @@ def render_routed(scene,output,*,vertical=False,policy=None):
     run_bounded_command(args,timeout=timeout,env=env,cwd=Path(__file__).resolve().parents[1])
     return Path(output)
 
+def validate_declarative_spec(spec):
+    """Validate a §12/§13 declarative animation spec against the 36-capability registry."""
+    from core.animation_registry import validate_animation_spec
+    return validate_animation_spec(spec)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("backend",choices=["manim","blender"])

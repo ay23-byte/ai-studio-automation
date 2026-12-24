@@ -211,7 +211,7 @@ def build_edit_decision_list(
         "Word-level visual triggers are not certified without word-level narration timestamps.",
         "Visual semantic truth, source authenticity, licensing and contradiction checks require human review.",
         "Music and SFX cues are EDL instructions; this planner does not independently create or license audio assets.",
-        "The current renderer still mixes one continuous music bed; per-chapter cue automation requires a separate audio-renderer upgrade.",
+        "Chapter music cues use synthesized per-chapter beds with duration-preserving crossfades in editor_longform; licensed commercial recordings still require human rights review.",
     ]
     return {
         "pacing_profile": profile,

@@ -313,17 +313,29 @@ def _frame(plotted, route_names, title, period, missing, progress, zoom,
     draw.rectangle((margin, top_y + int(10 * sc), margin + int(32 * sc), top_y + int(14 * sc)), fill=s["accent"])
     draw.text((margin + int(44 * sc), top_y), "GEOGRAPHICAL MAP", font=k_font, fill=s["accent"])
 
-    # Prominent historical era / period stamp in top-right; reserve its width
-    # so long titles shrink/truncate cleanly and NEVER collide with the badge.
+    # Prominent historical era / period stamp in top-right; auto-fit font and
+    # word-boundary ellipsize (never slice mid-word), then reserve its width so
+    # long titles never collide with the badge.
     reserve_w = 0
     if period:
-        p_txt = str(period)[:22]
-        pf = load_headline_font(max(22, int((34 if h > w else 40) * sc)), p_txt, style=s, bold=True)
+        p_txt = " ".join(str(period).split())
+        max_badge_w = int((w - margin * 2) * (0.42 if h > w else 0.36))
+        p_size = max(20, int((34 if h > w else 38) * sc))
+        p_min = max(16, int(20 * sc))
+        pf = load_headline_font(p_size, p_txt, style=s, bold=True)
+        while p_size > p_min and draw.textbbox((0, 0), p_txt, font=pf)[2] > max_badge_w:
+            p_size -= 2
+            pf = load_headline_font(p_size, p_txt, style=s, bold=True)
+        if draw.textbbox((0, 0), p_txt, font=pf)[2] > max_badge_w:
+            words = p_txt.split()
+            while len(words) > 1 and draw.textbbox((0, 0), " ".join(words) + "…", font=pf)[2] > max_badge_w:
+                words.pop()
+            p_txt = " ".join(words) + "…"
         pb = draw.textbbox((0, 0), p_txt, font=pf)
         pw = pb[2] - pb[0]
         reserve_w = pw + int(48 * sc)
         px = w - margin - pw
-        py = top_y + int(36 * sc)
+        py = top_y + int(38 * sc)
         draw.text((px, py), p_txt, font=pf, fill=s["secondary"])
 
     t_str = str(title)[:90]
@@ -445,11 +457,13 @@ def render_map_scene(shot, duration, build_dir, scene_id, *, style=None, vertica
                        zoom=1.18 - 0.18 * eased, style=resolved_style, size=size)
         frame.save(root / f"frame_{index:04d}.png", compress_level=1)
     out = Path(build_dir) / (scene_id + ".mp4")
+    from core.ffmpeg_utils import video_encoder_args
     command = [
         ffmpeg_bin(), "-y", "-loglevel", "error", "-framerate", str(fps),
         "-i", str(root / "frame_%04d.png"), "-t", f"{float(duration):.3f}",
-        "-vf", "fps=30,format=yuv420p", "-c:v", "libx264",
-        "-preset", "veryfast", "-crf", "20", "-movflags", "+faststart", str(out),
+        "-vf", "fps=30,format=yuv420p",
+        *video_encoder_args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"], quality=20, fps=30),
+        "-movflags", "+faststart", str(out),
     ]
     try:
         subprocess.run(command, check=True, timeout=max(90, int(duration * 25)))

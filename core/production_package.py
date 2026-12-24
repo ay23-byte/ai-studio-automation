@@ -810,10 +810,19 @@ def build_reproducibility_manifest(
         "visual_style_bible.json",
         "asset_manifest.json",
         "licenses.csv",
+        "edit_plan.json",
+        "edit_decision_list.json",
+        "visual_review_report.json",
+        "quality_report.json",
+        "qa/technical.json",
+        "audio_quality_report.json",
+        "audio_production_report.json",
         "production_package.json",
         "production_scorecard.json",
         "research_verification.json",
         "narration_qa.json",
+        "final.mp4",
+        "review_short.mp4",
     ]
     if extra_artifacts:
         tracked.extend(str(name) for name in extra_artifacts if str(name) not in tracked)
@@ -858,25 +867,101 @@ def _load_optional_json(path: Path):
         return None
 
 
+def _load_first_json(root: Path, *relative_paths: str):
+    for rel in relative_paths:
+        loaded = _load_optional_json(root / rel)
+        if loaded is not None:
+            return loaded
+    return None
+
+
+def _load_edit_report(root: Path):
+    """Load an explicit edit report, or summarize ``edit_decision_list.json``/``edit_plan.json``."""
+    direct = _load_optional_json(root / "edit_report.json")
+    if direct is not None:
+        return direct
+    edl = _load_optional_json(root / "edit_decision_list.json")
+    if edl is not None:
+        qa = edl.get("qa_report") or {}
+        overlong = qa.get("static_shots_over_pacing_limit") or []
+        return {
+            "total_cuts": len(edl.get("timeline") or []),
+            "long_holds_exceeded": len(overlong),
+            "source": "edit_decision_list.json",
+        }
+    plan = _load_optional_json(root / "edit_plan.json")
+    if plan is not None:
+        return {
+            "total_cuts": len(plan.get("changes") or []),
+            "long_holds_exceeded": 0,
+            "source": "edit_plan.json",
+        }
+    return None
+
+
+def _load_licence_report(root: Path):
+    """Load ``asset_licensing_report.json`` or derive blocked-count strictly from ``licenses.csv``."""
+    import csv
+
+    direct = _load_optional_json(root / "asset_licensing_report.json")
+    if direct is not None:
+        return direct
+    csv_path = root / "licenses.csv"
+    if not csv_path.is_file() or csv_path.is_symlink():
+        return None
+    try:
+        with csv_path.open("r", encoding="utf-8-sig", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+    except (OSError, UnicodeError, csv.Error):
+        return None
+    if not rows:
+        return None
+    blocked_tokens = {
+        "blocked", "reject", "rejected", "fail", "missing", "unknown",
+        "unlicensed", "review_required", "pending_review", "fallback_required",
+    }
+    blocked = []
+    for row in rows:
+        use_status = str(row.get("use_status") or row.get("status") or row.get("review_status") or row.get("rights_status") or "").strip().lower()
+        licence_state = str(row.get("licence_state") or "").strip().lower()
+        licence = str(row.get("licence") or row.get("license") or "").strip().lower()
+        fallback_req = str(row.get("fallback_required") or "").strip().lower() in {"true", "1", "yes"}
+        if (
+            fallback_req
+            or use_status in blocked_tokens
+            or licence_state in blocked_tokens
+            or licence in {"", "unknown", "unlicensed"}
+        ):
+            blocked.append(row.get("local_file") or row.get("path") or row.get("shot_id") or row.get("title") or "unnamed")
+    return {"total_rows": len(rows), "blocked_count": len(blocked), "blocked": blocked, "source": "licenses.csv"}
+
+
 def write_package_scorecard(build_dir, **overrides) -> dict:
     """Evaluate and write an honest production scorecard from build_dir reports.
 
+    Reads both canonical report filenames and the actual filenames emitted by
+    ``build_shorts``, ``build_longform``, and ``news_short_production``.
     Unmeasured dimensions remain ``None`` / 0 points; never fabricates scores.
     """
     from core.production_scorecard import evaluate_production_scorecard, write_scorecard
 
     root = Path(build_dir)
     kwargs = {
-        "quality_report": _load_optional_json(root / "quality_report.json"),
-        "visual_consistency": _load_optional_json(root / "visual_consistency.json"),
-        "narration_qa": _load_optional_json(root / "narration_qa.json"),
-        "semantic_qa": _load_optional_json(root / "semantic_qa.json"),
-        "sync_qa": _load_optional_json(root / "sync_qa.json"),
-        "claim_report": _load_optional_json(root / "research_verification.json"),
-        "audio_report": _load_optional_json(root / "audio_production_report.json"),
-        "edit_report": _load_optional_json(root / "edit_report.json"),
+        "quality_report": _load_first_json(root, "quality_report.json", "qa/technical.json"),
+        "visual_consistency": _load_first_json(root, "visual_consistency.json", "qa/visual_consistency.json"),
+        "narration_qa": _load_first_json(root, "narration_qa.json", "qa/narration_qa.json"),
+        "semantic_qa": _load_first_json(root, "semantic_qa.json", "qa/advanced_qa/semantic_qa_report.json"),
+        "sync_qa": _load_first_json(root, "sync_qa.json", "qa/sync_qa.json"),
+        "claim_report": _load_first_json(root, "research_verification.json", "claim_report.json"),
+        "audio_report": _load_first_json(
+            root,
+            "audio_production_report.json",
+            "audio_quality_report.json",
+            "qa/advanced_qa/audio_quality_report.json",
+        ),
+        "edit_report": _load_edit_report(root),
         "mg_summary": _load_optional_json(root / "mg_summary.json"),
-        "licence_report": _load_optional_json(root / "asset_licensing_report.json"),
+        "licence_report": _load_licence_report(root),
         "auth_report": _load_optional_json(root / "auth_report.json"),
         "reliability_report": _load_optional_json(root / "reliability_report.json"),
     }
@@ -886,6 +971,69 @@ def write_package_scorecard(build_dir, **overrides) -> dict:
     scorecard = evaluate_production_scorecard(**kwargs)
     write_scorecard(scorecard, root)
     return scorecard
+
+
+def audit_output_package(build_dir) -> dict:
+    """Audit a build directory against all 15 required §23 output-package items.
+
+    Strictly honesty-first: never marks a missing or empty artifact as present.
+    """
+    root = Path(build_dir)
+
+    def _has_file(*rels: str) -> bool:
+        for rel in rels:
+            cand = root / rel
+            if cand.is_file() and not cand.is_symlink() and cand.stat().st_size > 0:
+                return True
+        return False
+
+    def _has_glob(pattern: str) -> bool:
+        return any(p.is_file() and not p.is_symlink() and p.stat().st_size > 0 for p in root.glob(pattern))
+
+    meta = _load_first_json(root, "release_metadata.json", "script.json", "production_package.json") or {}
+    if not isinstance(meta, dict):
+        meta = {}
+    brief = meta.get("packaging") if isinstance(meta.get("packaging"), dict) else {}
+
+    def _has_meta(*keys: str) -> bool:
+        for src in (meta, brief):
+            for k in keys:
+                v = src.get(k)
+                if isinstance(v, str) and v.strip():
+                    return True
+                if isinstance(v, (list, dict)) and len(v) > 0:
+                    return True
+        return False
+
+    checks = {
+        "final_mp4": _has_file("final.mp4", "review_short.mp4"),
+        "srt_subtitles": _has_glob("*.srt"),
+        "vtt_subtitles": _has_glob("*.vtt"),
+        "thumbnail": _has_glob("thumbnails/*.jpg") or _has_glob("thumbnails/*.png") or _has_file("thumbnail.jpg", "thumbnail.png"),
+        "title": _has_meta("title"),
+        "description": _has_meta("description"),
+        "hashtags": _has_meta("hashtags", "tags"),
+        "source_citations": _has_meta("sources", "citations") or _has_file("research_verification.json", "sources.json"),
+        "chapter_timestamps": _has_meta("chapters", "chapter_timestamps") or _has_file("edit_decision_list.json"),
+        "asset_licensing_manifest": _has_file("licenses.csv", "asset_licensing_report.json"),
+        "research_dossier": _has_file("research_verification.json", "research_dossier.json"),
+        "narration_qa_report": _has_file("narration_qa.json", "qa/narration_qa.json", "audio_quality_report.json", "qa/advanced_qa/audio_quality_report.json"),
+        "visual_qa_report": _has_file("quality_report.json", "qa/technical.json", "visual_review_report.json"),
+        "production_scorecard": _has_file("production_scorecard.json"),
+        "reproducibility_manifest": _has_file("reproducibility_manifest.json"),
+    }
+    present = [k for k, ok in checks.items() if ok]
+    missing = [k for k, ok in checks.items() if not ok]
+    return {
+        "schema_version": 1,
+        "total_items": len(checks),
+        "present_count": len(present),
+        "missing_count": len(missing),
+        "present": present,
+        "missing": missing,
+        "checks": checks,
+        "complete": not missing,
+    }
 
 
 def write_package(build_dir, script, kind, timings=None, total=None) -> dict:

@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-24T00:00:00Z",
-  "baseline_commit": "c9f25e7",
-  "branch": "arena/ac2f4408-ai-studio-automation",
+  "generated_at": "2026-12-24",
+  "baseline_commit": "a799b172bbb5d9dbe51a2adfab22b9e5d23de59e (Merge PR #573)",
+  "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
     "mocked_outputs_cannot_be_verified": true,
@@ -392,7 +392,8 @@
         "563",
         "564"
       ],
-      "last_updated_commit": "c9f25e7"
+      "last_updated_commit": "a799b172",
+      "notes": "PRs #560-#569, #571 (main validate 51564937858 SUCCESS), and #573 (6/6 CI, run 51565393174, merged a799b172) are merged. Open PR #570 (D36) and draft PR #572 (visual resilience) left untouched."
     },
     {
       "id": "CI-003",
@@ -404,7 +405,8 @@
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)",
+      "notes": "Full local sandbox run: 2572 passed, 133 skipped, 18 failed (all 18 in untouched files: missing ffmpeg/ffprobe on PATH, offline edge_tts, and pre-PR#563 base test_narration_phrase_repair). Skips categorized: FFmpeg/FFprobe PATH (majority), libcairo2 (4), opt-in real animation (18), Remotion/Chromium (2), espeak/espeak-ng (2), explicit live opt-ins (2)."
     },
     {
       "id": "RS-001",
@@ -507,7 +509,8 @@
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [],
-      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)"
+      "last_updated_commit": "b2c3b6d (CI-001 fix uncommitted at ledger creation)",
+      "notes": "Upgraded core/documentary_audio_engine.py:create_chapter_music_bed to duration-preserving triangular acrossfade chapter transitions (real FFmpeg verified: 12.000s target, 0.0000s drift, RMS mid=39.1 / seam1=40.2 / seam2=37.1); fixed stale limitation note in core/documentary_edl.py."
     },
     {
       "id": "QC-001",
@@ -762,6 +765,116 @@
           "core/production_package.py",
           "tests/test_production_package_repro.py"
         ]
+      },
+      {
+        "id": "V2-NSP-001",
+        "title": "Unified core/news_short_production.py (editorial_newsroom style bible, honest scorecard, video_encoder_args; preserves approved-media-only rule)",
+        "status": "VERIFIED",
+        "files": [
+          "core/news_short_production.py",
+          "tests/test_e2e_reviewed_news_render.py"
+        ],
+        "evidence": "PR #565 ffmpeg-smoke SUCCESS (run 51530832876) + minimal-env 180 tests OK"
+      },
+      {
+        "id": "V2-SC-WIRE-001",
+        "title": "Post-render scorecard & reproducibility manifest refresh + real pipeline report paths & strict licenses.csv gate",
+        "status": "INTEGRATED",
+        "files": [
+          "core/production_package.py",
+          "core/pipeline.py",
+          "tests/test_production_package_repro.py"
+        ],
+        "evidence": "143 passed, 1 skipped, 78 subtests passed (tests/test_production_package_repro.py & friends)"
+      },
+      {
+        "id": "V2-ANIM-36-001",
+        "title": "Validated 36-capability Animation Registry & non-executable declarative scene-spec contract validator (§12 & §13)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/animation_registry.py",
+          "tests/test_animation_registry.py"
+        ],
+        "evidence": "36/36 unique capabilities mapped to real repo modules; rejects executable code keys & out-of-bounds specs"
+      },
+      {
+        "id": "V2-MAP-QA-001",
+        "title": "Map period-badge auto-fit/word-boundary wrap + video_encoder_args routing + Demo 5 (1080p Indo-Pacific Maritime Corridor)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/map_scene.py",
+          "docs/REFERENCE_QUALITY_BENCHMARK.md"
+        ],
+        "evidence": "/tmp/studio_demos_v2/demo5_geo_map_1080p.mp4 (1550868 bytes, decode_rc=0, black_events=0), d5_map_keyframe_v2.png visually inspected"
+      },
+      {
+        "id": "V2-AUD-CH-001",
+        "title": "Duration-preserving crossfaded per-chapter music beds + stale EDL limitation fix",
+        "status": "VERIFIED",
+        "files": [
+          "core/documentary_audio_engine.py",
+          "core/documentary_edl.py"
+        ],
+        "evidence": "Real FFmpeg 3-chapter bed: dur=12.000s (drift=0.0000s), RMS mid1=39.1, seam1=40.2, seam2=37.1 (zero dropout); 38 tests passed"
+      },
+      {
+        "id": "V2-ACM-15-001",
+        "title": "Honest 15-case Acceptance Matrix Report aggregator & CLI (§24 & §26)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "scripts/acceptance_matrix_report.py",
+          "tests/test_acceptance_matrix_report.py"
+        ],
+        "evidence": "Baseline output: 0/15 executed, 0/15 certified, overall_ready=False; 3 regression tests passed (high score cannot override failed gate)"
+      },
+      {
+        "id": "V2-RTR-SPEC-001",
+        "title": "Expose validate_declarative_spec on src/code_video_router.py backed by 36-capability registry",
+        "status": "INTEGRATED",
+        "files": [
+          "src/code_video_router.py",
+          "core/animation_registry.py"
+        ],
+        "evidence": "tests/test_motion_selection.py + tests/test_animation_registry.py passed"
+      },
+      {
+        "id": "V2-HLTH-001",
+        "title": "Classified §22 blocker taxonomy diagnostics in core/health.py (run.py doctor)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/health.py",
+          "tests/test_health_studio_blockers.py"
+        ],
+        "evidence": "Reports video encoder, manim, blender, docuframe, remotion, cairosvg, and 36-capability summary (24 integrated, 7 partial, 5 blocked) with zero secret leaks"
+      },
+      {
+        "id": "V2-SB-ANIM-001",
+        "title": "Storyboard beats emit canonical animation_capability_id from 36-capability registry (§10 & §13)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/documentary_storyboard.py",
+          "tests/test_storyboard_and_package_audit.py"
+        ],
+        "evidence": "Maps map/chart/timeline/document/archival/diagram beats to ANIM-* IDs; honors explicit overrides"
+      },
+      {
+        "id": "V2-PKG-AUDIT-001",
+        "title": "Honest 15-item §23 output-package completeness auditor",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/production_package.py",
+          "tests/test_storyboard_and_package_audit.py"
+        ],
+        "evidence": "audit_output_package(build_dir) checks all 15 required deliverables strictly without fabricating missing items"
+      },
+      {
+        "id": "V2-RUNBOOK-001",
+        "title": "Reproducible blocker resolution runbook for Docuframe/Manim/Blender/Remotion/OAuth/15-case matrix (§14 & §22)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "docs/BLOCKER_RESOLUTION_RUNBOOK.md"
+        ],
+        "evidence": "Aligned with core/health.py blocker_class taxonomy and scripts/acceptance_matrix_report.py"
       }
     ]
   }

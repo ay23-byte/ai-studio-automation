@@ -1393,8 +1393,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         for i, sc in enumerate(scenes):
             visual_policy = {name: os.getenv(name, "") for name in
                              ("PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
-                              "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR")}
-            signature = stable_hash("short-visual-v3", sc, i, len(scenes), cat, visual_policy, lens[i] + short_fade)
+                              "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR",
+                              "SHORTS_IMAGE_GENERATION_RETRIES", "IMAGE_PROVIDER_FAILURE_LIMIT")}
+            signature = stable_hash("short-visual-v4", sc, i, len(scenes), cat, visual_policy,
+                                    style_bible, lens[i] + short_fade)
             record = checkpoint.get(f"visual_{i}") or {}
             stored = record.get("result") or {}
             was_card = stored.get("provider") == "fallback_card"
@@ -1540,6 +1542,13 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         gated = _apply_fallback_gate(bd / "quality_report.json", fallback_report)
         if gated:
             update_video(job_id, quality_score=gated["score"], quality_status=gated["status"])
+        # Refresh scorecard & reproducibility manifest with post-render QA + final MP4 digest.
+        try:
+            from core.production_package import write_package_scorecard, write_reproducibility_manifest
+            write_package_scorecard(bd)
+            write_reproducibility_manifest(bd, script, edit_rhythm.SHORT, extra_artifacts=[out.name])
+        except Exception as exc:
+            print(f"Post-render scorecard/repro manifest refresh skipped: {exc}")
         checkpoint.mark("quality", "done")
         # Create topic-based thumbnail options automatically; no MP4 download is needed.
         try:
@@ -2784,6 +2793,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     gated = _apply_fallback_gate(bd / "quality_report.json", fallback_report)
     if gated:
         update_video(job_id, quality_score=gated["score"], quality_status=gated["status"])
+    # Refresh scorecard & reproducibility manifest with post-render QA, EDL, and final MP4 digest.
+    try:
+        from core.production_package import write_package_scorecard, write_reproducibility_manifest
+        write_package_scorecard(bd)
+        write_reproducibility_manifest(bd, script, edit_rhythm.DOCUMENTARY, extra_artifacts=[out.name])
+    except Exception as exc:
+        print(f"Post-render scorecard/repro manifest refresh skipped: {exc}")
     checkpoint.mark("quality", "done")
     # Create topic-based thumbnail options automatically; no MP4 download is needed.
     try:

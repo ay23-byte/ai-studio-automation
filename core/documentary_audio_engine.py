@@ -191,26 +191,50 @@ def create_chapter_music_bed(sections: list[dict], path: str | Path,
     work.mkdir(parents=True, exist_ok=True)
     inputs: list[str] = []
     filters: list[str] = []
-    for index, cue in enumerate(plan):
+    durations = [float(cue["duration_seconds"]) for cue in plan]
+    if len(plan) == 1:
+        cue = plan[0]
         section = sections[cue["source_index"]]
         topic = str(cue.get("topic_text") or " ".join(
             str(section.get(key) or "") for key in ("title", "narration", "topic")
         ))
-        stem = work / f"chapter_{index + 1:02d}.wav"
-        create_original_music_bed(stem, cue["duration_seconds"], topic, "documentary", fade_edges=False)
-        inputs += ["-i", str(stem)]
-        fade = min(0.35, cue["duration_seconds"] / 4.0)
+        stem = work / "chapter_01.wav"
+        create_original_music_bed(stem, durations[0], topic, "documentary", fade_edges=True)
+        shutil.copyfile(stem, path)
+    else:
+        crossfade = max(0.05, min(0.75, min(durations) / 4.0))
+        for index, cue in enumerate(plan):
+            section = sections[cue["source_index"]]
+            topic = str(cue.get("topic_text") or " ".join(
+                str(section.get(key) or "") for key in ("title", "narration", "topic")
+            ))
+            stem = work / f"chapter_{index + 1:02d}.wav"
+            # Pad every stem except the last by ``crossfade`` so chaining acrossfade
+            # keeps total duration exact without dipping to silence between chapters.
+            synth_dur = durations[index] + (crossfade if index < len(plan) - 1 else 0.0)
+            create_original_music_bed(stem, synth_dur, topic, "documentary", fade_edges=False)
+            cue["crossfade_seconds"] = round(crossfade, 3) if index < len(plan) - 1 else 0.0
+            inputs += ["-i", str(stem)]
+        # Build pairwise acrossfade chain: [0:a][1:a] -> [cf1]; [cf1][2:a] -> [cf2]...
+        current = "[0:a]"
+        for index in range(1, len(plan)):
+            nxt = f"[cf{index}]" if index < len(plan) - 1 else "[joined]"
+            filters.append(
+                f"{current}[{index}:a]acrossfade=d={crossfade:.3f}:c1=tri:c2=tri{nxt}"
+            )
+            current = nxt
+        total_dur = sum(durations)
+        in_fade = min(1.0, total_dur / 8.0)
+        out_fade = min(1.5, total_dur / 6.0)
         filters.append(
-            f"[{index}:a]afade=t=in:st=0:d={fade:.3f},"
-            f"afade=t=out:st={max(0.0, cue['duration_seconds'] - fade):.3f}:d={fade:.3f}[m{index}]"
+            f"[joined]afade=t=in:st=0:d={in_fade:.3f},"
+            f"afade=t=out:st={max(0.0, total_dur - out_fade):.3f}:d={out_fade:.3f}[out]"
         )
-    labels = "".join(f"[m{i}]" for i in range(len(plan)))
-    filters.append(f"{labels}concat=n={len(plan)}:v=0:a=1[out]")
-    subprocess.run(
-        [ffmpeg_bin(), "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters),
-         "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(path)],
-        check=True, timeout=render_timeout(),
-    )
+        subprocess.run(
+            [ffmpeg_bin(), "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters),
+             "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(path)],
+            check=True, timeout=render_timeout(),
+        )
     if not path.is_file() or path.stat().st_size < 1000:
         raise RuntimeError("Chapter-aware documentary music bed was not rendered.")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
