@@ -309,6 +309,21 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51527499806_possessive_clitic_and_roz_nukta(self):
+        # Decoder inserts possessive 's ("Earth rotation" heard "Earth's
+        # rotation", run 51527499806 [3]/[5]); script-side possessives and
+        # other word changes stay aligned/REVIEW. रोज़ heard रोज ([4]).
+        self.assertEqual(score("The Earth rotation was once our ultimate clock.",
+                               "The Earth's rotation was once our ultimate clock.", language="english")["status"], "PASS")
+        self.assertEqual(score("But our planet rotation is actually slowing down.",
+                               "But our planet's rotation is actually slowing down.", language="english")["status"], "PASS")
+        self.assertEqual(score("The Earth's rotation is slowing down.",
+                               "The Earth's rotation is slowing down.", language="english")["status"], "PASS")
+        self.assertEqual(score("The Earth rotation is slowing down.",
+                               "The Earth's rotations are slowing down.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("लेकिन हमारी धरती रोज़ थोड़ी सुस्त हो जाती है।",
+                               "लेकिन हमारी धरती रोज थोड़ी सुस्त हो जाती है।", language="hindi")["status"], "PASS")
+
     def test_run51525148242_number53_spelling_variants(self):
         # 53 spelled त्रेपन in script, heard त्रयपन (run 51525148242 [7]);
         # dictionary form is तिरपन. All spellings are the same number word;

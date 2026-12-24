@@ -155,6 +155,9 @@ _HINDI_LEXICAL_SPELLINGS = {
     # conjunct halant (run 51511645848). Halant-drop skeleton fold below
     # generalizes within the seeded loanword vocabulary.
     "\u092e\u0948\u0917\u0928\u0947\u091f": "\u092e\u0948\u0917\u094d\u0928\u0947\u091f",
+    # रोज़/रोज one lexeme ("daily; everyday") with optional nukta
+    # (run 51527499806 [4]: रोज़ heard रोज).
+    "\u0930\u094b\u091c\u093c": "\u0930\u094b\u091c",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
@@ -522,6 +525,23 @@ def score(expected, observed, *, language=None):
                 if word in _HINDI_LEXICAL_SPELLINGS:
                     lexical_spellings.append({"side":side, "token_index":index,
                                               "original":word, "canonical":_HINDI_LEXICAL_SPELLINGS[word]})
+    # Decoder inserts a possessive clitic the script does not carry
+    # ("Earth rotation" heard "Earth's rotation", run 51527499806 [3]/[5]).
+    # Drop only the excess observed "s" tokens (more than the script side
+    # carries) when they follow a token present in the script; a script-side
+    # possessive is untouched because the counts then agree.
+    observed_word_count = len(b)
+    if language in {"english", "hinglish"}:
+        _excess_s = b.count("s") - a.count("s")
+        if _excess_s > 0:
+            _a_tokens = set(a)
+            _filtered, _removed_s = [], 0
+            for _idx, _tok in enumerate(b):
+                if _tok == "s" and _removed_s < _excess_s and _idx > 0 and b[_idx - 1] in _a_tokens:
+                    _removed_s += 1
+                    continue
+                _filtered.append(_tok)
+            b = _filtered
     n, m = len(a), len(b)
     if not 1 <= n <= 400 or m > 400:
         raise ValueError("Phrase token budget exceeded or empty reference")
@@ -649,7 +669,7 @@ def score(expected, observed, *, language=None):
             "lexical_boundary_equivalences": boundary_equivalences,
             "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
-            "expected_words":n,"observed_words":m,
+            "expected_words":n,"observed_words":observed_word_count,
             "lexically_aligned_observed_words":m-len(boundary_equivalences),"edits":edits,
             "missing_words":sum(e["kind"]=="missing" for e in edits),
             "incorrect_words":sum(e["kind"]=="substitution" for e in edits),
