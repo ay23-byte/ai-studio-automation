@@ -144,6 +144,13 @@ _HINDI_LEXICAL_SPELLINGS = {
     # गुज़रना/गुजरना one lexeme ("to pass through"), optional nukta; finite family (run 51399784683).
     "\u0917\u0941\u091c\u093c\u0930\u0924\u093e": "\u0917\u0941\u091c\u0930\u0924\u093e", "\u0917\u0941\u091c\u093c\u0930\u0924\u0940": "\u0917\u0941\u091c\u0930\u0924\u0940", "\u0917\u0941\u091c\u093c\u0930\u0924\u0947": "\u0917\u0941\u091c\u0930\u0924\u0947",
     "\u0917\u0941\u091c\u093c\u0930\u093e": "\u0917\u0941\u091c\u0930\u093e", "\u0917\u0941\u091c\u093c\u0930\u0940": "\u0917\u0941\u091c\u0930\u0940", "\u0917\u0941\u091c\u093c\u0930\u0947": "\u0917\u0941\u091c\u0930\u0947",
+    # सीज़ियम: both decoders neutralize ज़->स for this lexeme across every
+    # candidate (run 51429785706); TTS plan passes the word unchanged.
+    "\u0938\u0940\u091c\u093c\u093f\u092f\u092e": "\u0938\u0940\u0938\u093f\u092f\u092e",
+    # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
+    # 51433024011). दबाएँगे-family: decoders render the future-honorific
+    # nasal as anusvara (दबाएंगे) — general observed-side fold below.
+    "\u0915\u092e\u091c\u093c\u094b\u0930": "\u0915\u092e\u091c\u094b\u0930",
 }
 
 
@@ -179,7 +186,8 @@ def _loanword_skeleton(token):
     """Phonetic-spelling skeleton for curated loanwords only.
 
     The decoder systematically respells English diphthongs in Devanagari
-    loanwords (कॉइल heard कोयल, डाइपोल heard डायपोल, फैराडे heard फेयराडे:
+    loanwords (कॉइल heard कोयल, डाइपोल heard डायपोल, फैराडे heard फेयराडे
+    and फेराडे, run 51427393585):
     probes 51287147625/51251105116) and drops loanword nukta/candrabindu
     marks and destabilizes loanword vowel length (फ्लूइड heard फ्लुइड,
     run 51320367770). Folding those alternation classes here — rather than listing
@@ -199,7 +207,8 @@ def _loanword_skeleton(token):
     token = token.replace("\u0949", "\u094b")  # ॉ -> ो (कॉइल -> कोइल)
     if "\u0948" in token:
         folded = True
-    token = token.replace("\u0948", "\u0947\u092f")  # ै -> ेय (फै -> फेय)
+    token = token.replace("\u0948", "\u0947")  # ै -> े (फैराडे -> फेराडे)
+    token = re.sub(r"(\u0947)\u092f", r"\1", token)  # ेय -> े (फेयराडे -> फेराडे)
     token, count = re.subn(r"([\u093e\u093f\u0940\u0941\u0942\u0947\u094b\u094c\u0949\u0945])\u0907",
                            r"\1" + "\u092f", token)  # V+इ -> V+य (डाइपोल -> डायपोल)
     folded = folded or bool(count)
@@ -224,6 +233,10 @@ del _form, _canonical
 
 
 def _hindi_tokens(text):
+    # Observed-side mark fold: decoders render candrabindu as anusvara
+    # (दबाएँगे heard दबाएंगे, run 51433024011). Only anusvara insertions are
+    # folded, never dropped marks (करतीं/चिड़ियाँ contrasts stay REVIEW).
+    text = text.replace("\u0901", "\u0902")
     for nasal, following in _HOMORGANIC_NASALS:
         text = re.sub(nasal + "्(?=[" + following + "])", "ं", text)
     resolved = []
@@ -331,6 +344,13 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
         elif word in scales:
             total += (current or 1) * scales[word]
             current = 0
+        elif re.fullmatch(r"num(neg)?(\d+)", word or ""):
+            # Digit placeholder continues a spoken number: "1300 करोड़" must
+            # canonicalize like "तेरह सौ करोड़" (run 51429785706), not split.
+            _match = re.fullmatch(r"num(neg)?(\d+)", word)
+            if _match.group(1) and not seen:
+                sign = "neg"
+            current += int(_match.group(2))
         elif word in small:
             current += small[word]
         else:
@@ -357,6 +377,14 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
 
 
 def _canonical_number_tokens(words, language):
+    if language in {"hindi", "hinglish"}:
+        # Colloquial "तेरा सौ करोड़" for 1300 करोड़ (run 51429785706): तेरा is
+        # the possessive pronoun elsewhere, so bridge it to तेरह (13) only
+        # when a scale/hundred word follows. Symmetric on both sides.
+        _scales = set(_HINDI_NUMBER_SCALES) | {"सौ"}
+        words = ["तेरह" if word == "तेरा" and index + 1 < len(words)
+                 and _strip_nukta_form(words[index + 1]) in _scales else word
+                 for index, word in enumerate(words)]
     normalize = _strip_nukta_form if language in {"hindi", "hinglish"} else (lambda w: w)
     parsers = []
     if language in {"hindi", "hinglish"}:

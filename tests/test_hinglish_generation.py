@@ -42,6 +42,27 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertIn("at least 15 distinct, checkable claims", drafts[0].args[0])
         self.assertIn("only 1 structured claims; need at least 15", drafts[1].args[0])
 
+    def test_structure_failure_names_observed_shape(self):
+        # Runs 51433028978/51435078954/51439321685: the parsed draft lacked
+        # six narrated sections. The raised error must name the observed
+        # shape (alias keys, section count, empty-narration positions) so
+        # the failure is diagnosable from the run annotation alone, and
+        # the retry prompt must name the exact top-level "sections" key.
+        stub = {
+            "title": "T",
+            "chapters": [{"narration": "Chapter text."} for _ in range(6)],
+            "sections": [{"narration": "Chapter text."},
+                         {"narration": ""},
+                         {"narration": "Chapter text."}],
+        }
+        with (patch.object(script_engine, "research_topic", return_value=[]),
+              patch.object(script_engine, "_ask_gemini", return_value=json.dumps(stub)) as ask):
+            with self.assertRaisesRegex(
+                    ValueError, r"alias:chapters.*sections=3.*empty_narration_at=1"):
+                script_engine.generate_longform_script("GPS clocks", "physics", 5, 6, "english")
+        prompts = [call.args[0] for call in ask.call_args_list]
+        self.assertTrue(any('"sections" array must' in prompt for prompt in prompts))
+
     def test_english_only_documentary_is_rejected_when_hinglish_was_requested(self):
         script = {"sections": [
             {"title": "Origins", "narration": " ".join(
