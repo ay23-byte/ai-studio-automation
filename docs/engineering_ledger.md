@@ -6,8 +6,8 @@ Single persistent ledger for the master engineering mission. Machine-readable tw
 mocked/unit evidence never upgrades `VERIFIED`; gates are never relaxed to obtain green
 CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evidence.
 
-**Baseline:** `main` at `c9f25e7` (Merge PR #564).  
-**Working branch:** `arena/ac2f4408-ai-studio-automation`.  
+**Baseline:** `main` at `6e6fa0a` (Merge PR #566; includes PR #565 `094979ce`, PR #564 `c9f25e7`, PR #569 `d99d6ef`).  
+**Working branch:** `arena/6e6115bb-ai-studio-automation` (PR #563 merged `2026-12-24T05:35:48Z`; PR #564 merged `c9f25e7`; PR #565 passed **12/12** CI checks and merged `2026-12-24T07:06:16Z`; PR #566 merged `6e6fa0a`; PR #569 merged `d99d6ef`).  
 **Benchmark report:** `docs/REFERENCE_QUALITY_BENCHMARK.md`.
 
 ## Capability audit (updated 2026-12-24)
@@ -44,7 +44,7 @@ CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evid
 | PN-015 | Repeated multilingual live acceptance 3×3 | IMPLEMENTED | INTEGRATED | VERIFIED | Run 51082196103 @ `6b322e7` SUCCESS (3 sequential repeats × en/hi/hinglish). |
 | PN-016 | Full-duration 18-case narration matrix | IMPLEMENTED | INTEGRATED | VERIFIED | Run 51021699138 @ `59cf26a` SUCCESS (all 18 cases). |
 | CI-001 | Devanagari font resolution in `code_video_character` | IMPLEMENTED | INTEGRATED | VERIFIED | PR #552 merged (`6b322e7`); validate run 51079924412 6/6 pass. |
-| CI-002 | Daily Shorts / Doc / News phrase-QA & live build stability | PARTIAL | PARTIAL | NOT_STARTED | Updated through `c9f25e7` (PRs #560–#564 merged; defects D20–D35 closed, see JSON ledger). Successes: duration matrix `51376416811`; Hindi probes `51513822877`, `51537063486`; main Hinglish Shorts `51418389947` + Daily News Hinglish `51427486750` (@`9c5be26`). Long-form structure+research gates pass; English Long-form `51533969360` pending. VERIFIED needs 3 consecutive real successes × Shorts/Daily News/Long-form × en/hi/hinglish. |
+| CI-002 | Daily Shorts / Doc / News phrase-QA & live build stability | PARTIAL | PARTIAL | NOT_STARTED | Updated through `6e6fa0a` (PRs #560–#564 merged; defects D20–D35 closed, see JSON ledger; PR #565 passed **12/12** CI checks and merged `094979ce`; PR #566 merged `6e6fa0a`; PR #569 merged `d99d6ef`). Successes: duration matrix `51376416811`; Hindi probes `51513822877`, `51537063486`; main Hinglish Shorts `51418389947` + Daily News Hinglish `51427486750` (@`9c5be26`). Long-form structure+research gates pass; English Long-form `51533969360` pending. VERIFIED needs 3 consecutive real successes × Shorts/Daily News/Long-form × en/hi/hinglish. |
 | CI-003 | Skip inventory of local suite (31 skips) | IMPLEMENTED | NOT_STARTED | NOT_STARTED | Categorized; env/opt-in skips tracked to P13. |
 | RS-001 | Research + fact verification stage (P1) | IMPLEMENTED | INTEGRATED | NOT_STARTED | Added credibility tiers, canonical URL deduplication, conservative numeric contradiction detection, and ISO Daily News freshness checks in `core/research_verification.py:build_research_verification_report` (`fact_check_complete` stays `False`). Live `gdelt=0`/thin-dossier resilience (Doc #271/#272) pending CI run. |
 | SC-001 | Script/story stage (P2) | IMPLEMENTED | INTEGRATED | NOT_STARTED | PR #551 merged; Hinglish script-ratio failure observed in Doc #273 (51445378566). |
@@ -65,7 +65,7 @@ CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evid
 - **Implementation (≥ IMPLEMENTED):** **29 / 32** (90.6%)
 - **Integration (≥ INTEGRATED):** **28 / 32** (87.5%)
 - **Verification (`VERIFIED`, non-mocked live evidence):** **10 / 32** (31.3%)
-- **Production Readiness (all mandatory gates + 15-case matrix + ≥95 scorecard):** **0% certified** (awaiting PR #563 merge, reference videos, OAuth test channel, and live 15-case unchanged-commit matrix)
+- **Production Readiness (all mandatory gates + 15-case matrix + ≥95 scorecard):** **0% certified** (awaiting PR #564/566 review, reference videos, OAuth test channel, and live 15-case unchanged-commit matrix; PR #563 & #565 are merged)
 
 ## Separate `v2_mission_matrix` (does not alter 32-req baseline)
 
@@ -85,3 +85,7 @@ CI; every `VERIFIED` entry links a genuine non-mocked run with commit SHA + evid
 | V2-RSQ-001 | Research credibility tiers, URL deduplication, numeric contradiction & Daily News freshness checks | INTEGRATED | `core/research_verification.py`, `tests/test_research_quality_signals.py` |
 | V2-QSV-001 | Opt-in Intel Iris Xe hardware encoder selection (`h264_qsv`/`auto` + safe `libx264` fallback) + setup guide | INTEGRATED | `core/ffmpeg_utils.py`, `core/editor_shorts.py`, `core/editor_longform.py`, `docs/LOCAL_INTEL_GPU_SETUP.md`, `tests/test_video_encoder.py` |
 | V2-SCI-001 | Honest production scorecard auto-emitted by `production_package.write_package` & hashed in `reproducibility_manifest.json` | INTEGRATED | `core/production_package.py`, `tests/test_production_package_repro.py` |
+| V2-NSP-001 | Unified `core/news_short_production.py` (`editorial_newsroom` style bible, honest scorecard, `video_encoder_args`; approved-media-only contract preserved) | VERIFIED | `core/news_short_production.py`, `tests/test_e2e_reviewed_news_render.py` (PR #565 `ffmpeg-smoke` run `51530832876`) |
+| V2-SC-WIRE-001 | Post-render scorecard & reproducibility manifest refresh + real pipeline report paths (`qa/technical.json`, `audio_quality_report.json`, `edit_decision_list.json`) & strict `licenses.csv` gate | INTEGRATED | `core/production_package.py`, `core/pipeline.py`, `tests/test_production_package_repro.py` |
+| V2-ANIM-36-001 | Validated 36-capability Animation Registry & non-executable declarative scene-spec contract validator (§12 & §13) | INTEGRATED | `core/animation_registry.py`, `tests/test_animation_registry.py` |
+| V2-MAP-QA-001 | Map period-badge auto-fit/word-boundary wrap + `video_encoder_args` routing + Demo 5 (`demo5_geo_map_1080p.mp4`, visually inspected) | IMPLEMENTED | `core/map_scene.py`, `docs/REFERENCE_QUALITY_BENCHMARK.md` |

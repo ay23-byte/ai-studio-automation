@@ -28,6 +28,7 @@ Instead of guessing or writing a plan-only memo, the visual/editorial production
 | `/tmp/studio_demos_v2/demo2_economic_dark_1080p.mp4` | 1920×1080 (16:9) | `dark_cinematic_editorial` | 19.00s | 2,599 KB | `rc=0`, 0 errors | 0 black events | mean `-26.2 dB`, peak `-1.4 dB` (music+SFX underscore only; no narration track) |
 | `/tmp/studio_demos_v2/demo3_daily_news_9x16.mp4` | 1080×1920 (9:16) | `editorial_newsroom` | 9.47s | 686 KB | `rc=0`, 0 errors | 0 black events | mean `-23.4 dB`, peak `-1.4 dB` (music+SFX underscore only; no narration track) |
 | `/tmp/studio_demos_v2/demo4_science_wave_1080p.mp4` | 1920×1080 (16:9) | `science_blueprint` | 8.00s | 2,522 KB | `rc=0`, 0 errors | 0 black events | mean `-22.7 dB`, peak `-1.4 dB` (music+SFX underscore only; no narration track) |
+| `/tmp/studio_demos_v2/demo5_geo_map_1080p.mp4` | 1920×1080 (16:9) | `dark_cinematic_editorial` | 6.00s | 1,551 KB | `rc=0`, 0 errors | 0 black events | SFX cues only (no narration track); Mumbai → Singapore → Tokyo curved route animation |
 
 *(Generated binary MP4/PNG demo files live in `/tmp/studio_demos_v2/` outside Git so large media artifacts are not committed to the repository. Demo 4 is a deterministic numpy/Pillow wave-superposition simulation; Manim & Blender remain optional/blocked on installation.)*
 
@@ -55,6 +56,7 @@ Inspecting all 12 extracted PNG keyframes visually revealed **real rendering def
 5. **Timeline title/badge overlap (`core/graphic_scenes.py`)**: `"Key Stages of Overland Exchange"` collided with `"Stage 4"`. **Fixed** by right-aligning and scaling the badge cleanly clear of the headline row.
 6. **Area chart y-axis ticks & headroom (`core/graphic_scenes.py`)**: Raw unrounded ticks (`111.24`, `222.48`, `333.72`, `444.96`) and tight `"100"` placement near the y-axis. **Fixed** with `_nice_upper` (clean `0, 125, 250, 375, 500` ticks for max `412`) and left-margin clearance for index-0 point labels.
 7. **KPI underline spacing & card balance (`core/graphic_scenes.py`)**: `"4.12x"` hugged the gold divider rule; vertical 9:16 comparison cards had excess blank space; eased readouts stopped slightly short of targets (`239.48` vs `240`). **Fixed** with balanced vertical lockup padding, proportional numeric bars in comparison cards, and terminal snap at `eased > 0.97`.
+8. **Map period-badge mid-word truncation (`core/map_scene.py`)**: `"Geographic Route Animation Demo"` sliced to `"Geographic Route Anima"` due to a hardcoded `[:22]` cap. **Fixed** by dynamically auto-fitting the badge font size within `36%`/`42%` of content width, falling back to word-boundary ellipsis only if still wider, and re-inspecting `d5_map_keyframe_v2.png`. Also routed `map_scene.py`'s FFmpeg encode through `video_encoder_args(...)`.
 
 *Clarification on `"ENGINEERING PHYSICS"` footer in `v2_d1_chapter.png`:* Verified NOT hardcoded in `core/graphic_scenes.py` — it comes from `core/config.py:52` (`CHANNEL_NAME`), the legitimate brand identity of this repository.
 
@@ -66,9 +68,9 @@ Per the mission's honesty rules, **production scorecards cannot claim ≥ 95/100
 
 | Dimension | Status in Sandbox | Reason / Missing Evidence |
 |---|---|---|
-| Visual craft, typography, maps, data graphics, physics wave demo | **Demonstrated locally (4 synthetic demos)** | 4 real H.264 MP4 renders in `/tmp/studio_demos_v2/`, 0 decode errors, 0 black frames, true-peak `-1.4 dB`, keyframes inspected pixel-by-pixel (minor demo-script note: `Incident`/`Reflected` wave lines in Demo 4 use similar warm amber hues — script-only). Live B-roll/narration scenes not yet run here. |
+| Visual craft, typography, maps, data graphics, physics wave demo | **Demonstrated locally (5 synthetic demos)** | 5 real H.264 MP4 renders in `/tmp/studio_demos_v2/` (historical paper, dark economic, 9:16 news, science wave physics, geographical map corridor), 0 decode errors, 0 black frames, keyframes inspected pixel-by-pixel. Live B-roll/narration scenes not yet run here. |
 | Reference video frame/motion parity (60 FPS target) | **UNMEASURED (0)** | Reference videos absent; current sandbox demos rendered at editorial 30 FPS / local CPU. |
-| Multilingual live narration (EN/HI/Hinglish) | **CI-verified historically (PN-015/PN-016); PR #563 pending** | Requires cloud GPU/TTS/ASR providers; PR #563 (do not touch) targets remaining `मैगनेट`/`17,000` phrase-QA items. |
+| Multilingual live narration (EN/HI/Hinglish) | **CI-verified historically (PN-015/PN-016); PR #563 merged, PR #564 open** | PR #563 merged (`2026-12-24T05:35:48Z`); PR #565 passed 12/12 CI checks (`production-speech` en/hi/hinglish green) and merged (`094979ce`). PR #564 (D28 Hindi retry prompt) remains open. |
 | Remotion / Manim / Blender / Docuframe real renders | **BLOCKED (0)** | `libcairo.so.2`, Manim, Blender, and Docuframe are not installed in this 2-CPU / 4 GB sandbox. |
 | Daily Shorts / News / Long-form 15-case matrix + 3× consecutive runs | **UNMEASURED (0)** | Requires live CI/cloud LLM + media provider keys and unchanged-commit acceptance runs. |
 | YouTube private publishing receipt + idempotency | **BLOCKED (0)** | YouTube OAuth test channel not configured locally. |
@@ -78,7 +80,7 @@ Per the mission's honesty rules, **production scorecards cannot claim ≥ 95/100
 ## 5. Required Actions to Reach ≥ 95/100 Verified Production Quality
 
 1. **Supply reference videos** (or local paths/hashes) for *Japan: The Miracle of Rebirth* and *China: The Rise of a Giant* to perform real side-by-side pacing, typography, color, motion, and audio-mix measurements.
-2. **Merge & verify PR #563** (phrase QA fixes for `मैगनेट`/`17,000`) on CI, then run the 3 consecutive clean runs per pipeline on an unchanged commit.
+2. **Review/merge PR #564** (D28 Hindi-specific Devanagari corrective prompt) and draft **PR #566** (daily production duplicate/no-video outcomes); run live API-key CI acceptance runs on an unchanged commit (PR #563 is already merged, and PR #565 passed 12/12 checks and merged at `094979ce`).
 3. **Provision optional heavy renderers** (`libcairo2`, Manim, Blender, pinned Docuframe) only on a runner sized above 4 GB RAM, or keep verified Python/Pillow + Remotion + FFmpeg path as the primary deterministic renderer.
 4. **Configure authorized YouTube OAuth test credentials** (strictly keeping `production_privacy_status: "private"` and no public publish without explicit authorization).
 5. **Re-run the 15-case acceptance matrix** (3 pipelines × en/hi/hinglish × target durations) and populate `core/production_scorecard.py` strictly from measured artifacts.
