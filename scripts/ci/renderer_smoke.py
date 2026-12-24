@@ -31,7 +31,12 @@ from pathlib import Path
 scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
 scene.cycles.device = 'CPU'
-scene.cycles.samples = 4
+scene.cycles.samples = 16
+# Ubuntu's Blender package is built without OpenImageDenoise.
+# This fixture tests real CPU rendering, not optional denoising.
+scene.cycles.use_denoising = False
+for layer in scene.view_layers:
+    layer.cycles.use_denoising = False
 scene.render.resolution_x = 320
 scene.render.resolution_y = 180
 scene.render.resolution_percentage = 100
