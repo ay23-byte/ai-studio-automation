@@ -309,6 +309,16 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51522030837_passive_kaha_nasalization(self):
+        # "कहा जाता है" heard "कहाँ जाता है" (run 51522030837 [14]): directional,
+        # idiom-bound equivalence. Script कहाँ and non-idiom कहा stay REVIEW.
+        self.assertEqual(score("कहा जाता है।", "कहाँ जाता है?", language="hindi")["status"], "PASS")
+        self.assertEqual(score("इस घटना को इतिहास में कहा जाता है।",
+                               "इस घटना को इतिहास में कहाँ जाता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("यह बात कही जाती है।", "यह बात कहीं जाती है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("उसने कहा कल।", "उसने कहां कल।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("कहाँ जाता है पैसा?", "कहा जाता है पैसा?", language="hindi")["status"], "REVIEW")
+
     def test_run51511645848_magnet_conjunct_and_comma_digits(self):
         # मैगनेट heard मैग्नेट (conjunct halant insertion, run 51511645848);
         # "17,000" heard with grouping comma is one number (run

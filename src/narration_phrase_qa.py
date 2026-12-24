@@ -544,11 +544,20 @@ def score(expected, observed, *, language=None):
         return (i > 0 and j >= 2 and i-1 in ref_infinitives and j-2 in obs_infinitives
                 and b[j-1] == "ने" and a[i-1] == b[j-2] + b[j-1])
 
+    def matches_passive_kaha(i, j):
+        # Decoder nasalizes the passive participle कहा in the fixed idiom
+        # "कहा जाता है" (heard कहां जाता है, run 51522030837 [14]). Directional
+        # and context-bound: script कहाँ, or कहा outside the idiom, stays
+        # REVIEW (normalization never rewrites either transcript globally).
+        return (a[i] == "कहा" and b[j] == "कहां" and i + 1 < n and j + 1 < m
+                and a[i + 1] == b[j + 1] and a[i + 1] in {"जाता", "जाती", "जाते"})
+
     dp = [list(range(m+1))] + [[i]+[0]*m for i in range(1,n+1)]
     for i in range(1,n+1):
         for j in range(1,m+1):
             dp[i][j] = min(dp[i-1][j]+1, dp[i][j-1]+1,
-                           dp[i-1][j-1]+(not matches(a[i-1], b[j-1])))
+                           dp[i-1][j-1]+(not matches(a[i-1], b[j-1])
+                                          and not matches_passive_kaha(i-1, j-1)))
             if matches_infinitive(i, j):
                 dp[i][j] = min(dp[i][j], dp[i-1][j-2])
     i,j=n,m
@@ -564,8 +573,9 @@ def score(expected, observed, *, language=None):
             })
             i-=1
             j-=2
-        elif i and j and dp[i][j]==dp[i-1][j-1]+(not matches(a[i-1], b[j-1])):
-            if not matches(a[i-1], b[j-1]):
+        elif i and j and dp[i][j]==dp[i-1][j-1]+(not matches(a[i-1], b[j-1])
+                                                  and not matches_passive_kaha(i-1, j-1)):
+            if not matches(a[i-1], b[j-1]) and not matches_passive_kaha(i-1, j-1):
                 edits.append({"kind":"substitution","reference_index":i-1,
                               "expected":a[i-1],"observed":b[j-1]})
             elif a[i-1] != b[j-1]:
