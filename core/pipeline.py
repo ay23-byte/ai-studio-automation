@@ -618,7 +618,8 @@ def repair_unusable_pictures(shot_timeline, replace, check=None, max_attempts=3)
             except Exception as exc:
                 print(f"  replacement {record['attempts']} for shot {index + 1} failed: {type(exc).__name__}: {exc}")
                 new_media = None
-            if not new_media:
+            if (not isinstance(new_media, dict) or not new_media.get("path")
+                    or new_media.get("type") not in {"image", "video"}):
                 continue
             shot["_media"] = new_media
             record["replacement"] = str(new_media.get("path"))
@@ -1230,11 +1231,17 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
 
     # After repeated consecutive failures the image provider is down or rate
     # limited: stop paying its retry/back-off cost for every remaining scene.
-    if state["image_failures"] < state["image_failure_limit"]:
+    # Probe periodically after the circuit opens; a transient outage must not
+    # permanently disable the provider for the rest of the video.
+    circuit_open = state["image_failures"] >= state["image_failure_limit"]
+    probe_due = index >= state.get("image_next_probe", index + 3)
+    if not circuit_open or probe_due:
         # Transient free-provider timeouts are common. Retry the exact scene before
         # falling back to a graphic card; each retry keeps the same subject and
         # changes only the composition request, never substitutes unrelated imagery.
         retries = max(0, min(3, int(os.getenv("SHORTS_IMAGE_GENERATION_RETRIES", "2") or 2)))
+        if circuit_open:
+            retries = 0  # one half-open probe, not a full retry burst
         for attempt in range(retries + 1):
             retry_prompt = scene_prompt if attempt == 0 else (
                 scene_prompt + " Alternate cinematic camera angle and composition; preserve the exact subject, "
@@ -1253,8 +1260,9 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
             if attempt < retries:
                 time.sleep(min(2 * (attempt + 1), 5))
         state["image_failures"] += 1
-        if state["image_failures"] == state["image_failure_limit"]:
-            print("  image providers failed after scene retries; skipping them for the remaining scenes.")
+        if state["image_failures"] >= state["image_failure_limit"]:
+            state["image_next_probe"] = index + 3
+            print("  image provider circuit open; probing again after three scenes.")
     card_text = " ".join(str(scene.get(key) or "") for key in ("label", "caption", "say")).strip()
     # The scene label is already burned in by the caption track; no kicker here.
     if _fallback_card(card_p, card_text, size=(W_S, H_S), kicker="",
