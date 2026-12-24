@@ -334,6 +334,8 @@ _HINDI_NUMBER_SCALES = {_strip_nukta_form(k): v for k, v in
                         {"हज़ार": 1000, "लाख": 100000, "करोड़": 10000000, "अरब": 1000000000, "खरब": 1000000000000}.items()}
 _HINDI_DIGIT_WORDS = {k: v for k, v in _HINDI_NUMBER_WORDS.items() if v < 10}
 
+_ENGLISH_TENS = {20, 30, 40, 50, 60, 70, 80, 90}
+
 _ENGLISH_NUMBER_WORDS = {
     "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
     "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
@@ -377,7 +379,16 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
                 sign = "neg"
             current += int(_match.group(2))
         elif word in small:
-            current += small[word]
+            value = small[word]
+            # Year-style reading ("nineteen ninety" = 1990, heard as digits
+            # 1990, run 51513875643 [1]): a tens word following 11-19 or
+            # another tens word combines as hundreds. English parser only.
+            if (hundred_word == "hundred" and total == 0
+                    and ((11 <= current <= 19) or current in _ENGLISH_TENS)
+                    and value in _ENGLISH_TENS):
+                current = current * 100 + value
+            else:
+                current += value
         else:
             break
         seen = True
@@ -448,7 +459,11 @@ def _canonical_digit_tokens(text):
         return f" num{sign}{body} "
     # Thousands-grouped digits heard as "17,000" are one number (run
     # 51496880318); strip the grouping commas into a single placeholder.
-    return re.sub(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+\.\d+|-?\d+", replacement, str(text or ""))
+    # A minus directly after a letter is a designation hyphen
+    # (STS-31), not a sign; true negatives follow space/punctuation.
+    return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+                  r"|(?<![A-Za-z\u0900-\u097f])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f])-?\d+",
+                  replacement, str(text or ""))
 
 
 def _hyphen_groups(text):
@@ -555,6 +570,20 @@ def score(expected, observed, *, language=None):
                     continue
                 _filtered.append(_tok)
             b = _filtered
+    if language in {"english", "hinglish"}:
+        # Symmetric direction: decoder drops a script possessive ("NASA's"
+        # heard "NASA", run 51513875643 [12]). Drop only excess expected "s"
+        # tokens following a token present in the observed side.
+        _excess_expected_s = a.count("s") - b.count("s")
+        if _excess_expected_s > 0:
+            _b_tokens = set(b)
+            _filtered_a, _removed_s_a = [], 0
+            for _idx, _tok in enumerate(a):
+                if _tok == "s" and _removed_s_a < _excess_expected_s and _idx > 0 and a[_idx - 1] in _b_tokens:
+                    _removed_s_a += 1
+                    continue
+                _filtered_a.append(_tok)
+            a = _filtered_a
     n, m = len(a), len(b)
     if not 1 <= n <= 400 or m > 400:
         raise ValueError("Phrase token budget exceeded or empty reference")
@@ -564,9 +593,19 @@ def score(expected, observed, *, language=None):
     script_allowed = (language == "hinglish"
                       and bool(re.search(r"[\u0900-\u097f]", expected))
                       and bool(re.search(r"[A-Za-z]", expected)))
+    _script_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", expected)}
+
+    def _one_letter_drop(longer, shorter):
+        return (len(shorter) == len(longer) - 1
+                and any(longer[:k] + longer[k + 1:] == shorter for k in range(len(longer))))
+
     def matches(left, right):
         return left == right or (script_allowed and
-                                 _HINGLISH_SCRIPT_FORMS.get(left) == right)
+                                 _HINGLISH_SCRIPT_FORMS.get(left) == right) or (
+            # Letter-spelled acronyms lose a letter in decoder output
+            # (STS heard SS, run 51513875643 [0]); scoped to acronyms the
+            # script itself spells in capitals, never ordinary words.
+            left in _script_acronyms and _one_letter_drop(left, right))
 
     # Do not globally concatenate Hindi tokens. Permit only the
     # documented contextual lexical alignment, and retain the original ASR

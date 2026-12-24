@@ -309,6 +309,27 @@ class PhraseQATests(unittest.TestCase):
                 self.fail(f"skeleton collision: {seen[key]!r} and {word!r} both fold to {key!r}")
             seen[key] = word
 
+    def test_run51513875643_years_possessive_drop_designation_acronym(self):
+        # Long-form English QA (run 51513875643): "nineteen ninety" heard as
+        # digits 1990 ([1]); script possessive dropped by decoder ("NASA's"
+        # heard "NASA", [12]); designation STS-31 parsed as negative ([0]);
+        # acronym STS heard SS ([0]). Ordinary values/words stay REVIEW.
+        self.assertEqual(score("Yet, in nineteen ninety, shortly after deployment, NASA discovered that the mirror was flawed.",
+                               "Yet in 1990, shortly after deployment, NASA discovered that the mirror was flawed.", language="english")["status"], "PASS")
+        self.assertEqual(score("The mission in twenty twenty four changed the plan.",
+                               "The mission in 2024 changed the plan.", language="english")["status"], "PASS")
+        self.assertEqual(score("One hundred nine people attended.",
+                               "109 people attended.", language="english")["status"], "PASS")
+        self.assertEqual(score("In nineteen ninety the telescope launched.",
+                               "In 1991 the telescope launched.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("NASA's mirror had a flaw.",
+                               "NASA mirror had a flaw.", language="english")["status"], "PASS")
+        self.assertEqual(score("The telescope was launched into low Earth orbit in 1990 on mission STS-31.",
+                               "The telescope was launched into low-Earth orbit in 1990 on mission SS-31.", language="english")["status"], "PASS")
+        self.assertEqual(score("The engine failed loudly.", "The engne failed loudly.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("Temperature fell to minus thirty one degrees.",
+                               "Temperature fell to -31 degrees.", language="english")["status"], "PASS")
+
     def test_run51529881124_british_spellings_and_murti_guard(self):
         # Travelling/kilometres heard Traveling/kilometers (run 51529881124
         # [15]): same-lexeme spelling normalization. मुड़ती ("bends") heard
