@@ -197,6 +197,7 @@
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
     ".github/workflows/remotion-render-acceptance.yml": "78a3cd9e3d025787c8a3b962fdf509d4da2faf9fe8fd97a98c313d71848ff5b3",
+    ".github/workflows/renderer-provisioning.yml": "2509ecf286ad3964d2307d2fc4d595fca9a38a109f571140ecee5196899e9ad4",
     ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
     ".github/workflows/resource-exhaustion-drill.yml": "ea8c366a55d8342151105865dd3d3b3758c1da2714f25ebbfabe1abcf0fdc664",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
@@ -207,8 +208,7 @@
     ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505",
     ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
     ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
-    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6",
-    ".github/workflows/renderer-provisioning.yml": "2509ecf286ad3964d2307d2fc4d595fca9a38a109f571140ecee5196899e9ad4"
+    ".github/production-trial-trigger.txt": "88989b0ae05ee3b4fe821bb40dd9618b471a5739a5fb6ca850ab9c51f0fc35e6"
   },
   "monitored_files": {
     "core/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -313,7 +313,7 @@
     "core/publish.py": "d67162c88df85dceb41aff0deb09e4f82c5d9dc58e315fc0edc49c88b3899efb",
     "core/quality.py": "037d2f2659b93ec6b4cc02b7a6f273f68500989b5d9b2e28be6f482dccdce30a",
     "core/rae_probe.py": "79dfd285227f6cafc396b12bba9787ecb6744a8c31f3b9b05ea0abb2b34350ae",
-    "core/recovery.py": "5897dbe5bbb897d131afcc889882358841826892d0497b72cb5e50f1de19aa38",
+    "core/recovery.py": "50157a4fb9fb54c77b3e1f5ec3a74712dbe52c564b4e578ead2cecf9a4316ad9",
     "core/release_certification.py": "f0c4d4fad26d1649f10d7e55fc3575fc161233a80114fd883b7b5f0ce9f742d2",
     "core/release_gate.py": "e7951ef001fb6ad390bac014bbf41b3593b0d2284041f33d0ef16ea015754d81",
     "core/render_join.py": "eb813a11cc367ef62566e86dd18ff0a8b64a203465a54198e0ad4b13f72702b8",
@@ -2483,6 +2483,36 @@
       "privacy_lines": [],
       "upload_lines": []
     },
+    "renderer-provisioning.yml": {
+      "sha256": "2509ecf286ad3964d2307d2fc4d595fca9a38a109f571140ecee5196899e9ad4",
+      "display_name": "Renderer provisioning",
+      "on_sha256": "00fafd73f50273337a09c6291dbd551cb79843efa820ed7ab85e4b7e270a810f",
+      "triggers": [
+        "workflow_dispatch",
+        "pull_request"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {},
+      "secrets": [],
+      "variables": [],
+      "artifact_names": [
+        "renderer-smoke"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-node@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v7"
+      ],
+      "runs_on": [
+        "ubuntu-24.04"
+      ],
+      "timeout_minutes": [
+        "45"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
     "research-acceptance.yml": {
       "sha256": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
       "display_name": "Research acceptance",
@@ -2831,36 +2861,6 @@
       "privacy_lines": [
         "PRIVACY: \"private\""
       ],
-      "upload_lines": []
-    },
-    "renderer-provisioning.yml": {
-      "sha256": "2509ecf286ad3964d2307d2fc4d595fca9a38a109f571140ecee5196899e9ad4",
-      "display_name": "Renderer provisioning",
-      "on_sha256": "00fafd73f50273337a09c6291dbd551cb79843efa820ed7ab85e4b7e270a810f",
-      "triggers": [
-        "workflow_dispatch",
-        "pull_request"
-      ],
-      "schedules": [],
-      "dispatch_inputs": {},
-      "secrets": [],
-      "variables": [],
-      "artifact_names": [
-        "renderer-smoke"
-      ],
-      "actions": [
-        "actions/checkout@v7",
-        "actions/setup-node@v7",
-        "actions/setup-python@v7",
-        "actions/upload-artifact@v7"
-      ],
-      "runs_on": [
-        "ubuntu-24.04"
-      ],
-      "timeout_minutes": [
-        "45"
-      ],
-      "privacy_lines": [],
       "upload_lines": []
     }
   }

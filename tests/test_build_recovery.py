@@ -62,10 +62,16 @@ class ClassificationTests(unittest.TestCase):
             "DuplicateUpload: already uploaded": "duplicate",
             "RuntimeError: 401 Unauthorized from provider": "credentials",
             "KeyboardInterrupt: ": "cancelled",
+            "ValueError: Independent narration phrase QA failed: unresolved=[0, 37], uninspected=0": "narration quality gate",
+            "ValueError: Narration repair exhausted": "narration quality gate",
         }
         for error, reason in cases.items():
             with self.subTest(error=error):
                 self.assertEqual(recovery.classify_error(error), (False, reason))
+
+    def test_generic_value_errors_still_mean_invalid_script(self):
+        self.assertEqual(recovery.classify_error("ValueError: something unexpected"),
+                         (False, "invalid script or configuration"))
 
     def test_attempts_are_bounded(self):
         for raw, expected in (("0", 0), ("1", 1), ("9", 3), ("-4", 0), ("abc", 1), ("", 1)):
