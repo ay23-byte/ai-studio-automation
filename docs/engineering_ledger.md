@@ -269,3 +269,54 @@ natural, consistent narration across 1–30-minute videos.
    `tools/production_speech_smoke.py` / the install script; the STS-fixture live exercise was
    reverted after the english failure recorded above, so the production-speech jobs on the
    final head re-verify the stable fixtures (hindi/hinglish PASS on run `51797347321`).
+
+## 2026-12-25 (third session, continued): external repository integration audit
+
+**Task:** audit the four selected upstream repositories; verify runtime integration (not just
+installation); standardized adapters; connect capabilities to production workflows; remove
+duplicates/conflicts; test fallback on dependency failure. Full audit:
+`docs/EXTERNAL_REPOSITORY_INTEGRATION_AUDIT.md` (PR #585, commit `205b1e9`).
+
+1. **The four selected repositories and their verdicts** — docuframe @ `b984cd46`
+   (documentary CLI; live acceptance renders exist, last green 2026-12-13, re-dispatched on
+   the audit head as run `51841664541`); OpenTalker/SadTalker @ `ede53c59` (presenter;
+   provisioning evidence only — true inference requires a GPU host, recorded honestly);
+   `wide-trace/open-higgsfield` @ `b16a0efe` (paid hosted client contract; never called by
+   policy, 20+ contract tests are the evidence; camera/prompt workflow separately adapted
+   from `Autom8AI/Open-Higgsfield-AI`); Lightricks/LTX-Video via OpenVINO GenAI (local T2V;
+   **zero successful live executions** — the openvino-ltx workflow needs the user's
+   self-hosted Intel Iris Xe runner; all verifiable fail-closed paths unit-tested).
+
+2. **Standardized adapters (new).** `core/upstream_repository.py`: one pinned-provisioning
+   contract — verified `rev-parse HEAD == pinned commit` (explicit fetch for pins older than
+   a shallow tip), provenance JSON beside every checkout, silent-switch refusal, fail-closed
+   on non-https URLs/bad commits/clone failures. `core/local_capabilities.py`: all four
+   capabilities as ProviderSpecs with availability/enabled probes and reasons (names only,
+   never values); wired into `core/health.py` as `capability:*` rows.
+
+3. **Duplicates/conflicts removed.** make_longform's SadTalker install was an UNPINNED
+   `git clone --depth 1` (moved with upstream default branch) — now pinned provisioning
+   through the shared module. Dual LTX gating: `core/images.py` blocked the local zero-cost
+   openvino provider behind `FREE_ONLY_MODE`/`AI_VIDEO_ENABLED` (paid-protection gates)
+   while `core/asset_studio.py` dispatched it ungated — resolved: local generation authorized
+   by model configuration before the paid gates; paid providers keep both gates; archival
+   refusal above every provider. `docs/FREE_CINEMA_STUDIO.md` corrected to name both
+   OpenHiggsfield upstreams and their distinct roles.
+
+4. **Fallback behavior verified by tests.** Provisioning: success/reuse/switch-refusal/
+   wrong-commit/clone-failure/older-pin-fetch (`tests/test_upstream_repository.py`).
+   Capability report: provisioning-gap reasons per repo, paid capability never enabled by
+   default (`tests/test_local_capabilities.py`). Asset-studio local-video worker raises
+   fail-closed when local generation returns False (never falls back to paid or archival;
+   `tests/test_asset_studio.py`). Existing per-adapter fallback suites (presenter,
+   openvino backend, higgsfield client) re-run green.
+
+5. **Evidence gaps recorded honestly.** SadTalker clip generation and LTX video generation
+   require user GPU hardware (self-hosted runner / workstation) — code-side acceptance is
+   complete, live-execution acceptance for those two capabilities stays open until a
+   runner-backed execution; everything dispatchable was dispatched.
+
+**Session context:** PR #584 MERGED into main (`cecaa44`, 2026-12-25T19:54Z) — the
+narration-quality mission work is on main. Long-form narration QA evidence continues to
+accumulate (Hubble run 51805324663: source audit passed 8/8 sources, narration reached with
+8 unresolved English phrases — per-phrase annotations are a longform reporting gap to close).
