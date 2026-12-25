@@ -220,7 +220,7 @@
     "core/asset_licensing.py": "c46a41bc9aae8760e0f9a637d35422601bc9230e8070d3b51b47e06467640569",
     "core/asset_manifest.py": "93215b6d5a3933282bec073c00127f93d4246e491139033a69631e9dd480bad9",
     "core/asset_studio.py": "5f6fa5d5a67b91b3d7e8001057889492ccb9b2ef4adcd157b5de965ea71439dd",
-    "core/audio_production.py": "c87f7695cd3a34e2cec27cedb294fac6e2bfb9b5fd66845140f1a2bfc359b6d7",
+    "core/audio_production.py": "e620f6543e6566550f7d6c72b5ac9765434a2b19c88c774225ff1a50b3eb19ff",
     "core/audio_quality.py": "861e01ce7b7392945d18aa3792e7b15661e17850e19dd064b3592ebf0d6b25b3",
     "core/avatar_clip_generation.py": "5b5e8dacff640c9f84abeff8d53517c1e13e8b5315abc25a338f9b7b6ac3db28",
     "core/channel_profile.py": "8530bdb1f8f718782f9253f8ab965aeb66eb6dbc78d4998cf1220120ca050d53",
