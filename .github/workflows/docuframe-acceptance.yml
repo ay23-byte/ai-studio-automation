@@ -22,8 +22,10 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ffmpeg libegl1 libgl1
-          git clone https://github.com/moiensaboohi/docuframe.git "$RUNNER_TEMP/docuframe"
-          git -C "$RUNNER_TEMP/docuframe" checkout --detach b984cd46c5d2c8f5e72e4395c2e106ddcab65952
+          # Standardized pinned upstream provisioning (core/upstream_repository.py):
+          # verified checkout + provenance record replace the ad-hoc clone.
+          python -m core.upstream_repository --repo https://github.com/moiensaboohi/docuframe.git \
+            --commit b984cd46c5d2c8f5e72e4395c2e106ddcab65952 --dest "$RUNNER_TEMP/docuframe"
           python -m pip install -e "$RUNNER_TEMP/docuframe[voice]"
       - name: Render upstream history-short demo (test fixture only)
         env:

@@ -164,6 +164,23 @@ def run_health_check() -> dict:
         "Run npm ci inside motion_graphics/ with Chromium provisioned.",
         blocker_class="" if remotion_ok else "dependency_defect")
 
+    # Selected upstream repository integrations (one availability contract).
+    try:
+        from core.local_capabilities import report as capability_report
+        for name, entry in capability_report()["capabilities"].items():
+            if entry["enabled"]:
+                add(f"capability:{name}", "PASS", entry["reason"], "")
+            else:
+                add(f"capability:{name}", "WARN", entry["reason"],
+                    f"Provision the pinned upstream ({entry['repository']}"
+                    + (f" @ {entry['pinned_commit'][:12]}" if entry.get("pinned_commit") else "")
+                    + ") or leave the capability disabled; callers fall back fail-closed.",
+                    blocker_class="" if entry["cost_class"] == "local" else "")
+    except Exception as exc:  # the capability report itself must never fail the health check
+        add("capability report", "WARN", f"unavailable: {type(exc).__name__}: {str(exc).splitlines()[0][:120]}",
+            "", blocker_class="")
+
+
     try:
         import cairosvg  # noqa: F401
         add("animation:cairosvg", "PASS", "cairosvg + native libcairo loaded", "")
