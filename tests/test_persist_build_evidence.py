@@ -8,6 +8,8 @@ from unittest.mock import patch
 from scripts.ci.persist_build_evidence import (collect, newest_job_dir,
                                                MAX_FILE_BYTES, ALLOWLIST)
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def _job(tmp: Path, files: dict, name="job_42") -> Path:
     job = tmp / name
@@ -103,3 +105,24 @@ class EvidenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FlatLayoutTests(unittest.TestCase):
+    def test_flat_layout_reads_build_root_directly(self):
+        import subprocess, sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outdir = root / "rendered"
+            outdir.mkdir()
+            (outdir / "production_scorecard.json").write_text('{"score": 0}', encoding="utf-8")
+            (outdir / "audio_production_report.json").write_text('{"ducking": true}', encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(root.parent / "nonexistent")] if False else
+                [sys.executable, "-m", "scripts.ci.persist_build_evidence",
+                 "--pipeline", "news", "--layout", "flat",
+                 "--build-root", str(outdir), "--state-dir", str(root / "state"),
+                 "--run-id", "n1"],
+                cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            persisted = root / "state" / "evidence" / "news" / "n1" / "production_scorecard.json"
+            self.assertEqual(json.loads(persisted.read_text(encoding="utf-8"))["score"], 0)

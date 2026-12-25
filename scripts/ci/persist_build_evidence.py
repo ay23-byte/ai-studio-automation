@@ -33,7 +33,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 # Explicit allowlist: measured production evidence only. Anything not listed
-# here is never persisted, regardless of size or name.
+# here is never persisted, regardless of size or name. News builds store
+# their evidence flat in the rendered-output directory (core/news_short_production.py),
+# the Shorts/long-form checkpoints store it in build/job_<id>/ (core/jobs.py).
 ALLOWLIST = (
     "script.json",
     "voice_timings.json",
@@ -44,6 +46,9 @@ ALLOWLIST = (
     "reproducibility_manifest.json",
     "production_scorecard.json",
     "repair/repair_report.json",
+    "audio_production_report.json",
+    "production_manifest.json",
+    "visual_style_bible.json",
 )
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -141,6 +146,8 @@ def collect(build_dir: Path, run_id: str, pipeline: str, state_dir: Path) -> dic
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pipeline", required=True, choices=["shorts", "news", "longform"])
+    parser.add_argument("--layout", default="job", choices=["job", "flat"],
+                        help="job: newest build/job_* checkpoint dir; flat: --build-root itself (news renders)")
     parser.add_argument("--build-root", type=Path, default=ROOT / "build")
     parser.add_argument("--state-dir", type=Path,
                         default=Path(os.getenv("AI_STUDIO_STATE_DIR") or ROOT / "state"))
@@ -148,10 +155,16 @@ def main() -> int:
                         default=os.getenv("GITHUB_RUN_ID") or time.strftime("%Y%m%d-%H%M%S"))
     args = parser.parse_args()
 
-    build_dir = newest_job_dir(args.build_root)
-    if build_dir is None:
-        print(f"::warning title=Evidence not persisted::no job build dir under {args.build_root}")
-        return 0
+    if args.layout == "flat":
+        if not args.build_root.is_dir():
+            print(f"::warning title=Evidence not persisted::{args.build_root} does not exist")
+            return 0
+        build_dir = args.build_root
+    else:
+        build_dir = newest_job_dir(args.build_root)
+        if build_dir is None:
+            print(f"::warning title=Evidence not persisted::no job build dir under {args.build_root}")
+            return 0
     index = collect(build_dir, str(args.run_id), args.pipeline, args.state_dir)
     print(json.dumps({"persisted": len(index["persisted"]),
                       "skipped": len(index["skipped"]),
