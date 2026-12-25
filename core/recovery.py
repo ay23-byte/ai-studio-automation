@@ -49,6 +49,9 @@ NON_RETRYABLE_TYPES = {
     "KeyboardInterrupt": "cancelled",
     "SystemExit": "stopped deliberately",
 }
+# Narration QA rejections are quality decisions, not invalid scripts. Checked before the
+# exception-name table, because the stored type is ValueError, which maps to "invalid script".
+NARRATION_QA_TEXT = re.compile(r"narration phrase qa failed|narration repair exhausted", re.I)
 NON_RETRYABLE_TEXT = (
     (re.compile(r"video quality inspection failed", re.I), "quality gate"),
     (re.compile(r"failed content qa", re.I), "content gate"),
@@ -71,6 +74,8 @@ def classify_error(error) -> tuple[bool, str]:
     text = str(error or "").strip()
     if not text:
         return True, "no error recorded (interrupted)"
+    if NARRATION_QA_TEXT.search(text):
+        return False, "narration quality gate"
     kind = text.split(":", 1)[0].strip()
     if kind in NON_RETRYABLE_TYPES:
         return False, NON_RETRYABLE_TYPES[kind]

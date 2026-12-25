@@ -953,14 +953,14 @@
       },
       {
         "id": "V2-MANIM-001",
-        "title": "Manim Community Edition (Phase 5) BLOCKED in this sandbox. pip install manim fails building pycairo: no libcairo, no cairo headers, no pkg-config. No binary wheel exists for pycairo or manimpango. apt archive (archive.ubuntu.com) is unreachable; only github, npm and pypi are allowed. Needs a runner or host with libcairo2-dev and pkg-config",
-        "status": "BLOCKED",
+        "title": "Manim Community 0.19.0 (Phase 5). Production code paths exist (src/code_video_manim.py, core/animation_registry.py). Earlier BLOCKED status was a sandbox limit (no libcairo headers, no apt access). CI evidence: renderer-provisioning run 51633870260 (commit da70287, merged via #580) installs manim==0.19.0 and renders a fixture scene, then ffmpeg decode-checks it. Limitation: the fixture is a trivial scene, not a production topic animation. Not yet live-verified in a full pipeline run.",
+        "status": "INTEGRATED",
         "files": []
       },
       {
         "id": "V2-BLENDER-001",
-        "title": "Blender Python (Phase 5) BLOCKED: blender not installed and the download host (blender.org) is not on the sandbox allow list",
-        "status": "BLOCKED",
+        "title": "Blender Python (Phase 5). Production code paths exist (src/code_video_blender.py, src/production_v2/blender_orbit.py). Earlier BLOCKED status was a sandbox limit (blender.org not allowed). CI evidence: renderer-provisioning run 51633870260 (commit da70287, merged via #580) installs Blender from apt, renders 8 frames of a keyframed cube, and ffmpeg decode-checks the MP4. Limitation: fixture only, not a production scientific or cinematic scene. Not yet live-verified in a full pipeline run.",
+        "status": "INTEGRATED",
         "files": []
       },
       {
@@ -1162,6 +1162,33 @@
           "core/audio_quality.py",
           "core/spoken_numbers.py"
         ]
+      },
+      {
+        "id": "V3-B-CI-001",
+        "title": "Main CI after Batch B merge: validate run 51641220613 on 23a6cf2 = success (unit-tests, ffmpeg-smoke, news-collect-minimal-env). production-speech skipped on that run. PR #581 (Batch B) CI run 51639028448 on 44a4dc0 = success on all six jobs. PR #581 and PR #580 were merged on the remote by ay23-byte, not by this session.",
+        "status": "VERIFIED",
+        "files": []
+      },
+      {
+        "id": "V3-B-QA-001",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/recovery.py",
+          "tests/test_build_recovery.py",
+          "docs/audit/protected-workflow-manifest.json"
+        ],
+        "title": "Narration phrase-QA rejection was classified as 'invalid script or configuration' because its stored type is ValueError. Now 'narration quality gate': still non-retryable (no blind rerun), but the reason is accurate. Source: log of a failed long-form build (job #1, Chatterbox): unresolved phrase indices [0, 37, 55, 61, 62, 64]. Unit-tested; full suite 2898 passed, 30 skipped, exit 0. The narration defects in that log are NOT fixed; see V3-B-QA-002."
+      },
+      {
+        "id": "V3-B-QA-002",
+        "status": "NOT_STARTED",
+        "files": [
+          "src/narration_phrase_qa.py",
+          "src/narration_production_gate.py",
+          "core/voice.py"
+        ],
+        "title": "Confirmed narration defects in the failing long-form log, not yet fixed. (a) Acronym pronunciation: 'STS' was synthesized so ASR heard 'stets' (this confirms the suspected acronym gap in V3-B-AUDIT-001). (b) Truncation: phrase 37 ASR heard 'eruption of Ha' (Hawaii cut off) and the Chatterbox log shows 'forcing EOS token' just before the failure. (c) Phrase 55: 'num69'->'num2049' from a truncated log; the script text is needed. Ruled out: digit vs number-word mismatch (the comparator canonicalises both). Fixing (a) or (b) changes synthesized audio, so it needs live verification. The repair loop allows 3 Chatterbox attempts and still failed for six phrases.",
+        "evidence": "Log pasted by user (long-form job #1 failure, Chatterbox, CPU, ~1h23m into the build)."
       }
     ]
   }
