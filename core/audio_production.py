@@ -14,8 +14,12 @@ from core.ffmpeg_utils import ffmpeg_bin, render_timeout
 
 
 def narration_cleanup_filter() -> str:
-    """Conservative voice cleanup; preserve consonants, breaths and word tails."""
-    return "aresample=48000,highpass=f=75,lowpass=f=14500,afftdn=nf=-28:tn=1"
+    """Clean synthetic narration without FFT denoiser buffering or speech smearing.
+
+    Noisy stems are screened before mixing; regenerate them rather than
+    applying adaptive noise reduction to every already-mastered TTS stem.
+    """
+    return "aresample=48000,highpass=f=75,lowpass=f=14500"
 
 
 def fade_after_narration(narration_seconds: float, output_seconds: float) -> str:
