@@ -216,7 +216,16 @@ natural, consistent narration across 1–30-minute videos.
    carried the voice.py/QA/tests changes, but two wiring edits (pipeline policy env list,
    review-render workflow env) failed silently — a garbled shell command returned no output
    while its commit message already claimed them. Applied, verified and committed on the
-   follow-up commit; the smoke fixture now exercises the policy live (below). QA-side: phrase
+   follow-up commit. Live CI evidence: the attempt to exercise the policy in
+   the production-speech english smoke fixture (appending a controlled STS
+   sentence) FAILED — run `51797347321` production-speech (english) returned
+   unresolved=[0] with decoder noise on the previously-stable wave sentence
+   (edits `missing:'t'->''`, `substitution:'s'->'sts'`); appending text
+   regrouped Chatterbox chunking and surfaced borderline decoder noise. The
+   fixture was restored to its stable passing text (hindi/hinglish passed on
+   the same head). The policy ships with unit tests; its live attestation is
+   deferred to the next `make_longform` english dispatch, where per-phrase
+   annotations will attest the STS realization. QA-side: phrase
    QA folds observed
    single-letter runs onto expected capital-run tokens (≥2 letters, expected acronym only;
    runs of length 1 never folded), recorded in `acronym_letter_runs`; partial runs stay
@@ -255,9 +264,8 @@ natural, consistent narration across 1–30-minute videos.
 7. **PN-015/PN-016 acceptance — IN PROGRESS on head `58dcc6b`.** The narration-duration
    acceptance workflow restarted on the new head (run `51795824450`, preflight 1-min ×
    english/hindi/hinglish pending; the superseded `b6e3d9d` run was auto-cancelled by the
-   `pn016-584` concurrency group as designed). Long-case matrix evidence lands on this head.
-   The production-speech CI job is path-gated to `core/production_speech.py` /
-   `tools/production_speech_smoke.py` / the install script, so the English smoke fixture now
-   contains a controlled STS phrase and sets `TTS_ACRONYM_LETTER_SPELLING=1` — the job runs
-   live on this head and end-to-end exercises expansion → synthesis → decode → letter-run
-   fold → strict QA PASS.
+   `pn016-584` concurrency group as designed). Long-case matrix evidence lands on the final
+   head. The production-speech CI job is path-gated to `core/production_speech.py` /
+   `tools/production_speech_smoke.py` / the install script; the STS-fixture live exercise was
+   reverted after the english failure recorded above, so the production-speech jobs on the
+   final head re-verify the stable fixtures (hindi/hinglish PASS on run `51797347321`).

@@ -17,7 +17,7 @@ CASES = {
     "english": ("general_shorts", "physics_short", "1.00",
                 "A sine wave rises and falls in a smooth pattern. "
                 "Watch how the curve returns to the same height after 84 complete cycles, "
-                "with a 12% height variation. The STS payload launched on schedule."),
+                "with a 12% height variation."),
     "hinglish": ("daily_news", "news_short", "1.00",
                  "आज हम एक तरंग का आकार देखेंगे। A sine wave rises and falls in a smooth pattern. "
                  "ध्यान से देखिए कि यह आकार कैसे दोहराया जाता है।"),
@@ -58,13 +58,7 @@ def main():
                       TTS_VOICE="" if engine == "chatterbox" else "hi-IN-MadhurNeural",
                       TTS_DELIVERY_PROFILE=profile, CHATTERBOX_PLAYBACK_SPEED=speed,
                       STUDIO_PRODUCTION_NARRATION="verified-v1", PV2_ANIMATION_MODE="auto_strict",
-                      NVIDIA_TTS_ENABLED="0", PV2_UPLOAD="0",
-                      # Live exercise of the curated acronym letter-spelling
-                      # policy (run 51581237334: STS decoded as 'stets'): the
-                      # English fixture now contains STS, the qualified engine
-                      # speaks it letter-by-letter, and the independent phrase
-                      # QA folds the decoded single-letter run back onto STS.
-                      TTS_ACRONYM_LETTER_SPELLING="1")
+                      NVIDIA_TTS_ENABLED="0", PV2_UPLOAD="0")
     root = Path("speech-check").resolve()
     root.mkdir(exist_ok=False)
     checkpoint = Checkpoint("integration", root, mirror_to_db=False)

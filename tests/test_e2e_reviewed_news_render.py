@@ -204,13 +204,20 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
                 return audio, timings
 
             render = root / "rendered"
+            # render_review_copy imports the production-speech names from
+            # core.production_speech inside the function, so the source module
+            # is the patch target (a module-attr patch on the caller's module
+            # would not intercept a function-local import).
             with patch.dict(os.environ, {"TTS_ENGINE": "edge", "NVIDIA_TTS_ENABLED": "0",
                                          "TTS_REQUIRE_ENGINE": "", "CI": "false",
                                          "GITHUB_ACTIONS": "false"}), \
                     patch.object(voice, "_synth_all_edge", side_effect=tone_provider), \
                     patch.object(voice, "synthesise", side_effect=diagnostic_synth), \
-                    patch("core.news_short_production.production_session", recording_session), \
-                    patch("core.news_short_production.verify_report",
+                    patch("core.production_speech.production_session", recording_session), \
+                    patch("core.production_speech.synthesise_checked",
+                          side_effect=lambda synth, text, directory, *, language, gender:
+                          synth(text, directory, language=language, gender=gender)), \
+                    patch("core.production_speech.verify_report",
                           side_effect=lambda report, language, reference:
                           verified.append((language, bool(reference) or reference == ""))):
                 manifest = render_review_copy(script, approval, render)
