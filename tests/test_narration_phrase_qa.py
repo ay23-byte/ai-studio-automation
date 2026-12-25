@@ -431,6 +431,23 @@ class PhraseQATests(unittest.TestCase):
                                "Growth was twelve this year.",
                                language="english")["status"], "REVIEW")
 
+    def test_run51757557640_japan_loanword_respellings(self):
+        # Japan-build loanwords (run 51757557640, check-run 160004827467,
+        # unresolved [4,6,8]): the decoder respells English loanwords to its
+        # conventional Devanagari. Exact-lexeme pairs only; native
+        # retroflex/dental contrasts (टोल/तोल) stay REVIEW.
+        self.assertEqual(score("लेकिन फिर उन्होंने एक अनोखी फिलॉसफी अपनाई जिसे कइज़ेन कहा गया।",
+                               "लेकिन फिर उन्होंने एक अनोखी फिलासफी अपनाई जिसे कैजेन कहा गया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("फैक्ट्री में अगर एक छोटा सा डिफ़ेक्ट भी दिखता, तो असेंबली लाइन तुरंत रुक जाती थी।",
+                               "फैक्ट्री में अगर एक छोटा सा डिफेक्ट भी दिखता, तो असेंबली लाइन तुरंत रुक जाती थी।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("टोयोटा ने इन्वेंट्री और वेस्ट को खत्म करने के लिए नया सिस्टम बनाया।",
+                               "तोयोटा ने इन्वेंट्री और वेस्ट को खत्म करने के लिए नया सिस्टम बनाया।",
+                               language="hindi")["status"], "PASS")
+        # Native retroflex/dental lexical contrast is never folded.
+        self.assertEqual(score("टोल मिला।", "तोल मिला।", language="hindi")["status"], "REVIEW")
+
     def test_run51569346868_panchhi_decoder_respelling(self):
         # पंछी heard पंची (scheduled build 51569346868, check-run
         # 159391277423: unresolved [0,6,10,12,14,19], substitution

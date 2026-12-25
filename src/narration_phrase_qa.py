@@ -170,6 +170,17 @@ _HINDI_LEXICAL_SPELLINGS = {
     # in other lexemes (चाल/छाल) are distinct words and stay REVIEW. Raw
     # transcripts are retained; pronunciation accuracy is not certified.
     "पंची": "पंछी",
+    # Japan-build loanwords (run 51757557640, check-run 160004827467:
+    # unresolved [4,6,8], one annotation per phrase). English loanwords the
+    # decoder respells to its conventional Devanagari: "philosophy"
+    # फिलॉसफी->फिलासफी, "kaizen" कइज़ेन->कैजेन, "defect" nukta drop
+    # डिफ़ेक्ट->डिफेक्ट, "Toyota" retroflex->dental T टोयोटा->तोयोटा. Same
+    # spoken lexeme, same meaning; exact forms only. Native retroflex/dental
+    # contrasts (टोल/तोल) are not seeded and stay REVIEW.
+    "फिलासफी": "फिलॉसफी",
+    "कैजेन": "कइज़ेन",
+    "डिफेक्ट": "डिफ़ेक्ट",
+    "तोयोटा": "टोयोटा",
 }
 
 
