@@ -203,6 +203,14 @@ _HINDI_LEXICAL_SPELLINGS = {
     # loanword glide both ways; the skeleton's V+इ->V+य fold does not cover
     # जायं/जाइं). Exact form only.
     "जाइंट": "जायंट",
+    # Scheduled main build 51774232892 (2026-12-25, unresolved [2,8,16]):
+    # same two systematic decoder classes again — optional-nukta plain
+    # spellings (रफ़्तार, रेज़ोनेंस) and an anusvara drop (झोंकों). Third
+    # consecutive scheduled failure of this class; the systemic reviewed
+    # generalization is recorded in the ledger, exact pairs until then.
+    "रफ्तार": "रफ़्तार",
+    "झोकों": "झोंकों",
+    "रेजोनेंस": "रेज़ोनेंस",
 }
 
 

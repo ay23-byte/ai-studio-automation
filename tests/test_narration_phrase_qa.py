@@ -463,6 +463,22 @@ class PhraseQATests(unittest.TestCase):
                                "1990 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
                                language="hindi")["status"], "REVIEW")
 
+    def test_run51774232892_scheduled_main_nukta_nasal(self):
+        # Scheduled main build 51774232892 (unresolved [2,8,16]): the same
+        # systematic decoder classes on a fresh daily topic — optional-nukta
+        # plain spellings (raftaar, resonance) and one anusvara drop
+        # (jhonkon). A distinct-lexeme contrast stays REVIEW.
+        self.assertEqual(score("हवा की रफ़्तार बहुत ज़्यादा नहीं थी।",
+                               "हवा की रफ्तार बहुत ज़्यादा नहीं थी।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("हवा की झोंकों ने ब्रिज की फ्रीक्वेंसी के साथ तालमेल बिठा लिया।",
+                               "हवा की झोकों ने ब्रिज की फ्रीक्वेंसी के साथ तालमेल बिठा लिया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("आज इंजीनियर्स हर पुल को रेज़ोनेंस से बचाने के लिए टेस्ट करते हैं।",
+                               "आज इंजीनियर्स हर पुल को रेजोनेंस से बचाने के लिए टेस्ट करते हैं।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("सच्चा राज़ खुला।", "सच्चा राज खुला।", language="hindi")["status"], "REVIEW")
+
     def test_run51767288482_giant_glide_respelling(self):
         # Fourth Japan dispatch (run 51767288482, unresolved [0]): "giant"
         # जायंट heard जाइंट; the year construction उन्नीस सौ पैंतालीस heard
