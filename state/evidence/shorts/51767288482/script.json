@@ -1,0 +1,215 @@
+{
+  "title": "जापान कैसे बना दुनिया का इंडस्ट्रियल पावरहाउस?",
+  "hook": "तबाह हो चुका जापान ग्लोबल सुपरपावर कैसे बना?",
+  "hooks_options": [
+    {
+      "spoken": "उन्नीस सौ पैंतालीस में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जायंट कैसे बन गया? It sounded completely impossible.",
+      "on_screen_text": "राख से इंडस्ट्रियल सुपरपावर?",
+      "first_frame": "A low-angle shot of a post-war ruined factory silhouette transitioning smoothly into a futuristic, neon-lit high-tech factory floor.",
+      "recommended": true
+    },
+    {
+      "spoken": "बिना कोयले और लोहे के एक छोटे द्वीप ने दुनिया के बाज़ार पर कब्ज़ा कैसे कर लिया? The secret lies in pure engineering.",
+      "on_screen_text": "बिना रिसोर्स का चमत्कार!",
+      "first_frame": "Split screen showing barren empty terrain on one side and a roaring automated automotive assembly line on the other.",
+      "recommended": false
+    },
+    {
+      "spoken": "जापान की बर्बादी से बुलंदी तक की दास्तान किसी साइंस फिक्शन से कम नहीं है। Relentless focus changed the world forever.",
+      "on_screen_text": "जापानी इंजीनियरिंग का सच",
+      "first_frame": "Vintage archival still of an engineer meticulously measuring steel gears under dramatic desk lighting.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "द्वितीय विश्व युद्ध की भारी तबाही के बाद जापान ने सख्त क्वालिटी कंट्रोल और इंजीनियरिंग दर्शन के दम पर दुनिया का सबसे ताकतवर मैन्युफैक्चरिंग हब बनकर दिखाया।",
+    "emotional_payoff": "अनुशासन, समर्पण और सूक्ष्म इंजीनियरिंग के प्रति गहरा आदर और प्रेरणा।",
+    "curiosity_gap": "शून्य प्राकृतिक संसाधनों और युद्ध की राख के बावजूद जापान ने अमेरिकी और यूरोपीय उद्योगों को कैसे पछाड़ा?"
+  },
+  "cover": {
+    "concept": "A determined Japanese engineer holding a blueprint in the foreground, with gleaming bullet trains and robotics in the contrast background.",
+    "text": "जापान का उदय",
+    "colors": "crimson red, deep industrial charcoal, bright white"
+  },
+  "caption": "राख से उठकर दुनिया का मैन्युफैक्चरिंग किंग बनने का जापानी सफर! How Japan revolutionized engineering.",
+  "hashtags": [
+    "#JapaneseEngineering",
+    "#IndustrialHistory",
+    "#Kaizen",
+    "#EngineeringPhysics",
+    "#Manufacturing"
+  ],
+  "pinned_comment": "क्या आपको लगता है कि 'काइज़ेन' की सोच आज के भारतीय मैन्युफैक्चरिंग को भी बदल सकती है? अपने विचार कमेंट्स में बताएं!",
+  "ending": "loop",
+  "category": "history",
+  "scenes": [
+    {
+      "say": "उन्नीस सौ पैंतालीस में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जायंट कैसे बन गया? It sounded completely impossible.",
+      "caption": "How did a ruined nation become a global industrial giant? It sounded impossible.",
+      "accent": "global giant",
+      "label": "बर्बादी से उदय",
+      "image": "Wide cinematic shot: foreground shows cracked concrete and twisted metal debris, midground shows smoke clearing over a decimated Tokyo harbor, background shows a dramatic sunrise piercing through dark storm clouds.",
+      "keywords": [
+        "post war ruins",
+        "industrial rise",
+        "tokyo 1945"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[energetic pace]"
+    },
+    {
+      "say": "द्वितीय विश्व युद्ध के बाद जापान के पास न तो कोयला था, न लोहा और न ही बुनियादी ढांचा। They had virtually zero resources.",
+      "caption": "With no raw materials or infrastructure, they had virtually zero resources.",
+      "accent": "zero resources",
+      "label": "संसाधनों की कमी",
+      "image": "Moody documentary framing: foreground shows an empty wooden crate on barren ground, midground reveals a lone worker walking past destroyed warehouse frames, background shows desolate factory chimneys against a gray sky.",
+      "keywords": [
+        "empty factory",
+        "war aftermath",
+        "industrial ruins"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "तब जापानी कंपनियों ने एक अमेरिकी वैज्ञानिक डब्ल्यू एडवर्ड्स डेमिंग को बुलाया। Statistical quality control was introduced.",
+      "caption": "They invited statistician Edwards Deming to introduce statistical quality control.",
+      "accent": "quality control",
+      "label": "नया फॉर्मूला",
+      "image": "Warm-toned vintage scene: foreground shows chalkboard equations and bell curves, midground features an American lecturer in a fifties suit speaking, background shows dozens of Japanese engineers taking furious handwritten notes.",
+      "keywords": [
+        "deming lecture",
+        "engineering classroom",
+        "chalkboard mathematics"
+      ],
+      "sfx": "paper"
+    },
+    {
+      "say": "उन्होंने एक नया फलसफा अपनाया जिसे 'काइज़ेन' कहते हैं। Continuous improvement in tiny steps.",
+      "caption": "They adopted the philosophy of Kaizen, focusing on continuous improvement in tiny steps.",
+      "accent": "Kaizen",
+      "label": "काइज़ेन दर्शन",
+      "image": "Intricate macro workshop still: foreground shows mechanical calipers measuring a steel gear tooth to the millimeter, midground shows clean hands making micro-adjustments, background shows softly blurred workshop tools on a wooden rack.",
+      "keywords": [
+        "precision engineering",
+        "gear measurement",
+        "workshop precision"
+      ],
+      "delivery_cue": "[slow down]"
+    },
+    {
+      "say": "फैक्ट्रियों में हर वर्कर को अधिकार मिला कि खराबी दिखने पर पूरी असेंबली लाइन रोक दे। Quality over speed became the law.",
+      "caption": "Every assembly worker gained the authority to halt production for any defect.",
+      "accent": "halt production",
+      "label": "अंडोन कॉर्ड",
+      "image": "Dynamic factory still: foreground shows a gloved worker pulling an overhead yellow emergency andon cord, midground reveals a halted modern car chassis on the line, background shows bright overhead factory lights and focused workers.",
+      "keywords": [
+        "andon cord",
+        "car factory line",
+        "production control"
+      ],
+      "sfx": "impact"
+    },
+    {
+      "say": "टोयोटा ने 'जस्ट-इन-टाइम' सिस्टम बनाया, जिससे गोदामों का भारी खर्च शून्य हो गया। Lean manufacturing eliminated all waste.",
+      "caption": "Toyota created Just-In-Time production, eliminating warehouse waste entirely.",
+      "accent": "Just-In-Time",
+      "label": "लीन सिस्टम",
+      "image": "Symmetrical architectural shot: foreground shows an automated robotic arm gripping a polished car door, midground shows a clean aisle without spare stockpiles, background shows efficient conveyor belts moving in perfect synchronization.",
+      "keywords": [
+        "lean manufacturing",
+        "toyota production",
+        "robotic assembly"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "उन्नीस सौ चौंसठ में जब पहली शिंकानसेन बुलेट ट्रेन चली, तो पूरी दुनिया देखती रह गई। Engineering marvel baffled the world.",
+      "caption": "The nineteen sixty-four Shinkansen bullet train stunned the entire globe.",
+      "accent": "Shinkansen",
+      "label": "बुलेट ट्रेन क्रांति",
+      "image": "Hero motion shot: foreground shows polished aerodynamic white and blue nose of the original zero-series bullet train, midground cuts across elevated concrete railway tracks, background displays Mount Fuji under clear blue skies.",
+      "keywords": [
+        "shinkansen 1964",
+        "bullet train",
+        "mount fuji train"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "अस्सी के दशक तक 'मेड इन जापान' का मतलब सस्ता माल नहीं, बल्कि बेहतरीन क्वालिटी बन चुका था। Flawless precision won everyone's trust.",
+      "caption": "By the eighties, Made in Japan stood for world-class reliability and flawless precision.",
+      "accent": "reliability",
+      "label": "ग्लोबल भरोसा",
+      "image": "Nostalgic premium tech shot: foreground shows a transparent cassette tape inside a sleek metallic personal stereo, midground shows glowing green LED volume meters, background exhibits clean Japanese consumer electronics lined up.",
+      "keywords": [
+        "vintage walkman",
+        "japanese electronics",
+        "eighties technology"
+      ],
+      "delivery_cue": "[beat]",
+      "beat_after": true
+    },
+    {
+      "say": "यह कोई जादुई चमत्कार नहीं, बल्कि सिस्टम डिजाइन और इंसानी अनुशासन की सबसे बड़ी जीत थी। Discipline beats sheer resources every time.",
+      "caption": "It was no miracle, but the absolute triumph of systematic discipline over raw resources.",
+      "accent": "discipline",
+      "label": "सिस्टम की जीत",
+      "image": "Monumental wide shot: foreground features an engineer in clean uniform overlooking an ultra-modern skyline, midground displays automated container ports operating smoothly, background shows giant cargo vessels sailing outward.",
+      "keywords": [
+        "industrial port",
+        "modern japan",
+        "cargo ship harbor"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[lower voice]"
+    },
+    {
+      "say": "और इसीलिए लोग आज भी हैरान होकर पूछते हैं कि... How did this ruined island do it?",
+      "caption": "Which is why historians still ask how a devastated island pulled it off.",
+      "accent": "devastated island",
+      "label": "अनसुलझा रहस्य",
+      "image": "Cinematic cyclical frame: foreground shows a reflective puddle reflecting post-war factory ruins, midground reveals the reflection morphing into modern gleaming Tokyo high-rises, background fades back into early morning industrial mist.",
+      "keywords": [
+        "tokyo reflection",
+        "historical transformation",
+        "industrial mystery"
+      ],
+      "delivery_cue": "[energetic pace]"
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 201,
+      "scene_words": [
+        23,
+        24,
+        17,
+        14,
+        22,
+        18,
+        21,
+        23,
+        22,
+        17
+      ],
+      "language": "hindi",
+      "estimated_seconds": 80.4,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "attempted_models": [
+      "gemini-3.8-flash"
+    ],
+    "fallback_used": false
+  },
+  "voice_gender": "male"
+}
