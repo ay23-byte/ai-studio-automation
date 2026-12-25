@@ -170,10 +170,11 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
                 "page_url": "https://example.org/fixture", "creator": "Test author",
                 "licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
                 "attribution_text": "Test author, CC BY 4.0"}))
+            # validate_render_inputs enforces 4-6 reviewed scenes per news Short.
             scenes = [{"say": f"Test scene {index}.", "caption": f"Scene {index}",
                        "asset_type": "video", "asset_path": str(asset), "source_ids": ["S1"],
                        "image": "A local FFmpeg test pattern", "ai_disclosure": False}
-                      for index in range(2)]
+                      for index in range(4)]
             script = root / "approved.json"
             script.write_text(json.dumps({"editorial_status": "approved_for_production",
                                           "title": "Fixture only", "language": "english",
@@ -229,7 +230,7 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
         language, gender, passed_synth = entered[0]
         self.assertEqual((language, gender), ("english", "female"))
         self.assertTrue(passed_synth, "the session must wrap the same synthesise used for scenes")
-        self.assertEqual(len(verified), 2)
+        self.assertEqual(len(verified), 4)
         self.assertEqual({row[0] for row in verified}, {"english"})
 
 
