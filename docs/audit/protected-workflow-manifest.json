@@ -204,7 +204,7 @@
     ".github/workflows/unified-studio.yml": "de3f299b4cce0a4a50cb4d1b69a2c7803676032d9eacf300854af16007fd0a04",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
     ".github/workflows/v3-reliability-acceptance.yml": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
-    ".github/workflows/validate.yml": "2f59ecb87ee16419fc5b69fd2f2a59496d476d883c7e3f6ce78b12c7c2f461a6",
+    ".github/workflows/validate.yml": "dae3a13fc27b8acaa16ca0404de0dd25841aaf8e77a4a7196561ecba01213646",
     ".github/workflows/wan21-documentary-rerender.yml": "2e8bfb7a192ce97f6505e6f89a298947d31c5786409190195e81ed4509660505",
     ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
     ".github/live-documentary-e2e-v2-trigger.txt": "049477ad63fd6cbf4ffbc6e3e019d027537b82d0f3b70a7ecae279dcf7c4621f",
@@ -2761,7 +2761,7 @@
       "upload_lines": []
     },
     "validate.yml": {
-      "sha256": "2f59ecb87ee16419fc5b69fd2f2a59496d476d883c7e3f6ce78b12c7c2f461a6",
+      "sha256": "dae3a13fc27b8acaa16ca0404de0dd25841aaf8e77a4a7196561ecba01213646",
       "display_name": "validate",
       "on_sha256": "821160c60cf0ec596f01b036e5543df8ab330c6e857c89c93cea228821c8ea01",
       "triggers": [
