@@ -1,0 +1,195 @@
+{
+  "title": "जापान कैसे बना दुनिया का सबसे बड़ा इंडस्ट्रियल पावरहाउस?",
+  "hook": "उन्नीस सौ पचास में पूरी तरह तबाह जापान अचानक इंडस्ट्रियल लीडर कैसे बन गया?",
+  "hooks_options": [
+    {
+      "spoken": "उन्नीस सौ पचास में पूरी तरह तबाह जापान अचानक इंडस्ट्रियल लीडर कैसे बन गया?",
+      "on_screen_text": "जापान की इंडस्ट्रियल क्रांति!",
+      "first_frame": "A dramatic wide shot of ruined post-WWII factory ruins in 1950s Japan, smoke rising into a dark sky, contrasted with a blueprint of a modern high-speed train in the foreground.",
+      "recommended": true
+    },
+    {
+      "spoken": "सस्ते खिलौनों से लेकर दुनिया की बेस्ट कारों तक, जापान ने यह कमाल कैसे किया?",
+      "on_screen_text": "जापानी सामान की सच!",
+      "first_frame": "Split vintage image: an old broken transistor radio on the left, a sleek modern shiny sports car engine on the right.",
+      "recommended": false
+    },
+    {
+      "spoken": "क्या आप जानते हैं कि एक छोटे से जापानी नियम ने पूरी दुनिया की मैन्युफैक्चरिंग बदल दी?",
+      "on_screen_text": "दुनिया बदलने वाला नियम!",
+      "first_frame": "Close-up of a Japanese factory worker pulling an emergency red stop chord on an assembly line, cinematic lighting.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "How war-torn Japan used revolutionary quality systems like Kaizen and robotics to transform into a global manufacturing power.",
+    "emotional_payoff": "A profound sense of awe and motivation at how sheer discipline and smart engineering can rebuild a nation from absolute ruins.",
+    "curiosity_gap": "How did a country with almost no natural resources and destroyed factories end up setting the global standard for quality and technology?"
+  },
+  "cover": {
+    "concept": "A hyper-detailed robot arm carefully assembling a shiny vintage Toyota engine, dramatic blue and orange workshop lights.",
+    "text": "JAPAN'S SECRET REVOLUTION",
+    "colors": "Neon Blue, Industrial Orange, Metallic Silver"
+  },
+  "caption": "From post-war ruins to global manufacturing king! Discover the secret engineering mindset behind Japan's industrial miracle. 🚗🤖 #EngineeringPhysics #Japan #IndustrialHistory #Kaizen #TechHistory",
+  "hashtags": [
+    "#EngineeringPhysics",
+    "#JapanHistory",
+    "#IndustrialRevolution",
+    "#Kaizen",
+    "#Manufacturing"
+  ],
+  "pinned_comment": "Which Japanese innovation do you think changed the world the most: Toyota's Lean system or early Industrial Robotics?",
+  "ending": "loop",
+  "category": "history",
+  "scenes": [
+    {
+      "say": "उन्नीस सौ पचास में युद्ध के बाद जापान पूरी तरह से तबाह हो चुका था। Japan rebuilt its industrial foundation from scratch.",
+      "caption": "In 1950, Japan was utterly destroyed. Japan rebuilt its industrial foundation from scratch.",
+      "accent": "destroyed",
+      "label": "खंडहर से शुरुआत",
+      "image": "Wide shot of post-war Tokyo ruins in 1950 in foreground, midground shows shattered steel beams, background shows grey foggy sky.",
+      "keywords": [
+        "post war japan ruins 1950s",
+        "destroyed factories history"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[serious low tone]"
+    },
+    {
+      "say": "शुरुआत में उनकी बनाई चीजों को सस्ता और ख़राब समझा जाता था। Western markets rejected early Japanese products as cheap copies.",
+      "caption": "Initially, Japanese goods were dismissed as cheap copies. Western markets rejected early Japanese products as cheap copies.",
+      "accent": "cheap copies",
+      "label": "सस्ता सामान",
+      "image": "Vintage 1950s store shelf in foreground loaded with cheap tin toys, midground shows blurry Western buyers turning away, background warm store glow.",
+      "keywords": [
+        "vintage 1950s cheap products",
+        "old factory goods shelf"
+      ],
+      "sfx": "paper"
+    },
+    {
+      "say": "लेकिन फिर उन्होंने एक अनोखी फिलॉसफी अपनाई जिसे कइज़ेन कहा गया। They committed to relentless daily improvement.",
+      "caption": "Then they adopted a philosophy called Kaizen. They committed to relentless daily improvement.",
+      "accent": "Kaizen",
+      "label": "कइज़ेन का विचार",
+      "image": "Close-up of Kanji characters for Kaizen written in black ink on parchment in foreground, midground engineer studying blueprints, background soft workshop light.",
+      "keywords": [
+        "japanese calligraphy kaizen",
+        "engineering blueprint study"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "फैक्ट्री में अगर एक छोटा सा डिफ़ेक्ट भी दिखता, तो असेंबली लाइन तुरंत रुक जाती थी। Anyone could halt production to fix quality issues.",
+      "caption": "If a defect appeared, production stopped instantly. Anyone could halt production to fix quality issues.",
+      "accent": "production stopped",
+      "label": "क्वालिटी कंट्रोल",
+      "image": "Detail shot of a yellow emergency stop line-cable pulled by a gloved worker in foreground, midground suspended car chassis on assembly track, background modern factory depth.",
+      "keywords": [
+        "assembly line stop cord",
+        "car factory line stop"
+      ],
+      "sfx": "shutter",
+      "delivery_cue": "[emphasize pace]"
+    },
+    {
+      "say": "टोयोटा ने इन्वेंट्री और वेस्ट को खत्म करने के लिए नया सिस्टम बनाया। They mastered ultimate efficiency in supply chains.",
+      "caption": "Toyota engineered system eliminating all waste. They mastered ultimate efficiency in supply chains.",
+      "accent": "efficiency",
+      "label": "लीन मैन्युफैक्चरिंग",
+      "image": "High angle wide shot of tidy Toyota car assembly line in foreground, organized robotic conveyors in midground, brightly lit modern factory background.",
+      "keywords": [
+        "toyota production system historic",
+        "lean manufacturing factory"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "इसके बाद जापान ने रोबोटिक्स और ऑटोमेशन में दुनिया को पीछे छोड़ दिया। They deployed industrial robots faster than any nation.",
+      "caption": "Japan quickly adopted industrial robotics nationwide. They deployed industrial robots faster than any nation.",
+      "accent": "robotics",
+      "label": "रोबोटिक्स क्रांति",
+      "image": "Foreground shows spark trails from bright orange robotic welding arm, midground automated car body frame, dark industrial background with blue LED accents.",
+      "keywords": [
+        "industrial welding robots",
+        "automotive factory automation"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "उन्नीस सौ अस्सी के दशक तक, जापानी कारें और इलेक्ट्रॉनिक्स ग्लोबल मार्केट पर छा गए। Japan defined the golden standard of reliability.",
+      "caption": "By the 1980s, Japanese electronics dominated globally. Japan defined the golden standard of reliability.",
+      "accent": "dominated",
+      "label": "ग्लोबल राइज",
+      "image": "Sleek 1980s neon illuminated Tokyo neon skyline in background, midground classic retro Japanese sedan, foreground metallic shiny Sony walkman on table.",
+      "keywords": [
+        "1980s neon tokyo street",
+        "classic japanese technology"
+      ],
+      "sfx": "impact"
+    },
+    {
+      "say": "एक तबाह देश ने सिर्फ अनुशासन और सटीक इंजीनियरिंग से दुनिया बदल दी। They turned massive destruction into global industrial dominance.",
+      "caption": "A ruined nation conquered global manufacturing through discipline. They turned massive destruction into global industrial dominance.",
+      "accent": "dominance",
+      "label": "मास्टरमाइंड देश",
+      "image": "Hero shot of bullet train Shinkansen speeding past Mount Fuji in background, midground pristine track infrastructure, crisp sun reflections in foreground.",
+      "keywords": [
+        "shinkansen bullet train mount fuji",
+        "japan high speed railway engineering"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[confident warm tone]",
+      "beat_after": true
+    },
+    {
+      "say": "आज जब भी आप कोई सुपर-रिलायबल मशीन देखते हैं, तो याद रखिए। It all traces back to the moment when...",
+      "caption": "Whenever you see a reliable machine today, remember this story. It all traces back to the moment when...",
+      "accent": "reliable",
+      "label": "इतिहास का पाठ",
+      "image": "Macro close-up of rotating precision luxury watch gears in foreground, modern illuminated laboratory in background.",
+      "keywords": [
+        "precision engineering gears",
+        "high precision micro machinery"
+      ],
+      "sfx": "tick"
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 9,
+      "total_words": 188,
+      "scene_words": [
+        22,
+        21,
+        17,
+        24,
+        20,
+        21,
+        22,
+        21,
+        20
+      ],
+      "language": "hindi",
+      "estimated_seconds": 75.2,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.6-flash",
+    "attempted_models": [
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash"
+    ],
+    "fallback_used": true
+  },
+  "voice_gender": "male"
+}

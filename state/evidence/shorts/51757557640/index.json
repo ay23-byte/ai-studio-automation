@@ -1,0 +1,49 @@
+{
+  "pipeline": "shorts",
+  "run_id": "51757557640",
+  "job_dir": "job_1",
+  "generated_at": "2026-12-25T09:07:05Z",
+  "persisted": [
+    {
+      "path": "script.json",
+      "bytes": 11023,
+      "sha256": "14aab543bf876d8c8636221d761d5a86502bdec6a5f19e634b96bf6991cefc0d"
+    }
+  ],
+  "skipped": [
+    {
+      "path": "voice_timings.json",
+      "reason": "missing"
+    },
+    {
+      "path": "scene_timing.json",
+      "reason": "missing"
+    },
+    {
+      "path": "gate.json",
+      "reason": "missing"
+    },
+    {
+      "path": "narration_synthesis_report.json",
+      "reason": "missing"
+    },
+    {
+      "path": "package_audit.json",
+      "reason": "missing"
+    },
+    {
+      "path": "reproducibility_manifest.json",
+      "reason": "missing"
+    },
+    {
+      "path": "production_scorecard.json",
+      "reason": "missing"
+    },
+    {
+      "path": "repair/repair_report.json",
+      "reason": "missing"
+    }
+  ],
+  "persisted_bytes": 11023,
+  "sha256": "232852d417adafdbe9de21397f45923a036ea385c7723221c7ea08a92bb75125"
+}
