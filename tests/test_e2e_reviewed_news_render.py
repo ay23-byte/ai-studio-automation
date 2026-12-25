@@ -160,21 +160,26 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            asset = root / "source.mp4"
-            subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
-                            "color=c=red:s=180x320:r=30:d=0.8", "-c:v", "libx264",
-                            "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(asset)],
-                           check=True, timeout=90)
-            Path(str(asset) + ".source.json").write_text(json.dumps({
-                "provider": "Local test archive", "asset_type": "video", "title": "Fixture",
-                "page_url": "https://example.org/fixture", "creator": "Test author",
-                "licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
-                "attribution_text": "Test author, CC BY 4.0"}))
-            # validate_render_inputs enforces 4-6 reviewed scenes per news Short.
-            scenes = [{"say": f"Test scene {index}.", "caption": f"Scene {index}",
-                       "asset_type": "video", "asset_path": str(asset), "source_ids": ["S1"],
-                       "image": "A local FFmpeg test pattern", "ai_disclosure": False}
-                      for index in range(4)]
+            scenes = []
+            # Distinct assets per scene: the licence register blocks the same
+            # asset reused within a 90-second window ("duplicate asset reused
+            # within 90 seconds"), so every scene needs its own local media.
+            for index, colour in enumerate(("red", "green", "blue", "yellow")):
+                asset = root / f"source-{index}.mp4"
+                subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                                f"color=c={colour}:s=180x320:r=30:d=0.8", "-c:v", "libx264",
+                                "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(asset)],
+                               check=True, timeout=90)
+                Path(str(asset) + ".source.json").write_text(json.dumps({
+                    "provider": "Local test archive", "asset_type": "video",
+                    "title": f"Fixture {index}",
+                    "page_url": f"https://example.org/fixture/{index}", "creator": "Test author",
+                    "licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+                    "attribution_text": "Test author, CC BY 4.0"}))
+                # validate_render_inputs enforces 4-6 reviewed scenes per news Short.
+                scenes.append({"say": f"Test scene {index}.", "caption": f"Scene {index}",
+                               "asset_type": "video", "asset_path": str(asset), "source_ids": ["S1"],
+                               "image": "A local FFmpeg test pattern", "ai_disclosure": False})
             script = root / "approved.json"
             script.write_text(json.dumps({"editorial_status": "approved_for_production",
                                           "title": "Fixture only", "language": "english",
