@@ -162,6 +162,14 @@ _HINDI_LEXICAL_SPELLINGS = {
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
     "\u0915\u092e\u091c\u093c\u094b\u0930": "\u0915\u092e\u091c\u094b\u0930",
+    # पंछी/पंची: one lexeme ("bird"); the independent decoder writes the
+    # unaspirated plain respelling of this exact form (scheduled build
+    # 51569346868, check-run 159391277423: unresolved [0,6,10,12,14,19],
+    # substitution पंछी->पंची in samples [0]/[6]/[10]). Exact lexeme only —
+    # a global aspiration fold stays forbidden because aspiration contrasts
+    # in other lexemes (चाल/छाल) are distinct words and stay REVIEW. Raw
+    # transcripts are retained; pronunciation accuracy is not certified.
+    "पंची": "पंछी",
 }
 
 

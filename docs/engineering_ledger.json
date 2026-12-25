@@ -170,7 +170,7 @@
       "implementation_status": "IMPLEMENTED",
       "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Recovered from merged PR #531. Note: D2 pinned flat rate -6%/+0Hz in production_session edge policy for envelope stability.",
+      "blockers": "Recovered from merged PR #531. Since 2026-12-25 the production -6%/+0Hz values in production_session act as the delivery baseline under the contextual profile (bounded contextual variation in core/voice.py:_prosody); the flat envelope stays available via TTS_FIXED_DELIVERY=1. Live verification of the varied envelope pending CI.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
@@ -300,7 +300,7 @@
       "implementation_status": "IMPLEMENTED",
       "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Recovered from merged PR #543. Production session pins flat -6%/+0Hz per D2 until contextual envelope is separately verified.",
+      "blockers": "Recovered from PR #543. Confirmed defect fixed 2026-12-25: explicit TTS_RATE/TTS_PITCH previously suppressed contextual delivery entirely (flat-by-suppression in production). core/voice.py:_prosody now blends the configured baseline with a bounded contextual delta (+/-3 points rate / +/-2 Hz, tunable via TTS_CONTEXTUAL_RATE_SPREAD/TTS_CONTEXTUAL_PITCH_SPREAD); TTS_FIXED_DELIVERY=1 preserves the intentionally flat envelope. Unit-verified across default/explicit-rate/explicit-pitch/documentary/contextual/opening/closing/single-phrase/language combinations. Live varied-envelope verification pending CI.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
@@ -380,7 +380,7 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Updated through c9f25e7 (PRs #560-#564 merged). Phrase-QA defect register D20-D35 closed on main: loanword skeleton folds (फैराडे/कॉइल/सिलिंडर/मैगनेट families), हिंदी number lexicon incl. 53 variants and English-number parsing in Hindi mode (2.45), comma-grouped digits (17,000), English year-style parsing (nineteen ninety=1990), designation hyphens (STS-31), acronym letter-drop, possessive-clitic excess both directions, US-spelling folds (fibres/travelling/kilometres), कहा-passive idiom equivalence, Hindi Shorts Devanagari corrective prompt (D28), long-form structure diagnostics (D23). Declined fail-closed: मुड़ती/मूर्ति and शियर/शीर्ष different-word misdecodes (bounded secondary-ASR rescue only). Successes on current heads: duration matrix 51376416811; Hindi probes 51513822877 and 51537063486; main Hinglish Shorts 51418389947 and Daily News Hinglish 51427486750 (@9c5be26). Long-form structure+research gates pass; English Long-form QA run 51533969360 pending. VERIFIED still requires 3 consecutive real successes per pipeline (Shorts/Daily News/Long-form) x en/hi/hinglish on unchanged commit.",
+      "blockers": "Updated through 4177758e: PRs #560-#569, #571 (51564937858 SUCCESS), #573 (51568571051 SUCCESS), and #574 (6/6 CI, 51569205527) merged. Scheduled Daily News Short 51555523774 SUCCESS and Automatic private release 51557935855 SUCCESS. Scheduled General Shorts 51569346868 (on a799b172) failed at step 14 Build Shorts video: Hindi phrase QA unresolved=[0,6,10,12,14,19] substitution:'पंछी'->'पंची' (retrieved from check-run 159391277423 annotations; full job logs egress-blocked). 2026-12-25: lexeme pair पंछी/पंची seeded (exact form, aspiration contrast चाल/छाल guard tested) and the gate now emits one ::error annotation per unresolved phrase, each under GitHub's 1024-char cap (the previous combined annotation truncated at sample [6]). VERIFIED needs 3x3 consecutive real successes x all 3 pipelines x en/hi/hinglish.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [

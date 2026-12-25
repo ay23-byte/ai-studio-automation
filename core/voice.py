@@ -307,6 +307,39 @@ def _pause_after(chunk):
     return round(base * scale, 3)
 
 
+def _spread(name, default, low, high):
+    """Bounded, env-tunable variation width; invalid or non-finite means default."""
+    raw = os.getenv(name, "").strip()
+    try:
+        value = float(raw) if raw else default
+    except ValueError:
+        return default
+    if not math.isfinite(value):
+        return default
+    return max(low, min(high, value))
+
+
+def _blend_delivery(baseline, suggestion, spread, unit):
+    """Configured baseline plus a bounded contextual delta.
+
+    Explicit TTS_RATE/TTS_PITCH settings become the delivery baseline under
+    the contextual profile instead of suppressing contextual delivery (the
+    confirmed production prosody defect). The contextual suggestion is
+    applied as a delta clamped to ``spread`` units around the baseline, so
+    the configured anchor always stays audible. An unparseable baseline is
+    passed through unchanged so behaviour matches the previous raw passthrough.
+    """
+    try:
+        base = float(re.sub(r"[^0-9.+-]", "", str(baseline)))
+        sugg = float(re.sub(r"[^0-9.+-]", "", str(suggestion)))
+    except ValueError:
+        return baseline
+    if not (math.isfinite(base) and math.isfinite(sugg)):
+        return baseline
+    delta = max(-spread, min(spread, sugg - base))
+    return f"{int(round(base + delta)):+d}{unit}"
+
+
 def _prosody(i, n, sentence):
     """Edge phrase delivery controls, not word-level emphasis or emotion."""
     rate, pitch = os.getenv("TTS_RATE", "+3%"), os.getenv("TTS_PITCH", "+0Hz")
@@ -321,8 +354,22 @@ def _prosody(i, n, sentence):
     profile = os.getenv("TTS_PROSODY_PROFILE", "").strip().lower()
     if profile == "contextual":
         _, _, suggested_rate, suggested_pitch, _ = _contextual_delivery(sentence)
+        if os.getenv("TTS_FIXED_DELIVERY", "").strip() == "1":
+            # Intentionally flat delivery: explicit settings used exactly as
+            # configured (the PN-015/PN-016 qualified envelope stays exact).
+            return rate, os.getenv("TTS_PITCH") or pitch
         explicit_rate = any(os.getenv(key) for key in ("TTS_RATE", "TTS_OPENING_RATE" if i == 0 else "TTS_CLOSING_RATE" if i == n - 1 else "TTS_RATE"))
-        return (rate if explicit_rate else suggested_rate, os.getenv("TTS_PITCH") or suggested_pitch)
+        baseline_rate = rate if explicit_rate else suggested_rate
+        baseline_pitch = os.getenv("TTS_PITCH") or suggested_pitch
+        if explicit_rate:
+            baseline_rate = _blend_delivery(
+                baseline_rate, suggested_rate,
+                _spread("TTS_CONTEXTUAL_RATE_SPREAD", 3.0, 0.0, 6.0), "%")
+        if os.getenv("TTS_PITCH"):
+            baseline_pitch = _blend_delivery(
+                baseline_pitch, suggested_pitch,
+                _spread("TTS_CONTEXTUAL_PITCH_SPREAD", 2.0, 0.0, 4.0), "Hz")
+        return baseline_rate, baseline_pitch
     if profile != "documentary":
         return rate, pitch
     # Explicit provider settings retain priority; only adjust default delivery.

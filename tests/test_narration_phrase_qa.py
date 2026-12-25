@@ -411,6 +411,25 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("यह 17,000 मील प्रति घंटा है।",
                                "यह सत्रह हज़ार मील प्रति घंटा है।", language="hindi")["status"], "PASS")
 
+    def test_run51569346868_panchhi_decoder_respelling(self):
+        # पंछी heard पंची (scheduled build 51569346868, check-run
+        # 159391277423: unresolved [0,6,10,12,14,19], substitution
+        # पंछी->पंची in samples [0]/[6]/[10]). One lexeme ("bird") whose
+        # plain respelling the decoder writes systematically; exact form
+        # only. A global aspiration fold stays forbidden because aspiration
+        # contrasts elsewhere (चाल/छाल) are distinct lexemes, and a
+        # translation of the word stays REVIEW.
+        self.assertEqual(score("कभी सोचा है पंछी हाई वोल्टेज तारों पर बिना झटके के कैसे बैठते हैं?",
+                               "कभी सोचा है पंची हाई वोल्टेज तारों पर बिना झटके के कैसे बैठते हैं?",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("जब पंछी एक तार पर होता है, उसके दोनों पैर समान वोल्टेज पर होते हैं।",
+                               "जब पंची एक तार पर होता है, उसके दोनों पैर समान वोल्टेज पर होते हैं।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("मेटल वायर पंछी के शरीर से बिजली का बहुत बेहतर कंडक्टर है।",
+                               "मेटल वायर पंची के शरीर से बिजली का बहुत बेहतर कंडक्टर है।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("यह चाल नई है।", "यह छाल नई है।", language="hindi")["status"], "REVIEW")
+
     def test_run51505754545_cylinder_loanword_vowel(self):
         # सिलिंडरों heard सिलेंडरों (run 51505754545): loanword "cylinder"
         # vowel alternation िं->ें. Native िं/ें contrasts outside the seeded

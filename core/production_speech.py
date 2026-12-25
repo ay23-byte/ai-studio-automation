@@ -165,10 +165,12 @@ def production_session(language, gender, synth):
     # voice identity are fixed for the whole session, repairs included.
     edge_policy = {}
     if expected_engine == "edge":
-        # PN-015/PN-016 qualified flat delivery: -6% at +0Hz for every phrase.
-        # Production previously fell through to contextual prosody suggestions
-        # (-5%..+0%, pitch shifts, +2%/+3% opening/closing defaults) that were
-        # never part of the verified envelope.
+        # Configured delivery baseline for qualified Edge voices: -6% at
+        # +0Hz. Under TTS_PROSODY_PROFILE=contextual (set below) these
+        # explicit values are the baseline with bounded contextual
+        # variation around them (voice._prosody), so delivery is no
+        # longer flat-by-suppression; the PN-015/PN-016 flat envelope
+        # remains available with TTS_FIXED_DELIVERY=1.
         edge_policy.update({
             "TTS_RATE": "-6%", "TTS_OPENING_RATE": "-6%", "TTS_CLOSING_RATE": "-6%",
             "TTS_PITCH": "+0Hz",

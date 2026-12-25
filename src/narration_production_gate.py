@@ -19,6 +19,45 @@ def digest(path):
         return hashlib.file_digest(stream,"sha256").hexdigest()
 
 
+def _phrase_qa_samples(result,unresolved,*,limit=10):
+    """Compact expected/observed evidence per unresolved phrase."""
+    samples=[]
+    for entry in result.get("history",[]):
+        if entry.get("phrase_index") not in unresolved or len(samples)>=limit:
+            continue
+        checked=[a for a in entry.get("attempts",[]) if "qa" in a]
+        if not checked:
+            continue
+        rows=checked[-1]["qa"].get("phrases",[])
+        if not rows:
+            continue
+        expected=str(rows[0].get("expected_transcript",""))[:120]
+        observed=str(rows[0].get("observed_transcript",""))[:120]
+        if expected or observed:
+            # Truncated transcripts hide the differing tokens in
+            # long-form phrases (run 51496880318); append the first
+            # alignment edits so the annotation pinpoints the diff.
+            edits=[]
+            for edit in (rows[0].get("edits") or [])[:4]:
+                edits.append(f"{edit.get('kind')}:{str(edit.get('expected',''))[:24]!r}->{str(edit.get('observed',''))[:24]!r}")
+            suffix=f" edits={edits}" if edits else ""
+            samples.append(f"[{entry['phrase_index']}] expected={expected!r} observed={observed!r}{suffix}")
+    return samples
+
+
+def _emit_phrase_annotations(samples):
+    """One ::error workflow command per unresolved-phrase sample.
+
+    Printed inside the failing step, these become check-run annotations
+    retrievable from the checks API without downloading job logs. Each is
+    bounded well under GitHub's 1024-character annotation cap and the total
+    stays far below the 50-annotations-per-run limit.
+    """
+    for sample in samples:
+        text=sample.replace("%","%25").replace("\r"," ").replace("\n"," ")
+        print(f"::error title=Narration phrase QA::{text[:900]}", flush=True)
+
+
 def _english_clause_parts(sentences):
     """Use the written pause after a substantial introductory clause.
 
@@ -345,34 +384,18 @@ class NarrationGate:
         self.report["uninspected_phrase_count"]=len(result.get("uninspected",[]))
         self._write()
         if result["status"]!="PASS":
-            # Bounded evidence for the first unresolved phrases, so a failed
-            # build's annotation names what the independent decoder heard
-            # instead of only the failing positions. The gate still fails.
-            detail=""
+            # Bounded, retrievable evidence: one ::error workflow command per
+            # unresolved phrase, each inside GitHub's 1024-character
+            # annotation cap. A single combined annotation truncates
+            # (run 51569346868: only samples [0]/[6] of six unresolved
+            # phrases survived in the check-run output, and job logs sit on
+            # the blocked log host). The gate still fails.
             unresolved=self.report['unresolved_phrase_indices']
-            samples=[]
-            for entry in result.get("history",[]):
-                if entry.get("phrase_index") not in unresolved or len(samples)>=3:
-                    continue
-                checked=[a for a in entry.get("attempts",[]) if "qa" in a]
-                if not checked:
-                    continue
-                rows=checked[-1]["qa"].get("phrases",[])
-                if not rows:
-                    continue
-                expected=str(rows[0].get("expected_transcript",""))[:70]
-                observed=str(rows[0].get("observed_transcript",""))[:70]
-                if expected or observed:
-                    # Truncated transcripts hide the differing tokens in
-                    # long-form phrases (run 51496880318); append the first
-                    # alignment edits so the annotation pinpoints the diff.
-                    edits=[]
-                    for edit in (rows[0].get("edits") or [])[:3]:
-                        edits.append(f"{edit.get('kind')}:{str(edit.get('expected',''))[:24]!r}->{str(edit.get('observed',''))[:24]!r}")
-                    suffix=f" edits={edits}" if edits else ""
-                    samples.append(f"[{entry['phrase_index']}] expected={expected!r} observed={observed!r}{suffix}")
+            samples=_phrase_qa_samples(result,unresolved,limit=10)
+            _emit_phrase_annotations(samples)
+            detail=""
             if samples:
-                detail="; unresolved_samples: " + "; ".join(samples)
+                detail="; unresolved_samples: " + "; ".join(samples[:2])
             raise ValueError(f"Independent narration phrase QA failed: unresolved={self.report['unresolved_phrase_indices']}, "
                              f"uninspected={self.report['uninspected_phrase_count']}{detail}")
         ready=self.root/"repair"/"accepted"

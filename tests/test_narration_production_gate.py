@@ -6,7 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, Mock
 
-from src.narration_production_gate import NarrationGate, _hindi_clause_parts
+from src.narration_production_gate import (NarrationGate, _hindi_clause_parts,
+                                           _phrase_qa_samples, _emit_phrase_annotations)
 
 
 class ProductionGateTests(unittest.TestCase):
@@ -46,6 +47,62 @@ class ProductionGateTests(unittest.TestCase):
                         r"unresolved_samples: \[1\] expected='यह rocket है।' observed='यह रॉकेट है।'"):
                     gate.repair_phrases([root/"bad.wav"]*2,["ठीक है।","यह rocket है।"])
             self.assertEqual(gate.report["unresolved_phrase_indices"],[1])
+
+    def test_each_unresolved_phrase_gets_a_retrievable_annotation(self):
+        # Run 51569346868: six unresolved phrases produced ONE combined
+        # annotation, which GitHub truncated at 1024 characters — samples
+        # [10]/[12]/[14]/[19] were unretrievable. Each phrase now emits its
+        # own ::error workflow command, bounded under the cap.
+        history=[{"phrase_index":i,"attempts":[{"attempt":0,"qa":{"phrases":[
+            {"expected_transcript":"expected phrase transcript %d " % i * 6,
+             "observed_transcript":"observed phrase transcript %d " % i * 6,
+             "edits":[{"kind":"substitution","expected":"पंछी","observed":"पंची"}]}]}}]}
+            for i in (0,6,10,12,14,19)]
+        result={"status":"REVIEW","unresolved":[0,6,10,12,14,19],"uninspected":[],
+                "history":history}
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=self.gate(root)
+            with patch("src.narration_production_gate.repair",return_value=result):
+                with patch("sys.stdout") as fake:
+                    with self.assertRaisesRegex(ValueError,"phrase QA failed"):
+                        gate.repair_phrases([root/"bad.wav"]*6,["phrase %d." % i for i in range(6)])
+        lines=[call.args[0] for call in fake.write.call_args_list
+               if call.args and "::error title=Narration phrase QA::" in call.args[0]]
+        self.assertEqual(len(lines),6)
+        for line in lines:
+            with self.subTest(line=line[:40]):
+                self.assertLessEqual(len(line),1000)
+                self.assertNotIn("%25", line.split("::",2)[-1].replace("%25",""))
+        joined="\n".join(lines)
+        self.assertIn("[12]", joined)
+        self.assertIn("[19]", joined)
+        self.assertIn("substitution:'पंछी'->'पंची'", joined)
+
+    def test_emit_phrase_annotations_escapes_and_bounds(self):
+        # A percent sign inside a workflow command must be %25-escaped, and
+        # each command stays inside GitHub's 1024-character annotation cap.
+        import contextlib, io
+        buffer=io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            _emit_phrase_annotations(["[0] expected='50% rise' observed='50 प्रतिशत'"])
+        out=buffer.getvalue()
+        self.assertIn("50%25 rise", out)
+        self.assertLessEqual(max(len(line) for line in out.splitlines()),1000)
+
+    def test_sample_builder_bounds_and_fidelity(self):
+        result={"history":[
+            {"phrase_index":3,"attempts":[{"attempt":1,"qa":{"phrases":[
+                {"expected_transcript":"e"*200,"observed_transcript":"o"*200,
+                 "edits":[{"kind":"missing","expected":"t%d" % i} for i in range(10)]}]}}]},
+            {"phrase_index":9,"attempts":[{"attempt":0,"qa":{"phrases":[]}}]},
+        ]}
+        samples=_phrase_qa_samples(result,[3,9],limit=10)
+        self.assertEqual(len(samples),1)
+        self.assertIn("[3]", samples[0])
+        self.assertLessEqual(len(samples[0]),500)
+        self.assertEqual(_phrase_qa_samples({"history":[]},[1],limit=10),[])
+        self.assertEqual(_phrase_qa_samples(result,[3,9],limit=0),[])
 
     def test_short_programme_collects_all_failures_but_long_programme_stops(self):
         for count, expected_stop in ((8, False), (16, False), (80, False), (81, True)):
