@@ -521,6 +521,17 @@ def _canonical_number_tokens(words, language):
     return out
 
 
+def _flush_acronym_run(source, start, end, merged, expected_tokens, records):
+    """Merge one observed single-letter run that spells an expected acronym."""
+    letters = "".join(source[start:end])
+    if end - start >= 2 and letters in expected_tokens:
+        records.append({"acronym": letters, "letters": source[start:end]})
+        merged.append(letters)
+    else:
+        merged.extend(source[start:end])
+    return merged, None
+
+
 def _canonical_digit_tokens(text):
     """Replace written digits with number placeholders before tokenization."""
     def replacement(match):
@@ -634,6 +645,30 @@ def score(expected, observed, *, language=None):
     # inside Hindi builds too, runs 51529881124/51533965482).
     a = [_english_spelling_fold(word) for word in a]
     b = [_english_spelling_fold(word) for word in b]
+    # Letter-spelled acronyms: the qualified engine spells curated script
+    # acronyms letter-by-letter (TTS_ACRONYM_LETTER_SPELLING), so the decoder
+    # hears "S T S" and writes single-letter tokens. Merge observed runs of
+    # single-letter tokens that concatenate to an expected acronym token;
+    # scoped to acronyms the script itself spells in capitals, never to
+    # ordinary single-letter words (runs of length 1 are not folded).
+    acronym_letter_runs = []
+    expected_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", expected)}
+    if expected_acronyms and len(b) > 1:
+        merged_b, run_start = [], None
+        for idx, tok in enumerate(b):
+            if len(tok) == 1:
+                if run_start is None:
+                    run_start = idx
+                continue
+            if run_start is not None:
+                merged_b, run_start = _flush_acronym_run(b, run_start, idx, merged_b,
+                                                         expected_acronyms, acronym_letter_runs)
+            merged_b.append(tok)
+        if run_start is not None:
+            merged_b, run_start = _flush_acronym_run(b, run_start, len(b), merged_b,
+                                                     expected_acronyms, acronym_letter_runs)
+        if acronym_letter_runs:
+            b = merged_b
     _excess_s = b.count("s") - a.count("s")
     if _excess_s > 0:
         _a_tokens = set(a)
@@ -792,6 +827,7 @@ def score(expected, observed, *, language=None):
             "lexical_spelling_equivalences": lexical_spellings,
             "lexical_script_equivalences": script_equivalences,
             "lexical_boundary_equivalences": boundary_equivalences,
+            "acronym_letter_runs": acronym_letter_runs,
             "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
             "expected_words":n,"observed_words":observed_word_count,

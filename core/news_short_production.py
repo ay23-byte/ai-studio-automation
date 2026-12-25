@@ -281,29 +281,43 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     # Metadata checks do not prove visual relevance or legal rights. Human review remains mandatory.
 
     from core.voice import synthesise
+    # Same verified narration engine as Shorts and long-form (mission: one
+    # narration engine in all three pipelines): the production session pins
+    # the qualified engine, speaker reference and contextual prosody, and
+    # strict QA (independent ASR lexical check, bounded repair, speaker
+    # similarity, mastering gates) runs for every scene phrase. The daily
+    # news workflows provision the production speech stack
+    # (scripts/ci/install_production_speech.sh) required for Indic QA.
+    from core.production_speech import production_session, synthesise_checked, verify_report
+    news_language = script.get("language", "hindi")
+    news_gender = script.get("voice_gender", "female")
     wavs, durations, narration_scenes = [], [], []
-    for index, scene in enumerate(scenes):
-        phrase_dir = build_dir / f"voice_{index:02d}"
-        wav, _ = synthesise(scene["say"], phrase_dir,
-                            language=script.get("language", "hindi"),
-                            gender=script.get("voice_gender", "female"))
-        if Path(wav).resolve() != (phrase_dir / "voice.wav").resolve():
-            raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
-        identity, report = scene_narration_identity(
-            wav, phrase_dir / "narration_synthesis_report.json", scene["say"],
-            label=f"Scene {index + 1} narration")
-        narration_scenes.append({"scene": index + 1, **identity})
-        wavs.append(wav)
-        probe = subprocess.check_output([
-            ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1", str(wav)
-        ], text=True, timeout=PROBE_TIMEOUT).strip()
-        duration = float(probe)
-        declared = float(report.get("assembled_duration_seconds") or 0)
-        if (not math.isfinite(duration) or not math.isfinite(declared) or duration <= 0
-                or declared <= 0 or abs(duration - declared) > max(0.35, duration * 0.01)):
-            raise ValueError(f"Scene {index + 1} narration duration does not match its synthesis report.")
-        durations.append(round(duration, 6))
+    with production_session(news_language, news_gender, synthesise):
+        session_reference = os.getenv("STUDIO_SPEAKER_REFERENCE_SHA256", "")
+        for index, scene in enumerate(scenes):
+            phrase_dir = build_dir / f"voice_{index:02d}"
+            wav, _ = synthesise_checked(synthesise, scene["say"], phrase_dir,
+                                        language=news_language, gender=news_gender)
+            if Path(wav).resolve() != (phrase_dir / "voice.wav").resolve():
+                raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
+            report_path = phrase_dir / "narration_synthesis_report.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            verify_report(report, news_language, session_reference)
+            identity, scene_report = scene_narration_identity(
+                wav, report_path, scene["say"],
+                label=f"Scene {index + 1} narration")
+            narration_scenes.append({"scene": index + 1, **identity})
+            wavs.append(wav)
+            probe = subprocess.check_output([
+                ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", str(wav)
+            ], text=True, timeout=PROBE_TIMEOUT).strip()
+            duration = float(probe)
+            declared = float(scene_report.get("assembled_duration_seconds") or 0)
+            if (not math.isfinite(duration) or not math.isfinite(declared) or duration <= 0
+                    or declared <= 0 or abs(duration - declared) > max(0.35, duration * 0.01)):
+                raise ValueError(f"Scene {index + 1} narration duration does not match its synthesis report.")
+            durations.append(round(duration, 6))
     voice_record = {"narration_scenes": narration_scenes}
     verify_news_narrations(scenes, voice_record, outdir)
 

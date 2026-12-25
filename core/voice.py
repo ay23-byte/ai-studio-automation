@@ -809,9 +809,35 @@ def _english_spoken_forms(text):
     a voice reading "12%" as bare "twelve" loses the percent word.
     """
     if os.getenv("TTS_ENGLISH_SPOKEN_FORMS", "").strip() != "1":
-        return text
+        return _expand_script_acronyms(text)
     from core.spoken_numbers import normalise_numbers
-    return normalise_numbers(text)
+    return _expand_script_acronyms(normalise_numbers(text))
+
+
+# Letter-spelled acronym delivery (Batch B4 evidence: run 51581237334 —
+# the long-form build heard the script acronym STS realized as the word
+# "stets"). Acronyms the engine reads letter-by-letter are deterministic;
+# word-realized ones are not, and the decoder writes what it hears.
+# Word-pronounced acronyms (NASA, NATO, ...) must never be spelled out,
+# so expansion is restricted to a curated attested set, seeded exactly
+# like the Devanagari lexicon. Authored scripts, captions and the gate's
+# expected transcript are unchanged; the QA acronym rules
+# (_script_acronyms one-letter drop, letter-run fold) cover the decoder
+# noise on the letter-spelled audio.
+_ACRONYM_LETTER_SPELLINGS = {
+    "STS": "S T S",
+}
+
+
+def _expand_script_acronyms(text):
+    """Opt-in deterministic letter-spelling for curated script acronyms."""
+    if os.getenv("TTS_ACRONYM_LETTER_SPELLING", "").strip() != "1":
+        return text
+    def replace(match):
+        word = match[0]
+        spelled = _ACRONYM_LETTER_SPELLINGS.get(word)
+        return spelled if spelled else word
+    return re.sub(r"\b[A-Z]{2,6}\b", replace, str(text or ""))
 
 
 def _chatterbox_spoken_text(text, language_id):

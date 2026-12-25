@@ -212,13 +212,21 @@ jobs:
           python -m compileall -q core scripts/render_reviewed_news_short.py
           python -m unittest discover -s tests -v
 
+      # Production speech stack (qualified Edge/Chatterbox voices + Qwen ASR
+      # for the strict narration gate). The verified narration engine now
+      # runs in this pipeline too (one engine across all three pipelines).
+      - name: Install production speech stack
+        run: bash scripts/ci/install_production_speech.sh
+
       - name: Render review MP4 (no upload)
         env:
           CI: "true"
           GITHUB_ACTIONS: "true"
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
           PRESENTER_GENDER: ${{ inputs.presenter_gender }}
         run: |
-          python -m scripts.render_reviewed_news_short render-input/production_candidate.json render-input/render_approval.json --output-dir output/daily_news/rendered
+          ENGINE=$(python -c "import json;print('chatterbox' if json.load(open('render-input/production_candidate.json')).get('language','hindi')=='english' else 'edge')")
+          TTS_ENGINE="$ENGINE" python -m scripts.render_reviewed_news_short render-input/production_candidate.json render-input/render_approval.json --output-dir output/daily_news/rendered
           test -s output/daily_news/rendered/review_short.mp4
           python -m core.news_short_avatar output/daily_news/rendered --gender "$PRESENTER_GENDER"
           python -m scripts.verify_rendered_media output/daily_news/rendered/production_manifest.json

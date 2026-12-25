@@ -144,6 +144,83 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
             self.assertEqual(summary["qa_statuses"]["audio"], "FAIL")
             self.assertIn("tone", (package / "qa/audio.json").read_text())
 
+    def test_narration_routes_through_the_verified_production_session(self):
+        # Mission: one narration engine across all three pipelines. The news
+        # review renderer must synthesize inside production_session (qualified
+        # engine, speaker reference, contextual prosody) and run the strict
+        # verify_report gate for every scene — not call raw synthesis.
+        from contextlib import contextmanager
+        from core import voice
+        entered, verified = [], []
+
+        @contextmanager
+        def recording_session(language, gender, synth):
+            entered.append((language, gender, synth is voice.synthesise))
+            yield
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            asset = root / "source.mp4"
+            subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                            "color=c=red:s=180x320:r=30:d=0.8", "-c:v", "libx264",
+                            "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(asset)],
+                           check=True, timeout=90)
+            Path(str(asset) + ".source.json").write_text(json.dumps({
+                "provider": "Local test archive", "asset_type": "video", "title": "Fixture",
+                "page_url": "https://example.org/fixture", "creator": "Test author",
+                "licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+                "attribution_text": "Test author, CC BY 4.0"}))
+            scenes = [{"say": f"Test scene {index}.", "caption": f"Scene {index}",
+                       "asset_type": "video", "asset_path": str(asset), "source_ids": ["S1"],
+                       "image": "A local FFmpeg test pattern", "ai_disclosure": False}
+                      for index in range(2)]
+            script = root / "approved.json"
+            script.write_text(json.dumps({"editorial_status": "approved_for_production",
+                                          "title": "Fixture only", "language": "english",
+                                          "voice_gender": "female", "scenes": scenes,
+                                          "sources": [{"source_id": "S1", "title": "Fixture source",
+                                                       "publisher": "Example",
+                                                       "url": "https://example.org/article"}]}))
+            approval = root / "approval.json"
+            approval.write_text('{"status":"approved"}')
+
+            def tone_provider(sentences, language, gender, build_dir):
+                paths = []
+                for index, _ in enumerate(sentences):
+                    path = Path(build_dir) / f"tone-{index}.wav"
+                    rate, samples = 16000, [0] * int(rate * 0.8)
+                    with wave.open(str(path), "wb") as output:
+                        output.setparams((1, 2, rate, len(samples), "NONE", "not compressed"))
+                        output.writeframes(struct.pack("<h", 0) * len(samples))
+                    paths.append(path)
+                return paths
+
+            def diagnostic_synth(text, build_dir, language="english", gender="female"):
+                audio, timings = voice._synthesise_raw(text, build_dir, language=language, gender=gender)
+                report_path = Path(build_dir) / "narration_synthesis_report.json"
+                report = json.loads(report_path.read_text())
+                report.update(requested_engine="tone", actual_engine="tone", voice="diagnostic tone")
+                contract.write_json(report_path, report)
+                return audio, timings
+
+            render = root / "rendered"
+            with patch.dict(os.environ, {"TTS_ENGINE": "edge", "NVIDIA_TTS_ENABLED": "0",
+                                         "TTS_REQUIRE_ENGINE": "", "CI": "false",
+                                         "GITHUB_ACTIONS": "false"}), \
+                    patch.object(voice, "_synth_all_edge", side_effect=tone_provider), \
+                    patch.object(voice, "synthesise", side_effect=diagnostic_synth), \
+                    patch("core.news_short_production.production_session", recording_session), \
+                    patch("core.news_short_production.verify_report",
+                          side_effect=lambda report, language, reference:
+                          verified.append((language, bool(reference) or reference == ""))):
+                manifest = render_review_copy(script, approval, render)
+        self.assertEqual(len(entered), 1)
+        language, gender, passed_synth = entered[0]
+        self.assertEqual((language, gender), ("english", "female"))
+        self.assertTrue(passed_synth, "the session must wrap the same synthesise used for scenes")
+        self.assertEqual(len(verified), 2)
+        self.assertEqual({row[0] for row in verified}, {"english"})
+
 
 if __name__ == "__main__":
     unittest.main()
