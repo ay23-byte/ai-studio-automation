@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-24T20:05:08+00:00",
+  "updated_at": "2026-12-25T11:31:50+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1559,6 +1559,16 @@
         "e7df086ba110db3eefaf",
         "1545ca29b35377e52541"
       ],
+      "job_id": 1
+    },
+    {
+      "kind": "shorts",
+      "key": "535158f10f21c208b2e4d539",
+      "created_at": "2026-12-25T11:31:50+00:00",
+      "title": "जापान की इंडस्ट्रियल क्रांति की अनकही कहानी",
+      "status": "built",
+      "updated_at": "2026-12-25T11:31:50+00:00",
+      "topic": "How Japan transformed itself into a global industrial powerhouse",
       "job_id": 1
     }
   ]

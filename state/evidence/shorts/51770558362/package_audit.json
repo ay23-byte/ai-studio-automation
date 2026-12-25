@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "total_items": 15,
+  "present_count": 10,
+  "missing_count": 5,
+  "present": [
+    "final_mp4",
+    "srt_subtitles",
+    "vtt_subtitles",
+    "title",
+    "hashtags",
+    "asset_licensing_manifest",
+    "narration_qa_report",
+    "visual_qa_report",
+    "production_scorecard",
+    "reproducibility_manifest"
+  ],
+  "missing": [
+    "thumbnail",
+    "description",
+    "source_citations",
+    "chapter_timestamps",
+    "research_dossier"
+  ],
+  "checks": {
+    "final_mp4": true,
+    "srt_subtitles": true,
+    "vtt_subtitles": true,
+    "thumbnail": false,
+    "title": true,
+    "description": false,
+    "hashtags": true,
+    "source_citations": false,
+    "chapter_timestamps": false,
+    "asset_licensing_manifest": true,
+    "research_dossier": false,
+    "narration_qa_report": true,
+    "visual_qa_report": true,
+    "production_scorecard": true,
+    "reproducibility_manifest": true
+  },
+  "complete": false
+}

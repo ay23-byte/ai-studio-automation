@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "target_score": 95.0,
+  "total_earned": 39.0,
+  "total_possible": 100,
+  "measured_possible": 40,
+  "unmeasured_categories": [
+    "natural_voiceover",
+    "visual_relevance_storytelling",
+    "animation_synchronization",
+    "factual_accuracy",
+    "visual_consistency",
+    "production_reliability"
+  ],
+  "categories": {
+    "motion_graphics": {
+      "max_points": 20,
+      "earned_points": 20,
+      "measured": true,
+      "evidence": "technical media + motion checks passed"
+    },
+    "cinematic_editing": {
+      "max_points": 15,
+      "earned_points": 15,
+      "measured": true,
+      "evidence": "editing rhythm + AV alignment passed"
+    },
+    "natural_voiceover": {
+      "max_points": 15,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no narration QA report provided"
+    },
+    "visual_relevance_storytelling": {
+      "max_points": 15,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no multimodal/semantic visual relevance report provided"
+    },
+    "animation_synchronization": {
+      "max_points": 10,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no narration-animation sync QA report provided"
+    },
+    "factual_accuracy": {
+      "max_points": 10,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no research/claim integrity report provided"
+    },
+    "sound_design": {
+      "max_points": 5,
+      "earned_points": 4.0,
+      "measured": true,
+      "evidence": "no_sidechain_ducking"
+    },
+    "visual_consistency": {
+      "max_points": 5,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no visual consistency report provided"
+    },
+    "production_reliability": {
+      "max_points": 5,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no pipeline reliability/recovery record provided"
+    }
+  },
+  "mandatory_gates": {
+    "technical_media": {
+      "name": "technical_media",
+      "status": "PASS",
+      "passed": true,
+      "detail": "status=REVIEW, issues=0"
+    },
+    "factual": {
+      "name": "factual",
+      "status": "UNMEASURED",
+      "passed": false,
+      "detail": "no report provided"
+    },
+    "licensing": {
+      "name": "licensing",
+      "status": "PASS",
+      "passed": true,
+      "detail": "blocked=0"
+    },
+    "authorization": {
+      "name": "authorization",
+      "status": "UNMEASURED",
+      "passed": false,
+      "detail": "no report provided"
+    }
+  },
+  "all_mandatory_gates_pass": false,
+  "certified": false,
+  "status": "PENDING_MEASUREMENTS"
+}

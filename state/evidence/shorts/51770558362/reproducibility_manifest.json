@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "format": "standard_short",
+  "title": "जापान की इंडस्ट्रियल क्रांति की अनकही कहानी",
+  "git_head": "14f10d3cd7bcf045d70742405b1872491be713ee",
+  "python_version": "3.11.18",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "9406e2fdce50ec78814c204cab007ff7f7e0031b0012087cd509ae052c594222",
+  "artifact_sha256": {
+    "script.json": "4668db86dfdc12dba427e8bafcda0fa5d0788fe868d1a6ee6b687a7f75476c34",
+    "visual_style_bible.json": "db0bdc26d92984c83c4ca09067b1b5b505f8a33afb632a9ad084a5f6bf31e06c",
+    "asset_manifest.json": "9b30224ce05855ecd67f57ed70e18a19a1ae0442e860d0e51e853caaea1951ba",
+    "licenses.csv": "afab4eafa7e85680037ecc123a44689a4647aeb9b26cf33fe558d829790dfb7a",
+    "quality_report.json": "a555a6f406a713f378a7118b2045b19e4cdf13fa996ab55eaf78e7e1b3b2dc6d",
+    "audio_quality_report.json": "cfb05ebfbb537a4adc6d91396d294983178e1d745d52978cc69f8844b0434c2b",
+    "production_package.json": "cac193305d6257e95a281ced63a7b3f8f3d7accaa3c00d4a1e85a2f0c3772b93",
+    "production_scorecard.json": "431aac80ea117d8dbb87c95ffbe1635574962aa115c40beb96dd5119105e89ec",
+    "package_audit.json": "70ebb56625f722716adbf6694791b48a2c4ce4ef5768bdf9bf9acf4164eee603"
+  }
+}

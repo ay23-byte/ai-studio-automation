@@ -1,0 +1,216 @@
+{
+  "title": "जापान की इंडस्ट्रियल क्रांति की अनकही कहानी",
+  "hook": "राख से उठकर जापान दुनिया का सुपरपावर कैसे बना?",
+  "hooks_options": [
+    {
+      "spoken": "उन्नीस सौ पैंतालीस में सब कुछ तबाह हो चुका था। How did Japan rise from total ruin?",
+      "on_screen_text": "Japan's Impossible Miracle",
+      "first_frame": "A stark silhouette of a lonely factory worker overlooking smoldering post-war ruins, illuminated by high-contrast morning light.",
+      "recommended": true
+    },
+    {
+      "spoken": "Zero natural resources, completely destroyed factories. फिर भी जापान ने दुनिया पर राज कैसे किया?",
+      "on_screen_text": "From Zero To Powerhouse",
+      "first_frame": "Vintage drafting table in the foreground with blueprints, while smoke-billowing industrial chimneys rise in the hazy background.",
+      "recommended": false
+    },
+    {
+      "spoken": "Just forty years to conquer global technology. How did Japanese engineers pull off the impossible?",
+      "on_screen_text": "The Engineering Revolution",
+      "first_frame": "Extreme close-up of a tiny glowing vacuum tube transforming into a microchip on an assembly bench.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "A fast-paced breakdown of how devastated post-war Japan used kaizen, statistical precision, and lean manufacturing to dominate global industry.",
+    "emotional_payoff": "Awe at how relentless discipline and engineering philosophy can turn total devastation into industrial supremacy.",
+    "curiosity_gap": "How a nation with zero natural resources conquered global electronics and automotive markets in just a few decades."
+  },
+  "cover": {
+    "concept": "Glowing robotic assembly arm welding a sleek automobile chassis against a dark industrial factory backdrop.",
+    "text": "IMPOSSIBLE INDUSTRIAL RISE",
+    "colors": "crimson red, steel silver, high-voltage yellow"
+  },
+  "caption": "How Japan transformed from war ruins into an industrial empire that reshaped modern manufacturing forever.",
+  "hashtags": [
+    "#EngineeringHistory",
+    "#JapaneseMiracle",
+    "#Kaizen",
+    "#Manufacturing",
+    "#EngineeringPhysics"
+  ],
+  "pinned_comment": "Do you think Western automation or Japanese Kaizen philosophy had a bigger impact on modern engineering?",
+  "ending": "loop",
+  "category": "history",
+  "scenes": [
+    {
+      "say": "उन्नीस सौ पैंतालीस में सब कुछ तबाह हो चुका था। How did Japan rise from ashes to dominate the world?",
+      "caption": "How did Japan rise from ashes to dominate the world?",
+      "accent": "ashes to dominate",
+      "label": "1945 तबाही",
+      "image": "Cinematic wide shot of ruined Tokyo in 1945: rubble in foreground, twisted steel frames in midground, misty morning sky in background.",
+      "keywords": [
+        "Tokyo 1945 ruins",
+        "post war destruction",
+        "industrial ruins vintage"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[energetic pace]"
+    },
+    {
+      "say": "द्वितीय विश्व युद्ध के बाद देश में न कच्चा माल था, न कोयला। They had practically zero natural resources left.",
+      "caption": "They had practically zero natural resources left.",
+      "accent": "zero natural resources",
+      "label": "संसाधनों का अभाव",
+      "image": "Dramatic low-angle view of empty rusty warehouse docks: cracked concrete foreground, abandoned cranes midground, grey overcast sky background.",
+      "keywords": [
+        "abandoned shipyard vintage",
+        "empty industrial harbor",
+        "post war dockyard"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[lower voice]"
+    },
+    {
+      "say": "लेकिन उन्होंने रोना नहीं रोया, बल्कि टेक्नोलॉजी सीखी। They imported foreign technology and decoded every detail.",
+      "caption": "They imported foreign technology and decoded every detail.",
+      "accent": "decoded every detail",
+      "label": "रिवर्स इंजीनियरिंग",
+      "image": "Intense medium shot: blueprints spread across a wooden desk in foreground, Japanese engineers dissecting an engine in midground, chalk-filled blackboards background.",
+      "keywords": [
+        "vintage engineering blueprints",
+        "engineers reverse engineering",
+        "historical mechanics workshop"
+      ],
+      "sfx": "paper"
+    },
+    {
+      "say": "उन्होंने कायज़न का नियम अपनाया, यानी लगातार सुधार। Continuous improvement became their national religion.",
+      "caption": "Continuous improvement became their national religion.",
+      "accent": "Continuous improvement",
+      "label": "कायज़न फ़िलॉसफ़ी",
+      "image": "Focus pull shot: precision callipers and micrometers measuring metal parts in foreground, focused assembly workers in midground, organized factory background.",
+      "keywords": [
+        "precision measurement tools",
+        "factory quality check",
+        "kaizen manufacturing line"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "वेस्टेज पूरी तरह ख़त्म करने के लिए एक सिस्टम बनाया। Just-in-time manufacturing changed the factory floor forever.",
+      "caption": "Just-in-time manufacturing changed the factory floor forever.",
+      "accent": "Just-in-time manufacturing",
+      "label": "टोयोटा सिस्टम",
+      "image": "Dynamic 2.5D layered shot: Kanban cards on rolling cart in foreground, clean Toyota stamping plant midground, synchronized production line background.",
+      "keywords": [
+        "Toyota production system",
+        "assembly line factory",
+        "vintage car stamping"
+      ],
+      "sfx": "shutter"
+    },
+    {
+      "say": "अमेरिकी एक्सपर्ट एडवर्ड्स डेमिंग से क्वालिटी कंट्रोल सीखा। Statistical quality control wiped out manufacturing defects.",
+      "caption": "Statistical quality control wiped out manufacturing defects.",
+      "accent": "wiped out defects",
+      "label": "क्वालिटी कंट्रोल",
+      "image": "Cinematic historical tableau: statistical bell curves drawn on blackboard in foreground, W Edwards Deming lecturing in midground, attentive industrialists background.",
+      "keywords": [
+        "W Edwards Deming",
+        "statistical quality control",
+        "industrial seminar vintage"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "भारी भरकम रेडियो और इलेक्ट्रॉनिक्स को जेब के लायक बना दिया। Miniaturization conquered the entire global electronics market.",
+      "caption": "Miniaturization conquered the entire global electronics market.",
+      "accent": "Miniaturization conquered",
+      "label": "सोनी की क्रांति",
+      "image": "Hero macro shot: a miniature transistor radio held in palm in foreground, sleek Sony audio assembly line midground, glowing neon Tokyo street background.",
+      "keywords": [
+        "vintage transistor radio",
+        "early microelectronics Sony",
+        "retro tech manufacturing"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "उन्नीस सौ अस्सी तक टोयोटा ने अमेरिकी कारों को धूल चटा दी। Reliable Japanese engineering beat raw American muscle.",
+      "caption": "Reliable Japanese engineering beat raw American muscle.",
+      "accent": "Reliable Japanese engineering",
+      "label": "वैश्विक दबदबा",
+      "image": "Split contrast shot: gleaming fuel-efficient Japanese compact car in foreground, shipping container terminal midground, massive cargo ship background.",
+      "keywords": [
+        "1980s Japanese car export",
+        "shipping cars container port",
+        "automobile boom Japan"
+      ],
+      "sfx": "impact",
+      "beat_after": true
+    },
+    {
+      "say": "यह कोई चमत्कार नहीं, बल्कि अनुशासन और इंजीनियरिंग की जीत थी। Relentless discipline turned impossible odds into supremacy.",
+      "caption": "Relentless discipline turned impossible odds into supremacy.",
+      "accent": "Relentless discipline",
+      "label": "अनुशासन की जीत",
+      "image": "Epic low-angle shot: high-tech robotic welding arm sparking blue light in foreground, modern automated factory midground, giant glass wall background.",
+      "keywords": [
+        "modern automotive robotics",
+        "robotic arm welding sparks",
+        "advanced Japanese factory"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[slow down]"
+    },
+    {
+      "say": "और यह ऐतिहासिक सफर मुमकिन हुआ क्योंकि राख के ढेर पर, They refused to surrender even after...",
+      "caption": "They refused to surrender even after total destruction...",
+      "accent": "refused to surrender",
+      "label": "अनंत चक्र",
+      "image": "Seamless loop transition shot: glowing sparks from factory welding dissolve into the dusty haze of rubble, factory silhouette foreground, rising sun background.",
+      "keywords": [
+        "industrial rebirth sparks",
+        "silhouette factory sunrise",
+        "historical transformation"
+      ],
+      "sfx": "whoosh"
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 174,
+      "scene_words": [
+        20,
+        20,
+        16,
+        14,
+        17,
+        15,
+        18,
+        19,
+        18,
+        17
+      ],
+      "language": "hindi",
+      "estimated_seconds": 69.6,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "attempted_models": [
+      "gemini-3.8-flash"
+    ],
+    "fallback_used": false
+  },
+  "voice_gender": "male"
+}
