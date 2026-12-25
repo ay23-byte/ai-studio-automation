@@ -183,3 +183,69 @@ Test evidence: focused suites green (`test_narration_contextual_delivery.py`, `t
 **Retry/recovery mechanisms verified:** script generation (2 attempts with corrective prompts + language repair), narration phrase repair (whole→sentences→clauses, ≤4 attempts, fail-closed), animation render repair (2 attempts, provenance), sync repair (2 attempts, simplify graphics), build_with_recovery.py + checkpoint resume (longform), persist_state 3-attempt retry with merge. All exercised in this session's live runs.
 
 **Three workflow configurations verified:** make_shorts — verified by real production (5 dispatches this session incl. one SUCCESS with complete evidence); daily-news — all recent scheduled runs SUCCESS (3× build+release, research queue); make_longform — script/storyboard verified healthy on dispatch, narration QA root cause now diagnosed (above); its full-duration acceptance matrix is running on PR #584 (1/5-min cases already green).
+
+## 2026-12-25 (third session): narration-quality mission — one verified engine in all three pipelines
+
+**Mission:** eliminate lag/unnatural pauses; EN/HI/Hinglish pronunciation; context-aware
+emotional delivery; consistent speaker identity; PN-015/PN-016 acceptance; auto-detect and
+regenerate defective narration; one narration engine in all three pipelines. Acceptance:
+natural, consistent narration across 1–30-minute videos.
+
+1. **One narration engine in all three pipelines — IMPLEMENTED (commit `58dcc6b`, CI verification on this head).**
+   The last gap was the news review-render path: `render_review_copy` called raw
+   `core.voice.synthesise` with no production session and no per-scene verification. It now
+   synthesizes inside `production_session(language, gender, synthesise)` with
+   `synthesise_checked` + per-scene `verify_report(report, language, session_reference)` —
+   the same verified engine as General Shorts and long-form (Shorts+longform route through
+   `core/pipeline.py:_voice_stage`; scheduled daily news through `build_shorts`). All three
+   news render workflows (daily-news-short-render, daily-news-short-artifact-render,
+   news-short-review-render) install the production speech stack and set
+   `STUDIO_PRODUCTION_NARRATION=verified-v1`; review-render derives `TTS_ENGINE`
+   (chatterbox/edge) from the candidate script language. Regression test
+   `test_narration_routes_through_the_verified_production_session` (ffmpeg-gated class, run in CI).
+
+2. **Acronym pronunciation root cause fixed — IMPLEMENTED (commit `58dcc6b`).**
+   `make_longform` run `51581237334` diagnosed STS realized as 'stets' (letter-spelled
+   acronyms decoded as words). Synthesis-side: curated `_ACRONYM_LETTER_SPELLINGS`
+   ({"STS": "S T S"}; word-pronounced acronyms like NASA excluded) behind opt-in
+   `TTS_ACRONYM_LETTER_SPELLING=1`, chained into the spoken-forms hook, the synthesis-cache
+   signature, and `core/pipeline.py` `policy_names`. QA-side: phrase QA folds observed
+   single-letter runs onto expected capital-run tokens (≥2 letters, expected acronym only;
+   runs of length 1 never folded), recorded in `acronym_letter_runs`; partial runs stay
+   REVIEW. Tests in `tests/test_english_spoken_forms.py` + `tests/test_narration_phrase_qa.py`.
+
+3. **Pause inventory (measured, not assumed) — VERIFIED bounds, no dead-air defect found.**
+   Delivered first video (run `51770558362`, 21 phrases): inter-phrase gaps median 0.221 s,
+   p90 0.306 s, max 0.700 s — no 3.0 s fixed gap exists anywhere in the news path
+   (corrects an earlier working note). Structural bounds: news scene gap `NEWS_SCENE_GAP=0.25`,
+   tail `NEWS_TAIL=0.6`; General Shorts reveal pauses clamp 0.5–1.0 s (≤2 pauses,
+   ≥8 words apart); documentary authored pauses clamp 2.0–3.0 s (default 2.2, ≤12 pauses,
+   ≥70 words apart — intentional beats, preserved per the standing constraint);
+   punctuation pauses `_pause_after` 0.12–0.38 s × `TTS_PAUSE_SCALE` clamped to [0.25, 1.5].
+
+4. **Context-aware emotional delivery — VERIFIED in production policy (tests + live run).**
+   `TTS_PROSODY_PROFILE=contextual` is set inside every production session
+   (`core/production_speech.py` both `_settings` blocks). Explicit `TTS_RATE`/`TTS_PITCH`
+   become the delivery **baseline** with bounded contextual variation
+   (`_blend_delivery`; spreads `TTS_CONTEXTUAL_RATE_SPREAD=3.0`, `TTS_CONTEXTUAL_PITCH_SPREAD=2.0`,
+   both env-clamped) instead of suppressing prosody; `TTS_FIXED_DELIVERY=1` preserves the
+   intentionally flat PN-015/PN-016 qualified envelope. Chatterbox exaggeration bounded
+   0.25–0.75 (`CHATTERBOX_EXAGGERATION` validated). Live: run `51770558362` delivered the
+   contextual baseline (-6% / +0Hz) with speaker MATCH and repair PASS.
+
+5. **Consistent speaker identity — VERIFIED (run `51770558362`).** Production session
+   anchors the speaker reference, pins `STUDIO_SPEAKER_REFERENCE_SHA256`, and raises
+   "Speaker reference changed during synthesis" if the fingerprint moves mid-session;
+   the delivered video matched the qualified voice `hi-IN-MadhurNeural` with no fallback.
+
+6. **Auto-detect + regenerate defective narration — VERIFIED live.** Independent per-phrase
+   ASR QA detects defective candidates; bounded repair regenerates whole→sentences→clauses
+   (≤4 attempts, fail-closed), per-phrase regeneration up to 3 attempts with exponential
+   backoff, plus multi-pass voice repair. Proven: run 5 dispatch trajectory 6→3→2→1→0
+   unresolved with repair PASS; make_longform "Rejected candidate: attempt 2, stage runtime".
+
+7. **PN-015/PN-016 acceptance — IN PROGRESS on head `58dcc6b`.** The narration-duration
+   acceptance workflow restarted on the new head (run `51795824450`, preflight 1-min ×
+   english/hindi/hinglish pending; the superseded `b6e3d9d` run was auto-cancelled by the
+   `pn016-584` concurrency group as designed). Long-case matrix evidence lands on this head;
+   the production-speech CI jobs on `58dcc6b` exercise spoken-forms + acronym spelling live.
