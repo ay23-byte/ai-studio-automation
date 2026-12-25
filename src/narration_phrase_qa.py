@@ -181,6 +181,13 @@ _HINDI_LEXICAL_SPELLINGS = {
     "कैजेन": "कइज़ेन",
     "डिफेक्ट": "डिफ़ेक्ट",
     "तोयोटा": "टोयोटा",
+    # Second Japan dispatch (run 51761077898, check-run annotations):
+    # unresolved [8,16] — "designs" nukta drop डिज़ाइन्स->डिजाइन्स and
+    # "quality" ॉ->ा क्वॉलिटी->क्वालिटी. The year construction aligned
+    # already (उन्नीस सौ अस्सी heard 1980 -> one num1980 placeholder both
+    # sides); only the loanword respellings needed seeding.
+    "डिजाइन्स": "डिज़ाइन्स",
+    "क्वालिटी": "क्वॉलिटी",
 }
 
 

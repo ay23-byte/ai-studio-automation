@@ -448,6 +448,21 @@ class PhraseQATests(unittest.TestCase):
         # Native retroflex/dental lexical contrast is never folded.
         self.assertEqual(score("टोल मिला।", "तोल मिला।", language="hindi")["status"], "REVIEW")
 
+    def test_run51761077898_designs_quality_and_year_words(self):
+        # Second Japan dispatch (run 51761077898, unresolved [8,16]): nukta
+        # drop in "designs", "quality" respelling, and the Hindi year-words
+        # construction "उन्नीस सौ अस्सी" heard as digits "1980" (one
+        # placeholder both sides). A different year still fails closed.
+        self.assertEqual(score("जापानी इंजीनियरों ने वेस्टर्न डिज़ाइन्स को गहराई से समझा।",
+                               "जापानी इंजीनियरों ने वेस्टर्न डिजाइन्स को गहराई से समझा।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ अस्सी तक, 'मेड इन जापान' का मतलब बेहतरीन क्वॉलिटी बन गया।",
+                               "1980 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ अस्सी तक, 'मेड इन जापान' का मतलब बेहतरीन क्वॉलिटी बन गया।",
+                               "1990 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
+                               language="hindi")["status"], "REVIEW")
+
     def test_run51569346868_panchhi_decoder_respelling(self):
         # पंछी heard पंची (scheduled build 51569346868, check-run
         # 159391277423: unresolved [0,6,10,12,14,19], substitution
