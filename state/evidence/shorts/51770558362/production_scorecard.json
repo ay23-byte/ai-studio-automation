@@ -5,12 +5,12 @@
   "total_possible": 100,
   "measured_possible": 40,
   "unmeasured_categories": [
-    "natural_voiceover",
-    "visual_relevance_storytelling",
     "animation_synchronization",
     "factual_accuracy",
+    "natural_voiceover",
+    "production_reliability",
     "visual_consistency",
-    "production_reliability"
+    "visual_relevance_storytelling"
   ],
   "categories": {
     "motion_graphics": {
