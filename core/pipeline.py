@@ -319,7 +319,8 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
     policy_names = ("STUDIO_PRODUCTION_NARRATION", "STUDIO_STRICT_NARRATION_QA", "TTS_PROSODY_PROFILE",
                     "STUDIO_SPEAKER_REFERENCE_SHA256", "TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
-                    "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS")
+                    "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS",
+                    "TTS_ACRONYM_LETTER_SPELLING", "TTS_ENGLISH_SPOKEN_FORMS")
     signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine,
                             # Qualified Edge Indic delivery is pinned flat-rate inside
                             # production_session (env-independent); checkpoints made

@@ -223,6 +223,13 @@ jobs:
           CI: "true"
           GITHUB_ACTIONS: "true"
           STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          # English candidates select Chatterbox (the qualified English
+          # engine); CI inference must be explicit (core/voice.py refuses
+          # otherwise instead of silently falling back to Edge).
+          ALLOW_CHATTERBOX_ON_CI: "true"
+          # Letter-spelled script acronyms (e.g. STS) are delivered
+          # letter-by-letter; authored text and captions are unchanged.
+          TTS_ACRONYM_LETTER_SPELLING: "1"
           PRESENTER_GENDER: ${{ inputs.presenter_gender }}
         run: |
           ENGINE=$(python -c "import json;print('chatterbox' if json.load(open('render-input/production_candidate.json')).get('language','hindi')=='english' else 'edge')")

@@ -201,7 +201,10 @@ natural, consistent narration across 1–30-minute videos.
    news render workflows (daily-news-short-render, daily-news-short-artifact-render,
    news-short-review-render) install the production speech stack and set
    `STUDIO_PRODUCTION_NARRATION=verified-v1`; review-render derives `TTS_ENGINE`
-   (chatterbox/edge) from the candidate script language. Regression test
+   (chatterbox/edge) from the candidate script language, sets
+   `ALLOW_CHATTERBOX_ON_CI=true` (English candidates select Chatterbox and
+   `core/voice.py` refuses CI inference without the explicit opt-in instead
+   of silently falling back to Edge) and `TTS_ACRONYM_LETTER_SPELLING=1`. Regression test
    `test_narration_routes_through_the_verified_production_session` (ffmpeg-gated class, run in CI).
 
 2. **Acronym pronunciation root cause fixed — IMPLEMENTED (commit `58dcc6b`).**
@@ -209,7 +212,12 @@ natural, consistent narration across 1–30-minute videos.
    acronyms decoded as words). Synthesis-side: curated `_ACRONYM_LETTER_SPELLINGS`
    ({"STS": "S T S"}; word-pronounced acronyms like NASA excluded) behind opt-in
    `TTS_ACRONYM_LETTER_SPELLING=1`, chained into the spoken-forms hook, the synthesis-cache
-   signature, and `core/pipeline.py` `policy_names`. QA-side: phrase QA folds observed
+   signature, and `core/pipeline.py` `policy_names`. Correction record: commit `58dcc6b`
+   carried the voice.py/QA/tests changes, but two wiring edits (pipeline policy env list,
+   review-render workflow env) failed silently — a garbled shell command returned no output
+   while its commit message already claimed them. Applied, verified and committed on the
+   follow-up commit; the smoke fixture now exercises the policy live (below). QA-side: phrase
+   QA folds observed
    single-letter runs onto expected capital-run tokens (≥2 letters, expected acronym only;
    runs of length 1 never folded), recorded in `acronym_letter_runs`; partial runs stay
    REVIEW. Tests in `tests/test_english_spoken_forms.py` + `tests/test_narration_phrase_qa.py`.
@@ -247,5 +255,9 @@ natural, consistent narration across 1–30-minute videos.
 7. **PN-015/PN-016 acceptance — IN PROGRESS on head `58dcc6b`.** The narration-duration
    acceptance workflow restarted on the new head (run `51795824450`, preflight 1-min ×
    english/hindi/hinglish pending; the superseded `b6e3d9d` run was auto-cancelled by the
-   `pn016-584` concurrency group as designed). Long-case matrix evidence lands on this head;
-   the production-speech CI jobs on `58dcc6b` exercise spoken-forms + acronym spelling live.
+   `pn016-584` concurrency group as designed). Long-case matrix evidence lands on this head.
+   The production-speech CI job is path-gated to `core/production_speech.py` /
+   `tools/production_speech_smoke.py` / the install script, so the English smoke fixture now
+   contains a controlled STS phrase and sets `TTS_ACRONYM_LETTER_SPELLING=1` — the job runs
+   live on this head and end-to-end exercises expansion → synthesis → decode → letter-run
+   fold → strict QA PASS.
