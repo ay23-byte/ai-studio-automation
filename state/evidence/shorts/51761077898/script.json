@@ -1,0 +1,213 @@
+{
+  "title": "जापान की औद्योगिक क्रांति: खंडहर से सुपरपावर तक",
+  "hook": "उन्नीस सौ पैंतालीस में पूरा देश खंडहर बन चुका था। But Japan conquered global markets.",
+  "hooks_options": [
+    {
+      "spoken": "उन्नीस सौ पैंतालीस में पूरा देश खंडहर बन चुका था। But within four decades, Japan conquered global markets.",
+      "on_screen_text": "From Ashes to Tech Titan",
+      "first_frame": "A stark split-screen composition: on the left, post-war ruined Tokyo in sepia tones; on the right, glowing neon high-tech Tokyo factory floor with robotic arms.",
+      "recommended": true
+    },
+    {
+      "spoken": "बिना तेल और लोहे के, कोई देश सुपरपावर कैसे बना? Japan completely rewrote the rules of manufacturing.",
+      "on_screen_text": "Zero Resources, Pure Genius",
+      "first_frame": "Close-up macro shot of an early transistor radio chassis being assembled under warm industrial desk lighting.",
+      "recommended": false
+    },
+    {
+      "spoken": "दुनिया जब उनका मज़ाक उड़ाती थी, तब उन्होंने क्या किया? Japan mastered the art of relentless perfection.",
+      "on_screen_text": "The Miracle Formula",
+      "first_frame": "Vintage monochrome photo of Japanese factory engineers gathered around statistical control charts on a chalkboard.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "How a resource-starved, war-devastated Japan out-engineered global giants through precision quality control and revolutionary manufacturing systems.",
+    "emotional_payoff": "A profound respect for disciplined engineering and collective perseverance turning sheer disadvantage into global dominance.",
+    "curiosity_gap": "How an island nation with zero raw materials rebuilt from total devastation to dominate the world's automotive and electronics industries."
+  },
+  "cover": {
+    "concept": "A retro-futuristic metallic Japanese robotic arm holding a glowing miniature Shinkansen bullet train against deep industrial blue shadows.",
+    "text": "JAPAN'S TECH MIRACLE",
+    "colors": "Electric Crimson and Cyberpunk Steel Blue"
+  },
+  "caption": "How Japan transformed from post-war ruins into a global manufacturing superpower through sheer engineering discipline.",
+  "hashtags": [
+    "#EngineeringHistory",
+    "#JapaneseManufacturing",
+    "#Kaizen",
+    "#IndustrialRevolution",
+    "#TechHistory"
+  ],
+  "pinned_comment": "Do you think modern tech companies still follow the relentless discipline of Kaizen, or has speed replaced precision?",
+  "ending": "loop",
+  "category": "history",
+  "scenes": [
+    {
+      "say": "उन्नीस सौ पैंतालीस में पूरा देश खंडहर बन चुका था। But within four decades, Japan conquered global markets.",
+      "caption": "In 1945, Japan lay completely in ruins.",
+      "accent": "in ruins",
+      "label": "खंडहर से शुरुआत",
+      "image": "Wide cinematic shot of post-war Tokyo in 1945, dust and rubble across the flat ground, foreground broken timber, background Mount Fuji rising through smoke, muted sepia tones, 9:16 vertical framing.",
+      "keywords": [
+        "Tokyo 1945 ruins",
+        "post war Japan",
+        "historical devastation"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[energetic pace]"
+    },
+    {
+      "say": "उनके पास न तेल था, न ही कोई प्राकृतिक संसाधन। They had virtually zero raw materials to build an economy.",
+      "caption": "With zero natural resources, survival seemed impossible.",
+      "accent": "zero natural",
+      "label": "शून्य संसाधन",
+      "image": "Macro flat-lay of bare empty industrial shipping containers on a wet harbor dock, foreground empty iron barrel, midground rusted crane hooks, desaturated cold morning light.",
+      "keywords": [
+        "empty industrial docks",
+        "raw material shortage",
+        "vintage harbor"
+      ],
+      "delivery_cue": "[lower voice]"
+    },
+    {
+      "say": "तो फिर यह जादुई बदलाव शुरू कहाँ से हुआ? The secret started with extreme quality control.",
+      "caption": "Where did the sudden transformation begin?",
+      "accent": "transformation begin",
+      "label": "नया विचार",
+      "image": "Close-up of a Japanese engineer's hand drawing precise bell curves and statistical diagrams with chalk on a dark vintage blackboard, warm side rim light.",
+      "keywords": [
+        "statistical quality control",
+        "engineering blackboard",
+        "vintage classroom lecture"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "अमेरिकी एक्सपर्ट एडवर्ड्स डेमिंग ने उन्हें एक नया फलसफा सिखाया। Focus on continuous improvement, known as Kaizen.",
+      "caption": "They embraced Kaizen: continuous, relentless improvement.",
+      "accent": "Kaizen",
+      "label": "काइज़न की ताक़त",
+      "image": "Mid-shot of factory workers in clean cotton uniforms bowing slightly around an assembly jig, midground technical blueprints, background softly blurred factory windows with daylight.",
+      "keywords": [
+        "Kaizen method",
+        "Japanese factory team",
+        "quality inspection vintage"
+      ],
+      "sfx": "paper"
+    },
+    {
+      "say": "जापानी इंजीनियरों ने वेस्टर्न डिज़ाइन्स को गहराई से समझा। They reverse engineered everything and made it smaller.",
+      "caption": "Engineers took foreign designs and made them smaller.",
+      "accent": "made them smaller",
+      "label": "माइक्रो इंजीनियरिंग",
+      "image": "Top-down precision shot of brass calipers measuring a tiny silicon diode beside a disassembled vintage vacuum tube radio, high contrast tungsten work-lamp lighting.",
+      "keywords": [
+        "reverse engineering",
+        "miniature electronics",
+        "caliper measuring vintage"
+      ]
+    },
+    {
+      "say": "सोनी ने ट्रांजिस्टर रेडियो को जेब के आकार में ढाल दिया। It revolutionized consumer electronics worldwide.",
+      "caption": "Sony's pocket-sized transistor radio shocked the world.",
+      "accent": "pocket-sized transistor",
+      "label": "सोनी का धमाका",
+      "image": "Low-angle heroic close-up of an iconic 1950s Sony pocket transistor radio held in an engineer's hand, brushed metallic speaker grille gleaming under studio lighting.",
+      "keywords": [
+        "Sony transistor radio",
+        "pocket electronics vintage",
+        "1950s tech innovation"
+      ],
+      "sfx": "shutter"
+    },
+    {
+      "say": "फिर टोयोटा ने अपनी फैक्ट्रियों में एक क्रांतिकारी नियम लागू किया। The legendary Just-in-Time production system.",
+      "caption": "Toyota pioneered the legendary Just-in-Time system.",
+      "accent": "Just-in-Time",
+      "label": "टोयोटा सिस्टम",
+      "image": "Perspective view of a pristine 1970s Toyota assembly floor, foreground yellow kanban card holder, midground gleaming car chassis moving down the line, background clean industrial rafters.",
+      "keywords": [
+        "Toyota production system",
+        "kanban assembly line",
+        "vintage car factory"
+      ]
+    },
+    {
+      "say": "गोदामों में कोई फालतू कचरा या स्पेयर पार्ट्स नहीं बचते थे। Efficiency eliminated every single form of waste.",
+      "caption": "Zero wasted inventory, zero wasted motion.",
+      "accent": "Zero wasted",
+      "label": "शून्य बर्बादी",
+      "image": "Medium shot of an immaculate, organized automated storage carousel dispensing exactly one mechanical gear into a technician's gloved hand, sharp industrial realism.",
+      "keywords": [
+        "zero waste manufacturing",
+        "precision warehouse logistics",
+        "lean manufacturing"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "उन्नीस सौ अस्सी तक, 'मेड इन जापान' का मतलब बेहतरीन क्वॉलिटी बन गया। They outpaced American giants at their own game.",
+      "caption": "By 1980, 'Made in Japan' meant unbeatable quality.",
+      "accent": "unbeatable quality",
+      "label": "वैश्विक दबदबा",
+      "image": "Heroic cinematic low angle of a sleek aerodynamic white 0-Series Shinkansen bullet train gliding past glowing factory towers at blue dusk, dramatic motion blur on tracks.",
+      "keywords": [
+        "Shinkansen bullet train",
+        "Made in Japan peak",
+        "industrial boom 1980s"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[slow down]",
+      "beat_after": true
+    },
+    {
+      "say": "और यह सब शुरू हुआ उस राख से, जहाँ... An entire nation rose from total destruction.",
+      "caption": "And it all began directly from the ashes...",
+      "accent": "the ashes",
+      "label": "चक्र पूरा",
+      "image": "Seamless transition shot: a close-up of an intricate semiconductor wafer slowly dissolving into the dust and charcoal grounds of post-war ruins, cinematic loop lighting.",
+      "keywords": [
+        "semiconductor wafer macro",
+        "ashes to technology",
+        "historical loop transition"
+      ],
+      "delivery_cue": "[energetic pace]"
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 175,
+      "scene_words": [
+        18,
+        20,
+        16,
+        17,
+        17,
+        16,
+        16,
+        18,
+        21,
+        16
+      ],
+      "language": "hindi",
+      "estimated_seconds": 70.0,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "attempted_models": [
+      "gemini-3.8-flash"
+    ],
+    "fallback_used": false
+  },
+  "voice_gender": "male"
+}
