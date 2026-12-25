@@ -196,7 +196,7 @@
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
-    ".github/workflows/remotion-render-acceptance.yml": "78a3cd9e3d025787c8a3b962fdf509d4da2faf9fe8fd97a98c313d71848ff5b3",
+    ".github/workflows/remotion-render-acceptance.yml": "6b88ca328d0ebcbbd5c789777200cd85a8841d5ca326a10bdbd2b5d34be7eab3",
     ".github/workflows/renderer-provisioning.yml": "2509ecf286ad3964d2307d2fc4d595fca9a38a109f571140ecee5196899e9ad4",
     ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
     ".github/workflows/resource-exhaustion-drill.yml": "ea8c366a55d8342151105865dd3d3b3758c1da2714f25ebbfabe1abcf0fdc664",
@@ -2456,9 +2456,9 @@
       ]
     },
     "remotion-render-acceptance.yml": {
-      "sha256": "78a3cd9e3d025787c8a3b962fdf509d4da2faf9fe8fd97a98c313d71848ff5b3",
+      "sha256": "6b88ca328d0ebcbbd5c789777200cd85a8841d5ca326a10bdbd2b5d34be7eab3",
       "display_name": "Remotion render acceptance",
-      "on_sha256": "a093e3be844bb0656e23f6e5df29c41e7cb104c96a1021e2ea719bf164f3e008",
+      "on_sha256": "3aac576aa7c18690c1c1e327c237fb212682d75c546ea35e297cae396eb3762b",
       "triggers": [
         "workflow_dispatch",
         "pull_request"

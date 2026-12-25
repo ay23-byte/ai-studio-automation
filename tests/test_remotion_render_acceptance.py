@@ -113,6 +113,14 @@ class RemotionAcceptance(unittest.TestCase):
         scenes = [dict(kind="text", title="Energy", labels=["Physics"], values=[1], seconds=2),
                   dict(kind="diagram", title="ऊर्जा", labels=["Wave"], values=[1], seconds=2)]
         timed = {"scenes": scenes, "timing_bundle": str(root), "scene_word_counts": [1, 2]}
+        # Explains-not-decorates contract: scene 1's label is spoken by its
+        # narration ("ऊर्जा wave"), so the runner must declare a sync event
+        # binding the label to the narrating word; scene 0's label ("Physics")
+        # is never spoken and declares none (honest).
+        from src.narration_visual_events import declared_label_events
+        self.assertEqual(declared_label_events(scenes[0], "ऊर्जा wave"), [])
+        self.assertEqual(declared_label_events(scenes[1], "ऊर्जा wave"),
+                         [{"label": "Wave", "word_index": 1}])
         output, repeat, cache = root / "sequence.mp4", root / "repeat.mp4", root / "cache"
         with patch.dict(os.environ, {"STUDIO_MOTION_BACKEND": "remotion"}):
             build("Energy ऊर्जा wave", audio, output, cache, routed=True, timed_scenes=timed)
@@ -154,5 +162,7 @@ class RemotionAcceptance(unittest.TestCase):
             "status": "PASS", "fixture": "synthetic_audio_markers_not_live_speech",
             "duration_seconds": duration, "video_frames": int(video["nb_frames"]),
             "stream_duration_drift_seconds": drift, "cache_reuse": True,
-            "audio_markers_verified": True, "full_decode": True
+            "audio_markers_verified": True, "full_decode": True,
+            "narration_sync_events_declared": True,
+            "sync_event_scene1": [{"label": "Wave", "word_index": 1}]
         }, indent=2), encoding="utf-8")

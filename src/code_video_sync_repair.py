@@ -53,7 +53,9 @@ def run(script, audio, timed, output, cache, model, language, *, vertical=False,
                 render(script, audio, candidate, cache, vertical=vertical,
                        routed=True, timed_scenes=spec)
                 digest = _digest(candidate)
-                qa = inspect_video(candidate, audio, spec["timing_bundle"], model, language)
+                qa = inspect_video(candidate, audio, spec["timing_bundle"], model, language,
+                                   declared_scenes=spec["scenes"],
+                                   scene_word_counts=spec["scene_word_counts"])
                 attempts.append({"attempt": i+1, "sha256": digest, "qa": qa,
                                  "repair": "none" if i == 0 else "simplify_graphics"})
                 if _digest(candidate) != digest:

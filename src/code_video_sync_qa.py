@@ -35,8 +35,19 @@ def _flatten(records):
     return out
 
 
-def compare(reference, recognized, visual, *, language):
-    """Compare independent ASR words and OCR samples against expected events."""
+def compare(reference, recognized, visual, *, language, declared_events=None):
+    """Compare independent ASR words and OCR samples against expected events.
+
+    ``declared_events`` (optional) are narration-driven element events
+    (``src/narration_visual_events.resolve_event_onsets``): each carries the
+    ``label`` of an on-screen element and the ``onset``/``end`` seconds of the
+    narration words that explain it. When declared, the sampled frames must
+    show the label's tokens near its narrated onset — the measurable
+    "explains, not decorates" check — and ``visual_highlight_onset_verified``
+    stops being a hard-coded False: it is True only when every declared event
+    is verified, and any unverified declared event forces REVIEW on top of
+    the existing gates (additive strengthening, never a bypass).
+    """
     if language not in {"english", "hindi", "hinglish"}:
         raise ValueError("Unsupported language")
     a, b = _flatten(reference), _flatten(recognized)
@@ -88,9 +99,42 @@ def compare(reference, recognized, visual, *, language):
     hits=sum(any(x[1]<=t<x[2] and x[0] in words for t,words in observed) for x in a)
     coverage=hits/n
     max_error=max(errors) if errors else None
+    # Narration-driven highlight onsets (declared events only; presence alone
+    # is measured above, this measures the element at its narrated moment).
+    highlight_events = []
+    if declared_events is not None:
+        if not isinstance(declared_events, list) or len(declared_events) > 64:
+            raise ValueError("Invalid declared highlight events")
+        for event in declared_events:
+            if not isinstance(event, dict) or not {"label", "onset"} <= set(event):
+                raise ValueError("Declared highlight events need label and onset")
+            label_tokens = set(tokens(str(event["label"])))
+            onset = event["onset"]
+            end = event.get("end", onset)
+            if (type(onset) not in (int, float) or not math.isfinite(onset)
+                    or not 0 <= onset <= 1800 or not label_tokens):
+                raise ValueError("Invalid declared highlight event")
+            window = [row for row in observed
+                      if onset - 0.75 <= row[0] <= end + 0.75]
+            errors_to_onset = sorted(
+                abs(row[0] - onset) for row in window
+                if row[1] & label_tokens)
+            # Sparse OCR sampling (one frame per word midpoint) widens the
+            # search window, but a verified onset must sit within max(0.5 s,
+            # half the explaining word's span + 0.25 s) of the narrated start —
+            # the midpoint sample of the word itself, plus bounded slack.
+            cap = max(0.5, (float(end) - float(onset)) * 0.5 + 0.25)
+            errors_to_onset = [error for error in errors_to_onset if error <= cap]
+            highlight_events.append({
+                "label": str(event["label"])[:80], "onset": float(onset),
+                "verified": bool(errors_to_onset),
+                "error_seconds": round(errors_to_onset[0], 3) if errors_to_onset else None,
+            })
+    onsets_ok = all(row["verified"] for row in highlight_events)
     passed=(wer<=.2 and len(matches)/n>=.8 and max_error is not None and max_error<=.25
             and p95_error is not None and p95_error<=.15
-            and initial_error is not None and initial_error<=.05 and coverage>=.9)
+            and initial_error is not None and initial_error<=.05 and coverage>=.9
+            and onsets_ok)
     return {"status":"PASS" if passed else "REVIEW", "language":language,
             "word_error_rate":wer,"matched_word_fraction":len(matches)/n,
             "max_word_boundary_error_seconds":max_error,
@@ -98,4 +142,6 @@ def compare(reference, recognized, visual, *, language):
             "initial_alignment_error_seconds":initial_error,
             "visual_word_presence_fraction":coverage,
             "reference_tokens":n,"recognized_tokens":m,
-            "visual_highlight_onset_verified":False}
+            "highlight_events_declared":len(highlight_events),
+            "highlight_events":highlight_events,
+            "visual_highlight_onset_verified":bool(highlight_events) and onsets_ok}
