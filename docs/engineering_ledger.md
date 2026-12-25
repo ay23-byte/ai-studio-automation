@@ -320,3 +320,55 @@ duplicates/conflicts; test fallback on dependency failure. Full audit:
 narration-quality mission work is on main. Long-form narration QA evidence continues to
 accumulate (Hubble run 51805324663: source audit passed 8/8 sources, narration reached with
 8 unresolved English phrases — per-phrase annotations are a longform reporting gap to close).
+
+## 2026-12-25 (third session, continued): animation mission — explain the narration, not decorate it
+
+**Task:** the nine animation capabilities (Manim, Blender, Remotion+GSAP, maps/charts/
+timelines, scientific visualizations, typography/infographics, narration-aware generation,
+word-level synchronization, Docuframe integration). **Acceptance: animations explain the
+narration rather than simply decorate the video.** Commit `3f8644f` (PR #585).
+
+1. **Inventory (existing, verified in code).** Manim: 16 narration-keyed concept animations
+   (`core/animation_integration.py:select_animation_kind`, conservative single-match);
+   Blender: 8 concepts (`src/code_video_blender.py`); Remotion+GSAP 3.12.5 pinned
+   (`motion_graphics/`, 36-capability registry `core/animation_registry.py` with honest
+   statuses); maps/charts/timelines (`core/graphic_scenes.py` bar/line/donut/comparison/
+   timeline + `core/map_scene.py` + `src/code_video_map.py`); scientific parameterized
+   scenes (`src/code_video_planner.py` narration→LLM→validated declarative scenes);
+   Docuframe: VERIFIED (docuframe-acceptance run `51841664541`, previous entry).
+
+2. **The identified decorate-vs-explain defect.** The Remotion renderer revealed chart
+   elements on a fixed `i*3`-frame stagger regardless of narration, and
+   `code_video_sync_qa` hard-coded `visual_highlight_onset_verified: False` (known honest
+   gap from Batch C). Word-boundary timing infrastructure existed (Edge WordBoundary /
+   whisper-verified bundles, frame-aligned cues, p95≤150 ms gates) but element highlights
+   were never bound to narration moments.
+
+3. **Implemented: narration-driven element events (the measurable explain-contract).**
+   New `src/narration_visual_events.py` binds each scene label to the narration words that
+   explain it (declarative, bounded, forbidden-key policy; unspoken labels declare no
+   event). `motion_graphics/index.jsx` reveals declared labels at their word's start frame
+   and emphasizes the element while its word is spoken (stagger fallback for undeclared
+   labels). `code_video_sync_qa.compare` now verifies declared onsets against sampled
+   frames (word-aware cap max(0.5 s, half word span + 0.25 s));
+   `visual_highlight_onset_verified` is honestly measured — True only when every declared
+   event verifies; any unverified declared event forces REVIEW (additive strengthening).
+   The production repair loop (`code_video_sync_repair`) declares events from the same
+   verified timing bundle it inspects against; `assemble` fail-fasts on invalid
+   declarations. The scorecard's `animation_synchronization` category inherits the
+   stronger QA.
+
+4. **Tests.** Event extraction/binding (spoken/unspoken/case/Devanagari), declarative
+   validation, onset resolution; sync-QA verified/unverified/cap/invalid-event cases;
+   repair-loop declares events for every inspection (asserted); Remotion acceptance matrix
+   extended (scene 0 unspoken label → no event; scene 1 label bound to word index 1) —
+   live CI render dispatch: run `51846960384`. Local suite: 220 passed / 0 failures across
+   code_video/remotion/sync/sequence/planner; full-suite failures = documented ffmpeg/voice
+   environment baseline only.
+
+5. **Process correction (recorded for honesty).** The first push of this commit swept
+   `motion_graphics/node_modules` and `.cache/webpack` into Git via `git add -A`
+   (7,948 files). Caught immediately; amended to 15 files (+2936), `.gitignore` now
+   excludes `motion_graphics/node_modules/` and `.cache/`; `package-lock.json` committed
+   deliberately (pins the JS dependency tree; the workflow prefers `npm ci` when present).
+   Force-pushed the branch (own PR head, no other consumers).
