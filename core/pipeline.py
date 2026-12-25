@@ -1539,6 +1539,41 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         gated = _apply_fallback_gate(bd / "quality_report.json", fallback_report)
         if gated:
             update_video(job_id, quality_score=gated["score"], quality_status=gated["status"])
+        # Review metadata and measured scene chapters BEFORE packaging, so
+        # the §23 audit sees the complete package. Chapters are the measured
+        # scene starts from the voice timings, never estimates; the
+        # description/sources come from the script contract (Engine A).
+        try:
+            chapter_rows = []
+            for row in (package_timings or []):
+                chapter_rows.append({
+                    "timestamp": round(float(row[0]), 3),
+                    "label": str(row[2] if len(row) > 2 else "")[:80],
+                })
+            release_metadata = {
+                "title": str(script.get("title") or "").strip(),
+                "description": str(script.get("description") or "").strip(),
+                "tags": script.get("hashtags") or [],
+                "sources": script.get("sources") or [],
+                "claims": script.get("claims") or [],
+                "chapter_timestamps": chapter_rows,
+            }
+            (bd / "release_metadata.json").write_text(
+                json.dumps(release_metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as exc:
+            print(f"WARNING: Shorts release metadata could not be written: {exc}")
+        # Create topic-based thumbnail options automatically; no MP4 download
+        # is needed. Generated BEFORE the final package audit, which counts
+        # the thumbnail files (run 51770558362: audit ran first and reported
+        # thumbnails missing although the generator produced them later).
+        try:
+            from core.thumbnail import generate_topic_variants
+            thumb_dir = bd / "thumbnails"
+            thumbs = generate_topic_variants(script.get("title", "New video"), script, thumb_dir,
+                                             channel=cfg.CHANNEL_NAME)
+            update_video(job_id, thumb_path=str(thumbs[0]))
+        except Exception as exc:
+            print(f"Thumbnail generation skipped: {exc}")
         # Package only a finished, probed video; the audit then sees the real final MP4.
         try:
             from core.production_package import write_final_package
@@ -1554,15 +1589,6 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         except Exception as exc:
             print(f"Post-render scorecard/repro manifest refresh skipped: {exc}")
         checkpoint.mark("quality", "done")
-        # Create topic-based thumbnail options automatically; no MP4 download is needed.
-        try:
-            from core.thumbnail import generate_topic_variants
-            thumb_dir = bd / "thumbnails"
-            thumbs = generate_topic_variants(script.get("title", "New video"), script, thumb_dir,
-                                             channel=cfg.CHANNEL_NAME)
-            update_video(job_id, thumb_path=str(thumbs[0]))
-        except Exception as exc:
-            print(f"Thumbnail generation skipped: {exc}")
         update_video(job_id, video_path=str(out), status="done")
         return out
     except BaseException as exc:

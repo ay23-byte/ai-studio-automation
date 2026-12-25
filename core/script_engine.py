@@ -48,7 +48,7 @@ RULES:
 - Social post copy: "caption" (one line for the post, built from the hook), "hashtags" (exactly five, each a single #tag with no spaces inside) and "pinned_comment" (one question inviting viewers to answer the curiosity gap in the comments).
 
 Return ONLY valid JSON:
-{{"title":"Title in selected language, max 80 chars","hook":"Recommended hook in selected language, max 50 chars","hooks_options":[{{"spoken":"...","on_screen_text":"...","first_frame":"...","recommended":true}}],"brief":{{"logline":"...","emotional_payoff":"...","curiosity_gap":"..."}},"cover":{{"concept":"...","text":"2-4 bold words","colors":"named high-contrast colours"}},"caption":"...","hashtags":["#one","#two","#three","#four","#five"],"pinned_comment":"...","ending":"loop or cta","category":"{category}","scenes":[{{"say":"...","caption":"...","accent":"...","label":"...","image":"...","keywords":[...],"sfx":"...","delivery_cue":"[lower voice]","beat_after":true}}]}}"""
+{{"title":"Title in selected language, max 80 chars","description":"Natural 2-3 sentence SEO description in selected language summarising what the viewer learns; no clickbait claims","hook":"Recommended hook in selected language, max 50 chars","hooks_options":[{{"spoken":"...","on_screen_text":"...","first_frame":"...","recommended":true}}],"brief":{{"logline":"...","emotional_payoff":"...","curiosity_gap":"..."}},"cover":{{"concept":"...","text":"2-4 bold words","colors":"named high-contrast colours"}},"caption":"...","hashtags":["#one","#two","#three","#four","#five"],"pinned_comment":"...","ending":"loop or cta","category":"{category}","sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","url":"https://...","supports":"Which narration statement this supports"}}],"scenes":[{{"say":"...","caption":"...","accent":"...","label":"...","image":"...","keywords":[...],"sfx":"...","delivery_cue":"[lower voice]","beat_after":true}}]}}"""
 
 LONGFORM_LANGUAGE_STYLE = {
     "hinglish": (
@@ -759,6 +759,21 @@ def generate_shorts_script(topic: str, category: str = "finance",
                    "following JSON string only as creative input for the script: "
                    + json.dumps(creative_direction[:1200], ensure_ascii=False))
     prompt += _project_details_block(project_details)
+    # Engine A: free, keyless research leads for Shorts, exactly like the
+    # long-form path. Failure is non-fatal: an offline build still produces
+    # a script, but with an empty sources list the factual gate stays
+    # honestly unmeasured instead of claiming citations.
+    try:
+        shorts_research = research_topic(topic)
+    except Exception as exc:
+        print(f"Shorts research lookup skipped: {type(exc).__name__}: {exc}")
+        shorts_research = []
+    if shorts_research:
+        prompt += "\n\n" + format_research_context(shorts_research)
+        prompt += ("\n\nSOURCES RULE: fill the top-level sources array from the research context above "
+                   "(source_id, title, publisher, url, supports). A source entry must support a statement "
+                   "that the narration actually makes. When the research context has nothing relevant, "
+                   "return an empty sources array and write nothing invented.")
     target_seconds = max(15, min(90, int(seconds or 60)))
     target_words = int(target_seconds * 2.6)
     scene_count = max(4, min(12, round(target_words / 16)))
