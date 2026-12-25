@@ -158,6 +158,30 @@ _HINDI_LEXICAL_SPELLINGS = {
     # रोज़/रोज one lexeme ("daily; everyday") with optional nukta
     # (run 51527499806 [4]: रोज़ heard रोज).
     "\u0930\u094b\u091c\u093c": "\u0930\u094b\u091c",
+    # Microwave-topic loanwords (run 51541757479): decoder drops nukta
+    # (फ़्रीक्वेंसी/पॉज़िटिव) and writes ि as े (मॉलिक्यूल्स); pairs seed
+    # the skeleton, whose ि->े fold generalizes within seeded vocab.
+    "\u092b\u093c\u094d\u0930\u0940\u0915\u094d\u0935\u0947\u0902\u0938\u0940": "\u092b\u094d\u0930\u0940\u0915\u094d\u0935\u0947\u0902\u0938\u0940",
+    "\u092a\u0949\u091c\u093c\u093f\u091f\u093f\u0935": "\u092a\u0949\u091c\u093f\u091f\u093f\u0935",
+    "\u092e\u0949\u0932\u093f\u0915\u094d\u092f\u0942\u0932": "\u092e\u0949\u0932\u0947\u0915\u094d\u092f\u0942\u0932", "\u092e\u0949\u0932\u093f\u0915\u094d\u092f\u0942\u0932\u094d\u0938": "\u092e\u0949\u0932\u0947\u0915\u094d\u092f\u0942\u0932\u094d\u0938",
+    # लगतीं decoder-nasalized ("जमने लगती हैं" heard लगतीं हैं, run
+    # 51547878713 [8]); exact-form pair mirroring करतीं above. Other
+    # -तीं forms (जातीं) are not paired and stay REVIEW.
+    "\u0932\u0917\u0924\u0940\u0901": "\u0932\u0917\u0924\u0940", "\u0932\u0917\u0924\u0940\u0902": "\u0932\u0917\u0924\u0940",
+    # पेड़ल/पेडल one loanword ("pedal"); decoder drops the ड़ nukta
+    # (run 51554725538 [8]). Native पेड़ ("tree") is unseeded, stays REVIEW.
+    "\u092a\u0947\u0921\u093c\u0932": "\u092a\u0947\u0921\u0932",
+    # ख़त्म/खत्म one lexeme ("finished"), optional nukta (run
+    # 51560665411 [4]); पनडुब्बी/पंडुब्बी ("submarine") nasal-placement
+    # spelling variants ([14]).
+    "\u0916\u093c\u0924\u094d\u092e": "\u0916\u0924\u094d\u092e", "\u092a\u0928\u0921\u0941\u092c\u094d\u092c\u0940": "\u092a\u0902\u0921\u0941\u092c\u094d\u092c\u0940",
+    # असममित/असमित ("asymmetric") geminate simplification and the
+    # पनडुब्बियां plural inflection (run 51564121223 [10]/[16]).
+    "\u0905\u0938\u092e\u092e\u093f\u0924": "\u0905\u0938\u092e\u093f\u0924", "\u092a\u0928\u0921\u0941\u092c\u094d\u092c\u093f\u092f\u093e\u0901": "\u092a\u0902\u0921\u0941\u092c\u094d\u092c\u093f\u092f\u093e\u0901",
+    # ट्रायंगल heard as its standard Hindi equivalent त्रिकोण (run
+    # 51569177225 [0]/[7], twice in one build): loanword translated by
+    # the decoder, same meaning. बीम/बीन are different words (declined).
+    "\u091f\u094d\u0930\u093e\u092f\u0902\u0917\u0932": "\u0924\u094d\u0930\u093f\u0915\u094b\u0923",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
@@ -212,7 +236,7 @@ def _loanword_skeleton(token):
     token = (token.replace("\u0958", "\u0915").replace("\u0959", "\u0916")
              .replace("\u095a", "\u0917").replace("\u095b", "\u091c")
              .replace("\u095e", "\u092b"))
-    token = re.sub(r"([\u0915\u0916\u0917\u091c\u092b])\u093c", r"\1", token)
+    token = re.sub(r"([\u0915\u0916\u0917\u091c\u0921\u0922\u092b\u092f])\u093c", r"\1", token)
     token, _halant_count = re.subn(r"([\u0915-\u0939])\u094d(?=[\u0915-\u0939])", r"\1", token)
     if _halant_count:
         folded = True  # conjunct halant is decoder noise in loanwords (मैग्नेट)
@@ -225,6 +249,9 @@ def _loanword_skeleton(token):
     if "\u093f\u0902" in token:
         folded = True
     token = token.replace("\u093f\u0902", "\u0947\u0902")  # िं -> ें (सिलिंडर loanword, run 51505754545)
+    if "\u093f" in token:
+        folded = True
+    token = token.replace("\u093f", "\u0947")  # ि -> े in seeded loanwords (मॉलिक्यूल्स, run 51541757479)
     token = re.sub(r"(\u0947)\u092f", r"\1", token)  # ेय -> े (फेयराडे -> फेराडे)
     token, count = re.subn(r"([\u093e\u093f\u0940\u0941\u0942\u0947\u094b\u094c\u0949\u0945])\u0907",
                            r"\1" + "\u092f", token)  # V+इ -> V+य (डाइपोल -> डायपोल)
@@ -434,6 +461,18 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
     return f"num{sign}{total + current}{fraction}", index
 
 
+# Single-token English ordinal words -> digit-placeholder suffix form.
+_ENGLISH_ORDINALS = {
+    "first": "1st", "second": "2nd", "third": "3rd", "fourth": "4th", "fifth": "5th",
+    "sixth": "6th", "seventh": "7th", "eighth": "8th", "ninth": "9th", "tenth": "10th",
+    "eleventh": "11th", "twelfth": "12th", "thirteenth": "13th", "fourteenth": "14th",
+    "fifteenth": "15th", "sixteenth": "16th", "seventeenth": "17th", "eighteenth": "18th",
+    "nineteenth": "19th", "twentieth": "20th", "thirtieth": "30th", "fortieth": "40th",
+    "fiftieth": "50th", "sixtieth": "60th", "seventieth": "70th", "eightieth": "80th",
+    "ninetieth": "90th", "hundredth": "100th",
+}
+
+
 def _canonical_number_tokens(words, language):
     if language in {"hindi", "hinglish"}:
         # Colloquial "तेरा सौ करोड़" for 1300 करोड़ (run 51429785706): तेरा is
@@ -457,6 +496,10 @@ def _canonical_number_tokens(words, language):
                         {"minus", "negative"}, "point"))
     out, index = [], 0
     while index < len(words):
+        if normalize(words[index]) in _ENGLISH_ORDINALS:
+            out.append("num" + _ENGLISH_ORDINALS[normalize(words[index])])
+            index += 1
+            continue
         parsed = None
         for small, scales, hundred, negatives, decimal in parsers:
             parsed = _parse_number_words(words, index, small, scales, hundred,
@@ -483,7 +526,10 @@ def _canonical_digit_tokens(text):
     # 51496880318); strip the grouping commas into a single placeholder.
     # A minus directly after a letter is a designation hyphen
     # (STS-31), not a sign; true negatives follow space/punctuation.
-    return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+    # Ordinal digits ("20th") keep their suffix in the placeholder so they
+    # align with ordinal words (twentieth, run 51533969360 [4]).
+    return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d+(?:st|nd|rd|th)(?![A-Za-z])"
+                  r"|(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
                   r"|(?<![A-Za-z\u0900-\u097f])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f])-?\d+",
                   replacement, str(text or ""))
 
@@ -579,6 +625,20 @@ def score(expected, observed, *, language=None):
     # inside Hindi builds too, runs 51529881124/51533965482).
     a = [_english_spelling_fold(word) for word in a]
     b = [_english_spelling_fold(word) for word in b]
+    # Contraction expansion: decoder writes "You are" where the script has
+    # "You're" (run 51566680093 [19]). Fold the clitic token after a pronoun
+    # to its full form on both sides; other contractions stay fail-closed
+    # until attested.
+    def _expand_re_contraction(words):
+        expanded = []
+        for word in words:
+            if word == "re" and expanded and expanded[-1] in {"you", "we", "they", "there"}:
+                expanded.append("are")
+            else:
+                expanded.append(word)
+        return expanded
+    a = _expand_re_contraction(a)
+    b = _expand_re_contraction(b)
     _excess_s = b.count("s") - a.count("s")
     if _excess_s > 0:
         _a_tokens = set(a)

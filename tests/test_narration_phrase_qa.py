@@ -317,6 +317,27 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("यह शियर थिकनिंग कहलाता है।",
                                "यह शीर्ष थिकनिंग कहलाता है।", language="hindi")["status"], "REVIEW")
 
+    def test_run51552898795_midair_drop_stays_review(self):
+        # "mid-air" heard as "air" (run 51552898795 [1]): the decoder dropped
+        # a content word; missing-word edits are never normalized away.
+        self.assertEqual(score("It bends like magic in mid-air.",
+                               "It bends like magic in air.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("It bends like magic in mid-air.",
+                               "It bends like magic in mid-air.", language="english")["status"], "PASS")
+
+    def test_run51533969360_ordinal_words_and_digits(self):
+        # "twentieth" heard as digits "20th" (run 51533969360 [4]): ordinal
+        # words and ordinal digits share one placeholder. Cardinal/ordinal
+        # confusion (20 vs 21st) stays REVIEW.
+        self.assertEqual(score("It enters its twentieth year in orbit.",
+                               "It enters its 20th year in orbit.", language="english")["status"], "PASS")
+        self.assertEqual(score("The first servicing mission arrived in December.",
+                               "The 1st servicing mission arrived in December.", language="english")["status"], "PASS")
+        self.assertEqual(score("It enters its twentieth year in orbit.",
+                               "It enters its 21st year in orbit.", language="english")["status"], "REVIEW")
+        self.assertEqual(score("It enters its twentieth year in orbit.",
+                               "It enters its 20 year in orbit.", language="english")["status"], "REVIEW")
+
     def test_run51513875643_years_possessive_drop_designation_acronym(self):
         # Long-form English QA (run 51513875643): "nineteen ninety" heard as
         # digits 1990 ([1]); script possessive dropped by decoder ("NASA's"
@@ -362,6 +383,74 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("Travelling at nearly three lakh kilometres per second.",
                                "Traveling at nearly three lakh kilometers per second.", language="english")["status"], "PASS")
         self.assertEqual(score("रोशनी मुड़ती कैसे है?", "रोशनी मूर्ति कैसे है?", language="hindi")["status"], "REVIEW")
+
+    def test_run51566680093_contraction_expansion(self):
+        # "You're" heard "You are" twice (run 51566680093 [19]): the 're
+        # clitic after a pronoun folds to "are" on both sides. Other
+        # contractions are not folded until attested.
+        self.assertEqual(score("You’re not just heating food, you’re vibrating water molecules.",
+                               "You are not just heating food. You are vibrating water molecules.", language="hindi")["status"], "PASS")
+        self.assertEqual(score("You’re not just heating food, you’re vibrating water molecules.",
+                               "You are not just heating food. You are vibrating water molecules.", language="english")["status"], "PASS")
+        self.assertEqual(score("They're ready now.", "They are ready now.", language="english")["status"], "PASS")
+        self.assertEqual(score("We've seen this before.", "We have seen this before.", language="english")["status"], "REVIEW")
+
+    def test_run51569177225_triangle_translation_and_beam_guard(self):
+        # ट्रायंगल heard त्रिकोण (run 51569177225 [0]/[7]): decoder translates
+        # the loanword to its exact Hindi equivalent — paired. बीम ("beam")
+        # heard बीन ("bean") is a different word ([11]) — declined, REVIEW.
+        self.assertEqual(score("किसी भी बड़े ब्रिज को अगर आप ध्यान से देखें, तो हर तरफ ट्रायंगल दिखेंगे।",
+                               "किसी भी बड़े ब्रिज को अगर आप ध्यान से देखें, तो हर तरफ त्रिकोण दिखेंगे।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("लेकिन तीन छड़ों का ट्रायंगल अपनी शेप कभी नहीं बदलता।",
+                               "लेकिन तीन छड़ों का त्रिकोण अपनी शेप कभी नहीं बदलता।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("ऊपर के बीम दबते हैं, और नीचे के बीम खिंचते हैं।",
+                               "ऊपर के बीन दबते हैं, और नीचे के बीन खिंचते हैं।", language="hindi")["status"], "REVIEW")
+
+    def test_run51564121223_asammit_geminate_and_plural(self):
+        # असममित heard असमित and पनडुब्बियां inflected (run 51564121223
+        # [10]/[16]). Compound-prefix drops ("low-pressure" heard
+        # "pressure", [3]) stay REVIEW like mid-air (D39 guard).
+        self.assertEqual(score("असममित दबाव के कारण बुलबुले के आर-पार पानी का एक तीर निकलता है।",
+                               "असमित दबाव के कारण बुलबुले के आरपार पानी का एक तीर निकलता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("पनडुब्बियां सोनार पर पकड़ी जाती हैं।",
+                               "पंडुब्बियां सोनार पर पकड़ी जाती हैं।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("It creates an intense low-pressure zone.",
+                               "It creates an intense pressure zone.", language="english")["status"], "REVIEW")
+
+    def test_run51560665411_khatm_and_pandubbi(self):
+        # ख़त्म heard खत्म and पनडुब्बी heard पंडुब्बी (run 51560665411
+        # [4]/[14]): optional-nukta lexeme and nasal-placement variants.
+        self.assertEqual(score("लेकिन जैसे ही ये वेव्स पानी से टकराती हैं, वे कुछ ही सेंटीमीटर में ख़त्म हो जाती हैं।",
+                               "लेकिन जैसे ही ये वेव्स पानी से टकराती हैं, वे कुछ ही सेंटीमीटर में खत्म हो जाती हैं।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("जब सोनार एक तेज़ पल्स छोड़ता है, तो वह पनडुब्बी से टकराकर वापस लौटती है।",
+                               "जब सोनार एक तेज पल्स छोड़ता है, तो वह पंडुब्बी से टकराकर वापस लौटती है।", language="hindi")["status"], "PASS")
+
+    def test_run51554725538_pedal_nukta(self):
+        # पेड़ल heard पेडल (run 51554725538 [8]): loanword nukta drop, seeded
+        # only. Native पेड़ ("tree") vs पेड stays REVIEW.
+        self.assertEqual(score("पेड़ल दबाते ही छोटा पिस्टन उस फ्लूइड पर प्रेशर बनाता है।",
+                               "पेडल दबाते ही छोटा पिस्टन उस फ्लुइड पर प्रेशर बनाता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("पेड़ के नीचे बैठो।", "पेड के नीचे बैठो।", language="hindi")["status"], "REVIEW")
+
+    def test_run51547878713_lagti_nasal_and_jet_guard(self):
+        # लगती heard लगतीं (run 51547878713 [8]): exact-form pair mirroring
+        # करतीं. जेट ("jet") heard जेठ (month name) is a different-word
+        # misdecode ([0]) — declined, stays REVIEW (bounded rescue only).
+        self.assertEqual(score("अब ये हवा की तरंगें आगे नहीं भाग पातीं और एक जगह जमने लगती हैं।",
+                               "अब ये हवा की तरंगें आगे नहीं भाग पातीं और एक जगह जमने लगतीं हैं।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("वह जाती है।", "वह जातीं है।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("जब एक लड़ाकू जेट हवा को चीरते हुए निकलता है, तो धमाका क्यों होता है?",
+                               "जब एक लड़ाकू जेठ हवा को चीरते हुए निकलता है, तो धमाका क्यों होता है?", language="hindi")["status"], "REVIEW")
+
+    def test_run51541757479_loanword_nukta_and_short_i(self):
+        # फ़्रीक्वेंसी/पॉज़िटिव heard without nukta and मॉलिक्यूल्स with े for
+        # ि (run 51541757479 [4]/[8]): seeded-loanword respellings only.
+        # Native ि/े contrasts (दिन/देन) are unseeded and stay REVIEW.
+        self.assertEqual(score("ओवन का मैग्नेट्रॉन बहुत ही हाई फ़्रीक्वेंसी रेडियो वेव्स पैदा करता है।",
+                               "ओवन का मैग्नेट्रॉन बहुत ही हाई फ्रीक्वेंसी रेडियो वेव्स पैदा करता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("इन मॉलिक्यूल्स में एक सिरा पॉज़िटिव और दूसरा सिरा नेगेटिव होता है।",
+                               "इन मॉलेक्यूल्स में एक सिरा पॉजिटिव और दूसरा सिरा नेगेटिव होता है।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("दिन भर काम किया।", "देन भर काम किया।", language="hindi")["status"], "REVIEW")
 
     def test_run51527499806_possessive_clitic_and_roz_nukta(self):
         # Decoder inserts possessive 's ("Earth rotation" heard "Earth's
