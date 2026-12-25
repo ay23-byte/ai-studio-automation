@@ -1,0 +1,202 @@
+{
+  "title": "जापान कैसे बना दुनिया का सबसे बड़ा इंडस्ट्रियल पावरहाउस?",
+  "hook": "राख से उठकर जापान ने पूरी दुनिया को कैसे जीता?",
+  "hooks_options": [
+    {
+      "spoken": "उन्नीस सौ पैंतालीस में जापान का पूरा उद्योग मलबे का ढेर बन चुका था। Against all odds, they rebuilt everything from scratch.",
+      "on_screen_text": "ZERO RESOURCES TO SUPERPOWER",
+      "first_frame": "Dramatic wide shot of post-war Tokyo ruins transitioning into gleaming modern high-tech bullet trains and factories",
+      "recommended": true
+    },
+    {
+      "spoken": "बिना तेल और लोहे के एक देश ने ग्लोबल इंजीनियरिंग पर राज कैसे किया? An impossible engineering revolution.",
+      "on_screen_text": "THE IMPOSSIBLE RISE",
+      "first_frame": "Vintage blueprint of industrial machinery with glowing modern circuit board overlays in a cinematic workshop",
+      "recommended": false
+    },
+    {
+      "spoken": "अमेरिकी एक्सपर्ट्स ने जिस देश को खारिज कर दिया था, उसने दुनिया की सबसे भरोसेमंद कारें कैसे बनाईं? Industrial perfection unlocked.",
+      "on_screen_text": "HOW JAPAN WON",
+      "first_frame": "Early retro automotive assembly line with focused Japanese engineers inspecting precision metal parts under warm tungsten light",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "How a destroyed island nation with zero natural resources used extreme quality physics and Kaizen engineering to dominate global industry.",
+    "emotional_payoff": "A profound respect for disciplined engineering and relentless optimization turning utter ruin into global mastery.",
+    "curiosity_gap": "How did a bombed-out nation with no raw materials outperform the industrial superpowers of the West in just three decades?"
+  },
+  "cover": {
+    "concept": "A vintage 1950s factory blueprint splitting seamlessly into an ultra-sleek high-speed Shinkansen nose cone",
+    "text": "ZERO TO POWERHOUSE",
+    "colors": "Crimson red, brushed steel silver, industrial deep navy"
+  },
+  "caption": "How Japan turned total post-war devastation into an unbeatable industrial empire through pure engineering discipline.",
+  "hashtags": [
+    "#EngineeringPhysics",
+    "#IndustrialHistory",
+    "#Kaizen",
+    "#JapanHistory",
+    "#Manufacturing"
+  ],
+  "pinned_comment": "What do you think is Japan's greatest engineering innovation: bullet trains, microelectronics, or the Toyota production system?",
+  "ending": "loop",
+  "category": "history",
+  "scenes": [
+    {
+      "say": "उन्नीस सौ पैंतालीस में जापान का पूरा उद्योग मलबे का ढेर बन चुका था। Against all odds, they rebuilt everything from scratch.",
+      "caption": "In 1945, Japan's industry was reduced to ruins. Against all odds, they rebuilt everything from scratch.",
+      "accent": "ruins",
+      "label": "शुरुआत",
+      "image": "Cinematic wide angle shot of a smoke-filled post-war industrial yard, shattered brick rubble in the foreground, twisted steel girders in the midground, and a rising morning sun casting long shadows in the dusty background.",
+      "keywords": [
+        "post war ruins",
+        "industrial destruction",
+        "tokyo rebuild"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[slow down]"
+    },
+    {
+      "say": "उनके पास न कोयला था, न लोहा, सिर्फ़ राख और बिखरे हुए कारख़ाने बचे थे। They had zero natural resources.",
+      "caption": "They had no coal or iron, only ashes and bombed factories. They had zero natural resources.",
+      "accent": "zero",
+      "label": "कमी",
+      "image": "Moody close-up shot of an empty weathered wooden freight cart on rusted iron tracks in the foreground, abandoned barren blast furnaces in the midground, and an overcast stormy grey sky in the background.",
+      "keywords": [
+        "empty factory",
+        "abandoned blast furnace",
+        "scarcity resources"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "पर उन्होंने चमत्कारों की उम्मीद नहीं की, बल्कि उत्पादन और फ़िज़िक्स के नियमों को बदला। They reinvented the science of manufacturing.",
+      "caption": "Instead of waiting for miracles, they rewrote physics and production rules. They reinvented the science of manufacturing.",
+      "accent": "reinvented",
+      "label": "नया नियम",
+      "image": "Cinematic mid shot of 1950s engineers gathered around a wooden drafting table covered in meticulous mechanical engineering blueprints, brass drafting tools in the foreground, soft window light illuminating chalk equations in the background.",
+      "keywords": [
+        "vintage engineering blueprints",
+        "mechanical drafting",
+        "factory planning"
+      ],
+      "sfx": "paper"
+    },
+    {
+      "say": "हर रोज़ हर मशीन पर एक छोटा सा वैज्ञानिक सुधार, जिसे कायज़न कहा गया। Continuous improvement became an obsession.",
+      "caption": "A tiny scientific improvement on every machine daily, known as Kaizen. Continuous improvement became an obsession.",
+      "accent": "Kaizen",
+      "label": "कायज़न",
+      "image": "Crisp close-up of a precision metal lathe turning a cylindrical steel spindle, microscopic steel shavings curling off in the foreground, oil-lubricated machine bed in the midground, and blurred warm workshop lights in the background.",
+      "keywords": [
+        "metal lathe turning",
+        "precision machining",
+        "factory workshop"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "टोयोटा ने गोदामों में बेकार पड़े फालतू सामान की बर्बादी को पूरी तरह ख़त्म किया। Just-in-time production changed the industrial game.",
+      "caption": "Toyota eliminated massive warehouse waste entirely. Just-in-time production changed the industrial game.",
+      "accent": "Toyota",
+      "label": "टोयोटा क्रांति",
+      "image": "High-angle shot of a spotless vintage automotive assembly line, bare car frame chassis moving systematically in the midground, organized parts bins lined up in the foreground, and overhead crane rails in the industrial ceiling background.",
+      "keywords": [
+        "vintage car assembly",
+        "automotive factory line",
+        "toyota production"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "जब पश्चिमी दुनिया सोचती थी कि इतनी तेज़ ट्रेनें असंभव हैं, उन्होंने शिंकानसेन दौड़ा दी। Pure aerodynamic and structural mastery.",
+      "caption": "While the West doubted high-speed rail, Japan launched the Shinkansen. Pure aerodynamic and structural mastery.",
+      "accent": "Shinkansen",
+      "label": "बुलेट ट्रेन",
+      "image": "Dynamic low-angle action shot of the classic zero-series Shinkansen bullet train rushing forward, curved aerodynamic nose cutting through morning air in the foreground, elevated concrete viaduct in the midground, and snowcapped Mount Fuji in the background.",
+      "keywords": [
+        "shinkansen bullet train",
+        "zero series train",
+        "high speed rail"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "सोनी और पैनासोनिक ने भारी-भरकम इलेक्ट्रॉनिक्स को हर आम इंसान की जेब में पहुँचा दिया। Miniaturization became an absolute art form.",
+      "caption": "Sony and Panasonic shrank heavy electronics right into pockets. Miniaturization became an absolute art form.",
+      "accent": "Miniaturization",
+      "label": "इलेक्ट्रॉनिक्स",
+      "image": "Macro hero shot of vintage silicon transistors and miniature solder points on an early green circuit board in the foreground, disassembled portable transistor radio casing in the midground, and soft warm workshop glow in the background.",
+      "keywords": [
+        "transistor circuit board",
+        "vintage pocket radio",
+        "miniature electronics"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "मेड इन जापान का मतलब सस्ता माल नहीं, बल्कि अटूट विश्वसनीयता और टिकाऊपन बन गया। Quality defeated quantity forever.",
+      "caption": "Made in Japan no longer meant cheap, it meant indestructible quality. Quality defeated quantity forever.",
+      "accent": "indestructible",
+      "label": "क्वालिटी",
+      "image": "Polished cinematic shot of a heavy-duty chrome caliper precisely measuring an engine cylinder head, steel calipers sharp in the foreground, gleaming finished engine block in the midground, and clean industrial inspection room in the background.",
+      "keywords": [
+        "quality inspection engine",
+        "caliper precision measurement",
+        "industrial manufacturing"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[energetic pace]",
+      "beat_after": true
+    },
+    {
+      "say": "संसाधन न होने की इसी ज़िद ने उन्हें साबित करने पर मजबूर किया कि... Engineering discipline can conquer any crisis.",
+      "caption": "A complete lack of resources proved that engineering discipline can conquer any crisis.",
+      "accent": "discipline",
+      "label": "निष्कर्ष",
+      "image": "Epic wide time-lapse view of modern illuminated Tokyo skyline transitioning into ultra-modern robotic manufacturing plants, robotic arms moving in the midground, brilliant city lights stretching across the background.",
+      "keywords": [
+        "modern tokyo skyline",
+        "robotic factory",
+        "japan modern technology"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[beat]"
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 9,
+      "total_words": 183,
+      "scene_words": [
+        22,
+        20,
+        21,
+        19,
+        21,
+        20,
+        21,
+        19,
+        20
+      ],
+      "language": "hindi",
+      "estimated_seconds": 73.2,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "attempted_models": [
+      "gemini-3.8-flash"
+    ],
+    "fallback_used": false
+  },
+  "voice_gender": "male"
+}
