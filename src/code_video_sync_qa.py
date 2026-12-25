@@ -61,6 +61,20 @@ def compare(reference, recognized, visual, *, language):
             j-=1
     wer=dp[n][m]/n
     errors=[max(abs(x[1]-y[1]),abs(x[2]-y[2])) for x,y in matches]
+
+    def _percentile(values, fraction):
+        """Nearest-rank percentile; None when nothing matched."""
+        if not values:
+            return None
+        ordered = sorted(values)
+        rank = min(len(ordered) - 1, max(0, math.ceil(fraction * len(ordered)) - 1))
+        return ordered[rank]
+
+    # Engine C acceptance targets: initial audio/video alignment within
+    # 50 ms (first aligned word boundary) and word-boundary error p95
+    # within 150 ms, measured independently of the timeline generator.
+    p95_error = _percentile(errors, .95)
+    initial_error = abs(matches[0][0][1] - matches[0][1][1]) if matches else None
     if not isinstance(visual,list) or len(visual)>1500:
         raise ValueError("Invalid visual samples")
     observed=[]
@@ -74,9 +88,14 @@ def compare(reference, recognized, visual, *, language):
     hits=sum(any(x[1]<=t<x[2] and x[0] in words for t,words in observed) for x in a)
     coverage=hits/n
     max_error=max(errors) if errors else None
-    passed=wer<=.2 and len(matches)/n>=.8 and max_error is not None and max_error<=.25 and coverage>=.9
+    passed=(wer<=.2 and len(matches)/n>=.8 and max_error is not None and max_error<=.25
+            and p95_error is not None and p95_error<=.15
+            and initial_error is not None and initial_error<=.05 and coverage>=.9)
     return {"status":"PASS" if passed else "REVIEW", "language":language,
             "word_error_rate":wer,"matched_word_fraction":len(matches)/n,
-            "max_word_boundary_error_seconds":max_error,"visual_word_presence_fraction":coverage,
+            "max_word_boundary_error_seconds":max_error,
+            "p95_word_boundary_error_seconds":p95_error,
+            "initial_alignment_error_seconds":initial_error,
+            "visual_word_presence_fraction":coverage,
             "reference_tokens":n,"recognized_tokens":m,
             "visual_highlight_onset_verified":False}

@@ -22,7 +22,10 @@ def _digest(path):
 
 def _speech_ok(report):
     limits = {"word_error_rate": (0, .2), "matched_word_fraction": (.8, 1),
-              "max_word_boundary_error_seconds": (0, .25)}
+              "max_word_boundary_error_seconds": (0, .25),
+              # Engine C acceptance targets, identical to the QA pass rule.
+              "p95_word_boundary_error_seconds": (0, .15),
+              "initial_alignment_error_seconds": (0, .05)}
     return all(type(report.get(k)) in (int, float) and
                math.isfinite(report[k]) and lo <= report[k] <= hi
                for k, (lo, hi) in limits.items())
