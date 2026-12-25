@@ -463,6 +463,22 @@ class PhraseQATests(unittest.TestCase):
                                "1990 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
                                language="hindi")["status"], "REVIEW")
 
+    def test_run51764554734_optional_nukta_lexemes(self):
+        # Third Japan dispatch (run 51764554734, unresolved [2,6,8]): the
+        # qualified voice keeps the diacritic, the decoder writes the plain
+        # spelling of the same optional-nukta lexeme. Distinct-lexeme pairs
+        # (राज़/राज, क़मर/कमर) stay REVIEW.
+        self.assertEqual(score("उनके पास न कोयला था, न लोहा, सिर्फ़ राख और बिखरे हुए कारख़ाने बचे थे।",
+                               "उनके पास न कोयला था न लोहा, सिर्फ राख और बिखरे हुए कारखाने बचे थे।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("हर रोज़ हर मशीन पर एक छोटा सा वैज्ञानिक सुधार, जिसे कायज़न कहा गया।",
+                               "हर रोज़ हर मशीन पर एक छोटा सा वैज्ञानिक सुधार, जिसे कायजन कहा गया,",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("टोयोटा ने गोदामों में बेकार पड़े फालतू सामान की बर्बादी को पूरी तरह ख़त्म किया।",
+                               "तोयोटा ने गोदामों में बेकार पड़े फालतू सामान की बर्बादी को पूरी तरह खत्म किया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("असली राज़ है।", "असली राज है।", language="hindi")["status"], "REVIEW")
+
     def test_run51569346868_panchhi_decoder_respelling(self):
         # पंछी heard पंची (scheduled build 51569346868, check-run
         # 159391277423: unresolved [0,6,10,12,14,19], substitution

@@ -188,6 +188,16 @@ _HINDI_LEXICAL_SPELLINGS = {
     # sides); only the loanword respellings needed seeding.
     "डिजाइन्स": "डिज़ाइन्स",
     "क्वालिटी": "क्वॉलिटी",
+    # Third Japan dispatch (run 51764554734, check-run annotations:
+    # unresolved [2,6,8]). Optional-nukta lexemes: the qualified voice is
+    # faithful to the diacritic while the decoder systematically writes the
+    # plain spelling (कारख़ाने->कारखाने, कायज़न->कायजन, ख़त्म->खत्म).
+    # ख़त्म/खत्म is also seeded by open PR #570 (run 51560665411); this run
+    # re-attests it independently. Exact forms only; distinct lexemes that
+    # differ only by nukta (राज़/राज, क़मर/कमर) are not seeded and stay REVIEW.
+    "कारखाने": "कारख़ाने",
+    "कायजन": "कायज़न",
+    "खत्म": "ख़त्म",
 }
 
 
