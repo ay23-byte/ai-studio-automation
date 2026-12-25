@@ -463,6 +463,17 @@ class PhraseQATests(unittest.TestCase):
                                "1990 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
                                language="hindi")["status"], "REVIEW")
 
+    def test_run51767288482_giant_glide_respelling(self):
+        # Fourth Japan dispatch (run 51767288482, unresolved [0]): "giant"
+        # जायंट heard जाइंट; the year construction उन्नीस सौ पैंतालीस heard
+        # 1945 aligned already (one num1945 placeholder both sides).
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जायंट कैसे बन गया?",
+                               "1945 में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जाइंट कैसे बन गया?",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जायंट कैसे बन गया?",
+                               "1955 में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जाइंट कैसे बन गया?",
+                               language="hindi")["status"], "REVIEW")
+
     def test_run51764554734_optional_nukta_lexemes(self):
         # Third Japan dispatch (run 51764554734, unresolved [2,6,8]): the
         # qualified voice keeps the diacritic, the decoder writes the plain

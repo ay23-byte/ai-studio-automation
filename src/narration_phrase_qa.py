@@ -198,6 +198,11 @@ _HINDI_LEXICAL_SPELLINGS = {
     "कारखाने": "कारख़ाने",
     "कायजन": "कायज़न",
     "खत्म": "ख़त्म",
+    # Fourth Japan dispatch (run 51767288482, check-run annotation):
+    # unresolved [0], single substitution — "giant" जायंट heard जाइंट (the
+    # loanword glide both ways; the skeleton's V+इ->V+य fold does not cover
+    # जायं/जाइं). Exact form only.
+    "जाइंट": "जायंट",
 }
 
 
