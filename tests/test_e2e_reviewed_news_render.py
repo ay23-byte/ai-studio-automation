@@ -188,10 +188,14 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
                 paths = []
                 for index, _ in enumerate(sentences):
                     path = Path(build_dir) / f"tone-{index}.wav"
-                    rate, samples = 16000, [0] * int(rate * 0.8)
+                    rate, samples = 16000, []
+                    for sample in range(int(rate * 0.8)):
+                        value = 0 if sample < rate // 20 or sample >= int(rate * 0.75) else \
+                            round(700 * math.sin(2 * math.pi * 300 * sample / rate))
+                        samples.append(struct.pack("<h", value))
                     with wave.open(str(path), "wb") as output:
                         output.setparams((1, 2, rate, len(samples), "NONE", "not compressed"))
-                        output.writeframes(struct.pack("<h", 0) * len(samples))
+                        output.writeframes(b"".join(samples))
                     paths.append(path)
                 return paths
 
@@ -199,7 +203,7 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
                 audio, timings = voice._synthesise_raw(text, build_dir, language=language, gender=gender)
                 report_path = Path(build_dir) / "narration_synthesis_report.json"
                 report = json.loads(report_path.read_text())
-                report.update(requested_engine="tone", actual_engine="tone", voice="diagnostic tone")
+                report.update(requested_engine="tone", actual_engine="tone", voice="diagnostic tone, not speech")
                 contract.write_json(report_path, report)
                 return audio, timings
 
