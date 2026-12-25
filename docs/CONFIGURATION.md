@@ -47,6 +47,7 @@ free paths; empty values fall back to the defaults shown in code.
 | `NARRATION_MAX_CHARS_PER_SECOND` | Upper sanity bound on speech rate; non-finite values do not disable it. |
 | `TTS_PROSODY_PROFILE` | `contextual` (delivery cues per phrase), `documentary` (restrained explanatory pacing), unset (flat defaults). |
 | `TTS_FIXED_DELIVERY` | `1` under the contextual profile uses explicit rate/pitch exactly as configured, with no contextual variation (the qualified flat envelope). |
+| `TTS_ENGLISH_SPOKEN_FORMS` | `1` reads deterministic English spoken forms to the voice (numbers, thousands separators, decimals, percentages, four-digit years; `core/spoken_numbers.py`). English production sessions enable it. Authored scripts, captions and the gate's expected transcript are never rewritten; the phrase QA canonicalizes digits and number words on both sides. Ambiguous tokens (`5G`, `CO2`, `v2.1`, non-thousands grouping) are left as written. |
 | `CHATTERBOX_REFERENCE_AUDIO_PATH`, `CHATTERBOX_REFERENCE_REQUIRED` | Voice reference and whether a missing reference is fatal. |
 | `CHATTERBOX_CFG_WEIGHT`, `CHATTERBOX_PLAYBACK_SPEED`, `CHATTERBOX_TORCH_THREADS` | Chatterbox tuning. |
 | `LONGFORM_TARGET_WPM` | Draft word budget for documentaries. The documentary workflow uses 145 WPM for English and 185 WPM for other languages. Local runs can set this environment variable to match their delivery settings. The measured audio runtime still gates rendering. |

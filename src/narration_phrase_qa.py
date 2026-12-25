@@ -487,13 +487,19 @@ def _canonical_digit_tokens(text):
         sign = "neg" if raw.startswith("-") else ""
         body = raw.lstrip("-").replace(",", "").replace(".", "p")
         return f" num{sign}{body} "
+    # A spoken percentage carries the word "percent" (Batch B2 spoken forms:
+    # authored "12%" is voiced "twelve percent"). Canonicalize the sign into
+    # that word on both sides so the forms align; the value placeholder is
+    # unchanged and no factual meaning moves. A bare "%" without a value
+    # stays untouched.
+    text = re.sub(r"(\d)\s*%", r"\1 percent ", str(text or ""))
     # Thousands-grouped digits heard as "17,000" are one number (run
     # 51496880318); strip the grouping commas into a single placeholder.
     # A minus directly after a letter is a designation hyphen
     # (STS-31), not a sign; true negatives follow space/punctuation.
     return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
                   r"|(?<![A-Za-z\u0900-\u097f])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f])-?\d+",
-                  replacement, str(text or ""))
+                  replacement, text)
 
 
 def _hyphen_groups(text):

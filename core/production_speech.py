@@ -179,6 +179,13 @@ def production_session(language, gender, synth):
         if language == "hinglish":
             from src.narration_hindi_pronunciation import HINGLISH_POLICY
             edge_policy["STUDIO_HINGLISH_EDGE_POLICY"] = HINGLISH_POLICY
+    if language == "english":
+        # Batch B2: deterministic spoken forms for numbers, years, decimals
+        # and percentages in qualified English (Chatterbox) builds. The
+        # independent phrase QA canonicalizes digits and number words on both
+        # sides, so the lexical verdict is unchanged; live verification runs
+        # in the production-speech (english) job.
+        edge_policy["TTS_ENGLISH_SPOKEN_FORMS"] = "1"
     with _LOCK, _fresh_speaker(), tempfile.TemporaryDirectory(prefix="studio-speaker-") as directory:
         root = Path(directory)
         decoder, speaker = _models(language, root)

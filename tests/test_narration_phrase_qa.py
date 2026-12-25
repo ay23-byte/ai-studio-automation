@@ -411,6 +411,26 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("यह 17,000 मील प्रति घंटा है।",
                                "यह सत्रह हज़ार मील प्रति घंटा है।", language="hindi")["status"], "PASS")
 
+    def test_spoken_percentage_aligns_with_authored_sign(self):
+        # Batch B2 spoken forms: authored "12%" is voiced "twelve percent".
+        # The canonical stream carries the percent word on both sides; a
+        # different value or a dropped percent word still fails closed.
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was twelve percent this year.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was 12 percent this year.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 10.25% of exports.",
+                               "Growth was ten point two five percent of exports.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was 13 percent this year.",
+                               language="english")["status"], "REVIEW")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was twelve this year.",
+                               language="english")["status"], "REVIEW")
+
     def test_run51569346868_panchhi_decoder_respelling(self):
         # पंछी heard पंची (scheduled build 51569346868, check-run
         # 159391277423: unresolved [0,6,10,12,14,19], substitution

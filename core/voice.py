@@ -393,6 +393,11 @@ async def _synth_edge(text, voice, rate, pitch, path):
     # Edge TTS occasionally returns NoAudioReceived during transient service/network
     # failures. Retry before giving up so one temporary response does not kill a build.
     last_error = None
+    # Opt-in deterministic English spoken forms (Batch B2); authored text,
+    # captions and the gate's expected transcript are unchanged, and the
+    # exact score still decides (digits and number words canonicalize equal).
+    if not voice.startswith("hi-IN-"):
+        text = _english_spoken_forms(text)
     # Opt-in, contrast-qualified spoken input only. Preserve authored text,
     # report hashes, captions and the exact oral/nasal lexical distinction.
     policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
@@ -794,7 +799,24 @@ _HINDI_LOANWORD_PATTERN = re.compile(
     + r"|[A-Za-z]+", re.IGNORECASE)
 
 
+def _english_spoken_forms(text):
+    """Opt-in deterministic English spoken forms (Batch B2), authored text untouched.
+
+    Uses core.spoken_numbers (numbers, thousands separators, decimals,
+    percentages, four-digit years). The independent phrase QA canonicalizes
+    digits and number words on both sides, so the spoken form never changes
+    the lexical verdict. Percentages are the live defect class this fixes:
+    a voice reading "12%" as bare "twelve" loses the percent word.
+    """
+    if os.getenv("TTS_ENGLISH_SPOKEN_FORMS", "").strip() != "1":
+        return text
+    from core.spoken_numbers import normalise_numbers
+    return normalise_numbers(text)
+
+
 def _chatterbox_spoken_text(text, language_id):
+    if language_id == "en":
+        return _english_spoken_forms(text)
     if language_id != "hi":
         return text
     import unicodedata

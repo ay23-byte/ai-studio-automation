@@ -16,7 +16,8 @@ from core.subtitles_export import clamp_to_narration, write_sidecars
 CASES = {
     "english": ("general_shorts", "physics_short", "1.00",
                 "A sine wave rises and falls in a smooth pattern. "
-                "Watch how the curve returns to the same height after each complete cycle."),
+                "Watch how the curve returns to the same height after 84 complete cycles, "
+                "with a 12% height variation."),
     "hinglish": ("daily_news", "news_short", "1.00",
                  "आज हम एक तरंग का आकार देखेंगे। A sine wave rises and falls in a smooth pattern. "
                  "ध्यान से देखिए कि यह आकार कैसे दोहराया जाता है।"),
