@@ -411,6 +411,120 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("यह 17,000 मील प्रति घंटा है।",
                                "यह सत्रह हज़ार मील प्रति घंटा है।", language="hindi")["status"], "PASS")
 
+    def test_spoken_percentage_aligns_with_authored_sign(self):
+        # Batch B2 spoken forms: authored "12%" is voiced "twelve percent".
+        # The canonical stream carries the percent word on both sides; a
+        # different value or a dropped percent word still fails closed.
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was twelve percent this year.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was 12 percent this year.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 10.25% of exports.",
+                               "Growth was ten point two five percent of exports.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was 13 percent this year.",
+                               language="english")["status"], "REVIEW")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was twelve this year.",
+                               language="english")["status"], "REVIEW")
+
+    def test_run51757557640_japan_loanword_respellings(self):
+        # Japan-build loanwords (run 51757557640, check-run 160004827467,
+        # unresolved [4,6,8]): the decoder respells English loanwords to its
+        # conventional Devanagari. Exact-lexeme pairs only; native
+        # retroflex/dental contrasts (टोल/तोल) stay REVIEW.
+        self.assertEqual(score("लेकिन फिर उन्होंने एक अनोखी फिलॉसफी अपनाई जिसे कइज़ेन कहा गया।",
+                               "लेकिन फिर उन्होंने एक अनोखी फिलासफी अपनाई जिसे कैजेन कहा गया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("फैक्ट्री में अगर एक छोटा सा डिफ़ेक्ट भी दिखता, तो असेंबली लाइन तुरंत रुक जाती थी।",
+                               "फैक्ट्री में अगर एक छोटा सा डिफेक्ट भी दिखता, तो असेंबली लाइन तुरंत रुक जाती थी।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("टोयोटा ने इन्वेंट्री और वेस्ट को खत्म करने के लिए नया सिस्टम बनाया।",
+                               "तोयोटा ने इन्वेंट्री और वेस्ट को खत्म करने के लिए नया सिस्टम बनाया।",
+                               language="hindi")["status"], "PASS")
+        # Native retroflex/dental lexical contrast is never folded.
+        self.assertEqual(score("टोल मिला।", "तोल मिला।", language="hindi")["status"], "REVIEW")
+
+    def test_run51761077898_designs_quality_and_year_words(self):
+        # Second Japan dispatch (run 51761077898, unresolved [8,16]): nukta
+        # drop in "designs", "quality" respelling, and the Hindi year-words
+        # construction "उन्नीस सौ अस्सी" heard as digits "1980" (one
+        # placeholder both sides). A different year still fails closed.
+        self.assertEqual(score("जापानी इंजीनियरों ने वेस्टर्न डिज़ाइन्स को गहराई से समझा।",
+                               "जापानी इंजीनियरों ने वेस्टर्न डिजाइन्स को गहराई से समझा।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ अस्सी तक, 'मेड इन जापान' का मतलब बेहतरीन क्वॉलिटी बन गया।",
+                               "1980 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ अस्सी तक, 'मेड इन जापान' का मतलब बेहतरीन क्वॉलिटी बन गया।",
+                               "1990 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
+                               language="hindi")["status"], "REVIEW")
+
+    def test_run51774232892_scheduled_main_nukta_nasal(self):
+        # Scheduled main build 51774232892 (unresolved [2,8,16]): the same
+        # systematic decoder classes on a fresh daily topic — optional-nukta
+        # plain spellings (raftaar, resonance) and one anusvara drop
+        # (jhonkon). A distinct-lexeme contrast stays REVIEW.
+        self.assertEqual(score("हवा की रफ़्तार बहुत ज़्यादा नहीं थी।",
+                               "हवा की रफ्तार बहुत ज़्यादा नहीं थी।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("हवा की झोंकों ने ब्रिज की फ्रीक्वेंसी के साथ तालमेल बिठा लिया।",
+                               "हवा की झोकों ने ब्रिज की फ्रीक्वेंसी के साथ तालमेल बिठा लिया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("आज इंजीनियर्स हर पुल को रेज़ोनेंस से बचाने के लिए टेस्ट करते हैं।",
+                               "आज इंजीनियर्स हर पुल को रेजोनेंस से बचाने के लिए टेस्ट करते हैं।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("सच्चा राज़ खुला।", "सच्चा राज खुला।", language="hindi")["status"], "REVIEW")
+
+    def test_run51767288482_giant_glide_respelling(self):
+        # Fourth Japan dispatch (run 51767288482, unresolved [0]): "giant"
+        # जायंट heard जाइंट; the year construction उन्नीस सौ पैंतालीस heard
+        # 1945 aligned already (one num1945 placeholder both sides).
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जायंट कैसे बन गया?",
+                               "1945 में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जाइंट कैसे बन गया?",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जायंट कैसे बन गया?",
+                               "1955 में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जाइंट कैसे बन गया?",
+                               language="hindi")["status"], "REVIEW")
+
+    def test_run51764554734_optional_nukta_lexemes(self):
+        # Third Japan dispatch (run 51764554734, unresolved [2,6,8]): the
+        # qualified voice keeps the diacritic, the decoder writes the plain
+        # spelling of the same optional-nukta lexeme. Distinct-lexeme pairs
+        # (राज़/राज, क़मर/कमर) stay REVIEW.
+        self.assertEqual(score("उनके पास न कोयला था, न लोहा, सिर्फ़ राख और बिखरे हुए कारख़ाने बचे थे।",
+                               "उनके पास न कोयला था न लोहा, सिर्फ राख और बिखरे हुए कारखाने बचे थे।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("हर रोज़ हर मशीन पर एक छोटा सा वैज्ञानिक सुधार, जिसे कायज़न कहा गया।",
+                               "हर रोज़ हर मशीन पर एक छोटा सा वैज्ञानिक सुधार, जिसे कायजन कहा गया,",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("टोयोटा ने गोदामों में बेकार पड़े फालतू सामान की बर्बादी को पूरी तरह ख़त्म किया।",
+                               "तोयोटा ने गोदामों में बेकार पड़े फालतू सामान की बर्बादी को पूरी तरह खत्म किया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("असली राज़ है।", "असली राज है।", language="hindi")["status"], "REVIEW")
+
+    def test_run51569346868_panchhi_decoder_respelling(self):
+        # पंछी heard पंची (scheduled build 51569346868, check-run
+        # 159391277423: unresolved [0,6,10,12,14,19], substitution
+        # पंछी->पंची in samples [0]/[6]/[10]). One lexeme ("bird") whose
+        # plain respelling the decoder writes systematically; exact form
+        # only. A global aspiration fold stays forbidden because aspiration
+        # contrasts elsewhere (चाल/छाल) are distinct lexemes, and a
+        # translation of the word stays REVIEW.
+        self.assertEqual(score("कभी सोचा है पंछी हाई वोल्टेज तारों पर बिना झटके के कैसे बैठते हैं?",
+                               "कभी सोचा है पंची हाई वोल्टेज तारों पर बिना झटके के कैसे बैठते हैं?",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("जब पंछी एक तार पर होता है, उसके दोनों पैर समान वोल्टेज पर होते हैं।",
+                               "जब पंची एक तार पर होता है, उसके दोनों पैर समान वोल्टेज पर होते हैं।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("मेटल वायर पंछी के शरीर से बिजली का बहुत बेहतर कंडक्टर है।",
+                               "मेटल वायर पंची के शरीर से बिजली का बहुत बेहतर कंडक्टर है।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("यह चाल नई है।", "यह छाल नई है।", language="hindi")["status"], "REVIEW")
+
     def test_run51505754545_cylinder_loanword_vowel(self):
         # सिलिंडरों heard सिलेंडरों (run 51505754545): loanword "cylinder"
         # vowel alternation िं->ें. Native िं/ें contrasts outside the seeded

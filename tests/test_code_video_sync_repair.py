@@ -25,7 +25,10 @@ class SyncRepairTests(unittest.TestCase):
 
     def report(self, status="PASS", coverage=1, wer=0):
         return {"status":status,"word_error_rate":wer,"matched_word_fraction":1,
-                "max_word_boundary_error_seconds":.1,"visual_word_presence_fraction":coverage}
+                "max_word_boundary_error_seconds":.1,
+                "p95_word_boundary_error_seconds":.08,
+                "initial_alignment_error_seconds":.02,
+                "visual_word_presence_fraction":coverage}
 
     def test_visual_repair_requires_fresh_inspection(self):
         result, specs, output = self.exercise(iter([self.report("REVIEW",.5), self.report()]))

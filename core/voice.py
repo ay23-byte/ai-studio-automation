@@ -307,6 +307,39 @@ def _pause_after(chunk):
     return round(base * scale, 3)
 
 
+def _spread(name, default, low, high):
+    """Bounded, env-tunable variation width; invalid or non-finite means default."""
+    raw = os.getenv(name, "").strip()
+    try:
+        value = float(raw) if raw else default
+    except ValueError:
+        return default
+    if not math.isfinite(value):
+        return default
+    return max(low, min(high, value))
+
+
+def _blend_delivery(baseline, suggestion, spread, unit):
+    """Configured baseline plus a bounded contextual delta.
+
+    Explicit TTS_RATE/TTS_PITCH settings become the delivery baseline under
+    the contextual profile instead of suppressing contextual delivery (the
+    confirmed production prosody defect). The contextual suggestion is
+    applied as a delta clamped to ``spread`` units around the baseline, so
+    the configured anchor always stays audible. An unparseable baseline is
+    passed through unchanged so behaviour matches the previous raw passthrough.
+    """
+    try:
+        base = float(re.sub(r"[^0-9.+-]", "", str(baseline)))
+        sugg = float(re.sub(r"[^0-9.+-]", "", str(suggestion)))
+    except ValueError:
+        return baseline
+    if not (math.isfinite(base) and math.isfinite(sugg)):
+        return baseline
+    delta = max(-spread, min(spread, sugg - base))
+    return f"{int(round(base + delta)):+d}{unit}"
+
+
 def _prosody(i, n, sentence):
     """Edge phrase delivery controls, not word-level emphasis or emotion."""
     rate, pitch = os.getenv("TTS_RATE", "+3%"), os.getenv("TTS_PITCH", "+0Hz")
@@ -321,8 +354,22 @@ def _prosody(i, n, sentence):
     profile = os.getenv("TTS_PROSODY_PROFILE", "").strip().lower()
     if profile == "contextual":
         _, _, suggested_rate, suggested_pitch, _ = _contextual_delivery(sentence)
+        if os.getenv("TTS_FIXED_DELIVERY", "").strip() == "1":
+            # Intentionally flat delivery: explicit settings used exactly as
+            # configured (the PN-015/PN-016 qualified envelope stays exact).
+            return rate, os.getenv("TTS_PITCH") or pitch
         explicit_rate = any(os.getenv(key) for key in ("TTS_RATE", "TTS_OPENING_RATE" if i == 0 else "TTS_CLOSING_RATE" if i == n - 1 else "TTS_RATE"))
-        return (rate if explicit_rate else suggested_rate, os.getenv("TTS_PITCH") or suggested_pitch)
+        baseline_rate = rate if explicit_rate else suggested_rate
+        baseline_pitch = os.getenv("TTS_PITCH") or suggested_pitch
+        if explicit_rate:
+            baseline_rate = _blend_delivery(
+                baseline_rate, suggested_rate,
+                _spread("TTS_CONTEXTUAL_RATE_SPREAD", 3.0, 0.0, 6.0), "%")
+        if os.getenv("TTS_PITCH"):
+            baseline_pitch = _blend_delivery(
+                baseline_pitch, suggested_pitch,
+                _spread("TTS_CONTEXTUAL_PITCH_SPREAD", 2.0, 0.0, 4.0), "Hz")
+        return baseline_rate, baseline_pitch
     if profile != "documentary":
         return rate, pitch
     # Explicit provider settings retain priority; only adjust default delivery.
@@ -346,6 +393,11 @@ async def _synth_edge(text, voice, rate, pitch, path):
     # Edge TTS occasionally returns NoAudioReceived during transient service/network
     # failures. Retry before giving up so one temporary response does not kill a build.
     last_error = None
+    # Opt-in deterministic English spoken forms (Batch B2); authored text,
+    # captions and the gate's expected transcript are unchanged, and the
+    # exact score still decides (digits and number words canonicalize equal).
+    if not voice.startswith("hi-IN-"):
+        text = _english_spoken_forms(text)
     # Opt-in, contrast-qualified spoken input only. Preserve authored text,
     # report hashes, captions and the exact oral/nasal lexical distinction.
     policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
@@ -747,7 +799,50 @@ _HINDI_LOANWORD_PATTERN = re.compile(
     + r"|[A-Za-z]+", re.IGNORECASE)
 
 
+def _english_spoken_forms(text):
+    """Opt-in deterministic English spoken forms (Batch B2), authored text untouched.
+
+    Uses core.spoken_numbers (numbers, thousands separators, decimals,
+    percentages, four-digit years). The independent phrase QA canonicalizes
+    digits and number words on both sides, so the spoken form never changes
+    the lexical verdict. Percentages are the live defect class this fixes:
+    a voice reading "12%" as bare "twelve" loses the percent word.
+    """
+    if os.getenv("TTS_ENGLISH_SPOKEN_FORMS", "").strip() != "1":
+        return _expand_script_acronyms(text)
+    from core.spoken_numbers import normalise_numbers
+    return _expand_script_acronyms(normalise_numbers(text))
+
+
+# Letter-spelled acronym delivery (Batch B4 evidence: run 51581237334 —
+# the long-form build heard the script acronym STS realized as the word
+# "stets"). Acronyms the engine reads letter-by-letter are deterministic;
+# word-realized ones are not, and the decoder writes what it hears.
+# Word-pronounced acronyms (NASA, NATO, ...) must never be spelled out,
+# so expansion is restricted to a curated attested set, seeded exactly
+# like the Devanagari lexicon. Authored scripts, captions and the gate's
+# expected transcript are unchanged; the QA acronym rules
+# (_script_acronyms one-letter drop, letter-run fold) cover the decoder
+# noise on the letter-spelled audio.
+_ACRONYM_LETTER_SPELLINGS = {
+    "STS": "S T S",
+}
+
+
+def _expand_script_acronyms(text):
+    """Opt-in deterministic letter-spelling for curated script acronyms."""
+    if os.getenv("TTS_ACRONYM_LETTER_SPELLING", "").strip() != "1":
+        return text
+    def replace(match):
+        word = match[0]
+        spelled = _ACRONYM_LETTER_SPELLINGS.get(word)
+        return spelled if spelled else word
+    return re.sub(r"\b[A-Z]{2,6}\b", replace, str(text or ""))
+
+
 def _chatterbox_spoken_text(text, language_id):
+    if language_id == "en":
+        return _english_spoken_forms(text)
     if language_id != "hi":
         return text
     import unicodedata

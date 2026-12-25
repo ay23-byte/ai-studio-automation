@@ -47,6 +47,11 @@ jobs:
           grep -E "^(FAIL|ERROR):" unittest.log | head -40 | while read -r line; do
             echo "::error::unittest $line"
           done
+          # Logs are not retrievable from this CI's artifact host in some
+          # environments; emit the first traceback with the annotation so a
+          # failing error is diagnosable from the checks API alone.
+          context=$(grep -A 40 -E "^(ERROR|FAIL):" unittest.log | head -60 | sed -z 's/\n/%0A/g' || true)
+          if [[ -n "$context" ]]; then echo "::error title=unittest failure context::$context"; fi
       # 22 pytest-style tests were never collected by unittest and silently
       # never ran in CI; pytest runs both styles.
       - name: Run the complete test suite (pytest collects function-style tests too)

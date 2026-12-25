@@ -162,6 +162,55 @@ _HINDI_LEXICAL_SPELLINGS = {
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
     "\u0915\u092e\u091c\u093c\u094b\u0930": "\u0915\u092e\u091c\u094b\u0930",
+    # पंछी/पंची: one lexeme ("bird"); the independent decoder writes the
+    # unaspirated plain respelling of this exact form (scheduled build
+    # 51569346868, check-run 159391277423: unresolved [0,6,10,12,14,19],
+    # substitution पंछी->पंची in samples [0]/[6]/[10]). Exact lexeme only —
+    # a global aspiration fold stays forbidden because aspiration contrasts
+    # in other lexemes (चाल/छाल) are distinct words and stay REVIEW. Raw
+    # transcripts are retained; pronunciation accuracy is not certified.
+    "पंची": "पंछी",
+    # Japan-build loanwords (run 51757557640, check-run 160004827467:
+    # unresolved [4,6,8], one annotation per phrase). English loanwords the
+    # decoder respells to its conventional Devanagari: "philosophy"
+    # फिलॉसफी->फिलासफी, "kaizen" कइज़ेन->कैजेन, "defect" nukta drop
+    # डिफ़ेक्ट->डिफेक्ट, "Toyota" retroflex->dental T टोयोटा->तोयोटा. Same
+    # spoken lexeme, same meaning; exact forms only. Native retroflex/dental
+    # contrasts (टोल/तोल) are not seeded and stay REVIEW.
+    "फिलासफी": "फिलॉसफी",
+    "कैजेन": "कइज़ेन",
+    "डिफेक्ट": "डिफ़ेक्ट",
+    "तोयोटा": "टोयोटा",
+    # Second Japan dispatch (run 51761077898, check-run annotations):
+    # unresolved [8,16] — "designs" nukta drop डिज़ाइन्स->डिजाइन्स and
+    # "quality" ॉ->ा क्वॉलिटी->क्वालिटी. The year construction aligned
+    # already (उन्नीस सौ अस्सी heard 1980 -> one num1980 placeholder both
+    # sides); only the loanword respellings needed seeding.
+    "डिजाइन्स": "डिज़ाइन्स",
+    "क्वालिटी": "क्वॉलिटी",
+    # Third Japan dispatch (run 51764554734, check-run annotations:
+    # unresolved [2,6,8]). Optional-nukta lexemes: the qualified voice is
+    # faithful to the diacritic while the decoder systematically writes the
+    # plain spelling (कारख़ाने->कारखाने, कायज़न->कायजन, ख़त्म->खत्म).
+    # ख़त्म/खत्म is also seeded by open PR #570 (run 51560665411); this run
+    # re-attests it independently. Exact forms only; distinct lexemes that
+    # differ only by nukta (राज़/राज, क़मर/कमर) are not seeded and stay REVIEW.
+    "कारखाने": "कारख़ाने",
+    "कायजन": "कायज़न",
+    "खत्म": "ख़त्म",
+    # Fourth Japan dispatch (run 51767288482, check-run annotation):
+    # unresolved [0], single substitution — "giant" जायंट heard जाइंट (the
+    # loanword glide both ways; the skeleton's V+इ->V+य fold does not cover
+    # जायं/जाइं). Exact form only.
+    "जाइंट": "जायंट",
+    # Scheduled main build 51774232892 (2026-12-25, unresolved [2,8,16]):
+    # same two systematic decoder classes again — optional-nukta plain
+    # spellings (रफ़्तार, रेज़ोनेंस) and an anusvara drop (झोंकों). Third
+    # consecutive scheduled failure of this class; the systemic reviewed
+    # generalization is recorded in the ledger, exact pairs until then.
+    "रफ्तार": "रफ़्तार",
+    "झोकों": "झोंकों",
+    "रेजोनेंस": "रेज़ोनेंस",
 }
 
 
@@ -472,6 +521,17 @@ def _canonical_number_tokens(words, language):
     return out
 
 
+def _flush_acronym_run(source, start, end, merged, expected_tokens, records):
+    """Merge one observed single-letter run that spells an expected acronym."""
+    letters = "".join(source[start:end])
+    if end - start >= 2 and letters in expected_tokens:
+        records.append({"acronym": letters, "letters": source[start:end]})
+        merged.append(letters)
+    else:
+        merged.extend(source[start:end])
+    return merged, None
+
+
 def _canonical_digit_tokens(text):
     """Replace written digits with number placeholders before tokenization."""
     def replacement(match):
@@ -479,13 +539,19 @@ def _canonical_digit_tokens(text):
         sign = "neg" if raw.startswith("-") else ""
         body = raw.lstrip("-").replace(",", "").replace(".", "p")
         return f" num{sign}{body} "
+    # A spoken percentage carries the word "percent" (Batch B2 spoken forms:
+    # authored "12%" is voiced "twelve percent"). Canonicalize the sign into
+    # that word on both sides so the forms align; the value placeholder is
+    # unchanged and no factual meaning moves. A bare "%" without a value
+    # stays untouched.
+    text = re.sub(r"(\d)\s*%", r"\1 percent ", str(text or ""))
     # Thousands-grouped digits heard as "17,000" are one number (run
     # 51496880318); strip the grouping commas into a single placeholder.
     # A minus directly after a letter is a designation hyphen
     # (STS-31), not a sign; true negatives follow space/punctuation.
     return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
                   r"|(?<![A-Za-z\u0900-\u097f])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f])-?\d+",
-                  replacement, str(text or ""))
+                  replacement, text)
 
 
 def _hyphen_groups(text):
@@ -579,6 +645,30 @@ def score(expected, observed, *, language=None):
     # inside Hindi builds too, runs 51529881124/51533965482).
     a = [_english_spelling_fold(word) for word in a]
     b = [_english_spelling_fold(word) for word in b]
+    # Letter-spelled acronyms: the qualified engine spells curated script
+    # acronyms letter-by-letter (TTS_ACRONYM_LETTER_SPELLING), so the decoder
+    # hears "S T S" and writes single-letter tokens. Merge observed runs of
+    # single-letter tokens that concatenate to an expected acronym token;
+    # scoped to acronyms the script itself spells in capitals, never to
+    # ordinary single-letter words (runs of length 1 are not folded).
+    acronym_letter_runs = []
+    expected_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", expected)}
+    if expected_acronyms and len(b) > 1:
+        merged_b, run_start = [], None
+        for idx, tok in enumerate(b):
+            if len(tok) == 1:
+                if run_start is None:
+                    run_start = idx
+                continue
+            if run_start is not None:
+                merged_b, run_start = _flush_acronym_run(b, run_start, idx, merged_b,
+                                                         expected_acronyms, acronym_letter_runs)
+            merged_b.append(tok)
+        if run_start is not None:
+            merged_b, run_start = _flush_acronym_run(b, run_start, len(b), merged_b,
+                                                     expected_acronyms, acronym_letter_runs)
+        if acronym_letter_runs:
+            b = merged_b
     _excess_s = b.count("s") - a.count("s")
     if _excess_s > 0:
         _a_tokens = set(a)
@@ -737,6 +827,7 @@ def score(expected, observed, *, language=None):
             "lexical_spelling_equivalences": lexical_spellings,
             "lexical_script_equivalences": script_equivalences,
             "lexical_boundary_equivalences": boundary_equivalences,
+            "acronym_letter_runs": acronym_letter_runs,
             "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
             "expected_words":n,"observed_words":observed_word_count,

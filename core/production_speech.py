@@ -165,10 +165,12 @@ def production_session(language, gender, synth):
     # voice identity are fixed for the whole session, repairs included.
     edge_policy = {}
     if expected_engine == "edge":
-        # PN-015/PN-016 qualified flat delivery: -6% at +0Hz for every phrase.
-        # Production previously fell through to contextual prosody suggestions
-        # (-5%..+0%, pitch shifts, +2%/+3% opening/closing defaults) that were
-        # never part of the verified envelope.
+        # Configured delivery baseline for qualified Edge voices: -6% at
+        # +0Hz. Under TTS_PROSODY_PROFILE=contextual (set below) these
+        # explicit values are the baseline with bounded contextual
+        # variation around them (voice._prosody), so delivery is no
+        # longer flat-by-suppression; the PN-015/PN-016 flat envelope
+        # remains available with TTS_FIXED_DELIVERY=1.
         edge_policy.update({
             "TTS_RATE": "-6%", "TTS_OPENING_RATE": "-6%", "TTS_CLOSING_RATE": "-6%",
             "TTS_PITCH": "+0Hz",
@@ -177,6 +179,13 @@ def production_session(language, gender, synth):
         if language == "hinglish":
             from src.narration_hindi_pronunciation import HINGLISH_POLICY
             edge_policy["STUDIO_HINGLISH_EDGE_POLICY"] = HINGLISH_POLICY
+    if language == "english":
+        # Batch B2: deterministic spoken forms for numbers, years, decimals
+        # and percentages in qualified English (Chatterbox) builds. The
+        # independent phrase QA canonicalizes digits and number words on both
+        # sides, so the lexical verdict is unchanged; live verification runs
+        # in the production-speech (english) job.
+        edge_policy["TTS_ENGLISH_SPOKEN_FORMS"] = "1"
     with _LOCK, _fresh_speaker(), tempfile.TemporaryDirectory(prefix="studio-speaker-") as directory:
         root = Path(directory)
         decoder, speaker = _models(language, root)
