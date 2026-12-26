@@ -549,3 +549,19 @@ Local verification: real ffmpeg 9.0.2 + ffprobe (npm @ffmpeg-installer/@ffprobe-
 tarballs; imageio-ffmpeg wheel) — full suite **3004 passed, 0 failed, 30 skipped**
 (the old "31 env-baseline failures" are gone entirely). Protected-workflow manifest
 regenerated after the monitored-module edits.
+
+### Flash rule, second recalibration: scene cuts are not defects (2026-12-25)
+
+With the smoke annotations now carrying quality issues, unified-studio run
+`51927165052` revealed the second false-positive mode: real stock footage with
+scene cuts produces V-shaped luma changes across the edit point (e.g.
+42.9→30.4→59.9 with the level persisting at the new value). A flash DEFECT is
+an isolated spike inside continuous footage — the luma must RETURN to its
+pre-spike level. `flash_events` now requires that return-to-baseline for both
+the 1-frame and 2-frame plateau rules; the rule is recorded in the report
+evidence (`flash_return_rule`). Verified against the run's five captured event
+samples (all excluded) while the white-flash fixture (16→235→16) still detects
+and the dark-flicker fixture stays excluded. Regression fixture: three flat
+gray segments concatenated (cut pattern) must scan zero flash events.
+Honest limits declared: a real flash coinciding exactly with a cut boundary is
+indistinguishable from a transition without shot-boundary data.

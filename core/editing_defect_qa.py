@@ -88,9 +88,12 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
                  timeout: int | None = None) -> tuple[list[dict], dict]:
     """Detect isolated luminance spikes (flash frames) in bounded sampled frames.
 
-    Returns ``(events, evidence)``. Sensitivity is honest: a 1–2 frame flash
-    is only detectable when the sampling stride is 1; larger strides analyse
-    the whole timeline coarsely and the evidence says so.
+    Returns ``(events, evidence)``. A flash defect is an isolated spike inside
+    continuous footage: the luma leaves its level and RETURNS to it within a
+    sample or two. Scene cuts (the level persists at a new value) and encoder
+    noise on dark footage are legitimate, not defects. Sensitivity is honest:
+    a 1–2 frame flash is only detectable when the sampling stride is 1;
+    larger strides analyse the whole timeline coarsely and the evidence says so.
     """
     if not all(tools_available().values()):
         raise EditingDefectQAError("FFmpeg/FFprobe are required for editing-defect QA")
@@ -146,25 +149,31 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
     for index in range(1, len(samples) - 1):
         previous, current, following = samples[index - 1][1], samples[index][1], samples[index + 1][1]
         rise, fall = current - previous, following - current
-        # Live-run recalibration (unified-studio run 51908933731): compressed
-        # dark stock footage flickers by ~0.4-0.7 YAVG around luma ~21-26,
-        # which a fixed 0.35 absolute threshold counted as flash frames and
-        # refused a legitimate render. A genuine flash frame moves luma by
-        # tens (fixture: ~200). Require the spike to exceed 25% of the
-        # darkest involved luma as well, so encoder/sensor noise never
-        # passes while every real flash still does.
+        # Recalibration against live CI runs:
+        # - run 51908933731: compressed dark stock footage flickers by
+        #   ~0.4-0.7 YAVG around luma ~21-26; a fixed 0.35 absolute threshold
+        #   counted that as flashes. Require the spike to also exceed 25% of
+        #   the darkest involved luma, so encoder noise never passes.
+        # - run 51927165052: real stock footage with scene cuts shows V-shaped
+        #   level changes across an edit point (e.g. 42.9->30.4->59.9). A flash
+        #   DEFECT is an isolated spike inside continuous footage, so the luma
+        #   must RETURN to its pre-spike level; a persistent level change is a
+        #   cut/fade and is legitimate editing.
         noise_floor = max(delta_threshold, 0.25 * min(previous, current, following))
-        if abs(rise) > noise_floor and abs(fall) > noise_floor and (rise > 0) != (fall > 0):
+        if (abs(rise) > noise_floor and abs(fall) > noise_floor
+                and (rise > 0) != (fall > 0)
+                and abs(following - previous) <= noise_floor):
             events.append({
                 "timestamp": round(samples[index][0], 3),
                 "luma_before": round(previous, 4), "luma_peak": round(current, 4),
                 "luma_after": round(following, 4),
             })
-        elif index + 2 < len(samples) and abs(rise) > noise_floor and current == following:
+        elif (index + 2 < len(samples) and abs(rise) > noise_floor and current == following):
             # Two-frame flash: bright plateau between two calm samples.
             tail = samples[index + 2][1]
             tail_floor = max(delta_threshold, 0.25 * min(previous, current, tail))
-            if abs(tail - following) > tail_floor and (tail - following) * rise < 0:
+            if (abs(tail - following) > tail_floor and (tail - following) * rise < 0
+                    and abs(tail - previous) <= tail_floor):
                 events.append({
                     "timestamp": round(samples[index][0], 3),
                     "luma_before": round(previous, 4), "luma_peak": round(current, 4),
@@ -179,6 +188,7 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
         "flash_sensitivity": "full_rate" if stride == 1 else f"sampled_every_{stride}_frames",
         "delta_threshold": delta_threshold,
         "flash_noise_floor_rule": "max(delta_threshold, 0.25 * min involved luma)",
+        "flash_return_rule": "isolated spike only: luma returns to its pre-spike level; persistent level changes are scene cuts, not defects",
     }
     return events, evidence
 

@@ -129,6 +129,31 @@ class EditingDefectQATests(unittest.TestCase):
                 evidence["flash_noise_floor_rule"],
                 "max(delta_threshold, 0.25 * min involved luma)")
 
+    def test_scene_cut_level_change_is_not_a_flash(self):
+        """Live CI evidence (run 51927165052): an edit point on real stock
+        footage produces a V-shaped luma change across the cut (e.g.
+        42.9→30.4→59.9). A flash DEFECT is an isolated spike that RETURNS to
+        its pre-spike level; a persistent level change is legitimate editing."""
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "cuts.mp4"
+            seg_a = Path(tmp) / "a.mp4"
+            seg_b = Path(tmp) / "b.mp4"
+            seg_c = Path(tmp) / "c.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=0x2A2A2A:s=320x180:d=1.5:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(seg_a)])
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=0x1E1E1E:s=320x180:d=1.5:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(seg_b)])
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=0x3C3C3C:s=320x180:d=1.5:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(seg_c)])
+            with open(Path(tmp) / "list.txt", "w") as handle:
+                for item in (seg_a, seg_b, seg_c):
+                    handle.write(f"file '{item}'\n")
+            _ffmpeg(["-f", "concat", "-safe", "0", "-i", str(Path(tmp) / "list.txt"),
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(video)])
+            events, _ = flash_events(video, delta_threshold=0.35)
+            self.assertEqual(events, [], "scene-cut level changes must not be flash events")
+
     def test_gradual_change_is_not_a_flash(self):
         with tempfile.TemporaryDirectory() as tmp:
             video = Path(tmp) / "fade.mp4"

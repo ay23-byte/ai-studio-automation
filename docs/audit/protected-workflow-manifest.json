@@ -251,7 +251,7 @@
     "core/documentary_visual_production.py": "15016dd13d7f2e769c029408eaf55893e90296640dc87136346dcb67fa172ad8",
     "core/downloads.py": "8df346e8b36dfb3db7848fb4793e1f3fc1de6baa1187ad5b8991cba6e4deb195",
     "core/edit_rhythm.py": "8216104d8c7a7a23727f9a7d438d355be5c945678c2592e1bb107799d6031f12",
-    "core/editing_defect_qa.py": "5491dc08281a78c94bcfd1697bd2f563710a2f45740d4b23e70677a690a19e3d",
+    "core/editing_defect_qa.py": "300e3a769042bcef259e4f89f01bfcd1ed1297eca6068a6134ee32c7fad2c5ff",
     "core/editor_longform.py": "a222bd554b44c9dcbdbc4cd50403ecc3d0315436c038d3bc0910902b30566441",
     "core/editor_shorts.py": "eeb4e36e73d8af6d5e47318c4fb509c9ce9849dd5b2b6c760216ce0401ade39f",
     "core/editorial_review.py": "dcb41407416281a167ae0c9d38dccb9d51a40074bea0447ab9b3b0e41d11b3c5",
