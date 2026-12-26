@@ -83,3 +83,46 @@ class SyncQATests(unittest.TestCase):
             compare(self.words, [], self.ocr, language="hindi")
         with self.assertRaises(ValueError):
             compare(self.words, [dict(self.words[0], start=float("nan"))], self.ocr, language="english")
+
+    def test_declared_highlight_onset_verified(self):
+        # Narration-driven element event: the label's tokens must appear in
+        # sampled frames near its narrated onset — "explains, not decorates".
+        events = [{"label": "Energy", "onset": 0.1, "end": 0.5}]
+        result = compare(self.words, self.words, self.ocr,
+                         language="hinglish", declared_events=events)
+        self.assertEqual(result["status"], "PASS")
+        self.assertTrue(result["visual_highlight_onset_verified"])
+        self.assertEqual(result["highlight_events_declared"], 1)
+        self.assertEqual(result["highlight_events"][0]["verified"], True)
+        self.assertAlmostEqual(result["highlight_events"][0]["error_seconds"], 0.2)
+
+    def test_unverified_declared_event_forces_review(self):
+        # The label appears only near a later word: the element did not
+        # highlight at its narrated onset — REVIEW even though every base
+        # gate passes (additive strengthening, never a bypass).
+        late_sample = self.ocr + [{"timestamp": 1.6, "text": "Energy"}]
+        events = [{"label": "Energy", "onset": 1.0, "end": 1.4}]
+        result = compare(self.words, self.words, late_sample,
+                         language="hinglish", declared_events=events)
+        self.assertEqual(result["status"], "REVIEW")
+        self.assertFalse(result["visual_highlight_onset_verified"])
+        self.assertEqual(result["highlight_events"][0]["verified"], False)
+
+    def test_declared_event_error_cap_is_word_aware(self):
+        # Sparse OCR sampling must not let a late label pass: beyond the
+        # word-aware cap from the narrated onset the event stays unverified,
+        # while the explaining word's own midpoint sample still verifies.
+        late_only = [{"timestamp": 1.6, "text": "Energy"}]
+        events = [{"label": "Energy", "onset": 0.1, "end": 0.5}]
+        result = compare(self.words, self.words, late_only,
+                         language="hinglish", declared_events=events)
+        self.assertEqual(result["status"], "REVIEW")
+        self.assertFalse(result["highlight_events"][0]["verified"])
+
+    def test_invalid_declared_events_raise(self):
+        with self.assertRaises(ValueError):
+            compare(self.words, self.words, self.ocr,
+                    language="hinglish", declared_events=[{"onset": 0.1}])
+        with self.assertRaises(ValueError):
+            compare(self.words, self.words, self.ocr,
+                    language="hinglish", declared_events="Energy")

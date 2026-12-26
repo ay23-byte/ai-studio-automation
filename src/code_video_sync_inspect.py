@@ -14,7 +14,8 @@ from src.code_video_sync_qa import compare
 from src.code_video_word_integration import read_bundle
 
 
-def inspect(video, audio, bundle, model_path, language):
+def inspect(video, audio, bundle, model_path, language, events_path=None,
+            declared_scenes=None, scene_word_counts=None):
     from faster_whisper import WhisperModel
     video, audio, model_path = map(Path, (video, audio, model_path))
     if not model_path.is_dir():
@@ -49,7 +50,35 @@ def inspect(video, audio, bundle, model_path, language):
                       timeout=30,text=True,encoding="utf-8")
             visual.append({"timestamp":timestamp,"text":result})
             image.unlink()
-    report = compare(reference,recognized,visual,language=language)
+    declared = None
+    if events_path is not None:
+        # Declared narration-driven element events (resolved form: label +
+        # onset seconds), produced alongside the scene plan; the QA verifies
+        # the sampled frames show each element at its narrated onset.
+        declared = json.loads(Path(events_path).read_text(encoding="utf-8"))
+        if not isinstance(declared, list) or len(declared) > 64:
+            raise ValueError("Invalid declared events file")
+    if declared_scenes is not None:
+        # Derive the events from the scenes and the same verified bundle the
+        # QA consumes: each scene's spoken labels bind to the words that
+        # explain them (absolute times preserved from the bundle).
+        from src.narration_visual_events import declared_label_events, resolve_event_onsets
+        if (not isinstance(declared_scenes, list) or not isinstance(scene_word_counts, list)
+                or len(declared_scenes) != len(scene_word_counts)
+                or sum(scene_word_counts) != len(reference) or any(
+                    type(c) is not int or c < 0 for c in scene_word_counts)):
+            raise ValueError("Declared scenes must match the timing bundle word groups")
+        declared = []
+        cursor = 0
+        for scene, count in zip(declared_scenes, scene_word_counts):
+            chunk = reference[cursor:cursor + count]
+            cursor += count
+            scene_narration = " ".join(str(row["text"]) for row in chunk)
+            for event in declared_label_events(scene, scene_narration):
+                declared.append(resolve_event_onsets([event], chunk)[0])
+        if len(declared) > 64:
+            raise ValueError("Declared event budget exceeded")
+    report = compare(reference,recognized,visual,language=language,declared_events=declared)
     report["speech_engine"]="local_faster_whisper"
     report["visual_engine"]="tesseract_full_frame"
     return report
@@ -60,8 +89,10 @@ def main():
     for name in ("video","audio","bundle","model","report"):
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--language",choices=["english","hindi","hinglish"],required=True)
+    p.add_argument("--events",type=Path,default=None,
+                   help="optional JSON file of declared narration->element events")
     a=p.parse_args()
-    report=inspect(a.video,a.audio,a.bundle,a.model,a.language)
+    report=inspect(a.video,a.audio,a.bundle,a.model,a.language,events_path=a.events)
     a.report.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     if report["status"]!="PASS":
         raise SystemExit(2)

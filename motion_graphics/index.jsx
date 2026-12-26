@@ -38,7 +38,7 @@ function resolveTheme(styleBible) {
   };
 }
 
-function Motion({scene, words, styleBible}) {
+function Motion({scene, words, syncEvents, styleBible}) {
   const frame = useCurrentFrame();
   const {fps, width, height, durationInFrames} = useVideoConfig();
   const palette = resolveTheme(styleBible);
@@ -46,6 +46,20 @@ function Motion({scene, words, styleBible}) {
   const progress = clamp(frame / Math.max(1, durationInFrames - 1));
   const reveal = (i = 0) =>
     ease(clamp((frame - i * 3) / Math.max(1, Math.min(fps * 0.75, durationInFrames - 1 - i * 3))));
+  // Narration-driven reveals: when syncEvents bind scene labels to the words
+  // that explain them, each element appears at its narrated onset frame and
+  // is emphasized exactly while its words are spoken (explains, not decorates).
+  const eventByLabel = {};
+  (syncEvents || []).forEach(ev => { eventByLabel[ev.label] = ev; });
+  const labelOnsetFrame = (i) => {
+    const ev = eventByLabel[scene.labels[i]];
+    if (!ev || !words || !words[ev.wordIndex]) return null;
+    return words[ev.wordIndex].startFrame;
+  };
+  const labelNarratedNow = (i) => {
+    const ev = eventByLabel[scene.labels[i]];
+    return !!(ev && focus === ev.wordIndex);
+  };
   const max = Math.max(1, ...scene.values);
   const peakIdx = scene.values.indexOf(Math.max(...scene.values));
   const count = scene.labels.length;
@@ -136,11 +150,15 @@ function Motion({scene, words, styleBible}) {
         {(scene.kind === 'line' || scene.kind === 'chart') ? renderLineChart() : (
           <div style={{display: 'flex', flexDirection: 'column', gap: rowGap}}>
             {scene.labels.map((label, i) => {
-              const p = reveal(i);
+              const onsetFrame = labelOnsetFrame(i);
+              const p = onsetFrame != null
+                ? ease(clamp((frame - onsetFrame) / Math.max(1, Math.min(fps * 0.75, durationInFrames - 1 - onsetFrame))))
+                : reveal(i);
               const isTimeline = scene.kind === 'timeline';
               const isDiagram = scene.kind === 'diagram';
               const isPeak = i === peakIdx;
-              const barColor = isPeak ? palette.accent : palette.secondary;
+              const narratedNow = labelNarratedNow(i);
+              const barColor = (isPeak || narratedNow) ? palette.accent : palette.secondary;
               return (
                 <div
                   key={i}
@@ -149,7 +167,8 @@ function Motion({scene, words, styleBible}) {
                     alignItems: 'center',
                     gap: unit * 0.018,
                     opacity: p,
-                    transform: `translateY(${(1 - p) * unit * 0.02}px)`,
+                    transform: `translateY(${(1 - p) * unit * 0.02}px) scale(${narratedNow ? 1.045 : 1})`,
+                    transformOrigin: 'left center',
                     minWidth: 0,
                   }}>
                   {(isTimeline || isDiagram) && (
@@ -158,13 +177,13 @@ function Motion({scene, words, styleBible}) {
                         flexShrink: 0,
                         width: unit * 0.042,
                         height: unit * 0.042,
-                        border: `2px solid ${isPeak ? palette.accent : palette.secondary}`,
+                        border: `2px solid ${(isPeak || narratedNow) ? palette.accent : palette.secondary}`,
                         borderRadius: isTimeline ? '50%' : 6,
                         display: 'grid',
                         placeItems: 'center',
                         fontSize: unit * 0.02,
                         fontWeight: 700,
-                        color: isPeak ? palette.accent : palette.secondary,
+                        color: (isPeak || narratedNow) ? palette.accent : palette.secondary,
                         background: palette.panel,
                       }}>
                       {i + 1}

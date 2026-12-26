@@ -132,3 +132,20 @@ class AssetStudioTests(unittest.TestCase):
         self.assertFalse(app.exception)
         asset, = asset_studio.list_assets(self.project)
         self.assertEqual(asset["status"], "completed")
+
+
+class AssetStudioLocalVideoFallbackTests(unittest.TestCase):
+    def test_openvino_worker_fails_closed_when_local_generation_returns_false(self):
+        """The local LTX provider must fail closed (never fall back to paid or stock)."""
+        import os
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("core.openvino_video.generate_ltx_video", return_value=False), \
+                    patch.dict(os.environ, {"OPENVINO_LTX_MODEL_DIR": "/nonexistent/model"}):
+                with self.assertRaises(RuntimeError):
+                    asset_studio._worker(
+                        {"provider": "openvino", "prompt": "A cinematic laboratory scene",
+                         "aspect_ratio": "9:16", "language": "english", "gender": "female"},
+                        Path(tmp) / "asset.mp4")
+            self.assertFalse((Path(tmp) / "asset.mp4").exists())

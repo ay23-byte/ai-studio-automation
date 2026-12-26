@@ -14,7 +14,7 @@ PROJECT = ROOT / "motion_graphics"
 KINDS = {"text", "bars", "timeline", "diagram"}
 FPS = 24
 
-def composition_props(scene, vertical=False, *, words=None, style_bible=None):
+def composition_props(scene, vertical=False, *, words=None, style_bible=None, sync_events=None):
     validate(scene)
     if scene["kind"] not in KINDS:
         raise ValueError("Unsupported Remotion scene kind")
@@ -50,10 +50,20 @@ def composition_props(scene, vertical=False, *, words=None, style_bible=None):
             timed.append({"startFrame": first, "endFrame": last, "text": label})
             previous = end
         props["words"] = timed
+    if sync_events is not None:
+        if "words" not in props:
+            raise ValueError("Sync events require scene-local word timings")
+        from src.narration_visual_events import validate_events
+        # Declarative, bounded narration->element bindings: the renderer
+        # reveals each element at the frame its explaining word starts,
+        # instead of a fixed decorative stagger.
+        props["syncEvents"] = [
+            {"label": row["label"], "wordIndex": row["word_index"]}
+            for row in validate_events(sync_events)]
     return props
 
-def render_remotion(scene, output, *, vertical=False, words=None):
-    props = composition_props(scene, vertical, words=words)
+def render_remotion(scene, output, *, vertical=False, words=None, sync_events=None):
+    props = composition_props(scene, vertical, words=words, sync_events=sync_events)
     cli = PROJECT / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
     node = shutil.which("node")
     if not node or not cli.is_file():

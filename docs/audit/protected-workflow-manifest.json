@@ -166,7 +166,7 @@
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "b42d18c7ba18fd19df27f2349827d24c96413f3de4770b71a1cccad1f6bd953f",
     ".github/workflows/daily-news-shorts.yml": "c161926460b0a6586dadafd9ed24ba2401e5864f45d6ec17951cf949660b3fde",
-    ".github/workflows/docuframe-acceptance.yml": "49149a9133599ebe1c16712934973c6965359bf4aa70ea52e7ba027843f7845b",
+    ".github/workflows/docuframe-acceptance.yml": "bb4a7aa8a42878a496bec58f5b536586fbf5697e711e5e9aae562796b10e2c7e",
     ".github/workflows/documentary-audit.yml": "0aea996b844b5e411b186867eff56715b12c78dd0ffad41ab84d76ff89548334",
     ".github/workflows/documentary-e2e-smoke.yml": "32847c33716846f32eee9608b5e63a53c5cde804cb6cf14f1e2e571ea6204bc6",
     ".github/workflows/documentary-voice-audition.yml": "7e1e7caf30424021b3d2698282abbdfc0ca6df000cff5fd05e5a2ff1e06aae55",
@@ -179,7 +179,7 @@
     ".github/workflows/live-documentary-production-validation.yml": "d406844413a466028d8801fc3edc0f0fdacb0cbb2c960a92a57df2ec3d63d616",
     ".github/workflows/longform-acceptance.yml": "e56885b3d224357301cced0fde1e2d544122b67cad83b527fca6f44b43b5dd51",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
-    ".github/workflows/make_longform.yml": "bb2b807685f63d0e2bfc49b949ea7732ae3fd41c484763cca39fae9fdc729c71",
+    ".github/workflows/make_longform.yml": "d39addd76f91728b25ed3dc85276fe07460f36d44665483ef7fe3d303ed88b7b",
     ".github/workflows/make_shorts.yml": "cffb355ac24fc303709da3056d0a89503d1a33df80716c94c172b7223d5f3e74",
     ".github/workflows/manual-live-documentary-e2e.yml": "df1a06e4e83686e95711c88c72cad61ecbbf6964dc6d510f00a8196b1a1d7f0a",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
@@ -196,7 +196,7 @@
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
-    ".github/workflows/remotion-render-acceptance.yml": "78a3cd9e3d025787c8a3b962fdf509d4da2faf9fe8fd97a98c313d71848ff5b3",
+    ".github/workflows/remotion-render-acceptance.yml": "6b88ca328d0ebcbbd5c789777200cd85a8841d5ca326a10bdbd2b5d34be7eab3",
     ".github/workflows/renderer-provisioning.yml": "2509ecf286ad3964d2307d2fc4d595fca9a38a109f571140ecee5196899e9ad4",
     ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
     ".github/workflows/resource-exhaustion-drill.yml": "ea8c366a55d8342151105865dd3d3b3758c1da2714f25ebbfabe1abcf0fdc664",
@@ -267,13 +267,14 @@
     "core/gemini.py": "5cd797a682f028c21b1fa5d93221c96fd79193fd6a0e31912f25a17e42056aae",
     "core/generation_diagnostics.py": "121cfade92bcd1b2be5ae2bdbab38c0fe0de26849c1c95f01c2d27a263afe691",
     "core/graphic_scenes.py": "431fb2219b4d487c8ff3ee142f73145feb71657025aac052e360e96dafc84e0c",
-    "core/health.py": "a345dd332b7d7f1a91e417c06fea691b68170b1b8c218df28e903ba367afa713",
+    "core/health.py": "343c7b8cfce69776bffe8941279d23f7a776c63ad9932cbe773faa5f303e6630",
     "core/higgsfield_client.py": "105e56109fa454c1f7f0325db49c7f2602e9d6599ecb02893e3161b5296f8940",
-    "core/images.py": "6e633f73fef101d03f9ea3d8c8acd4408b1d37278cbba8f6288235a0a7d817c0",
+    "core/images.py": "09e0f3cc399a435735b2ce7665eb25640aaca590e8d9db49b366190c214fb930",
     "core/jobs.py": "67f2c6a5152d2f49814399dff55ab7876fa83b731002507cf6510d200519b531",
     "core/licence_access.py": "61646ebf80cb4f0b40ca298e66a6273eca22b7ee7cb32936c1da62aaed6700b0",
     "core/licence_evidence.py": "bd938514dce7142cee7b793ec2f18b730c5c925b11861811662d269a6c2a56b8",
     "core/llm.py": "0e1b097f409059dadbce5e52613352f69ffd598e089ed6df008b44337d1d739d",
+    "core/local_capabilities.py": "18471cc1b4a2f8d50fa1a8c84ba791ca4aafd1ae06ddc902f3fa2f34f2a435df",
     "core/local_review.py": "50374c4376db0f1573f2bf7ed7165ef28c5c8a610c068a218a2d6411a7ffef72",
     "core/map_scene.py": "307ddb6b46088d374d233ad13a550562b0502d4e9b93b9909f895c6d94139764",
     "core/monitoring.py": "6a2e8854e763a30367ffa44e69e7c6f497f878f657f07e51ff0a6f38f657a6a4",
@@ -346,6 +347,7 @@
     "core/topics.py": "6ca02939e53489dfac3dbfe33ce65e311b88d1dec5738b3f2fb5de91f2656707",
     "core/upload_guard.py": "0f7923b9482ac2eb12d555df373f6e87de100f39064aa428d6d6837773d23591",
     "core/uploader.py": "ecf78eca1811a0df19d82afed44e0e3738dae0b59e8833636b831a47c96b889c",
+    "core/upstream_repository.py": "fb1d100095a10119a1d467304770ba960c6b66d6f9fc599ba44208c77b00e130",
     "core/visual_consistency.py": "3e20b9d4f06ef2c0f687d5f1c6482fcf09555edb0eebd77b3156e9848bcbf2a8",
     "core/visual_integrity.py": "2d6164a23030846f02b124659063a8ac2c166ac2019ff6b5b9a2144259422185",
     "core/visual_production.py": "2220c97001946aeb51480d4d7a55550c509a63ce890a63bea5878c9c4e46cd76",
@@ -984,7 +986,7 @@
       "upload_lines": []
     },
     "docuframe-acceptance.yml": {
-      "sha256": "49149a9133599ebe1c16712934973c6965359bf4aa70ea52e7ba027843f7845b",
+      "sha256": "bb4a7aa8a42878a496bec58f5b536586fbf5697e711e5e9aae562796b10e2c7e",
       "display_name": "Docuframe acceptance",
       "on_sha256": "d8e7d5270de7094cc8b03658af8371b6ddf785c5ae234f48ad7d731b5fab6da4",
       "triggers": [
@@ -1506,7 +1508,7 @@
       "upload_lines": []
     },
     "make_longform.yml": {
-      "sha256": "bb2b807685f63d0e2bfc49b949ea7732ae3fd41c484763cca39fae9fdc729c71",
+      "sha256": "d39addd76f91728b25ed3dc85276fe07460f36d44665483ef7fe3d303ed88b7b",
       "display_name": "2. Build a Documentary — human review required",
       "on_sha256": "337147a74342954d94b8625b05505f1fc9681b53414a5a7bda6d3f2d9214a5df",
       "triggers": [
@@ -2454,9 +2456,9 @@
       ]
     },
     "remotion-render-acceptance.yml": {
-      "sha256": "78a3cd9e3d025787c8a3b962fdf509d4da2faf9fe8fd97a98c313d71848ff5b3",
+      "sha256": "6b88ca328d0ebcbbd5c789777200cd85a8841d5ca326a10bdbd2b5d34be7eab3",
       "display_name": "Remotion render acceptance",
-      "on_sha256": "a093e3be844bb0656e23f6e5df29c41e7cb104c96a1021e2ea719bf164f3e008",
+      "on_sha256": "3aac576aa7c18690c1c1e327c237fb212682d75c546ea35e297cae396eb3762b",
       "triggers": [
         "workflow_dispatch",
         "pull_request"

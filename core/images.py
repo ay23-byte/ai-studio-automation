@@ -941,22 +941,27 @@ def generate_ai_video(prompt, path, aspect_ratio="9:16"):
     ):
         print("  AI video skipped: archival requests require genuine archival sources.")
         return False
-    if os.getenv("FREE_ONLY_MODE", "0").strip().lower() in {"1", "true", "yes"}:
-        print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
-        return False
-    if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
-        print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
-        return False
     provider = os.getenv("AI_VIDEO_PROVIDER", "replicate").strip().lower()
-    if provider == "replicate":
-        return _generate_replicate_video(prompt, path, aspect_ratio)
     if provider == "openvino":
+        # Local, zero-cost generation is authorized by its model
+        # configuration; generate_ltx_video fails closed when unconfigured
+        # and callers fall back. The paid-protection gates below exist to
+        # prevent paid spend (FREE_ONLY_MODE) and must not block local
+        # inference. The archival guard above still applies to this path.
         model_dir = os.getenv("OPENVINO_LTX_MODEL_DIR", "").strip()
         if not model_dir:
             print("  Local AI video skipped: OPENVINO_LTX_MODEL_DIR is not configured.")
             return False
         from core.openvino_video import generate_ltx_video
         return generate_ltx_video(prompt, path, aspect_ratio=aspect_ratio, model_dir=model_dir)
+    if os.getenv("FREE_ONLY_MODE", "0").strip().lower() in {"1", "true", "yes"}:
+        print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
+        return False
+    if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
+        print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
+        return False
+    if provider == "replicate":
+        return _generate_replicate_video(prompt, path, aspect_ratio)
     print(f"  Unsupported AI_VIDEO_PROVIDER: {provider}")
     return False
 

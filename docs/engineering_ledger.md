@@ -269,3 +269,106 @@ natural, consistent narration across 1–30-minute videos.
    `tools/production_speech_smoke.py` / the install script; the STS-fixture live exercise was
    reverted after the english failure recorded above, so the production-speech jobs on the
    final head re-verify the stable fixtures (hindi/hinglish PASS on run `51797347321`).
+
+## 2026-12-25 (third session, continued): external repository integration audit
+
+**Task:** audit the four selected upstream repositories; verify runtime integration (not just
+installation); standardized adapters; connect capabilities to production workflows; remove
+duplicates/conflicts; test fallback on dependency failure. Full audit:
+`docs/EXTERNAL_REPOSITORY_INTEGRATION_AUDIT.md` (PR #585, commit `205b1e9`).
+
+1. **The four selected repositories and their verdicts** — docuframe @ `b984cd46`
+   (documentary CLI; live acceptance renders exist, last green 2026-12-13, re-dispatched on
+   the audit head as run `51841664541`); OpenTalker/SadTalker @ `ede53c59` (presenter;
+   provisioning evidence only — true inference requires a GPU host, recorded honestly);
+   `wide-trace/open-higgsfield` @ `b16a0efe` (paid hosted client contract; never called by
+   policy, 20+ contract tests are the evidence; camera/prompt workflow separately adapted
+   from `Autom8AI/Open-Higgsfield-AI`); Lightricks/LTX-Video via OpenVINO GenAI (local T2V;
+   **zero successful live executions** — the openvino-ltx workflow needs the user's
+   self-hosted Intel Iris Xe runner; all verifiable fail-closed paths unit-tested).
+
+2. **Standardized adapters (new).** `core/upstream_repository.py`: one pinned-provisioning
+   contract — verified `rev-parse HEAD == pinned commit` (explicit fetch for pins older than
+   a shallow tip), provenance JSON beside every checkout, silent-switch refusal, fail-closed
+   on non-https URLs/bad commits/clone failures. `core/local_capabilities.py`: all four
+   capabilities as ProviderSpecs with availability/enabled probes and reasons (names only,
+   never values); wired into `core/health.py` as `capability:*` rows.
+
+3. **Duplicates/conflicts removed.** make_longform's SadTalker install was an UNPINNED
+   `git clone --depth 1` (moved with upstream default branch) — now pinned provisioning
+   through the shared module. Dual LTX gating: `core/images.py` blocked the local zero-cost
+   openvino provider behind `FREE_ONLY_MODE`/`AI_VIDEO_ENABLED` (paid-protection gates)
+   while `core/asset_studio.py` dispatched it ungated — resolved: local generation authorized
+   by model configuration before the paid gates; paid providers keep both gates; archival
+   refusal above every provider. `docs/FREE_CINEMA_STUDIO.md` corrected to name both
+   OpenHiggsfield upstreams and their distinct roles.
+
+4. **Fallback behavior verified by tests.** Provisioning: success/reuse/switch-refusal/
+   wrong-commit/clone-failure/older-pin-fetch (`tests/test_upstream_repository.py`).
+   Capability report: provisioning-gap reasons per repo, paid capability never enabled by
+   default (`tests/test_local_capabilities.py`). Asset-studio local-video worker raises
+   fail-closed when local generation returns False (never falls back to paid or archival;
+   `tests/test_asset_studio.py`). Existing per-adapter fallback suites (presenter,
+   openvino backend, higgsfield client) re-run green.
+
+5. **Evidence gaps recorded honestly.** SadTalker clip generation and LTX video generation
+   require user GPU hardware (self-hosted runner / workstation) — code-side acceptance is
+   complete, live-execution acceptance for those two capabilities stays open until a
+   runner-backed execution; everything dispatchable was dispatched.
+
+**Session context:** PR #584 MERGED into main (`cecaa44`, 2026-12-25T19:54Z) — the
+narration-quality mission work is on main. Long-form narration QA evidence continues to
+accumulate (Hubble run 51805324663: source audit passed 8/8 sources, narration reached with
+8 unresolved English phrases — per-phrase annotations are a longform reporting gap to close).
+
+## 2026-12-25 (third session, continued): animation mission — explain the narration, not decorate it
+
+**Task:** the nine animation capabilities (Manim, Blender, Remotion+GSAP, maps/charts/
+timelines, scientific visualizations, typography/infographics, narration-aware generation,
+word-level synchronization, Docuframe integration). **Acceptance: animations explain the
+narration rather than simply decorate the video.** Commit `3f8644f` (PR #585).
+
+1. **Inventory (existing, verified in code).** Manim: 16 narration-keyed concept animations
+   (`core/animation_integration.py:select_animation_kind`, conservative single-match);
+   Blender: 8 concepts (`src/code_video_blender.py`); Remotion+GSAP 3.12.5 pinned
+   (`motion_graphics/`, 36-capability registry `core/animation_registry.py` with honest
+   statuses); maps/charts/timelines (`core/graphic_scenes.py` bar/line/donut/comparison/
+   timeline + `core/map_scene.py` + `src/code_video_map.py`); scientific parameterized
+   scenes (`src/code_video_planner.py` narration→LLM→validated declarative scenes);
+   Docuframe: VERIFIED (docuframe-acceptance run `51841664541`, previous entry).
+
+2. **The identified decorate-vs-explain defect.** The Remotion renderer revealed chart
+   elements on a fixed `i*3`-frame stagger regardless of narration, and
+   `code_video_sync_qa` hard-coded `visual_highlight_onset_verified: False` (known honest
+   gap from Batch C). Word-boundary timing infrastructure existed (Edge WordBoundary /
+   whisper-verified bundles, frame-aligned cues, p95≤150 ms gates) but element highlights
+   were never bound to narration moments.
+
+3. **Implemented: narration-driven element events (the measurable explain-contract).**
+   New `src/narration_visual_events.py` binds each scene label to the narration words that
+   explain it (declarative, bounded, forbidden-key policy; unspoken labels declare no
+   event). `motion_graphics/index.jsx` reveals declared labels at their word's start frame
+   and emphasizes the element while its word is spoken (stagger fallback for undeclared
+   labels). `code_video_sync_qa.compare` now verifies declared onsets against sampled
+   frames (word-aware cap max(0.5 s, half word span + 0.25 s));
+   `visual_highlight_onset_verified` is honestly measured — True only when every declared
+   event verifies; any unverified declared event forces REVIEW (additive strengthening).
+   The production repair loop (`code_video_sync_repair`) declares events from the same
+   verified timing bundle it inspects against; `assemble` fail-fasts on invalid
+   declarations. The scorecard's `animation_synchronization` category inherits the
+   stronger QA.
+
+4. **Tests.** Event extraction/binding (spoken/unspoken/case/Devanagari), declarative
+   validation, onset resolution; sync-QA verified/unverified/cap/invalid-event cases;
+   repair-loop declares events for every inspection (asserted); Remotion acceptance matrix
+   extended (scene 0 unspoken label → no event; scene 1 label bound to word index 1) —
+   live CI render dispatch: run `51846960384`. Local suite: 220 passed / 0 failures across
+   code_video/remotion/sync/sequence/planner; full-suite failures = documented ffmpeg/voice
+   environment baseline only.
+
+5. **Process correction (recorded for honesty).** The first push of this commit swept
+   `motion_graphics/node_modules` and `.cache/webpack` into Git via `git add -A`
+   (7,948 files). Caught immediately; amended to 15 files (+2936), `.gitignore` now
+   excludes `motion_graphics/node_modules/` and `.cache/`; `package-lock.json` committed
+   deliberately (pins the JS dependency tree; the workflow prefers `npm ci` when present).
+   Force-pushed the branch (own PR head, no other consumers).

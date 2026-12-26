@@ -220,7 +220,11 @@ jobs:
           SADTALKER_DIR: ${{ runner.temp }}/SadTalker
           SADTALKER_VENV: ${{ runner.temp }}/sadtalker-venv
         run: |
-          git clone --depth 1 https://github.com/OpenTalker/SadTalker.git "$SADTALKER_DIR"
+          # Standardized pinned upstream provisioning (core/upstream_repository.py):
+          # the checkout is verified against the pinned commit and a provenance
+          # record is printed for the build evidence.
+          python -m core.upstream_repository --repo https://github.com/OpenTalker/SadTalker.git \
+            --commit ede53c597821f74383b1e5d4d217b1a18d36197d --dest "$SADTALKER_DIR"
           python -m venv "$SADTALKER_VENV"
           "$SADTALKER_VENV/bin/python" -m pip install --upgrade pip setuptools wheel
           "$SADTALKER_VENV/bin/python" -m pip install torch==1.12.1+cpu torchvision==0.13.1+cpu torchaudio==0.12.1 --extra-index-url https://download.pytorch.org/whl/cpu
