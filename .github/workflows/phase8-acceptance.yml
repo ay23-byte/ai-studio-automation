@@ -320,7 +320,8 @@ jobs:
           for f in render.log asset_prep.log; do
             p="$PHASE8_OUT/$f"
             if [ -f "$p" ]; then
-              echo "::error::$f tail: $(tail -c 3000 "$p" | tr '\n' ' ')"
+              echo "::error::$f errors: $(tr '\r' '\n' < "$p" | grep -E "Error|Traceback|failed=" | tail -n 6 | tr '\n' ' ' | head -c 2500)"
+              echo "::error::$f tail: $(tr '\r' '\n' < "$p" | tail -n 12 | tr '\n' ' ' | head -c 1500)"
             fi
           done
           for qr in "$PHASE8_OUT"/rendered/editing_defect_qa.json; do

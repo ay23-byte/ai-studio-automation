@@ -193,7 +193,7 @@
     ".github/workflows/news-visual-asset-review.yml": "0d41cfd3f26f0bf000b268720dbe86d342df3c5db4af5c142df3d217d6f25a31",
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
     ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
-    ".github/workflows/phase8-acceptance.yml": "fd4cf4568fef42be79adc75878305c92d26937dea88112611145257425117c6f",
+    ".github/workflows/phase8-acceptance.yml": "1b9247c13d611ff582530f4544c56e4b580aafac3869bbe8b97d4d80a081527b",
     ".github/workflows/regenerate-protected-manifest.yml": "f9f91ce505c2ebe4edb383f1304e3417185f3dad9a2a969a1b30a5f9a368bbc6",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
@@ -253,7 +253,7 @@
     "core/documentary_visual_production.py": "15016dd13d7f2e769c029408eaf55893e90296640dc87136346dcb67fa172ad8",
     "core/downloads.py": "8df346e8b36dfb3db7848fb4793e1f3fc1de6baa1187ad5b8991cba6e4deb195",
     "core/edit_rhythm.py": "8216104d8c7a7a23727f9a7d438d355be5c945678c2592e1bb107799d6031f12",
-    "core/editing_defect_qa.py": "300e3a769042bcef259e4f89f01bfcd1ed1297eca6068a6134ee32c7fad2c5ff",
+    "core/editing_defect_qa.py": "98d90832fbd0e5352413c0bef45a2768de0292459333ac41127f6606b0a59a1b",
     "core/editor_longform.py": "a222bd554b44c9dcbdbc4cd50403ecc3d0315436c038d3bc0910902b30566441",
     "core/editor_shorts.py": "eeb4e36e73d8af6d5e47318c4fb509c9ce9849dd5b2b6c760216ce0401ade39f",
     "core/editorial_review.py": "dcb41407416281a167ae0c9d38dccb9d51a40074bea0447ab9b3b0e41d11b3c5",
@@ -392,7 +392,7 @@
     "scripts/package_longform_review.py": "47fb44dcb2720c4836ab87da22df975aa5f4d9f07f029e4ed259bfa1d5d93f09",
     "scripts/package_standard_short_review.py": "7098a30fa3d998713bf994a381388718a087b23e57bcae70bfe7d7af3b4eb8b3",
     "scripts/persist_state.py": "105e9e0b09db17163b44c5c5b90e580318d977f5338c4e96d4ef6c8b8d71c127",
-    "scripts/phase8_cases.py": "2ef3d82f046e647c30134943db578331b8209f1b71632c1076da3c6939d20bda",
+    "scripts/phase8_cases.py": "e1466c9be4530faea85af110f7fad78be54da0badf3ffaf0e0a6a9c65131fe52",
     "scripts/prepare_news_short_assets.py": "18af4ce73a5e9237cc11aa44a194b7b2f5df3587e0daca398023c190f94b7dd4",
     "scripts/preview_worker.py": "83db7039aa300c1181e504aa61ea9d306e2129090c686bc753f42d936baa2bcf",
     "scripts/prune_scene_cache.py": "04f66d778515cf4d4b18e5fa1901c9df454d289332153e008a9565fe0bb76eb6",
@@ -2250,7 +2250,7 @@
       "upload_lines": []
     },
     "phase8-acceptance.yml": {
-      "sha256": "fd4cf4568fef42be79adc75878305c92d26937dea88112611145257425117c6f",
+      "sha256": "1b9247c13d611ff582530f4544c56e4b580aafac3869bbe8b97d4d80a081527b",
       "display_name": "Phase 8 acceptance matrix — General Shorts + Daily News (fixed inputs)",
       "on_sha256": "7c1a2ed56832ba5324179fa981becd1f7652e5ec924567d94c81d014145a7308",
       "triggers": [
