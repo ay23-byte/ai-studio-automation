@@ -390,7 +390,9 @@ curated leads, `minutes: 5`, english). Outcome:
 | Protected manifest | Regenerated; diff confined to the changed files and the new trigger record; 12 tests + 71 subtests pass |
 | Workflow hygiene (`test_automation_flow.py`) | Failed on CI after the RC-4 edit (run 51970105578) → fixed in RC-7 → 109 tests + 551 subtests pass |
 | Offline e2e render | Reproduced locally with the CI media toolchain: 1080x1920, 30 fps, h264/aac, editing-defect scan PASS on the rendered deliverable |
-| RC-5 regression proof | On pre-fix code 2 of the 7 new tests fail, reproducing `edits=3` with the phantom `extra: 'इन'`; after the fix all 64 phrase-QA tests pass |
+| RC-5 regression proof | Pre-fix, 2 of the 10 new boundary tests fail, reproducing `edits=3` with the phantom `extra: 'इन'` and `bounded_secondary_rescue_not_met`; post-fix all pass |
+| **RC-5 live verification** | Dispatched `make_shorts.yml` on head `db5552c` with `language=hindi`: run **51987544626 = completed/success**, 19/19 steps. Evidence read back from `automation-state` (`state/evidence/shorts/51987544626/narration_synthesis_report.json`): `actual_engine=edge`, 21 phrases, `fallback_reason=null`, `strict_narration_qa.repair_status=PASS`, **`unresolved_phrase_indices=[]`**, `uninspected_phrase_count=0`, `speaker_status=MATCH`, independent `local_qwen3_asr`. The failing run 51935037411 reported `[6,8,12,16]` and its evidence directory holds only `index.json`/`script.json`/`visual_style_bible.json` — it died inside the gate before any narration artefact existed |
+| RC-9 proof | `_score_natural_voiceover` returns `None` ("missing status") for the raw gate report and 7.5/15 for a status-only mapping; 15/15 only via the published mapping. Four negative gate states are asserted never to publish `PASS` |
 | `news-collect-minimal-env` parity | requests + Pillow only; no optional provider imported at module scope |
 | **GitHub Actions, PR #590 head `a63a59f`** | run 51972787408 **completed/success**: `unit-tests`, `news-collect-minimal-env`, `ffmpeg-smoke`, `production-speech (english/hindi/hinglish)` — all six green |
 | Same run, previous head `c76cf8a` | completed/failure — the RC-7 injection defect, caught by CI and repaired |
@@ -404,5 +406,5 @@ curated leads, `minutes: 5`, english). Outcome:
 | LTX-Video local generation | operator hardware | Self-hosted Intel Iris Xe runner online |
 | Paid providers (Higgsfield, DataForSEO) | operator decision | Withheld 2026-12-24; correct state, no action |
 | VoiceStudio | licensing | Dropped: AGPL-3.0 upstream, non-commercial weights, 0/94 commercial entries |
-| GS/Hindi narration throughput | engineering | RC-5 repaired in code; needs one scheduled `make_shorts.yml` run on a Hindi/Hinglish topic to confirm the rescue fires live |
+| GS/Hindi narration throughput | engineering | RC-5 repaired and confirmed by live Hindi build 51987544626 (green, zero unresolved phrases). Remaining: one **scheduled** `make_shorts.yml` run on the default topic queue, since only an explicit-topic dispatch has been observed green |
 | Schedule latency | GitHub | RC-2; `schedule` is advisory, cadence guarantees need a dispatch fallback |
