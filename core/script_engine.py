@@ -2521,7 +2521,8 @@ def generate_longform_script(topic: str, category: str = "finance",
         try:
             script = _parse(generated)
             sections = script.get("sections")
-            if (not isinstance(sections, list) or len(sections) < 6 or
+            from core.documentary_editorial_engine import MINIMUM_SECTIONS as _MIN_SECTIONS
+            if (not isinstance(sections, list) or len(sections) < _MIN_SECTIONS or
                     any(not isinstance(section, dict) or not isinstance(section.get("narration"), str)
                         or not section["narration"].strip() for section in sections)):
                 # Self-describing failure (runs 51433028978/51435078954/

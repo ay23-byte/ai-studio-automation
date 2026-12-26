@@ -519,3 +519,94 @@ class ProductionGateTests(unittest.TestCase):
                         gate.repair_phrases([Path(tmp)/"original.wav"], [sentence])
                     self.assertEqual([c.args[:3] for c in candidate.call_args_list],
                                      [(sentence,voice,i) for i in (1,2,3)])
+
+
+class NarrationQAEvidencePublicationTests(unittest.TestCase):
+    """Audit 01: the gate's verdict was written to a randomized temp directory
+    while the production scorecard and the package audit look for
+    qa/narration_qa.json — which nothing ever wrote. Live confirmation: General
+    Shorts run 51987544626 forfeits natural_voiceover as "unmeasured: no
+    narration QA report provided" (15 of 100 points) even though the same build's
+    strict_narration_qa reports repair_status PASS with zero unresolved phrases.
+    """
+
+    def _gate(self, root, report):
+        gate = NarrationGate.__new__(NarrationGate)
+        gate.root = Path(root)
+        gate.report = report
+        return gate
+
+    def _passing(self):
+        return {"status": "TECHNICAL_PASS", "repair_status": "PASS",
+                "unresolved_phrase_indices": [], "uninspected_phrase_count": 0,
+                "speaker_status": "MATCH", "mastering_status": "TECHNICAL_PASS",
+                "audio_sha256": "deadbeef"}
+
+    def test_report_reaches_the_path_the_scorecard_loads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "narration-qa-random"
+            root.mkdir()
+            path = self._gate(root, self._passing()).publish_report()
+            self.assertEqual(path, Path(tmp) / "qa" / "narration_qa.json")
+            self.assertTrue(path.is_file())
+            from core.production_package import _load_first_json
+            loaded = _load_first_json(Path(tmp), "narration_qa.json", "qa/narration_qa.json")
+            self.assertIsNotNone(loaded, "the scorecard's own loader must find the report")
+            self.assertEqual(loaded["status"], "PASS")
+
+    def test_gate_vocabulary_is_mapped_not_invented(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "narration-qa-x"
+            root.mkdir()
+            summary = json.loads(self._gate(root, self._passing()).publish_report()
+                                 .read_text(encoding="utf-8"))
+            # Raw tokens survive for audit; only contract fields are mapped.
+            self.assertEqual(summary["technical_status"], "TECHNICAL_PASS")
+            self.assertEqual(summary["speaker_gate_status"], "MATCH")
+            self.assertEqual(summary["speaker_status"], "PASS")
+            self.assertTrue(summary["human_listening_review_required"])
+            from core.production_scorecard import _score_natural_voiceover
+            earned, evidence = _score_natural_voiceover(summary)
+            self.assertEqual(earned, 15.0, evidence)
+
+    def test_both_vocabulary_mismatches_are_pinned(self):
+        """Half one: the raw gate report is not merely penalised, it is not
+        measured at all, because status "TECHNICAL_PASS" is outside the
+        scorecard's {PASS, REVIEW, FAIL}. Half two: a mapped status with the raw
+        "MATCH" speaker token still halves the category."""
+        from core.production_scorecard import _score_natural_voiceover
+        earned, evidence = _score_natural_voiceover(self._passing())
+        self.assertIsNone(earned)
+        self.assertIn("missing status", evidence)
+        status_only = {**self._passing(), "status": "PASS", "word_error_rate": 0.0}
+        earned, evidence = _score_natural_voiceover(status_only)
+        self.assertEqual(earned, 7.5, evidence)
+
+    def test_an_unfinished_gate_never_publishes_a_pass(self):
+        """The mapping must not turn a REVIEW into a PASS."""
+        cases = {
+            "unresolved phrases": {**self._passing(), "status": "REVIEW",
+                                   "repair_status": "REVIEW",
+                                   "unresolved_phrase_indices": [6, 8, 12, 16]},
+            "speaker mismatch": {**self._passing(), "speaker_status": "REVIEW"},
+            "no repair run": {k: v for k, v in self._passing().items() if k != "repair_status"}
+                             | {"status": "REVIEW"},
+            "mastering open": {**self._passing(), "mastering_status": "REVIEW"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "narration-qa-y"
+            root.mkdir()
+            for name, report in cases.items():
+                with self.subTest(case=name):
+                    summary = json.loads(self._gate(root, report).publish_report()
+                                         .read_text(encoding="utf-8"))
+                    self.assertNotEqual(summary["status"], "PASS")
+                    self.assertIsNone(summary["word_error_rate"])
+                    self.assertEqual(summary["word_error_rate_basis"], "not_estimated")
+
+    def test_finalize_publishes_only_after_every_check(self):
+        import inspect
+        source = inspect.getsource(NarrationGate.finalize)
+        self.assertIn("publish_report", source)
+        self.assertGreater(source.index("publish_report"), source.index("mastering_status"),
+                           "publishing must happen only after mastering has passed")

@@ -611,7 +611,7 @@ isolation and on a clean re-run with the edits settled.
 | A01-RC1 | `validate_longform_research_quality` required a model-supplied `publisher` string while deriving publisher diversity from the URL hostname, so traceable sources were discarded for a formatting omission. Root cause of `2. Build a Documentary` never completing (0/32; run 51954556764 "only 5 complete source records; need at least 8"). Publisher now derived via shared `registrable_host()` (two-level public suffixes preserved, IP literals intact), written back for credits, and recorded in `publisher_derivation`. Fail-closed preserved: no usable URL / no title / no id still rejects, and an explicit publisher is never overwritten. | FIXED (unit-verified; **not yet CI-verified**) | `core/script_engine.py`, `tests/test_documentary_research_regressions.py` (12 tests) |
 | A01-RC3 | `_speak_orphaned_claims` excluded section types `{"cold_open","resolved_outro"}`; `resolved_outro` is emitted nowhere in the contract (prompt, alias table and `validate_documentary_script` all use `outro`), so the closing chapter was always editable and orphaned claims were appended to it against the function's own docstring. Exclusion now resolves through `documentary_editorial_engine._ALIASES`. | FIXED (regression-verified both ways) | `core/script_engine.py`, 2 new tests in `tests/test_claim_integrity.py`; reverting the fix reproduces the claim text in "What the miracle left behind" |
 | A01-RC4 | `regenerate-protected-manifest.yml` fired only on four hardcoded stale feature branches, so an ordinary branch that edited a monitored module had no sanctioned path back to green; both manifest guards failed on the first drifted file with no remediation (PR run 51961930954 red). Triggers now additionally cover `main` and `workflow_dispatch(branch=)` (original allow-list kept), a pre-step prints the full drift inventory, and the guards report every drifted file plus the exact command. Assertion strength unchanged. | FIXED | `.github/workflows/regenerate-protected-manifest.yml`, `tests/test_protected_workflow_manifest.py`, regenerated `docs/audit/protected-workflow-manifest.json` |
-| A01-RC5 | General Shorts scheduled builds block on Devanagari ASR **orthographic** variants, not mispronunciations (run 51935037411: `unresolved=[6,8,12,16]`; `फ़ील्ड`/`फील्ड`, `इनमें`/`इन में`, `अणु`/`अनु`). The phrase-QA curated-allowlist design is correct per instance but structurally loses to open-vocabulary ASR. Two concrete defects found: (a) `bounded_rescue` via the independent Hindi CTC recognizer is **inert in production** — `STUDIO_LOCAL_HINDI_CTC_MODEL`/`STUDIO_SECONDARY_RESCUE` are set only inside `core/production_speech.py`'s calibration scope, never on the failing build path; (b) `word_boundary_v1` is all-or-nothing per phrase, so one unseeded variant disables boundary reconciliation and the reporter emits phantom `extra`/`substitution` edits over a single real difference. | OPEN (diagnosed, deliberately not patched) | `src/narration_phrase_qa.py`, `src/narration_secondary_asr.py`, `core/production_speech.py:210` |
+| A01-RC5 | General Shorts scheduled builds block on Devanagari ASR **orthographic** variants, not mispronunciations (run 51935037411: `unresolved=[6,8,12,16]`; `फ़ील्ड`/`फील्ड`, `इनमें`/`इन में`, `अणु`/`अनु`). The phrase-QA curated-allowlist design is correct per instance but loses to open-vocabulary ASR. **Retracted sub-claim:** an earlier version of this row said the independent-recognizer rescue was inert in production because `STUDIO_LOCAL_HINDI_CTC_MODEL`/`STUDIO_SECONDARY_RESCUE` were unset on the build path — false; `production_session` sets both for Indic (`core/production_speech.py:205-211`) and the real builds run inside it. True root cause, two layers: (a) `bounded_rescue` needs the secondary to transcribe the authored spelling verbatim (WER=0, no edits), so it is structurally incapable of confirming a systematic convention gap that both Hindi recognizers share — phrases [8]/[16] were already inside the `len(edits) <= 2` bound and still unrescuable; (b) `word_boundary_v1` is all-or-nothing per phrase, so one unattested variant disabled boundary reconciliation phrase-wide and the reporter emitted phantom `extra`/`substitution` edits (which also pushed phrase [6] out of the bound). | FIXED — verified by live Hindi run 51987544626 (`repair_status: PASS`, `unresolved_phrase_indices: []`) | `src/narration_phrase_qa.py`, `src/narration_secondary_asr.py`, `core/production_speech.py`, `tests/test_narration_phrase_qa.py` |
 | A01-RC5b | A local-window boundary-reconciliation rule **was** implemented for RC-5(b) and **reverted**: it fixed the intended case but broke five existing safety tests (`nasal_contrast`, `infinitive_segmentation`, `hyphen_word_split_merge`, `latin_word_boundary_redistribution` ×3 subtests) because it did not carry their deliberate guards (the `ने` ergative/infinitive ambiguity; the hyphen-only restriction). Shipping it would weaken a hardened QA module to silence a symptom. | REVERTED | `git` history; 375 narration/phrase tests green after revert |
 | A01-RC2 | All four `schedule` triggers fire 6–7 h after their declared cron (`make_shorts` 03:30 UTC → runs 10:31/10:59/10:50/10:44/10:40; `daily-news-*` similarly). `created_at == run_started_at`, so this is scheduler offset, not job backlog. The documented editorial cadence ("09:00 IST daily") is not met, and the documentary Sunday cadence inherits the risk. Not code-patched: re-croning would encode a guess about GitHub latency and break the reviewed `EXPECTED_SCHEDULES` invariant. Remediation option recorded: treat `schedule` as advisory and add a dispatch fallback. | OPEN (operational) | Actions API `event=schedule` run inventory |
 | A01-ORPHAN | Reachability scan: 26 production modules have zero non-test, non-self referrers (excluding Streamlit `pages/*`, loaded by filename convention). Consequential: `core/service_registry.py` and `core/execution_profiles.py` are never consulted at runtime, so the zero-paid-provider guarantee currently rests on `tests/test_zero_paid_provider_policy.py` and workflow env defaults, not on the code the docs credit. Also `core/higgsfield_client.py`, `core/api_contracts.py`, `core/cinematic_renderer.py`, `core/muapi_video.py`, `core/rae_probe.py`, `src/code_video_tts_events.py`, `src/motion_asset_import.py`, 6 `scripts/` CLIs and `tools/live_narration_acceptance.py`. Outcome is safe; the guarantee is recorded in the wrong place. Wiring an authorization path without live CI verification was judged the higher risk. | OPEN (wire or retire, per module) | `docs/CAPABILITY_REGISTRY.md` §Implemented but unreachable |
@@ -644,3 +644,249 @@ broad rather than allow-list-shaped.
 Standing rule adopted: **any change under `.github/` re-runs
 `tests/test_automation_flow.py`, and a suite result predating an edit is never
 cited as evidence for the edited files.**
+### A01-RC5 — General Shorts narration QA: two-layer root cause (2026-12-26)
+
+**Two of my own diagnoses were wrong before this was settled, recorded in full.**
+
+1. The audit draft claimed `bounded_rescue` was "inert in production". False:
+   `production_session` sets `STUDIO_LOCAL_HINDI_CTC_MODEL` and
+   `STUDIO_SECONDARY_RESCUE="bounded-v1"` for Indic (`core/production_speech.py:205-211`),
+   and `core/pipeline.py:313` / `core/news_short_production.py:296` build inside it.
+2. The follow-up framing — phantom boundary edits pushed phrases past the
+   `len(edits) <= 2` bound — is real but only explains phrase [6]. It is **not** the
+   outage cause for [8]/[16].
+
+**Actual root cause.** `bounded_rescue` (src/narration_secondary_asr.py:69) confirms a
+near-miss only if the secondary transcript has `status=PASS`, `word_error_rate=0` and
+no edits — a verbatim rendering of the authored spelling. That is the correct design
+for separating a single-decoder mishearing (राज़ heard रास, run 51320367770) from
+real misspeech. The CI failures are a *systematic orthographic convention shared by
+both Hindi recognizers*, so the secondary reports the same edit and can never meet
+the bound. Executed: phrases [8]/[16] had 1 edit (already inside the bound) and still
+returned `bounded_secondary_rescue_not_met`. The rescue was never going to fire here;
+the curated lexicon is the only mechanism that can, by the file's own design.
+
+**Fix 1 (decisive): attested three same-lexeme loanword variants** — फ़ील्ड→फील्ड,
+बर्फ़→बर्फ, पॉज़िटिव→पॉजिटिव — following the established `ख़ास→खास` pattern with
+run-ID evidence, after confirming none has a Devanagari minimal pair. The file
+explicitly keeps `राज़`/`राज`, `क़मर`/`कमर`, `फ़न`/`फन` unseeded and that invariant is
+now asserted by test; no global nukta folding was introduced.
+Result on the exact CI samples: [6], [8], [16] all **PASS, 0 edits, WER 0.0** — the
+primary gate clears them, no rescue needed.
+
+**Fix 2 (real, secondary): `local_word_boundary_v2`.** `word_boundary_v1` demands the
+whole phrase's canonical streams match, so any single unattested variant disables
+boundary reconciliation phrase-wide and `इनमें`→`इन में` is reported as an *extra
+spoken word*. Demonstrated independently of the seeds using an unattested variant
+(ज़रूरी): pre-fix 3 edits → out of rescue bound; post-fix 1 real edit → rescuable.
+Runs after both existing policies so they keep precedence and their evidence,
+collapses only character-exact redistributions across two edits, and keeps the
+standalone-`ने` guard (जाँचने/जांच ने stays REVIEW).
+
+**Residual, not patched by decision.** Phrase [12] (`अणु फ़ील्ड` → single token
+`अनुफीड`) stays REVIEW: a word join *and* a shorter transliteration, so streams are
+not character-exact and collapsing it would need the forbidden global concatenation.
+It is now inside the rescue bound; regeneration is the correct fallback.
+
+**Process.** An earlier attempt at this fix was implemented then reverted for breaking
+five safety tests; the replacement passes them all. The tests were right.
+
+Status: FIXED, unit-verified (10 new tests; 2 fail on pre-fix code, one pinned as the
+structural-limit documentation). 165 narration/phrase/secondary/gate tests pass.
+**Still needs one live Hindi/Hinglish scheduled `make_shorts.yml` run** before this
+capability moves from PARTIAL to VERIFIED.
+
+
+### A01-RC1-CI — documentary dossier gate verified fixed by live dispatch (2026-12-26)
+
+`make_longform.yml` run **51985356420** (branch `arena/85f59532`, topic with no
+curated leads, minutes=5, english):
+
+* **`Long-form research dossier is too thin or incomplete` did not occur.** The
+  research gate that rejected all 32 prior attempts was passed; the rejection moved
+  downstream and reported `0 claim-integrity errors recorded`. RC-1 is confirmed by
+  execution, not only by unit test.
+* New, unrelated failure: `Expected six or more complete narrated chapters.
+  sections=5` after three attempts. At a 5-minute target the model compresses the
+  chapter arc; the retry prompt already names all six required types explicitly.
+  Classified as prompt adherence at a non-standard duration, **not** code-patched —
+  relaxing the six-section check would weaken the editorial standard, and no
+  deterministic repair can invent a missing chapter without inventing narration.
+* Follow-up defect recorded: `core/script_engine.py` requires 6 sections while
+  `core/documentary_editorial_engine.py::validate_documentary_script` accepts 5.
+  Two thresholds for one contract; reconcile to a single constant.
+* Second dispatch **51986609495** uses the production shape (18-minute Japan topic)
+  to pursue full end-to-end evidence.
+
+### A01-CONSISTENCY — documentary section-floor gates reconciled (2026-12-26)
+
+Follow-up to the RC-1 dispatch evidence. Two gates enforced one contract with two
+numbers:
+
+* `core/script_engine.py::generate_longform_script` pre-checked `len(sections) < 6`.
+* `core/documentary_editorial_engine.py::validate_documentary_script` raised
+  "Documentary needs at least five sections" — a branch that could **never** fire,
+  because a valid arc is `cold_open` + 4 required types + `outro` = 6. Proved by
+  execution: a 5-section draft was rejected by
+  `missing section types: consequences`, not by the count check.
+
+Consequence for diagnosis, not for safety: the CI annotation `sections=5` pointed
+at a nonexistent rule. Repairs:
+
+* `MINIMUM_SECTIONS = len(_REQUIRED) + 2` derived in one place; `script_engine`
+  imports it, so the gates cannot drift.
+* Message now states six and lists the required chapter types.
+* Tests: floor equals 6; a 5-section draft hits the count rule; a 6-section draft
+  missing a type still reports the *type* gap; pre-check no longer hardcodes its
+  own count. 13/13 editorial-engine tests pass.
+
+Threshold deliberately **not** relaxed — no test was weakened to obtain green.
+
+### A01-RC8 — narration QA stack added to the protected surface (2026-12-26)
+
+Found while repairing RC-5. The manifest generator monitored `core/*.py`,
+`scripts/*.py`, `tests/footage_*.py`, `src/__init__.py`, `src/production_v2/*.py`.
+Result: `core/voice.py` was hash-pinned but `src/narration_phrase_qa.py`,
+`src/narration_secondary_asr.py`, `src/narration_production_gate.py`,
+`src/narration_phrase_repair.py`, `src/narration_speaker_qa.py` and
+`src/narration_mastering.py` were not — although those modules are exactly what
+decides whether an Indic build ships (RC-5 proves it blocked production for six
+days). Changing the fail-closed QA policy or the `len(edits) <= 2` rescue bound
+would have sailed through CI without a drift entry: protection tracked the import
+site, not the behaviour.
+
+Also noted: `src/narration_qwen_worker.py` is reached only via subprocess spawn
+(`src/narration_qwen_asr.py:34`), so it has 0 static importers and a
+reachability-by-import audit alone would have classified it dead.
+
+Fix: add `src/narration_*.py` to the monitored patterns (255 -> 266 files).
+Strengthens the guard; no threshold or assertion was weakened. Verified: 109 tests
+pass (551 subtests) across the manifest, automation-flow and workflow-reliability
+suites. Consequence for future PRs: narration edits must regenerate
+`docs/audit/protected-workflow-manifest.json` in the same PR — the intended cost.
+
+### A01-RC5-CI — General Shorts verified green by live Hindi run (2026-12-26)
+
+Dispatched `make_shorts.yml` on head `db5552c` with `language=hindi`,
+`narration_voice=studio`: run **51987544626 = completed/success**, all 19 steps
+green, review package uploaded.
+
+Evidence read from the pipeline's own persisted output on the `automation-state`
+branch (`state/evidence/shorts/51987544626/narration_synthesis_report.json`):
+
+```
+actual_engine: edge   language: hindi   chunk_count: 21   fallback_reason: null
+strict_narration_qa.status:     TECHNICAL_PASS
+strict_narration_qa.repair_status: PASS
+strict_narration_qa.unresolved_phrase_indices: []      <- was [6, 8, 12, 16]
+strict_narration_qa.uninspected_phrase_count: 0
+strict_narration_qa.speaker_status: MATCH
+lexical_asr_engine: local_qwen3_asr (Qwen3-ASR-1.7B@7278e1e7)
+```
+
+Contrast run **51935037411**, whose evidence directory contains only
+`index.json`, `script.json`, `visual_style_bible.json` — it died inside the gate,
+before any narration artefact could be written.
+
+This is real production TTS audio screened by an independent ASR, not a synthetic
+fixture. RC-5 moves from unit-verified to **execution-verified**: the exact gate
+that failed with `unresolved=[6,8,12,16]` reported zero unresolved phrases over 21
+Hindi phrases. General Shorts had 5 consecutive scheduled failures and no success
+since 2026-12-21; this branch's build passes.
+
+Remaining scope for full VERIFIED status: a *scheduled* run on the default topic
+queue, since this was a dispatch with an explicit topic.
+
+### A01-RC9 — narration QA verdict was invisible to the production scorecard (2026-12-26)
+
+Discovered while reading the live evidence above, not by grepping for TODOs.
+`production_scorecard.json` for run 51987544626 forfeits `natural_voiceover`
+(15/100) as "unmeasured: no narration QA report provided" although the same build
+contains a full passing `strict_narration_qa` block. Two mismatches:
+
+1. Path: the gate writes `gate.json` into
+   `mkdtemp(prefix="narration-qa-", dir=build_dir)`; the packager and
+   `scripts/ci/persist_build_evidence.py` look for `qa/narration_qa.json`, which
+   **nothing ever wrote**. So the sole record of the gate that blocked six days of
+   builds lived in a temp directory no consumer read, and the scorecard has been
+   silently unmeasuring voiceover on every strict-QA build.
+2. Vocabulary: `_score_natural_voiceover` accepts `status ∈ {PASS,REVIEW,FAIL}`
+   (gate emits `TECHNICAL_PASS`) and halves for `speaker_status != "PASS"`
+   (gate emits `MATCH`). Confirmed by test: the raw report scores `None`
+   ("missing status"), and a status-only mapping still scores 7.5/15.
+
+Fix: `NarrationGate.publish_report()` mirrors the verdict to
+`build_dir/qa/narration_qa.json`, invoked as the **last** step of `finalize()` so
+a verdict can never be published for a gate that did not grant it. Mapping is
+translation, not invention: raw tokens kept (`technical_status`,
+`speaker_gate_status`), `word_error_rate` is 0.0 only under
+`word_error_rate_basis=accepted_phrases_verified_zeroWER` (repair admits a row only
+at per-phrase WER 0, `src/narration_phrase_repair.py:107-108`), otherwise `null`
+rather than a guess; `human_listening_review_required: True` always carried so 15
+points cannot be misread as certification. Also clarified:
+`production_certified: false` is by design, not a bug.
+
+Tests: 5 new, including four negative cases (unresolved phrases, speaker
+mismatch, no repair run, mastering open) that must never publish PASS. 104
+gate/scorecard/phrase-QA tests pass; 1164 passed in the affected broad subset.
+Manifest regenerated (narration gate is now itself a monitored module, per RC-8).
+
+### A01-RC1-CI-2 — documentary reaches audio stage; new blocker RC-10 diagnosed (2026-12-26)
+
+18-minute production-shape dispatch **51986609495** ran ~2h45m and failed at step 17.
+This is **forward progress worth stating precisely**: the run passed the research
+gate (RC-1) with zero claim-integrity errors, passed structure (six chapters, so the
+`sections=5` problem was specific to the 5-minute dispatch), and reached the
+narration QA stage — deeper than any of the 32 previous documentary attempts, all of
+which died before rendering.
+
+New blocker, reproduced offline against shipped code:
+
+```
+EXPECTED -> ['on','august','num79','japan', …]    # fifteen+nineteen+forty+five summed = 79
+OBSERVED -> ['on','august','15','1945','japan', …]
+score()  -> REVIEW substitution 'num79' -> 'num1960'   # 15+1945 = 1960
+```
+
+(a) **False negative, the serious one.** `_parse_number_words` adds adjacent number
+tokens unconditionally, so a list "15, 1945" becomes one value `num1960`; audio
+saying "one thousand nine hundred sixty" would MATCH. The gate passes wrong
+narration. The unconditional `+=` exists for "1300 करोड़" (run 51429785706), where
+continuing is right — the parser cannot distinguish the two.
+(b) **False positive, the blocker.** The year rule (narration_phrase_qa.py:468-474)
+composes only [teen|tens] + [bare tens], so "nineteen ninety"=1990 works (run
+51513875643) but "nineteen forty-five"=1945 — the commoner form — does not.
+
+**Attempted and reverted.** Bounding accumulation + widening the year rule made
+"fifteen, nineteen" (a list) compose to num1519: wrong in a new way. The real
+obstacle is that `tokens()` (src/code_video_sync_qa.py:10, shared with code-video
+sync QA) drops punctuation before number canonicalization, so the comma — the only
+signal separating "fifteen, nineteen forty-five" from "fifteen nineteen hundred" —
+does not exist at the parse site. Fixing this properly means canonicalizing per
+punctuation-delimited group, which changes a component other QA depends on; not
+something to improvise here. Shipped code untouched; 71 phrase-QA/word-alignment
+tests pass.
+
+Also recorded: `uninspected=97` because `stop_on_unresolved` is
+`len(sentences) > 80 and not full_scan` — deliberate (PN-016 opt-out exists for it),
+but a long-form failure report is therefore also a coverage gap: `unresolved=[2]`
+does not mean phrases 3-99 passed.
+
+Ordering recommendation: fix (a) first — silent passes are worse than blocked builds —
+then (b) is narrower once lists stop being summed.
+
+Documentary remains **not VERIFIED end to end**. No completion claim made.
+
+### A01-PR591-CI — green CI on the follow-up branch (2026-12-26)
+
+`validate` run **52006685256** on head `808f25d`: all six jobs
+**completed/success** — unit-tests, news-collect-minimal-env, ffmpeg-smoke,
+production-speech (english, hindi, hinglish). Prior head `f785ad4` also
+completed/success (run 51995199316). `Narration duration acceptance`
+(52006685201) preflight (1, english/hindi/hinglish) all success; the
+`five_minute` matrix was still running at the time of writing.
+
+Full local suite on this tree: **3053 passed, 0 failed, 30 skipped,
+1370 subtests** (20 new tests over the pre-audit baseline of 3033).
+
+PR: https://github.com/ay23-byte/ai-studio-automation/pull/591
