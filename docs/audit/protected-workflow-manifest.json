@@ -428,7 +428,7 @@
     "src/narration_mastering.py": "ba956bfae95965b4dfd0be7bfd703011674c3e1f507069c6244c73472ec29df9",
     "src/narration_phrase_qa.py": "dc3bf100e69eabf4c9e96b15b3595b292ce8c85bdbd40af086be4ce622b81ac4",
     "src/narration_phrase_repair.py": "8729c94ae8c665b8751333c189aedf979ee56dd70e3934aa7a74638bbc3154e3",
-    "src/narration_production_gate.py": "00ddf3dd6c62339dbaa44f770a10be7f854dfc4a9569b130832b09256a2b52b7",
+    "src/narration_production_gate.py": "a50bfa484ab24b7b435ad7edbad805084e9789b65d940b131d957b75fb5851d3",
     "src/narration_qwen_asr.py": "1749bce8a8fd65ee06ec33af06d31ea4224ea18fbd0afae5e580c7998e2a8096",
     "src/narration_qwen_worker.py": "64a190afd7ccb3e49c1969f6cb9bb17b67cf8417bfffe92bac945ca93cc4abcb",
     "src/narration_secondary_asr.py": "05513ac492102b4b796f5df4d25cf6f96fc364edac7fabf440e48783cf73e374",

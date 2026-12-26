@@ -764,3 +764,69 @@ Strengthens the guard; no threshold or assertion was weakened. Verified: 109 tes
 pass (551 subtests) across the manifest, automation-flow and workflow-reliability
 suites. Consequence for future PRs: narration edits must regenerate
 `docs/audit/protected-workflow-manifest.json` in the same PR — the intended cost.
+
+### A01-RC5-CI — General Shorts verified green by live Hindi run (2026-12-26)
+
+Dispatched `make_shorts.yml` on head `db5552c` with `language=hindi`,
+`narration_voice=studio`: run **51987544626 = completed/success**, all 19 steps
+green, review package uploaded.
+
+Evidence read from the pipeline's own persisted output on the `automation-state`
+branch (`state/evidence/shorts/51987544626/narration_synthesis_report.json`):
+
+```
+actual_engine: edge   language: hindi   chunk_count: 21   fallback_reason: null
+strict_narration_qa.status:     TECHNICAL_PASS
+strict_narration_qa.repair_status: PASS
+strict_narration_qa.unresolved_phrase_indices: []      <- was [6, 8, 12, 16]
+strict_narration_qa.uninspected_phrase_count: 0
+strict_narration_qa.speaker_status: MATCH
+lexical_asr_engine: local_qwen3_asr (Qwen3-ASR-1.7B@7278e1e7)
+```
+
+Contrast run **51935037411**, whose evidence directory contains only
+`index.json`, `script.json`, `visual_style_bible.json` — it died inside the gate,
+before any narration artefact could be written.
+
+This is real production TTS audio screened by an independent ASR, not a synthetic
+fixture. RC-5 moves from unit-verified to **execution-verified**: the exact gate
+that failed with `unresolved=[6,8,12,16]` reported zero unresolved phrases over 21
+Hindi phrases. General Shorts had 5 consecutive scheduled failures and no success
+since 2026-12-21; this branch's build passes.
+
+Remaining scope for full VERIFIED status: a *scheduled* run on the default topic
+queue, since this was a dispatch with an explicit topic.
+
+### A01-RC9 — narration QA verdict was invisible to the production scorecard (2026-12-26)
+
+Discovered while reading the live evidence above, not by grepping for TODOs.
+`production_scorecard.json` for run 51987544626 forfeits `natural_voiceover`
+(15/100) as "unmeasured: no narration QA report provided" although the same build
+contains a full passing `strict_narration_qa` block. Two mismatches:
+
+1. Path: the gate writes `gate.json` into
+   `mkdtemp(prefix="narration-qa-", dir=build_dir)`; the packager and
+   `scripts/ci/persist_build_evidence.py` look for `qa/narration_qa.json`, which
+   **nothing ever wrote**. So the sole record of the gate that blocked six days of
+   builds lived in a temp directory no consumer read, and the scorecard has been
+   silently unmeasuring voiceover on every strict-QA build.
+2. Vocabulary: `_score_natural_voiceover` accepts `status ∈ {PASS,REVIEW,FAIL}`
+   (gate emits `TECHNICAL_PASS`) and halves for `speaker_status != "PASS"`
+   (gate emits `MATCH`). Confirmed by test: the raw report scores `None`
+   ("missing status"), and a status-only mapping still scores 7.5/15.
+
+Fix: `NarrationGate.publish_report()` mirrors the verdict to
+`build_dir/qa/narration_qa.json`, invoked as the **last** step of `finalize()` so
+a verdict can never be published for a gate that did not grant it. Mapping is
+translation, not invention: raw tokens kept (`technical_status`,
+`speaker_gate_status`), `word_error_rate` is 0.0 only under
+`word_error_rate_basis=accepted_phrases_verified_zeroWER` (repair admits a row only
+at per-phrase WER 0, `src/narration_phrase_repair.py:107-108`), otherwise `null`
+rather than a guess; `human_listening_review_required: True` always carried so 15
+points cannot be misread as certification. Also clarified:
+`production_certified: false` is by design, not a bug.
+
+Tests: 5 new, including four negative cases (unresolved phrases, speaker
+mismatch, no repair run, mastering open) that must never publish PASS. 104
+gate/scorecard/phrase-QA tests pass; 1164 passed in the affected broad subset.
+Manifest regenerated (narration gate is now itself a monitored module, per RC-8).

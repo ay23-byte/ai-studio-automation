@@ -208,6 +208,57 @@ decoder can confirm it; otherwise regeneration is the correct outcome.
 **Process note.** My first attempt at this fix was implemented and **reverted**
 for breaking five safety tests; the replacement passes them. The tests were right.
 
+### RC-9 — The narration QA verdict was invisible to the production scorecard  *(repaired)*
+
+Found by reading the live evidence of run 51987544626 — the same run that verified
+the RC-5 fix. Its `production_scorecard.json` forfeits `natural_voiceover`:
+
+```
+"natural_voiceover": {"max_points": 15, "earned_points": null, "measured": false,
+  "evidence": "unmeasured: no narration QA report provided"}
+```
+
+yet the same build's `narration_synthesis_report.json` carries a complete
+`strict_narration_qa` block with `repair_status: PASS`,
+`unresolved_phrase_indices: []`, `speaker_status: MATCH`. The report existed; it
+was unreachable. Two independent mismatches:
+
+1. **Path.** `NarrationGate` writes `gate.json` into
+   `mkdtemp(prefix="narration-qa-", dir=build_dir)` — a randomized directory —
+   while `core/production_package.py:959` loads `narration_qa.json` /
+   `qa/narration_qa.json` and `scripts/ci/persist_build_evidence.py:47` ships that
+   name. Nothing ever wrote it, so 15 of 100 scorecard points were forfeited on
+   **every** strict-QA build, and the only record of the gate that had blocked six
+   days of Shorts builds sat in a temp directory no consumer read.
+2. **Vocabulary.** `_score_natural_voiceover` accepts only
+   `status ∈ {PASS, REVIEW, FAIL}` and halves the category for any
+   `speaker_status != "PASS"` — but the gate reports `TECHNICAL_PASS` and `MATCH`.
+   Publishing the raw report unmodified would therefore still have scored
+   `None` ("missing status"), and a partially mapped one 7.5/15.
+
+**Repair.** `NarrationGate.publish_report()` mirrors the verdict to
+`build_dir/qa/narration_qa.json`, called as the **last** step of `finalize()` — so
+the scorecard can never observe a verdict the gate did not grant. Mapping is
+translated, never invented: the gate's raw tokens are preserved alongside
+(`technical_status`, `speaker_gate_status`), `word_error_rate` is 0.0 only under
+`word_error_rate_basis: accepted_phrases_verified_zeroWER` (repair accepts a row
+only at per-phrase `word_error_rate == 0`, `src/narration_phrase_repair.py:107-108`),
+otherwise it is `null` / `not_estimated` rather than a guessed number, and
+`human_listening_review_required: True` is carried so a score of 15 can never be
+misread as certification.
+
+Tests pin all of it, including that an unresolved / speaker-mismatched /
+mastering-open / repair-less gate **never** publishes `PASS`, and that the raw
+report was unmeasurable before the mapping. 104 gate + scorecard + phrase-QA tests
+pass. Verified against the scorecard's own loader (`_load_first_json`) and
+`_score_natural_voiceover`.
+
+Note: `production_certified: false` is *not* a defect — it is a hardcoded initial
+value that is deliberately never flipped, because these gates certify lexical
+agreement and technical mastering, not phonetic accuracy
+(`scope: lexical_agreement_not_phonetic_accuracy`), and human listening remains
+mandatory.
+
 ### RC-8 — The release-gating narration stack was outside the protected surface  *(repaired)*
 
 Discovered while repairing RC-5. `scripts/audit/generate_protected_manifest.py`
