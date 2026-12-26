@@ -438,3 +438,25 @@ revalidates the editing part; narration phrase repair, sync repair, animation re
 and build_with_recovery cover other artifacts; gates fail closed where no bounded strategy
 exists (news review pipeline: re-dispatch is the repair). Stage 9 unchanged: release gate +
 review contract + private-only publishing. Live evidence: unified-studio run on `abffad6`.
+
+## 2026-12-25 (third session, continued): Phase 7 — automated QA conformance
+
+**Task:** the Phase-7 quality-parameter table (11 rows, "every generated video must be checked
+before publishing"). Deliverables: conformance matrix `docs/PHASE7_QUALITY_CONFORMANCE.md` +
+`docs/phase7_quality_conformance.json` (commit `8de222c`).
+
+**Audit result:** 9/10 parameters already enforced by fail-closed gates with live evidence
+(factual longform, narration accuracy, sync tolerances, black/frozen frames, clipping, copyright,
+duplicate-upload protection, failed-scene repair-or-reject, package completeness reporting).
+Two honest gaps recorded, never faked: (1) Shorts claim-level factual audit (research-dossier
+contract) — factual gate stays unmeasured for Shorts; (2) per-scene semantic relevance without
+paid vision models — human review is the enforcing control (fallback/provenance gates automate
+what can be automated).
+
+**Gap closed:** "Missing assets — Zero" was report-only: `audit_output_package` produced the
+§23 completeness verdict but `release_gate` did not require it. The release gate now carries a
+required `package_completeness` check for every format; missing or incomplete audits BLOCK the
+release. Fixtures mirror production (every build writes the audit pre-gate). Tests:
+missing/incomplete/complete cases in `test_publish_safety.py`; all release-path suites green
+(test_publish_safety 44 passed, local-review + release suites 94 passed total).
+Live evidence: unified-studio dispatch on `8de222c`.
