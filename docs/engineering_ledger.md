@@ -876,3 +876,17 @@ Ordering recommendation: fix (a) first — silent passes are worse than blocked 
 then (b) is narrower once lists stop being summed.
 
 Documentary remains **not VERIFIED end to end**. No completion claim made.
+
+### A01-PR591-CI — green CI on the follow-up branch (2026-12-26)
+
+`validate` run **52006685256** on head `808f25d`: all six jobs
+**completed/success** — unit-tests, news-collect-minimal-env, ffmpeg-smoke,
+production-speech (english, hindi, hinglish). Prior head `f785ad4` also
+completed/success (run 51995199316). `Narration duration acceptance`
+(52006685201) preflight (1, english/hindi/hinglish) all success; the
+`five_minute` matrix was still running at the time of writing.
+
+Full local suite on this tree: **3053 passed, 0 failed, 30 skipped,
+1370 subtests** (20 new tests over the pre-audit baseline of 3033).
+
+PR: https://github.com/ay23-byte/ai-studio-automation/pull/591
