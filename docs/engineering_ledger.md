@@ -644,3 +644,100 @@ broad rather than allow-list-shaped.
 Standing rule adopted: **any change under `.github/` re-runs
 `tests/test_automation_flow.py`, and a suite result predating an edit is never
 cited as evidence for the edited files.**
+### A01-RC5 — General Shorts narration QA: two-layer root cause (2026-12-26)
+
+**Two of my own diagnoses were wrong before this was settled, recorded in full.**
+
+1. The audit draft claimed `bounded_rescue` was "inert in production". False:
+   `production_session` sets `STUDIO_LOCAL_HINDI_CTC_MODEL` and
+   `STUDIO_SECONDARY_RESCUE="bounded-v1"` for Indic (`core/production_speech.py:205-211`),
+   and `core/pipeline.py:313` / `core/news_short_production.py:296` build inside it.
+2. The follow-up framing — phantom boundary edits pushed phrases past the
+   `len(edits) <= 2` bound — is real but only explains phrase [6]. It is **not** the
+   outage cause for [8]/[16].
+
+**Actual root cause.** `bounded_rescue` (src/narration_secondary_asr.py:69) confirms a
+near-miss only if the secondary transcript has `status=PASS`, `word_error_rate=0` and
+no edits — a verbatim rendering of the authored spelling. That is the correct design
+for separating a single-decoder mishearing (राज़ heard रास, run 51320367770) from
+real misspeech. The CI failures are a *systematic orthographic convention shared by
+both Hindi recognizers*, so the secondary reports the same edit and can never meet
+the bound. Executed: phrases [8]/[16] had 1 edit (already inside the bound) and still
+returned `bounded_secondary_rescue_not_met`. The rescue was never going to fire here;
+the curated lexicon is the only mechanism that can, by the file's own design.
+
+**Fix 1 (decisive): attested three same-lexeme loanword variants** — फ़ील्ड→फील्ड,
+बर्फ़→बर्फ, पॉज़िटिव→पॉजिटिव — following the established `ख़ास→खास` pattern with
+run-ID evidence, after confirming none has a Devanagari minimal pair. The file
+explicitly keeps `राज़`/`राज`, `क़मर`/`कमर`, `फ़न`/`फन` unseeded and that invariant is
+now asserted by test; no global nukta folding was introduced.
+Result on the exact CI samples: [6], [8], [16] all **PASS, 0 edits, WER 0.0** — the
+primary gate clears them, no rescue needed.
+
+**Fix 2 (real, secondary): `local_word_boundary_v2`.** `word_boundary_v1` demands the
+whole phrase's canonical streams match, so any single unattested variant disables
+boundary reconciliation phrase-wide and `इनमें`→`इन में` is reported as an *extra
+spoken word*. Demonstrated independently of the seeds using an unattested variant
+(ज़रूरी): pre-fix 3 edits → out of rescue bound; post-fix 1 real edit → rescuable.
+Runs after both existing policies so they keep precedence and their evidence,
+collapses only character-exact redistributions across two edits, and keeps the
+standalone-`ने` guard (जाँचने/जांच ने stays REVIEW).
+
+**Residual, not patched by decision.** Phrase [12] (`अणु फ़ील्ड` → single token
+`अनुफीड`) stays REVIEW: a word join *and* a shorter transliteration, so streams are
+not character-exact and collapsing it would need the forbidden global concatenation.
+It is now inside the rescue bound; regeneration is the correct fallback.
+
+**Process.** An earlier attempt at this fix was implemented then reverted for breaking
+five safety tests; the replacement passes them all. The tests were right.
+
+Status: FIXED, unit-verified (10 new tests; 2 fail on pre-fix code, one pinned as the
+structural-limit documentation). 165 narration/phrase/secondary/gate tests pass.
+**Still needs one live Hindi/Hinglish scheduled `make_shorts.yml` run** before this
+capability moves from PARTIAL to VERIFIED.
+
+
+### A01-RC1-CI — documentary dossier gate verified fixed by live dispatch (2026-12-26)
+
+`make_longform.yml` run **51985356420** (branch `arena/85f59532`, topic with no
+curated leads, minutes=5, english):
+
+* **`Long-form research dossier is too thin or incomplete` did not occur.** The
+  research gate that rejected all 32 prior attempts was passed; the rejection moved
+  downstream and reported `0 claim-integrity errors recorded`. RC-1 is confirmed by
+  execution, not only by unit test.
+* New, unrelated failure: `Expected six or more complete narrated chapters.
+  sections=5` after three attempts. At a 5-minute target the model compresses the
+  chapter arc; the retry prompt already names all six required types explicitly.
+  Classified as prompt adherence at a non-standard duration, **not** code-patched —
+  relaxing the six-section check would weaken the editorial standard, and no
+  deterministic repair can invent a missing chapter without inventing narration.
+* Follow-up defect recorded: `core/script_engine.py` requires 6 sections while
+  `core/documentary_editorial_engine.py::validate_documentary_script` accepts 5.
+  Two thresholds for one contract; reconcile to a single constant.
+* Second dispatch **51986609495** uses the production shape (18-minute Japan topic)
+  to pursue full end-to-end evidence.
+
+### A01-CONSISTENCY — documentary section-floor gates reconciled (2026-12-26)
+
+Follow-up to the RC-1 dispatch evidence. Two gates enforced one contract with two
+numbers:
+
+* `core/script_engine.py::generate_longform_script` pre-checked `len(sections) < 6`.
+* `core/documentary_editorial_engine.py::validate_documentary_script` raised
+  "Documentary needs at least five sections" — a branch that could **never** fire,
+  because a valid arc is `cold_open` + 4 required types + `outro` = 6. Proved by
+  execution: a 5-section draft was rejected by
+  `missing section types: consequences`, not by the count check.
+
+Consequence for diagnosis, not for safety: the CI annotation `sections=5` pointed
+at a nonexistent rule. Repairs:
+
+* `MINIMUM_SECTIONS = len(_REQUIRED) + 2` derived in one place; `script_engine`
+  imports it, so the gates cannot drift.
+* Message now states six and lists the required chapter types.
+* Tests: floor equals 6; a 5-section draft hits the count rule; a 6-section draft
+  missing a type still reports the *type* gap; pre-check no longer hardcodes its
+  own count. 13/13 editorial-engine tests pass.
+
+Threshold deliberately **not** relaxed — no test was weakened to obtain green.

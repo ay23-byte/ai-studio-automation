@@ -75,6 +75,18 @@ _HINDI_LEXICAL_SPELLINGS = {
     "\u0917\u0940\u0917\u093e\u0939\u0930\u094d\u091f\u094d\u091c\u093c": "गीगाहर्ट्स",
     # More decoder variants from hindi probe 51248346446.
     "\u0924\u0947\u091c\u093c": "तेज",
+    # Nukta-drop on English loanword transliterations, from the General Shorts
+    # failure run 51935037411 (unresolved=[6,8,12,16]). Each of these has no
+    # Devanagari minimal pair: फ़ील्ड/बर्फ़/पॉज़िटिव are "field"/"ice"/
+    # "positive", so unlike राज़/राज and क़मर/कमर the nukta carries no lexical
+    # contrast and the variant is a decoder convention, not a mispronunciation.
+    # Both Hindi recognizers realize it the same way, which is exactly the case
+    # bounded_rescue cannot help: it demands the secondary transcribe the
+    # authored spelling verbatim, so a systematic convention gap can never be
+    # confirmed and must be attested here instead.
+    "फ़ील्ड": "फील्ड",
+    "\u092c\u0930\u094d\u092b\u093c": "बर्फ",
+    "\u092a\u0949\u091c\u093c\u093f\u091f\u093f\u0935": "पॉजिटिव",
     "\u0906\u0901\u0916\u094b\u0902": "\u0906\u0902\u0916\u094b\u0902",
     "\u092a\u0939\u0941\u0901\u091a\u0924\u0940": "\u092a\u0939\u0941\u0902\u091a\u0924\u0940",
     "\u090f\u091f\u092e\u0949\u0938\u094d\u092b\u093f\u092f\u0930": "\u090f\u091f\u092e\u0949\u0938\u094d\u092b\u0947\u092f\u0930",
@@ -819,6 +831,75 @@ def score(expected, observed, *, language=None):
             })
             edits = []
             boundary_accepted = True
+    # Local word-boundary reconciliation (runs last: the whole-phrase
+    # word_boundary_v1 and devanagari_hyphen_boundary_v1 policies above keep
+    # precedence and keep owning their own evidence records).
+    #
+    # Contributing cause (run 51935037411, phrase [6]). word_boundary_v1 only
+    # fires when the ENTIRE phrase's canonical character streams are equal, so
+    # one unattested spelling variant disables it phrase-wide. The traceback then
+    # reports the decoder's re-segmentation as extra spoken content: expected
+    # "इनमें" / observed "इन में" produced a phantom `extra` token plus a
+    # substitution on top of the single real difference. Because bounded_rescue
+    # consults the independent recognizer only when len(edits) <= 2, the
+    # inflation also closed off the rescue path. Verified against the shipped
+    # code on an unattested variant (ज़रूरी): 3 edits ->
+    # 'bounded_secondary_rescue_not_met', 1 edit -> rescuable.
+    #
+    # This is NOT the whole story for phrases [8]/[16]: those were already one
+    # edit, yet unrescuable, because both Hindi decoders share the nukta
+    # convention and neither can supply the verbatim transcript bounded_rescue
+    # requires. Only seeding the attested spelling resolves that class.
+    #
+    # Collapse only character-exact redistributions, so no lexical material is
+    # added, removed or altered, and each collapse spans exactly two reported
+    # edits. Keep the guard the phrase-wide rule uses: a standalone ने on only
+    # one side is the infinitive/ergative ambiguity owned by the contextual
+    # alignment (जाँचने vs जांच ने) and must stay REVIEW.
+    if edits and ("ने" in a) == ("ने" in b):
+        def _window(*words):
+            return all(word != "ने" for word in words if word)
+
+        remaining, cursor = [], 0
+        while cursor < len(edits):
+            edit = edits[cursor]
+            following = edits[cursor + 1] if cursor + 1 < len(edits) else None
+            collapsed = None
+            if following is not None:
+                kinds = (edit["kind"], following["kind"])
+                if kinds == ("extra", "substitution") and _window(edit["observed"],
+                                                                  following["observed"], following["expected"]) \
+                        and edit["observed"] + following["observed"] == following["expected"]:
+                    collapsed = (edit, following)
+                elif kinds == ("substitution", "extra") and _window(edit["observed"],
+                                                                    following["observed"], edit["expected"]) \
+                        and edit["observed"] + following["observed"] == edit["expected"]:
+                    collapsed = (edit, following)
+                elif kinds == ("missing", "extra") and _window(edit["expected"], following["observed"]) \
+                        and edit["expected"] == following["observed"]:
+                    collapsed = (edit, following)
+                elif kinds == ("extra", "missing") and _window(edit["observed"], following["expected"]) \
+                        and edit["observed"] == following["expected"]:
+                    collapsed = (edit, following)
+            if collapsed is not None:
+                first = collapsed[0]
+                boundary_equivalences.append({
+                    "reference_index": first["reference_index"], "observed_index": None,
+                    "expected": first.get("expected") or first.get("observed"),
+                    "observed_tokens": [item.get("observed") for item in collapsed],
+                    "canonical": first.get("expected") or first.get("observed"),
+                    "policy": "local_word_boundary_v2",
+                })
+                cursor += 2
+                continue
+            remaining.append(edit)
+            cursor += 1
+        if len(remaining) != len(edits):
+            edits = remaining
+            if not edits:
+                # Every disagreement was boundary-only: identical character
+                # stream, no spoken difference, same verdict as word_boundary_v1.
+                boundary_accepted = True
     wer=0.0 if boundary_accepted else dp[n][m]/n
     return {"status":"PASS" if not edits else "REVIEW",
             "expected_transcript": expected, "observed_transcript": observed,
