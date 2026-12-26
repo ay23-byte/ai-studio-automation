@@ -959,6 +959,8 @@ def write_package_scorecard(build_dir, **overrides) -> dict:
         "narration_qa": _load_first_json(root, "narration_qa.json", "qa/narration_qa.json"),
         "semantic_qa": _load_first_json(root, "semantic_qa.json", "qa/advanced_qa/semantic_qa_report.json"),
         "sync_qa": _load_first_json(root, "sync_qa.json", "qa/sync_qa.json"),
+        "editing_defects": _load_first_json(
+            root, "editing_defect_qa.json", "qa/editing_defect_qa.json"),
         "claim_report": _load_first_json(root, "research_verification.json", "claim_report.json"),
         "audio_report": _load_first_json(
             root,

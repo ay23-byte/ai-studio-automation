@@ -48,7 +48,7 @@ RULES:
 - Social post copy: "caption" (one line for the post, built from the hook), "hashtags" (exactly five, each a single #tag with no spaces inside) and "pinned_comment" (one question inviting viewers to answer the curiosity gap in the comments).
 
 Return ONLY valid JSON:
-{{"title":"Title in selected language, max 80 chars","description":"Natural 2-3 sentence SEO description in selected language summarising what the viewer learns; no clickbait claims","hook":"Recommended hook in selected language, max 50 chars","hooks_options":[{{"spoken":"...","on_screen_text":"...","first_frame":"...","recommended":true}}],"brief":{{"logline":"...","emotional_payoff":"...","curiosity_gap":"..."}},"cover":{{"concept":"...","text":"2-4 bold words","colors":"named high-contrast colours"}},"caption":"...","hashtags":["#one","#two","#three","#four","#five"],"pinned_comment":"...","ending":"loop or cta","category":"{category}","sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","url":"https://...","supports":"Which narration statement this supports"}}],"scenes":[{{"say":"...","caption":"...","accent":"...","label":"...","image":"...","keywords":[...],"sfx":"...","delivery_cue":"[lower voice]","beat_after":true}}]}}"""
+{{"title":"Title in selected language, max 80 chars","description":"Natural 2-3 sentence SEO description in selected language summarising what the viewer learns; no clickbait claims","hook":"Recommended hook in selected language, max 50 chars","hooks_options":[{{"spoken":"...","on_screen_text":"...","first_frame":"...","recommended":true}}],"brief":{{"logline":"...","emotional_payoff":"...","curiosity_gap":"..."}},"cover":{{"concept":"...","text":"2-4 bold words","colors":"named high-contrast colours"}},"caption":"...","hashtags":["#one","#two","#three","#four","#five"],"pinned_comment":"...","ending":"loop or cta","category":"{category}","sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","url":"https://...","supports":"Which narration statement this supports"}}],"claims":[{{"claim_id":"C1","claim_type":"fact","text":"The narration claim in words","source_ids":["S1"],"evidence":"quotation from a source, or the literal string unverified"}}],"scenes":[{{"say":"...","claim_refs":["C1"],"caption":"...","accent":"...","label":"...","image":"...","keywords":[...],"sfx":"...","delivery_cue":"[lower voice]","beat_after":true}}]}}"""
 
 LONGFORM_LANGUAGE_STYLE = {
     "hinglish": (
@@ -770,10 +770,20 @@ def generate_shorts_script(topic: str, category: str = "finance",
         shorts_research = []
     if shorts_research:
         prompt += "\n\n" + format_research_context(shorts_research)
-        prompt += ("\n\nSOURCES RULE: fill the top-level sources array from the research context above "
+        prompt += (("\n\nSOURCES RULE: fill the top-level sources array from the research context above "
                    "(source_id, title, publisher, url, supports). A source entry must support a statement "
                    "that the narration actually makes. When the research context has nothing relevant, "
                    "return an empty sources array and write nothing invented.")
+                   + "\nCLAIMS RULE: also fill a top-level claims array. For every factual statement the "
+                   "narration makes (numbers, dates, names, events, superlatives), add one claim object: "
+                   "claim_id (C1, C2, ...), claim_type (\"fact\" for a hard fact, \"estimate\" for an "
+                   "approximation, \"allegation\" for an unproven accusation, \"analysis\" for your own "
+                   "interpretation), text (the narration claim in words), source_ids (the S-ids that "
+                   "support it, only from the sources array) and evidence (a short quotation from that "
+                   "source, or its exact lead title). When no retrieved source supports a claim, set "
+                   "source_ids to [] and evidence to exactly \"unverified\" — never dress an unverified "
+                   "claim up as sourced. In each scene, list the claim ids its spoken line makes in "
+                   "claim_refs. Every claim id in claim_refs must exist in claims.")
     target_seconds = max(15, min(90, int(seconds or 60)))
     target_words = int(target_seconds * 2.6)
     scene_count = max(4, min(12, round(target_words / 16)))
@@ -799,6 +809,25 @@ def generate_shorts_script(topic: str, category: str = "finance",
         script["category"] = category
         report = validate_shorts_script(script, selected_language)
         if report["status"] != "FAIL":
+            # Phase 7 (factual accuracy): the claim contract is structural and
+            # fail-closed — an invalid citation (unknown source id, cited claim
+            # without evidence, dangling scene claim_ref) triggers corrective
+            # regeneration exactly like the language/phrase QA loop.
+            try:
+                from core.shorts_claims import validate_shorts_claims, ShortsClaimError
+                validate_shorts_claims(script)
+            except ShortsClaimError as exc:
+                last_error = str(exc)
+                print(f"Shorts script failed claim contract (attempt {attempt + 1}/{attempts}): {last_error}")
+                request = prompt + (
+                    f"\n\nCLAIM REPAIR REQUIRED: your previous script violated the claim contract: {last_error} "
+                    "Fix the claims array and the per-scene claim_refs. source_ids may only reference ids "
+                    "that exist in the sources array; a claim with source_ids must carry evidence; every "
+                    "claim_ref must point to an existing claim id. A claim with no supporting source keeps "
+                    "source_ids empty and evidence exactly \"unverified\". Preserve the topic, facts, scene "
+                    "structure, hooks, accents and word limits. Return only valid JSON."
+                )
+                continue
             script["content_qa"] = report
             if _clean_project_details(project_details):
                 script["project_details"] = _clean_project_details(project_details)

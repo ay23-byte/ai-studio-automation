@@ -56,3 +56,4 @@ scripts/ci/media-tools/node_modules/
 # Local development artifacts (never commit)
 motion_graphics/node_modules/
 .cache/
+.bin/

@@ -132,6 +132,11 @@ class _Sandbox(unittest.TestCase):
                   "upload_blocked": upload_blocked, "upload_block_reason": "3 of 4 visuals are fallback cards"}
         (job_dir / "quality_report.json").write_text(json.dumps(report), encoding="utf-8")
         (job_dir / "asset_manifest.json").write_text(json.dumps({"without_provenance": []}), encoding="utf-8")
+        # Production builds always run the §23 output-package audit before the
+        # release gate (write_package_audit); the fixture mirrors that.
+        (job_dir / "package_audit.json").write_text(json.dumps({
+            "total_items": 15, "present_count": 15, "missing_count": 0,
+            "missing": [], "complete": True}), encoding="utf-8")
         self.db.update_video(job_id, video_path=str(video), status=status, quality_status=quality,
                              quality_report_path=str(job_dir / "quality_report.json"))
         return job_id
@@ -576,3 +581,43 @@ class SourceLinkMetadataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReleaseGatePackageCompletenessTests(_Sandbox):
+    """Phase 7 conformance: 'Missing assets — Zero' blocks at the release gate."""
+
+    def test_missing_package_audit_blocks_release(self):
+        job_id = self.make_job()
+        row = self.db.get_video(job_id)
+        job_dir = self.build / f"job_{job_id}"
+        audit = job_dir / "package_audit.json"
+        if audit.exists():
+            audit.unlink()
+        report = release_gate.evaluate(row, require_human_review=False)
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertTrue(any("package_completeness" in item for item in report["blocking"]))
+
+    def test_incomplete_package_audit_blocks_release(self):
+        job_id = self.make_job()
+        row = self.db.get_video(job_id)
+        (self.build / f"job_{job_id}" / "package_audit.json").write_text(json.dumps({
+            "total_items": 15, "present_count": 13, "missing_count": 2,
+            "missing": ["thumbnail", "chapter_timestamps"], "complete": False,
+        }), encoding="utf-8")
+        report = release_gate.evaluate(row, require_human_review=False)
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertTrue(any("package_completeness" in item for item in report["blocking"]))
+        self.assertTrue(any("2 of 15" in item for item in report["blocking"]))
+
+    def test_complete_package_audit_records_the_pass(self):
+        job_id = self.make_job()
+        row = self.db.get_video(job_id)
+        (self.build / f"job_{job_id}" / "package_audit.json").write_text(json.dumps({
+            "total_items": 15, "present_count": 15, "missing_count": 0,
+            "missing": [], "complete": True,
+        }), encoding="utf-8")
+        report = release_gate.evaluate(row, require_human_review=False)
+        names = [check["check"] for check in report["checks"]]
+        self.assertIn("package_completeness", names)
+        check = next(c for c in report["checks"] if c["check"] == "package_completeness")
+        self.assertEqual(check["status"], "PASS")

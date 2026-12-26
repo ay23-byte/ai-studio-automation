@@ -54,7 +54,8 @@ class QualityInspectorUnitTests(unittest.TestCase):
 
     def test_render_quality_failure_blocks_completion(self):
         report = {"status": "FAIL", "score": 60, "issues": ["No audio stream found."], "warnings": []}
-        with patch("core.quality.inspect_video", return_value=report), patch("core.quality.write_report", return_value=Path("quality_report.json")), patch("core.pipeline.update_video"):
+        defect_pass = {"status": "PASS", "issues": [], "evidence": {}}
+        with patch("core.quality.inspect_video", return_value=report), patch("core.quality.write_report", return_value=Path("quality_report.json")), patch("core.editing_defect_qa.scan", return_value=defect_pass), patch("core.pipeline.update_video"):
             with self.assertRaisesRegex(RuntimeError, "quality inspection failed"):
                 _quality_check(1, Path("video.mp4"), Path("captions.ass"), Path("build"))
 

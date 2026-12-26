@@ -113,6 +113,18 @@ def evaluate(row: dict, build_dir: Path | None = None, *, require_human_review: 
             check("strict_technical_qa", status == "PASS" and not quality.get("upload_blocked"),
                   f"quality status is {status or 'missing'}; automated release requires PASS with no upload block")
 
+    # Phase 7 conformance: "Missing assets — Zero". The §23 output-package
+    # audit must be present and complete before anything is released; a
+    # missing or incomplete audit blocks the release (never a warning).
+    package_audit = _load(build_dir / "package_audit.json")
+    if package_audit:
+        check("package_completeness", bool(package_audit.get("complete")),
+              f"{int(package_audit.get('missing_count') or 0)} of "
+              f"{int(package_audit.get('total_items') or 0)} required package items missing"
+              if not package_audit.get("complete") else "all required package items present")
+    else:
+        check("package_completeness", False, "package_audit.json is missing; run the §23 audit")
+
     # Documentary certification (existing fail-closed evidence gate)
     if fmt == "longform":
         try:

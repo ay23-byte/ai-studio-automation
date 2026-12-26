@@ -372,3 +372,180 @@ narration rather than simply decorate the video.** Commit `3f8644f` (PR #585).
    excludes `motion_graphics/node_modules/` and `.cache/`; `package-lock.json` committed
    deliberately (pins the JS dependency tree; the workflow prefers `npm ci` when present).
    Force-pushed the branch (own PR head, no other consumers).
+
+## 2026-12-25 (third session, continued): editing/polish mission — ten capabilities audited
+
+**Task:** intelligent B-roll, cinematic camera movements, context-aware transitions, music+SFX,
+automatic audio ducking, consistent color grading, dynamic subtitles, retention-aware pacing,
+scene continuity, professional thumbnails. **Acceptance: coherent, polished, free from obvious
+editing defects.** Commits `cc6ba98` + `43a5422` (PR #585).
+
+**Inventory verdict (all ten measured in code, most already wired):**
+1. Intelligent B-roll: keyword/brief-driven `fetch_clip` with used-set dedupe, archival-refusal
+   guard, licence register, `replace_broll_picture` repair strategy — VERIFIED.
+2. Cinematic camera movements: `core/cinematic_motion.py` zoompan (parallax-aware) used by
+   longform + news (push-in on stills); prompt-level camera controls for AI shots;
+   editing-director variety review (monopoly warnings) — VERIFIED.
+3. Context-aware transitions: script-emitted per-scene transitions, xfade chain with
+   hard-cut fallback (`ffmpeg_utils.xfade_supported`), rotation + variety QA — VERIFIED.
+4. Music+SFX: original topic-matched underscore generator (`audio_production.create_original_music_bed`,
+   per-pipeline mood profiles), synthesized SFX library (riser/impact/whoosh/tick/shutter/paper)
+   sounded by the longform edit plan — VERIFIED.
+5. Automatic audio ducking: sidechaincompress wired in ALL FOUR renderers (editor_longform:396,
+   editor_shorts:173, news_short_production:386, narration_mastering:117) — the earlier
+   scorecard note "no sidechain ducking" is OUTDATED — VERIFIED.
+6. Consistent color grading: `visual_consistency.color_grade_filter` presets applied equally
+   per shot + audit; shorts/news documented grade chains — VERIFIED.
+7. Dynamic subtitles: karaoke ASS styles + word-level timings (`_make_ass_shorts word_times`) — VERIFIED.
+8. Retention-aware pacing: `edit_rhythm` single timing model + `retention_audit` in the package — VERIFIED.
+9. Scene continuity: voice-continuity (editing_director), visual-change detection (v2 qa),
+   EDL continuity audit (documentary_finishing) — VERIFIED.
+10. Thumbnails: `generate_topic_variants` wired before the §23 audit (stale-audit ordering fixed
+    earlier), packaging contract emits thumbnail specs — VERIFIED.
+
+**The unmeasured defect classes — CLOSED (commit `cc6ba98`):** localized **frozen segments**
+(stuck zoompan/still card while narration continues) and **flash frames** (broken transitions).
+New `core/editing_defect_qa.py`: full-timeline `freezedetect` (EOF-freeze handling), bounded
+signalstats flash detection with honest sensitivity reporting; wired as the `editing` QA part
+on every production-v2 render (repair loop escalates), into `production_package` evidence and
+the scorecard's `cinematic_editing` category (deductions per defect; PASS note; defect-only
+reports measure the category). Tests: ffmpeg-gated fixtures rendering real frozen/flash/fade/
+clean clips (CI runs them; local skips are the ffmpeg environment baseline).
+
+**Process honesty:** workspace rebuilt twice this session (documented recovery executed both
+times: stray-diff capture → reset to origin → re-verify); a commit briefly carried a broken
+test append (collection error) — fixed in the immediately following commit before any CI run.
+Live evidence: unified-studio run `51896495693` (production-v2-smoke executes the new editing
+QA part on a real render).
+
+## 2026-12-25 (third session, continued): architecture-diagram verification (nine stages × three pipelines)
+
+**Task (from the user's diagram):** verify the studio implements the depicted flow — three
+pipelines (Daily News, General Shorts, Documentary) → shared stages (research & fact
+verification, scriptwriting & storyboarding, professional narration engine, visual generation
+& animation, narration–visual synchronization, cinematic editing & mastering) → **independent
+quality assurance → automatic repair & revalidation** (highlighted) → final export &
+authorized publishing.
+
+**Matrix verdict (code-verified, evidence in prior ledger entries):** stages 1–6 hold in all
+three pipelines (research: news_research + shorts research leads + longform dossiers; script/
+storyboard engines; one verified narration engine — mission closed; visuals/animations per
+pipeline; word/scene-level sync incl. the explain-contract; editors + mastering with ducking).
+Stage 7 gap CLOSED (commit `abffad6`): the editing-defect gate now runs in EVERY pipeline's
+independent QA — shared `_quality_check` (Shorts + documentary), news `verify_rendered_media`
+(review MP4), production-v2 `editing` QA part. Stage 8 topology (honest): v2 repair loop
+revalidates the editing part; narration phrase repair, sync repair, animation render repair
+and build_with_recovery cover other artifacts; gates fail closed where no bounded strategy
+exists (news review pipeline: re-dispatch is the repair). Stage 9 unchanged: release gate +
+review contract + private-only publishing. Live evidence: unified-studio run on `abffad6`.
+
+## 2026-12-25 (third session, continued): Phase 7 — automated QA conformance
+
+**Task:** the Phase-7 quality-parameter table (11 rows, "every generated video must be checked
+before publishing"). Deliverables: conformance matrix `docs/PHASE7_QUALITY_CONFORMANCE.md` +
+`docs/phase7_quality_conformance.json` (commit `8de222c`).
+
+**Audit result:** 9/10 parameters already enforced by fail-closed gates with live evidence
+(factual longform, narration accuracy, sync tolerances, black/frozen frames, clipping, copyright,
+duplicate-upload protection, failed-scene repair-or-reject, package completeness reporting).
+Two honest gaps recorded, never faked: (1) Shorts claim-level factual audit (research-dossier
+contract) — factual gate stays unmeasured for Shorts; (2) per-scene semantic relevance without
+paid vision models — human review is the enforcing control (fallback/provenance gates automate
+what can be automated).
+
+**Gap closed:** "Missing assets — Zero" was report-only: `audit_output_package` produced the
+§23 completeness verdict but `release_gate` did not require it. The release gate now carries a
+required `package_completeness` check for every format; missing or incomplete audits BLOCK the
+release. Fixtures mirror production (every build writes the audit pre-gate). Tests:
+missing/incomplete/complete cases in `test_publish_safety.py`; all release-path suites green
+(test_publish_safety 44 passed, local-review + release suites 94 passed total).
+Live evidence: unified-studio dispatch on `8de222c`.
+
+### Phase 7 — honest-gap closure (2026-12-25)
+
+Both recorded honest gaps are closed with automated, honestly-labelled evidence —
+no fake verification, method labels distinguish structural traceability from
+passage-level corroboration:
+
+1. **Shorts claim-level factual audit.** `core/shorts_claims.py` (new): claims contract
+   (`claims[]` with `claim_id`/`claim_type` ∈ fact·estimate·allegation·analysis/`text`/
+   `source_ids`/`evidence` + per-scene `claim_refs`) validated structurally and fail-closed
+   (unknown source ids, cited-claim-without-evidence, dangling claim_refs, duplicate ids,
+   >24 claims) via `ShortsClaimError`. Wired: `SHORTS_PROMPT` requests claims + claim_refs
+   whenever research leads exist (CLAIMS RULE added to SOURCES RULE); `generate_shorts_script`
+   rejects violating scripts through the existing corrective-regeneration loop;
+   `build_shorts` writes `claim_report.json` (`studio.shorts_claim_report.v1`,
+   `structural_traceability_v1`) into every Short build. Scorecard: factual category and
+   mandatory factual gate read the report; unverified claims stay labelled
+   `explicitly_unverified` and the note says "structural traceability, not passage-level
+   corroboration". Limit declared in the conformance docs; human review stays mandatory.
+2. **Automated per-scene relevance without paid vision models.** `core/visual_relevance_qa.py`
+   (new): deterministic subject-overlap scoring of each selected asset's retrieval metadata
+   (title/description/tags/creator from the provenance sidecars, the same fields the
+   retrieval layer ranked with) against the scene's own brief (image prompt + keywords +
+   spoken line); generic footage words never count as subject matches; fallback cards are
+   relevant by construction and labelled `fallback_card_from_scene_text` (never provider
+   hits). Wired: `build_shorts` writes `semantic_qa.json`
+   (`studio.visual_relevance_report.v1`, `deterministic_subject_overlap_v1`) after the
+   asset manifest; the scorecard's `visual_relevance_storytelling` category reads it as
+   measured evidence with the deterministic-method label. Limit declared: selection-
+   evidence-level overlap, not semantic vision screening; human review stays mandatory.
+
+Tests: `tests/test_shorts_claims.py` (11), `tests/test_visual_relevance_qa.py` (11) —
+fail-closed contract, honest report counts, generic-word exclusion, fallback labelling,
+manifest+sidecar scoring, mismatch refusal. Affected suites green
+(180 passed incl. script_engine/hinglish/workspace/scorecard/package/publish-safety).
+Conformance JSON+MD: both gaps flipped to closed with `honest_limit` declared;
+summary 8 VERIFIED + 2 VERIFIED-with-declared-limits + 0 partial.
+Live evidence: unified-studio dispatch on this commit.
+
+### Editing-defect flash gate recalibration (2026-12-25)
+
+Live CI evidence (unified-studio run `51908933731`, job original-shorts-production):
+a legitimate Short render was refused because the flash gate counted encoder
+flicker on dark stock footage (YAVG ~21-26, sample-to-sample deltas ~0.4-0.7) as
+flash frames under the fixed 0.35 absolute threshold — a false-positive mode, not
+a real defect (a genuine flash frame moves luma by tens; the fixture is ~200).
+Recalibrated `core/editing_defect_qa.flash_events`: a candidate spike must now
+also exceed `max(delta_threshold, 0.25 * min(luma_before, peak, after))` —
+encoder/sensor noise never passes, every real flash still does; the rule is
+recorded in the report evidence (`flash_noise_floor_rule`). Verified against the
+run's captured samples (flicker: 0 events; white-on-black flash: detected).
+Regression fixture `test_dark_footage_flicker_is_not_a_flash` (ffmpeg-gated).
+Single shared scanner, so pipeline `_quality_check`, production_v2 `editing`
+part and news `verify_rendered_media` all inherit the fix. No gate was weakened
+to obtain green CI: the gate still refuses every real flash and every freeze.
+
+### Validate-workflow CI repair: first real ffmpeg run of the defect-gate chain (2026-12-25)
+
+The validate workflow had not run since head `10c86c9` (PR #585 merged at that head;
+later commits pushed to the branch triggered only the manually dispatched unified-studio
+workflow). Its run on `cb4e3fd` (validate 51915013275) was therefore the first CI
+execution of the ffmpeg-gated editing-defect fixtures — and they failed, exposing real
+bugs that local runs could not see (no local ffmpeg until now):
+
+1. `freezedetect` was invoked without `d=`: the filter's default freeze duration is 2 s,
+   so freezes of 1.2-2 s — the calibrated defect window — were never reported. Fixed:
+   `freezedetect=n={noise}:d={min_duration}` (the gate now actually enforces its own
+   policy; production footage is unaffected — real video changes every frame).
+2. The white-flash fixture concatenated a 0.042 s clip = TWO white frames, which the
+   isolated-single-sample spike rule correctly ignored. Fixture rebuilt with
+   `drawbox ... enable='eq(n,48)'` (exactly one frame); a two-frame plateau case is now
+   also detected (new rule + `test_two_frame_flash_is_detected`).
+3. The gradual-change fixture used `gradients` whose dark-end reversal deltas (~5.4
+   YAVG) exceed the 0.35 threshold — replaced with a deterministic monotonic geq ramp.
+4. `_quality_check` shared-gate fixtures rendered silent video — production renders
+   always carry audio and `_quality_check` refuses silence. Fixtures now mux a sine tone.
+5. `test_render_quality_failure_blocks_completion` mocked `inspect_video` but the new
+   editing scan then ran on a nonexistent path; the scan is patched alongside.
+6. The news e2e test's verify assertions (added in `abffad6`) were dedented OUTSIDE the
+   TemporaryDirectory block — the fixture was deleted before verify ran. The test passed
+   pre-`abffad6` only because the old asserts touched no filesystem; the dedent broke it
+   silently. Fixed by indenting the block back inside the fixture scope.
+7. The e2e shorts release-gate fixture lacked the §23 package audit that production
+   writes pre-gate; fixture mirrors production (same pattern as test_publish_safety).
+
+Local verification: real ffmpeg 9.0.2 + ffprobe (npm @ffmpeg-installer/@ffprobe-installer
+tarballs; imageio-ffmpeg wheel) — full suite **3004 passed, 0 failed, 30 skipped**
+(the old "31 env-baseline failures" are gone entirely). Protected-workflow manifest
+regenerated after the monitored-module edits.
