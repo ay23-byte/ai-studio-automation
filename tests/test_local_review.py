@@ -69,6 +69,11 @@ class _Sandbox(unittest.TestCase):
         (job_dir / "quality_report.json").write_text(json.dumps(
             {"video_path": str(video), "status": "PASS", "score": 95, "issues": []}))
         (job_dir / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
+        # Production builds always run the §23 output-package audit before the
+        # release gate; the fixture mirrors that (write_package_audit).
+        (job_dir / "package_audit.json").write_text(json.dumps({
+            "total_items": 15, "present_count": 15, "missing_count": 0,
+            "missing": [], "complete": True}))
         (job_dir / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural", "language": "english"}))
         (job_dir / "scene_timing.json").write_text(json.dumps(

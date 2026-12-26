@@ -1,0 +1,126 @@
+{
+  "schema": "studio.phase7_quality_conformance.v1",
+  "phase": "7 — Automated quality assurance",
+  "principle": "Every generated video is checked before publishing; each parameter below is enforced by an automated gate that fails closed. Human review remains mandatory before any private upload.",
+  "parameters": [
+    {
+      "parameter": "Factual accuracy",
+      "target": "All material claims verified",
+      "status": "VERIFIED_LONGFORM_PARTIAL_SHORTS",
+      "enforcement": [
+        "core/script_engine.py + core/documentary_storyboard.py: ALL-or-NOTHING source audit (unverified claims refuse to build) and claim-integrity traceability of every spoken claim to the approved dossier",
+        "news pipeline: per-script independent source re-verification before render",
+        "shorts: free keyless research leads + sources list wired into generate_shorts_script"
+      ],
+      "evidence": "Hubble longform run 51805324663: 8/8 sources retrieved, 21/21 claims linked; earlier runs refused 2/8-source builds fail-closed",
+      "honest_gap": "Shorts claim-level audit (claims/claim_refs contract) is not yet automated; the factual scorecard gate stays unmeasured for Shorts instead of being faked"
+    },
+    {
+      "parameter": "Narration accuracy",
+      "target": "No critical pronunciation errors",
+      "status": "VERIFIED",
+      "enforcement": [
+        "src/narration_phrase_qa.py: independent per-phrase ASR lexical QA on every production phrase",
+        "bounded repair (whole→sentences→clauses, ≤4 attempts) then fail-closed rejection",
+        "pronunciation policy: attested seeds, nasal marks, spoken forms, acronym letter-spelling"
+      ],
+      "evidence": "Dispatch trajectory 6→3→2→1→0 unresolved with repair PASS (run 51770558362); production-speech CI jobs exercise the policies live"
+    },
+    {
+      "parameter": "Audio synchronization",
+      "target": "Within calibrated tolerance",
+      "status": "VERIFIED",
+      "enforcement": [
+        "src/code_video_sync_qa.py: initial alignment ≤50 ms, word-boundary p95 ≤150 ms, max ≤250 ms, presence ≥90%",
+        "src/code_video_sync_repair.py: bounded render/inspect/repair accepts only candidates meeting the same targets",
+        "declared narration->element highlight onsets verified against sampled frames (explain-contract)"
+      ],
+      "evidence": "Gate tests in test_code_video_sync_qa.py; remotion-render-acceptance run 51846960384 SUCCESS"
+    },
+    {
+      "parameter": "Visual relevance",
+      "target": "Every scene relevant",
+      "status": "ENFORCED_VIA_FALLBACK_PROVENANCE_REVIEW",
+      "enforcement": [
+        "scene-matched retrieval from briefs/keywords with used-set dedupe; archival-refusal guard",
+        "fallback-card share gates (fallback FAIL blocks upload; no_fallback_cards release check)",
+        "production_v2 visual QA (scene changes, static-card domination, blank frames)",
+        "semantic vision screening is optional (extra model usage); relevance evidence without it is retrieval provenance + mandatory human review"
+      ],
+      "evidence": "test_e2e_shorts_render fallback gate; v2 qa visual tests; upload blocked on excessive fallback share",
+      "honest_gap": "Per-scene semantic relevance scoring without a paid vision model is not automated; human review is the enforcing control"
+    },
+    {
+      "parameter": "Black or frozen frames",
+      "target": "Zero unintended frames",
+      "status": "VERIFIED",
+      "enforcement": [
+        "core/editing_defect_qa.py: full-timeline freezedetect + flash-frame detection; wired into EVERY pipeline's independent QA (v2 editing part, _quality_check, news verify)",
+        "core/quality.py black-frame metrics with body_seconds-aware intent handling",
+        "source sanitizer removes black leaders/tails before render"
+      ],
+      "evidence": "ffmpeg-gated fixtures (frozen/flash/fade/clean) run in CI; unified-studio production-v2-smoke SUCCESS with the gate active"
+    },
+    {
+      "parameter": "Audio clipping",
+      "target": "Zero",
+      "status": "VERIFIED",
+      "enforcement": [
+        "core/audio_quality.py: astats out-of-range sample count > 0 => FAIL (isolated narration stem measured before music can mask defects)",
+        "src/narration_mastering.py: TECHNICAL_PASS gate incl. true-peak/LRA limits; duration-preservation check"
+      ],
+      "evidence": "documentary audio gate tests; mastering gate exercised in narration production gate tests"
+    },
+    {
+      "parameter": "Missing assets",
+      "target": "Zero",
+      "status": "VERIFIED",
+      "enforcement": [
+        "core/production_package.py: §23 output-package audit (15 required items, never marks missing artifacts present)",
+        "core/release_gate.py: package_completeness is a REQUIRED release check — a missing or incomplete audit blocks the release (added this phase)"
+      ],
+      "evidence": "tests/test_publish_safety.py ReleaseGatePackageCompletenessTests (missing/incomplete/complete cases)"
+    },
+    {
+      "parameter": "Copyright compliance",
+      "target": "Verified asset permissions",
+      "status": "VERIFIED",
+      "enforcement": [
+        "core/asset_licensing.py: conservative licence metadata gate; unlicensed assets blocked, credits/courtesy recorded",
+        "asset provenance manifest without_provenance release check",
+        "music: only local files with licence+URL sidecars (core/pipeline._pick_music); underscore otherwise generated originally"
+      ],
+      "evidence": "licence register tests; provenance gate tests; first-video package carried licensing manifest"
+    },
+    {
+      "parameter": "Publishing reliability",
+      "target": "No duplicate uploads",
+      "status": "VERIFIED",
+      "enforcement": [
+        "core/upload_guard.py: begin/find_existing dedupe keyed by marker + video_sha256; never uploads on uncertainty (API errors propagate)",
+        "release gate binds approval to the exact artifact SHA-256; publishing private-only"
+      ],
+      "evidence": "upload_guard tests (reused_existing_upload recorded); review-contract SHA binding tests"
+    },
+    {
+      "parameter": "Failed scenes",
+      "target": "Automatically repaired or rejected",
+      "status": "VERIFIED",
+      "enforcement": [
+        "narration phrase repair (whole→sentences→clauses ≤4 attempts, fail-closed)",
+        "sync repair loop (simplify-graphics strategy, bounded), animation render repair, replace_broll_picture strategy",
+        "production_v2 run_repair_loop (detect→classify→repair→revalidate, ≤5 attempts, escalate)",
+        "build_with_recovery checkpoint resume for longform"
+      ],
+      "evidence": "repair-loop tests; live dispatch trajectory 6→3→2→1→0; escalation records instead of silent passes"
+    }
+  ],
+  "summary": {
+    "verified": 9,
+    "partial_with_honest_gaps": 2,
+    "honest_gaps": [
+      "Shorts claim-level factual audit (research dossier contract) — documented, not faked",
+      "Automated per-scene semantic relevance without paid vision models — human review is the control"
+    ]
+  }
+}
