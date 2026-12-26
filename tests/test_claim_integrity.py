@@ -1031,6 +1031,55 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertNotIn("claim_orphaned", _codes(after))
         self.assertTrue(after["passed"], after["issues"])
 
+    def test_speak_orphaned_claims_never_narrates_into_the_outro(self):
+        """Audit 01 root cause: the exclusion set named "resolved_outro", a
+        section type the documentary contract never emits (the prompt, the
+        alias table and ``validate_documentary_script`` all use ``outro``), so
+        the closing chapter was always eligible and an orphan whose wording
+        matched it was appended there — contradicting the function contract
+        and moving a sourced fact out of the argument into the sign-off."""
+        from core import script_engine
+        draft = documentary_script()
+        # Worded to overlap the outro chapter ("What the miracle left behind",
+        # "documented record", "legend") more than any body chapter, which is
+        # exactly the case the broken exclusion set used to select.
+        text = ("The miracle was a documented record that left behind "
+                "a legend nobody could verify afterwards.")
+        draft["claims"].append({"claim_id": "C99", "claim_type": "analysis",
+                                "text": text, "source_ids": ["S1"],
+                                "evidence": "Report1, conclusion"})
+        before = claim_integrity.analyze_claim_integrity(draft)
+        self.assertIn("claim_orphaned", _codes(before))
+        result = script_engine._speak_orphaned_claims(draft, "english")
+        self.assertIsNotNone(result, "the orphan should still be narrated somewhere")
+        from core.documentary_editorial_engine import _ALIASES
+        for section in result["sections"]:
+            kind = str(section.get("section_type") or "").strip().lower()
+            kind = _ALIASES.get(kind, kind)
+            if kind in {"cold_open", "outro"}:
+                self.assertNotIn(text, section["narration"],
+                                 f"orphaned claim was narrated into the {kind} chapter")
+        mapped = [s for s in result["sections"] if "C99" in (s.get("claim_refs") or [])]
+        self.assertEqual(len(mapped), 1, "the claim must be owned by exactly one chapter")
+        self.assertNotIn(mapped[0]["section_type"], {"cold_open", "outro"})
+
+    def test_speak_orphaned_claims_excludes_outro_aliases(self):
+        """``ending``/``conclusion`` alias to outro in the editorial contract."""
+        from core import script_engine
+        for alias in ("ending", "conclusion"):
+            with self.subTest(section_type=alias):
+                draft = documentary_script()
+                draft["sections"][-1]["section_type"] = alias
+                text = ("The miracle was a documented record that left behind "
+                        "a legend nobody could verify afterwards.")
+                draft["claims"].append({"claim_id": "C99", "claim_type": "analysis",
+                                        "text": text, "source_ids": ["S1"],
+                                        "evidence": "Report1, conclusion"})
+                result = script_engine._speak_orphaned_claims(draft, "english")
+                if result is None:
+                    continue  # refusing to repair is always safe
+                self.assertNotIn(text, result["sections"][-1]["narration"])
+
     def test_speak_orphaned_claims_maps_a_spoken_claim_without_duplicating_it(self):
         """A claim whose sentence survived but whose ref was dropped gets
         only the ref back — narration is not duplicated."""

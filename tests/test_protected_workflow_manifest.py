@@ -127,6 +127,25 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
                 differences.append(section)
         self.assertEqual(self.manifest, generated, "Protected manifest differs in: " + "; ".join(differences))
 
+    REMEDIATION = (
+        "This guard is intentional: a protected surface change must be an explicit,"
+        " reviewed decision. To accept the change, run"
+        " `python scripts/audit/generate_protected_manifest.py` and commit"
+        " `docs/audit/protected-workflow-manifest.json` in the same pull request, so"
+        " the diff shows exactly which production behaviour moved. Branch pushes listed"
+        " in .github/workflows/regenerate-protected-manifest.yml get this automatically;"
+        " any other branch can run it with 'gh workflow run"
+        " regenerate-protected-manifest.yml -f branch=<branch>'."
+    )
+
+    def _drift(self, section: str) -> tuple[list[str], list[str]]:
+        """Return (missing_or_removed, hash-changed) for one manifest section."""
+        recorded = self.manifest[section]
+        missing = [relative for relative in recorded if not (ROOT / relative).is_file()]
+        changed = [relative for relative, digest in sorted(recorded.items())
+                   if (ROOT / relative).is_file() and _sha(ROOT / relative) != digest]
+        return missing, changed
+
     def test_protected_workflow_file_set_and_hashes_are_unchanged(self):
         expected_paths = {str(p.relative_to(ROOT))
                           for p in (ROOT / ".github" / "workflows").glob("*.yml")
@@ -134,15 +153,24 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         expected_paths |= {str(p.relative_to(ROOT))
                            for p in (ROOT / ".github").iterdir() if p.is_file()}
         self.assertEqual(set(self.manifest["immutable_files"]), expected_paths)
-        for relative, digest in self.manifest["immutable_files"].items():
-            self.assertTrue((ROOT / relative).is_file(), f"protected file disappeared: {relative}")
-            self.assertEqual(_sha(ROOT / relative), digest, f"protected file changed: {relative}")
+        missing, changed = self._drift("immutable_files")
+        self.assertFalse(missing, "protected file disappeared: " + ", ".join(missing))
+        self.assertFalse(changed,
+                         "protected workflow/config file changed: " + ", ".join(changed)
+                         + ". " + self.REMEDIATION)
 
     def test_monitored_production_modules_are_unchanged(self):
         self.assertGreater(len(self.manifest["monitored_files"]), 100)
-        for relative, digest in self.manifest["monitored_files"].items():
-            self.assertTrue((ROOT / relative).is_file(), f"production module disappeared: {relative}")
-            self.assertEqual(_sha(ROOT / relative), digest, f"production module changed: {relative}")
+        missing, changed = self._drift("monitored_files")
+        # Report every drifted module at once: failing on the first one made a
+        # routine change look like a single mystery edit and gave no way to act
+        # on it, which is how pull requests ended up stuck red (audit 01).
+        self.assertFalse(missing, "production module disappeared: " + ", ".join(missing))
+        self.assertFalse(changed,
+                         f"{len(changed)} monitored production module(s) changed: "
+                         + ", ".join(changed[:40])
+                         + (" ..." if len(changed) > 40 else "")
+                         + ". " + self.REMEDIATION)
 
     def test_schedules_are_exactly_the_baseline_schedules(self):
         self.assertEqual(self.manifest["schedules"], EXPECTED_SCHEDULES)
