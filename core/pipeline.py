@@ -1180,6 +1180,24 @@ def _quality_check(job_id, video_path, subtitle_path, build_dir, documentary=Fal
                     report["status"] = "REVIEW"
                 report["score"] = max(0, report["score"] - 8 * max(1, len(audio_report.get("warnings", []))))
         report_path = write_report(report, Path(build_dir) / "quality_report.json")
+        # Diagram stage 7 (independent QA), editing-defect gate: frozen
+        # segments and flash frames are obvious editing defects and are
+        # measured for both Shorts and documentary renders here. The scan
+        # fails closed; defects fold into the report below and block the
+        # render like any other QA failure.
+        from core.editing_defect_qa import scan as scan_editing_defects
+        import json as _json
+        defect_report = scan_editing_defects(video_path)
+        (Path(build_dir) / "editing_defect_qa.json").write_text(
+            _json.dumps(defect_report, indent=2, sort_keys=True), encoding="utf-8")
+        report["editing_defects"] = {"status": defect_report["status"],
+                                     "issue_count": len(defect_report["issues"])}
+        for issue in defect_report["issues"]:
+            report["issues"].append(f"Editing defect: {issue}")
+        if defect_report["status"] == "FAIL":
+            report["status"] = "FAIL"
+            report["score"] = max(0, int(report.get("score", 100)) - 5 * len(defect_report["issues"]))
+        report_path = write_report(report, Path(build_dir) / "quality_report.json")
         update_video(job_id, quality_report_path=str(report_path),
                      quality_score=report["score"], quality_status=report["status"])
         print(f"Video quality check: {report['status']} ({report['score']}/100)")

@@ -145,3 +145,56 @@ class EditingDefectQATests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(all(tools_available().values()), "FFmpeg and FFprobe are required")
+class SharedFinalQualityCheckGateTests(unittest.TestCase):
+    """The Shorts/documentary shared _quality_check runs the editing-defect gate."""
+
+    def test_quality_check_writes_and_folds_defect_report(self):
+        import json as jsonlib
+        from unittest.mock import patch
+        from core import pipeline
+        from core.ffmpeg_utils import ffmpeg_bin
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "out.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=160x90:d=2:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", str(video)])
+            subtitles = Path(tmp) / "subs.srt"
+            subtitles.write_text("1\n00:00:00,200 --> 00:00:01,000\nHello\n\n", encoding="utf-8")
+            with patch.object(pipeline, "update_video", lambda *a, **k: None):
+                pipeline._quality_check("job-test", str(video), str(subtitles), tmp)
+            report = jsonlib.loads((Path(tmp) / "quality_report.json").read_text())
+            self.assertIn("editing_defects", report)
+            self.assertEqual(report["editing_defects"]["status"], "PASS")
+            defects = jsonlib.loads((Path(tmp) / "editing_defect_qa.json").read_text())
+            self.assertEqual(defects["status"], "PASS")
+
+    def test_quality_check_fails_closed_on_frozen_video(self):
+        import json as jsonlib
+        from unittest.mock import patch
+        from core import pipeline
+        with tempfile.TemporaryDirectory() as tmp:
+            moving = Path(tmp) / "moving.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=160x90:d=1:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", str(moving)])
+            still = Path(tmp) / "still.png"
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=navy:s=160x90:d=0.04",
+                     "-frames:v", "1", str(still)])
+            frozen = Path(tmp) / "frozen.mp4"
+            _ffmpeg(["-loop", "1", "-i", str(still), "-t", "1.6", "-r", "24",
+                     "-c:v", "libx264", "-preset", "ultrafast", str(frozen)])
+            with open(Path(tmp) / "list.txt", "w") as handle:
+                for item in (moving, frozen):
+                    handle.write(f"file '{item}'\n")
+            video = Path(tmp) / "out.mp4"
+            _ffmpeg(["-f", "concat", "-safe", "0", "-i", str(Path(tmp) / "list.txt"),
+                     "-c:v", "libx264", "-preset", "ultrafast", str(video)])
+            subtitles = Path(tmp) / "subs.srt"
+            subtitles.write_text("1\n00:00:00,200 --> 00:00:01,000\nHello\n\n", encoding="utf-8")
+            with patch.object(pipeline, "update_video", lambda *a, **k: None):
+                with self.assertRaises(RuntimeError):
+                    pipeline._quality_check("job-test", str(video), str(subtitles), tmp)
+            report = jsonlib.loads((Path(tmp) / "quality_report.json").read_text())
+            self.assertEqual(report["status"], "FAIL")
+            self.assertTrue(any("Editing defect" in issue for issue in report["issues"]))
