@@ -55,7 +55,7 @@ def freeze_intervals(video: str | Path, *, noise: float = DEFAULT_FREEZE_NOISE,
         raise ValueError("Invalid freeze detection thresholds")
     command = [
         ffmpeg_bin(), "-nostdin", "-nostats", "-loglevel", "info", "-i", str(video),
-        "-vf", f"freezedetect=n={noise:.4f}", "-f", "null", "-",
+        "-vf", f"freezedetect=n={noise:.4f}:d={min_duration}", "-f", "null", "-",
     ]
     try:
         result = subprocess.run(command, capture_output=True, text=True,
@@ -146,23 +146,32 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
     for index in range(1, len(samples) - 1):
         previous, current, following = samples[index - 1][1], samples[index][1], samples[index + 1][1]
         rise, fall = current - previous, following - current
-        if abs(rise) > delta_threshold and abs(fall) > delta_threshold and (rise > 0) != (fall > 0):
-            # Live-run recalibration (unified-studio run 51908933731): compressed
-            # dark stock footage flickers by ~0.4-0.7 YAVG around luma ~21-26,
-            # which a fixed 0.35 absolute threshold counted as flash frames and
-            # refused a legitimate render. A genuine flash frame moves luma by
-            # tens (fixture: ~200). Require the spike to exceed 25% of the
-            # darkest involved luma as well, so encoder/sensor noise never
-            # passes while every real flash still does.
-            noise_floor = max(delta_threshold, 0.25 * min(previous, current, following))
-            if abs(rise) > noise_floor and abs(fall) > noise_floor:
+        # Live-run recalibration (unified-studio run 51908933731): compressed
+        # dark stock footage flickers by ~0.4-0.7 YAVG around luma ~21-26,
+        # which a fixed 0.35 absolute threshold counted as flash frames and
+        # refused a legitimate render. A genuine flash frame moves luma by
+        # tens (fixture: ~200). Require the spike to exceed 25% of the
+        # darkest involved luma as well, so encoder/sensor noise never
+        # passes while every real flash still does.
+        noise_floor = max(delta_threshold, 0.25 * min(previous, current, following))
+        if abs(rise) > noise_floor and abs(fall) > noise_floor and (rise > 0) != (fall > 0):
+            events.append({
+                "timestamp": round(samples[index][0], 3),
+                "luma_before": round(previous, 4), "luma_peak": round(current, 4),
+                "luma_after": round(following, 4),
+            })
+        elif index + 2 < len(samples) and abs(rise) > noise_floor and current == following:
+            # Two-frame flash: bright plateau between two calm samples.
+            tail = samples[index + 2][1]
+            tail_floor = max(delta_threshold, 0.25 * min(previous, current, tail))
+            if abs(tail - following) > tail_floor and (tail - following) * rise < 0:
                 events.append({
                     "timestamp": round(samples[index][0], 3),
                     "luma_before": round(previous, 4), "luma_peak": round(current, 4),
-                    "luma_after": round(following, 4),
+                    "luma_after": round(tail, 4),
                 })
-            if len(events) >= 64:
-                break
+        if len(events) >= 64:
+            break
     evidence = {
         "frames_in_stream": frames,
         "sampling_stride": stride,

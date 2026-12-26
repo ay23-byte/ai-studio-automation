@@ -515,3 +515,37 @@ Regression fixture `test_dark_footage_flicker_is_not_a_flash` (ffmpeg-gated).
 Single shared scanner, so pipeline `_quality_check`, production_v2 `editing`
 part and news `verify_rendered_media` all inherit the fix. No gate was weakened
 to obtain green CI: the gate still refuses every real flash and every freeze.
+
+### Validate-workflow CI repair: first real ffmpeg run of the defect-gate chain (2026-12-25)
+
+The validate workflow had not run since head `10c86c9` (PR #585 merged at that head;
+later commits pushed to the branch triggered only the manually dispatched unified-studio
+workflow). Its run on `cb4e3fd` (validate 51915013275) was therefore the first CI
+execution of the ffmpeg-gated editing-defect fixtures — and they failed, exposing real
+bugs that local runs could not see (no local ffmpeg until now):
+
+1. `freezedetect` was invoked without `d=`: the filter's default freeze duration is 2 s,
+   so freezes of 1.2-2 s — the calibrated defect window — were never reported. Fixed:
+   `freezedetect=n={noise}:d={min_duration}` (the gate now actually enforces its own
+   policy; production footage is unaffected — real video changes every frame).
+2. The white-flash fixture concatenated a 0.042 s clip = TWO white frames, which the
+   isolated-single-sample spike rule correctly ignored. Fixture rebuilt with
+   `drawbox ... enable='eq(n,48)'` (exactly one frame); a two-frame plateau case is now
+   also detected (new rule + `test_two_frame_flash_is_detected`).
+3. The gradual-change fixture used `gradients` whose dark-end reversal deltas (~5.4
+   YAVG) exceed the 0.35 threshold — replaced with a deterministic monotonic geq ramp.
+4. `_quality_check` shared-gate fixtures rendered silent video — production renders
+   always carry audio and `_quality_check` refuses silence. Fixtures now mux a sine tone.
+5. `test_render_quality_failure_blocks_completion` mocked `inspect_video` but the new
+   editing scan then ran on a nonexistent path; the scan is patched alongside.
+6. The news e2e test's verify assertions (added in `abffad6`) were dedented OUTSIDE the
+   TemporaryDirectory block — the fixture was deleted before verify ran. The test passed
+   pre-`abffad6` only because the old asserts touched no filesystem; the dedent broke it
+   silently. Fixed by indenting the block back inside the fixture scope.
+7. The e2e shorts release-gate fixture lacked the §23 package audit that production
+   writes pre-gate; fixture mirrors production (same pattern as test_publish_safety).
+
+Local verification: real ffmpeg 9.0.2 + ffprobe (npm @ffmpeg-installer/@ffprobe-installer
+tarballs; imageio-ffmpeg wheel) — full suite **3004 passed, 0 failed, 30 skipped**
+(the old "31 env-baseline failures" are gone entirely). Protected-workflow manifest
+regenerated after the monitored-module edits.

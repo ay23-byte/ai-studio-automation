@@ -231,20 +231,20 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
                           side_effect=lambda report, language, reference:
                           verified.append((language, bool(reference) or reference == ""))):
                 manifest = render_review_copy(script, approval, render)
-        self.assertEqual(len(entered), 1)
-        language, gender, passed_synth = entered[0]
-        self.assertEqual((language, gender), ("english", "female"))
-        self.assertTrue(passed_synth, "the session must wrap the same synthesise used for scenes")
-        self.assertEqual(len(verified), 4)
-        self.assertEqual({row[0] for row in verified}, {"english"})
-        # Diagram stage 7 (independent QA): the workflow's rendered-media
-        # verification must pass on this fixture WITH the editing-defect
-        # gate active (verify runs the freeze/flash scan on the review MP4).
-        from scripts.verify_rendered_media import verify as verify_rendered
-        self.assertEqual(
-            verify_rendered(render / "production_manifest.json")["narration_evidence_verified"], True)
-        self.assertEqual(
-            json.loads((render / "editing_defect_qa.json").read_text())["status"], "PASS")
+            self.assertEqual(len(entered), 1)
+            language, gender, passed_synth = entered[0]
+            self.assertEqual((language, gender), ("english", "female"))
+            self.assertTrue(passed_synth, "the session must wrap the same synthesise used for scenes")
+            self.assertEqual(len(verified), 4)
+            self.assertEqual({row[0] for row in verified}, {"english"})
+            # Diagram stage 7 (independent QA): the workflow's rendered-media
+            # verification must pass on this fixture WITH the editing-defect
+            # gate active (verify runs the freeze/flash scan on the review MP4).
+            from scripts.verify_rendered_media import verify as verify_rendered
+            self.assertEqual(
+                verify_rendered(render / "production_manifest.json")["narration_evidence_verified"], True)
+            self.assertEqual(
+                json.loads((render / "editing_defect_qa.json").read_text())["status"], "PASS")
 
 
 if __name__ == "__main__":

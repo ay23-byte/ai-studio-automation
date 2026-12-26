@@ -162,6 +162,12 @@ class ShortsEndToEndTests(unittest.TestCase):
 
             row = self.db.get_video(job_id)
             self.assertEqual(row["status"], "done")
+            # Production builds always run the §23 output-package audit before
+            # the release gate (write_package_audit); this fixture mirrors the
+            # complete audit so the gate only reports the human review.
+            (job_dir / "package_audit.json").write_text(json.dumps({
+                "total_items": 15, "present_count": 15, "missing_count": 0,
+                "missing": [], "complete": True}), encoding="utf-8")
             # With no decisions the local gate reports human_review; the package
             # itself also fails audio QA because this fixture is not speech.
             gate = release_gate.evaluate(row, job_dir)
