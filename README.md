@@ -15,6 +15,11 @@ Full instructions, artifact names, review and private-release steps: [GitHub Act
 ## Operations quick reference
 
 Architecture, safety rules and recovery steps: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+Audit 01 root-cause report and the evidence-based capability registry (status of
+every pipeline stage and every external integration, including what is *not*
+wired): [`docs/REPOSITORY_AUDIT_01.md`](docs/REPOSITORY_AUDIT_01.md) and
+[`docs/CAPABILITY_REGISTRY.md`](docs/CAPABILITY_REGISTRY.md).
 Current status and what still needs a live check: [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
 ```bash
