@@ -565,3 +565,26 @@ and the dark-flicker fixture stays excluded. Regression fixture: three flat
 gray segments concatenated (cut pattern) must scan zero flash events.
 Honest limits declared: a real flash coinciding exactly with a cut boundary is
 indistinguishable from a transition without shot-boundary data.
+
+### Phase 8 kickoff: Hinglish Shorts contract + 24-case matrix harness (2026-12-26)
+
+The acceptance matrix needs Hinglish General Shorts, which the original-Shorts
+voice contract rejected at three gates (mode registry `languages`, controller
+validation, `build_review`) plus the review-render CLI choices — although the
+voice layer already delivers Hinglish (fixed Indic Edge voice; DB constraint
+and subtitle policy both anticipate it). All four gates widened to
+english/hindi/hinglish with tests updated (rejection case repurposed to
+voice-gender; positive Hinglish controller + build_review coverage added).
+
+New harness: `scripts/phase8_cases.py` generates fixed, word-count-calibrated
+inputs for the 6 General Shorts and 6 Daily News cases (generation refuses
+out-of-band narration lengths; tests pin controller loading and the real
+`validate_draft` asset-prep contract). `.github/workflows/phase8-acceptance.yml`
+executes both suites matrixed over duration × language against the real
+production stages (unified controller; asset prep + reviewed-news render with
+the daily-news narration routing), verifying review-held completion,
+editing-defect PASS and measured duration within ±25% of target per case.
+Documentary cases (12) dispatch `make_longform` with a fixed topic; its
+`studio-build-longform` concurrency group serialises them, which dominates
+cycle wall-time and is recorded honestly in docs/PHASE8_ACCEPTANCE.md.
+Cycle policy: repeat only on a fully green cycle; target 72/72.

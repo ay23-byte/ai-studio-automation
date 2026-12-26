@@ -11,7 +11,7 @@
     "production_privacy_status": "private",
     "public_publish_allowed_in_protected_workflows": false,
     "automatic_public_release": false,
-    "protected_workflow_count": 50,
+    "protected_workflow_count": 51,
     "protected_config_count": 3
   },
   "schedules": {
@@ -133,6 +133,7 @@
     "offline-presenter-render-${{ matrix.gender }}",
     "openvino-ltx-ai-video-review",
     "phase1-reliability-evidence-${{ github.run_id }}",
+    "phase8-${{ env.PHASE8_CASE }}-cycle${{ inputs.cycle }}",
     "pn016-duration-verdict",
     "pn016-evidence-${{ matrix.language }}-${{ matrix.minutes }}",
     "pn016-summary-${{ matrix.language }}-${{ matrix.minutes }}",
@@ -192,6 +193,7 @@
     ".github/workflows/news-visual-asset-review.yml": "0d41cfd3f26f0bf000b268720dbe86d342df3c5db4af5c142df3d217d6f25a31",
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
     ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
+    ".github/workflows/phase8-acceptance.yml": "a1e58639ffd16a38db3db267faa314bf33b90010e050de9ecb1d31499a5e49ca",
     ".github/workflows/regenerate-protected-manifest.yml": "f9f91ce505c2ebe4edb383f1304e3417185f3dad9a2a969a1b30a5f9a368bbc6",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
@@ -390,6 +392,7 @@
     "scripts/package_longform_review.py": "47fb44dcb2720c4836ab87da22df975aa5f4d9f07f029e4ed259bfa1d5d93f09",
     "scripts/package_standard_short_review.py": "7098a30fa3d998713bf994a381388718a087b23e57bcae70bfe7d7af3b4eb8b3",
     "scripts/persist_state.py": "105e9e0b09db17163b44c5c5b90e580318d977f5338c4e96d4ef6c8b8d71c127",
+    "scripts/phase8_cases.py": "3912e4dbc57b9195743decc0934666bcc10368ef2f25dff8226ac39bc1839a6c",
     "scripts/prepare_news_short_assets.py": "18af4ce73a5e9237cc11aa44a194b7b2f5df3587e0daca398023c190f94b7dd4",
     "scripts/preview_worker.py": "83db7039aa300c1181e504aa61ea9d306e2129090c686bc753f42d936baa2bcf",
     "scripts/prune_scene_cache.py": "04f66d778515cf4d4b18e5fa1901c9df454d289332153e008a9565fe0bb76eb6",
@@ -401,7 +404,7 @@
     "scripts/release_review_package.py": "c3163712bfc60ca3e1b34cf507a4af318ccd9a90f921f8d04fd984a213958442",
     "scripts/render_longform_script.py": "9019fe5e260911d1859bff079ce0b126a086335723d27698241baa6caf7d50a6",
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
-    "scripts/render_standard_short_review.py": "d92a657de96bda13faa6796377b2ed189875eb78108305d3a893ca6fea961b7f",
+    "scripts/render_standard_short_review.py": "25f657875573dfeddfa720b0beeb9247287badf544ec3b77a958d2ef59208ae9",
     "scripts/research_acceptance.py": "49c27a6a5c877b526b2b346f596571304f12938b42dd5b3feab9de8500da028c",
     "scripts/resolve_documentary_request.py": "2ec6c9bfc8f88a837d37051aa281b58afb5cac50e77e3a72be8648cf1bba5193",
     "scripts/restore_drill.py": "de83d4512199907c77b03aba3c835276e8cb4f55af44ed49ab6c0278e922dc89",
@@ -2242,6 +2245,64 @@
       ],
       "timeout_minutes": [
         "60"
+      ],
+      "privacy_lines": [],
+      "upload_lines": []
+    },
+    "phase8-acceptance.yml": {
+      "sha256": "a1e58639ffd16a38db3db267faa314bf33b90010e050de9ecb1d31499a5e49ca",
+      "display_name": "Phase 8 acceptance matrix — General Shorts + Daily News (fixed inputs)",
+      "on_sha256": "7c1a2ed56832ba5324179fa981becd1f7652e5ec924567d94c81d014145a7308",
+      "triggers": [
+        "workflow_dispatch"
+      ],
+      "schedules": [],
+      "dispatch_inputs": {
+        "suite": {
+          "default": "all",
+          "description": "Which half of the matrix to execute",
+          "required": "true",
+          "type": "choice",
+          "options": [
+            "all",
+            "shorts",
+            "news"
+          ]
+        },
+        "cycle": {
+          "default": "1",
+          "description": "Matrix repetition number (recorded in evidence; cycles 2-3 run only after a fully green cycle 1)",
+          "required": "true",
+          "type": "choice",
+          "options": [
+            "1",
+            "2",
+            "3"
+          ]
+        }
+      },
+      "secrets": [
+        "COVERR_API_KEY",
+        "PIXABAY_API_KEY"
+      ],
+      "variables": [
+        "TTS_PRONUNCIATION_MAP"
+      ],
+      "artifact_names": [
+        "phase8-${{ env.PHASE8_CASE }}-cycle${{ inputs.cycle }}"
+      ],
+      "actions": [
+        "actions/checkout@v7",
+        "actions/setup-python@v7",
+        "actions/upload-artifact@v7"
+      ],
+      "runs_on": [
+        "ubuntu-24.04",
+        "ubuntu-latest"
+      ],
+      "timeout_minutes": [
+        "45",
+        "90"
       ],
       "privacy_lines": [],
       "upload_lines": []

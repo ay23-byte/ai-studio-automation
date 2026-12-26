@@ -44,7 +44,7 @@ PRODUCTION_MODES: dict[str, ProductionMode] = {
     "general_educational_short": ProductionMode(
         "general_educational_short", "General educational Short",
         ENGINE_ORIGINAL_SHORTS, "general_short", "9:16", 15, 90,
-        languages=("english", "hindi")),  # original Shorts voice contract
+        languages=("english", "hindi", "hinglish")),  # voice layer supports Hinglish (fixed Indic edge voice)
     "daily_news_short": ProductionMode(
         "daily_news_short", "Daily news Short",
         ENGINE_PRODUCTION_V2, "news_short", "9:16", 15, 90),

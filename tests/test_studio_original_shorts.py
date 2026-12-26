@@ -46,16 +46,50 @@ def test_original_short_cannot_claim_news_or_science_review(tmp_path):
 
 def test_missing_reviewed_script_or_unsupported_voice_fails(tmp_path):
     path=set_up(tmp_path)
+    # Unsupported voice gender is refused at the controller gate.
     payload=request()
-    payload["options"]["language"]="hinglish"
+    payload["options"]["voice_gender"]="unknown"
     path.write_text(json.dumps(payload),encoding="utf-8")
     with pytest.raises(ValueError,match="voice"):
         controller.load_job(path)
-    payload["options"]["language"]="english"
+    payload["options"]["voice_gender"]="male"
     path.write_text(json.dumps(payload),encoding="utf-8")
     (tmp_path/"reviewed.json").unlink()
     with pytest.raises(ValueError,match="Missing or oversized"):
         controller.load_job(path)
+
+
+def test_hinglish_is_a_supported_original_shorts_voice(tmp_path):
+    # Phase 8 extended the original Shorts voice contract: the voice layer
+    # already delivers Hinglish (fixed Indic edge voice), so the controller,
+    # the mode registry and build_review must accept it end to end.
+    from src.studio_modes import PRODUCTION_MODES
+    assert "hinglish" in PRODUCTION_MODES["general_educational_short"].languages
+    path=set_up(tmp_path)
+    payload=request()
+    payload["options"]["language"]="hinglish"
+    path.write_text(json.dumps(payload),encoding="utf-8")
+    loaded=controller.load_job(path)  # must not raise
+    assert loaded[2]=="original_shorts"
+    with pytest.raises(ValueError,match="voice"):
+        original.build_review(tmp_path/"reviewed.json",tmp_path,
+                              content_type="general_short",language="hinglish",
+                              voice_gender="unknown")
+    # And a well-formed Hinglish request passes the gate into the renderer,
+    # which receives --language hinglish with no upload command anywhere.
+    mp4=tmp_path/"original_shorts_review"/"shorts_9"/"video.mp4"
+    def simulated(args,**kwargs):
+        assert "--language" in args and args[args.index("--language")+1]=="hinglish"
+        assert "--upload" not in args
+        mp4.parent.mkdir(parents=True,exist_ok=True)
+        mp4.write_bytes(b"video-bytes")
+    with patch("src.code_video_isolation.run_bounded_command",side_effect=simulated), \
+         patch.object(original,"_report",return_value={
+             "editorial":"REVIEW_REQUIRED","release_eligible":False}):
+        result=original.build_review(tmp_path/"reviewed.json",tmp_path,
+                                     content_type="general_short",language="hinglish",
+                                     voice_gender="female")
+    assert result["release_eligible"] is False
 
 
 def test_no_upload_command_and_one_review_bundle(tmp_path):
