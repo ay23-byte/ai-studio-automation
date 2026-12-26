@@ -154,7 +154,14 @@ def _score_visual_relevance(semantic_qa: dict | None) -> tuple[float | None, str
     if total <= 0:
         return None, "unmeasured: zero inspected shots"
     ratio = _clamp(passed / total, 0.0, 1.0)
-    return round(mx * ratio, 2), f"{passed}/{total} shots passed relevance inspection"
+    note = f"{passed}/{total} shots passed relevance inspection"
+    method = str(semantic_qa.get("method") or "")
+    if method == "deterministic_subject_overlap_v1":
+        note += (" (deterministic brief/asset overlap, not semantic vision screening; "
+                 "human review still mandatory)")
+    elif method == "fallback_card_from_scene_text":
+        note += " (fallback-card construction only)"
+    return round(mx * ratio, 2), note
 
 
 def _score_animation_sync(sync_qa: dict | None) -> tuple[float | None, str]:
@@ -183,7 +190,12 @@ def _score_factual_accuracy(claim_report: dict | None) -> tuple[float | None, st
     if claims <= 0:
         return None, "unmeasured: zero structured claims"
     ratio = _clamp(linked / claims, 0.0, 1.0)
-    return round(mx * ratio, 2), f"{linked}/{claims} claims linked, 0 integrity errors"
+    note = f"{linked}/{claims} claims linked, 0 integrity errors"
+    if str(claim_report.get("schema") or "") == "studio.shorts_claim_report.v1":
+        unverified = int(claim_report.get("explicitly_unverified_claim_count") or 0)
+        note += (f", {unverified} explicitly unverified"
+                 " (structural traceability, not passage-level corroboration)")
+    return round(mx * ratio, 2), note
 
 
 def _score_sound_design(audio_report: dict | None,

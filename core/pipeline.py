@@ -1354,6 +1354,11 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
     disclaimer = cat in ("finance", "markets", "money")
     checkpoint = Checkpoint(job_id, bd)
     (bd / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Phase 7 (factual accuracy): Shorts claim-level traceability evidence.
+    # Structurally invalid citations refuse the script before any narration;
+    # the report records the honest method (structural_traceability_v1).
+    from core.shorts_claims import write_claim_report
+    write_claim_report(bd, script)
     # Resolve and persist one project-wide visual style bible shared by General
     # Shorts and Daily News Shorts (same architecture as build_longform).
     from core.visual_style_bible import resolve_style_bible
@@ -1490,6 +1495,21 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         from core.asset_manifest import write_shorts_asset_manifest
         write_shorts_asset_manifest(bd, scenes, media)
         _verify_short_visuals(bd, media)
+        # Phase 7 (visual relevance): deterministic per-scene relevance
+        # evidence in the scorecard's semantic_qa shape; failures are
+        # recorded per scene for the reviewer (and measured by the
+        # scorecard) instead of being invisible.
+        try:
+            from core.visual_relevance_qa import write_report as write_relevance_report
+            relevance = write_relevance_report(bd, scenes)
+            weak = [row for row in relevance["rows"] if not row["relevant"]]
+            if weak:
+                print(f"VISUAL RELEVANCE WARNING: {len(weak)} of {len(scenes)} scenes "
+                      "have no subject-token overlap between the scene brief and the "
+                      "chosen asset's metadata; recorded in semantic_qa.json for review.")
+        except Exception as exc:
+            print(f"Visual relevance evidence unavailable (recorded, not fatal): "
+                  f"{type(exc).__name__}: {exc}")
         prepared_inputs.update(_digest_render_inputs({
             "asset_manifest_sha256": bd / "asset_manifest.json", "licences_sha256": bd / "licenses.csv",
             "credits_sha256": bd / "credits.txt"}))

@@ -460,3 +460,41 @@ release. Fixtures mirror production (every build writes the audit pre-gate). Tes
 missing/incomplete/complete cases in `test_publish_safety.py`; all release-path suites green
 (test_publish_safety 44 passed, local-review + release suites 94 passed total).
 Live evidence: unified-studio dispatch on `8de222c`.
+
+### Phase 7 — honest-gap closure (2026-12-25)
+
+Both recorded honest gaps are closed with automated, honestly-labelled evidence —
+no fake verification, method labels distinguish structural traceability from
+passage-level corroboration:
+
+1. **Shorts claim-level factual audit.** `core/shorts_claims.py` (new): claims contract
+   (`claims[]` with `claim_id`/`claim_type` ∈ fact·estimate·allegation·analysis/`text`/
+   `source_ids`/`evidence` + per-scene `claim_refs`) validated structurally and fail-closed
+   (unknown source ids, cited-claim-without-evidence, dangling claim_refs, duplicate ids,
+   >24 claims) via `ShortsClaimError`. Wired: `SHORTS_PROMPT` requests claims + claim_refs
+   whenever research leads exist (CLAIMS RULE added to SOURCES RULE); `generate_shorts_script`
+   rejects violating scripts through the existing corrective-regeneration loop;
+   `build_shorts` writes `claim_report.json` (`studio.shorts_claim_report.v1`,
+   `structural_traceability_v1`) into every Short build. Scorecard: factual category and
+   mandatory factual gate read the report; unverified claims stay labelled
+   `explicitly_unverified` and the note says "structural traceability, not passage-level
+   corroboration". Limit declared in the conformance docs; human review stays mandatory.
+2. **Automated per-scene relevance without paid vision models.** `core/visual_relevance_qa.py`
+   (new): deterministic subject-overlap scoring of each selected asset's retrieval metadata
+   (title/description/tags/creator from the provenance sidecars, the same fields the
+   retrieval layer ranked with) against the scene's own brief (image prompt + keywords +
+   spoken line); generic footage words never count as subject matches; fallback cards are
+   relevant by construction and labelled `fallback_card_from_scene_text` (never provider
+   hits). Wired: `build_shorts` writes `semantic_qa.json`
+   (`studio.visual_relevance_report.v1`, `deterministic_subject_overlap_v1`) after the
+   asset manifest; the scorecard's `visual_relevance_storytelling` category reads it as
+   measured evidence with the deterministic-method label. Limit declared: selection-
+   evidence-level overlap, not semantic vision screening; human review stays mandatory.
+
+Tests: `tests/test_shorts_claims.py` (11), `tests/test_visual_relevance_qa.py` (11) —
+fail-closed contract, honest report counts, generic-word exclusion, fallback labelling,
+manifest+sidecar scoring, mismatch refusal. Affected suites green
+(180 passed incl. script_engine/hinglish/workspace/scorecard/package/publish-safety).
+Conformance JSON+MD: both gaps flipped to closed with `honest_limit` declared;
+summary 8 VERIFIED + 2 VERIFIED-with-declared-limits + 0 partial.
+Live evidence: unified-studio dispatch on this commit.
