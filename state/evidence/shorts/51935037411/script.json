@@ -1,0 +1,307 @@
+{
+  "title": "माइक्रोवेव खाना कैसे गर्म करता है? Dielectric Heating Explained",
+  "description": "जानिए माइक्रोवेव ओवन के पीछे की असली फ़िज़िक्स। क्या खाना सच में अंदर से बाहर पकता है, और पानी के मॉलिक्यूल्स डाईइलेक्ट्रिक हीटिंग में कैसे नाचते हैं?",
+  "hook": "क्या माइक्रोवेव सच में खाने को अंदर से बाहर गर्म करता है?",
+  "hooks_options": [
+    {
+      "spoken": "क्या माइक्रोवेव सच में खाने को अंदर से बाहर गर्म करता है? That common kitchen myth is completely wrong.",
+      "on_screen_text": "Inside Out Heating: Myth or Fact?",
+      "first_frame": "Close-up of a steaming bowl of soup inside a glowing microwave oven turntable, glowing yellow light casting dramatic shadows.",
+      "recommended": true
+    },
+    {
+      "spoken": "माइक्रोवेव आपके खाने को बिना आग के कैसे खौला देता है? The secret is invisible molecular friction.",
+      "on_screen_text": "How Microwaves Actually Cook",
+      "first_frame": "A glass cup of water bubbling furiously inside an active microwave cavity, vibrant reflections on the glass door.",
+      "recommended": false
+    },
+    {
+      "spoken": "बर्फ़ माइक्रोवेव में आसानी से क्यों नहीं पिघलती? The answer rewires how you view heat.",
+      "on_screen_text": "Why Ice Defies Microwaves",
+      "first_frame": "An ice cube sitting on a ceramic plate inside a microwave chamber, refusing to melt under radiation.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "Discover the real physics of dielectric heating and how oscillating electromagnetic waves turn water molecules into microscopic heating elements.",
+    "emotional_payoff": "A sudden clarity that shatters a common household myth with clean, elegant physics.",
+    "curiosity_gap": "Everyone thinks microwaves heat food from the inside out, but the molecular reality is completely different."
+  },
+  "cover": {
+    "concept": "Glowing water molecule flipping rapidly between electromagnetic poles",
+    "text": "MICROWAVE MYTH BUSTED",
+    "colors": "electric cyan and warm amber"
+  },
+  "caption": "How dielectric heating actually works inside your microwave! #physics #sciencefacts",
+  "hashtags": [
+    "#physics",
+    "#engineering",
+    "#sciencefacts",
+    "#stem",
+    "#howitworks"
+  ],
+  "pinned_comment": "Did you grow up believing microwaves heat from the inside out?",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "Microwave Cooking and Food Safety",
+      "publisher": "USDA Food Safety and Inspection Service",
+      "url": "https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/microwave-ovens-and-food-safety",
+      "supports": "Microwaves penetrate only one to two inches deep; heat travels inward via conduction."
+    },
+    {
+      "source_id": "S2",
+      "title": "Dielectric Heating Fundamentals",
+      "publisher": "Encyclopaedia Britannica",
+      "url": "https://www.britannica.com/technology/microwave-oven",
+      "supports": "Microwaves operate at 2.45 GHz causing electric dipoles to oscillate and produce thermal energy."
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "Microwaves do not heat from the inside out; they penetrate outer layers first.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "Microwaves penetrate food to a depth of only one to one and a half inches."
+    },
+    {
+      "claim_id": "C2",
+      "claim_type": "fact",
+      "text": "Microwave ovens use an alternating electric field at 2.45 GHz to flip dipolar water molecules.",
+      "source_ids": [
+        "S2"
+      ],
+      "evidence": "The electric field alternates billions of times per second, rotating dipole molecules."
+    },
+    {
+      "claim_id": "C3",
+      "claim_type": "fact",
+      "text": "Molecular friction from rotating dipole molecules produces thermal energy.",
+      "source_ids": [
+        "S2"
+      ],
+      "evidence": "The kinetic motion and friction among colliding molecules manifest as heat."
+    },
+    {
+      "claim_id": "C4",
+      "claim_type": "fact",
+      "text": "Frozen water molecules are locked in a lattice and cannot rotate freely in microwaves.",
+      "source_ids": [
+        "S2"
+      ],
+      "evidence": "In ice, water molecules are locked in a crystalline lattice and absorb microwave radiation poorly."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "क्या माइक्रोवेव सच में खाने को अंदर से बाहर गर्म करता है? That common kitchen myth is completely wrong.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "The inside-out cooking myth is completely wrong.",
+      "accent": "completely wrong",
+      "label": "The Myth",
+      "image": "Cinematic shot of a kitchen microwave oven running with internal yellow light illuminating a ceramic bowl in the midground, dark modern kitchen background, high contrast.",
+      "keywords": [
+        "microwave oven",
+        "kitchen counter",
+        "steaming food"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[curious, confident pace]"
+    },
+    {
+      "say": "असल में यह काम करता है एक अनोखे फ़िज़िक्स नियम से। It is driven by dielectric heating.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "It is driven by dielectric heating.",
+      "accent": "dielectric heating",
+      "label": "Dielectric Heat",
+      "image": "Graphic visualization of electromagnetic microwave waves radiating into food matter, layered transparent food block in midground with glowing wavy energy lines across foreground.",
+      "keywords": [
+        "electromagnetic waves",
+        "energy absorption",
+        "physics animation"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[warm clarity]"
+    },
+    {
+      "say": "आपके खाने में मौजूद पानी के अणु असल में छोटे मैग्नेट की तरह होते हैं। Water molecules are electric dipoles.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "Water molecules act as tiny electric dipoles.",
+      "accent": "electric dipoles",
+      "label": "Water Dipole",
+      "image": "Stylized three-dimensional rendering of an H2O molecule floating in midground, oxygen atom glowing deep red and two hydrogen atoms glowing electric white, dark void background.",
+      "keywords": [
+        "water molecule",
+        "chemical dipole",
+        "scientific render"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[slow down for emphasis]"
+    },
+    {
+      "say": "इनमें एक सिरा पॉज़िटिव और दूसरा सिरा नेगेटिव चार्ज रखता है। One side is positive, the other negative.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "One end is positive, the other negative.",
+      "accent": "opposite charges",
+      "label": "Charge Split",
+      "image": "Split charge visual showing subtle glowing blue electrostatic field around hydrogen and warm red field around oxygen, clean scientific visualization.",
+      "keywords": [
+        "electrostatic field",
+        "positive negative",
+        "dipole moment"
+      ],
+      "delivery_cue": "[precise and steady]"
+    },
+    {
+      "say": "ओवन का मैग्नेट्रॉन तेज़ी से बदलता इलेक्ट्रिक फ़ील्ड पैदा करता है। The electric field flips back and forth.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "The internal electric field flips back and forth.",
+      "accent": "flips rapidly",
+      "label": "Magnetron Field",
+      "image": "Cross section cutaway of a microwave magnetron emitter in foreground casting pulsating energy waves into the metallic chamber midground.",
+      "keywords": [
+        "microwave magnetron",
+        "waveguide",
+        "electromagnetic field"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[escalating pace]"
+    },
+    {
+      "say": "यह बदलाव हर सेकंड दो दशमलव चार पाँच अरब बार होता है! Nearly two point four five billion times every second.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "Over two billion oscillations every second.",
+      "accent": "billion oscillations",
+      "label": "2.45 GHz",
+      "image": "High-speed oscillating wave vectors shifting polarity between two metallic plates, motion blur showing ultra-fast frequency, neon blue and orange.",
+      "keywords": [
+        "frequency wave",
+        "gigahertz oscillation",
+        "field polarity"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[energetic and amazed]"
+    },
+    {
+      "say": "पानी के अणु फ़ील्ड के साथ तालमेल बिठाने के लिए पागलों की तरह घूमते हैं। They twist and rotate violently.",
+      "claim_refs": [
+        "C2",
+        "C3"
+      ],
+      "caption": "Molecules violently twist to align with waves.",
+      "accent": "violently twist",
+      "label": "Rapid Rotation",
+      "image": "Dense cluster of water molecules spinning and tumbling in midground with kinetic light trails showing erratic chaotic movement against a dark backdrop.",
+      "keywords": [
+        "molecular rotation",
+        "kinetic motion",
+        "molecular agitation"
+      ],
+      "delivery_cue": "[driving rhythm]"
+    },
+    {
+      "say": "इसी घूर्णन और घर्षण से थर्मल एनर्जी पैदा होती है। Molecular friction creates rapid thermal energy.",
+      "claim_refs": [
+        "C3"
+      ],
+      "caption": "Friction between molecules produces heat.",
+      "accent": "produces heat",
+      "label": "Heat Generation",
+      "image": "Extreme close-up of colliding water molecules radiating bright yellow heat halos, thermal gradient expanding outward into surrounding food matter.",
+      "keywords": [
+        "thermal energy",
+        "molecular friction",
+        "heat transfer"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[authoritative reveal]",
+      "beat_after": true
+    },
+    {
+      "say": "अगर खाना बिल्कुल सूखा या बर्फ़ जैसा जमा हो, तो यह काम नहीं करेगा। Frozen water molecules cannot rotate freely.",
+      "claim_refs": [
+        "C4"
+      ],
+      "caption": "Locked ice crystals cannot easily rotate.",
+      "accent": "cannot rotate",
+      "label": "The Ice Paradox",
+      "image": "Rigid hexagonal ice crystal lattice in foreground resisting electromagnetic waves, cool frosted cyan lighting with sharp crystalline edges.",
+      "keywords": [
+        "ice crystal lattice",
+        "frozen food",
+        "defrost physics"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[curious shift]"
+    },
+    {
+      "say": "माइक्रोवेव केवल कुछ सेंटीमीटर अंदर तक घुसती हैं। Heat spreads inward by conduction. फिर भी लोग पूछते हैं—",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Heat travels inward by conduction.",
+      "accent": "by conduction",
+      "label": "Conduction",
+      "image": "Cross section of a steaming lasagna block showing cooked outer crust in foreground with heat diffusing slowly toward cooler center layers in midground.",
+      "keywords": [
+        "thermal conduction",
+        "food cross section",
+        "heat penetration"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[smooth loop lead-in]"
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 187,
+      "scene_words": [
+        19,
+        17,
+        20,
+        18,
+        18,
+        21,
+        20,
+        16,
+        20,
+        18
+      ],
+      "language": "hinglish",
+      "estimated_seconds": 74.8,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.7-flash",
+    "attempted_models": [
+      "gemini-3.8-flash",
+      "gemini-3.7-flash"
+    ],
+    "fallback_used": true
+  }
+}
