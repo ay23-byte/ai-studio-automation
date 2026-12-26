@@ -16,7 +16,9 @@ concurrency:
 jobs:
   unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The pytest step now runs the real-ffmpeg e2e renders (shorts + news) of
+    # the editing-defect chain; 20 minutes cancelled the job mid-suite.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
