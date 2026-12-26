@@ -208,6 +208,68 @@ decoder can confirm it; otherwise regeneration is the correct outcome.
 **Process note.** My first attempt at this fix was implemented and **reverted**
 for breaking five safety tests; the replacement passes them. The tests were right.
 
+### RC-10 — Spoken-number canonicalization merges distinct numbers (documentary's current blocker)  *(diagnosed, not repaired)*
+
+The 18-minute documentary dispatch **51986609495** got further than any previous
+run in the repository's history — past research (RC-1), past structure, into the
+audio stage — then failed at:
+
+```
+[Audio] ValueError: Independent narration phrase QA failed: unresolved=[2], uninspected=97;
+[2] expected='On August fifteen, nineteen forty-five, Japan accepted the terms …'
+    observed=' On August 15, 1945, Japan accepted the terms …'
+    edits=["substitution:'num79'->'num1960'"]
+```
+
+Reproduced offline against the shipped code:
+
+```
+EXPECTED -> ['on', 'august', 'num79', 'japan', …]      # fifteen + nineteen + forty + five = 79
+OBSERVED -> ['on', 'august', '15', '1945', 'japan', …]
+score()  -> REVIEW  substitution 'num79' -> 'num1960'   # 15 + 1945 = 1960
+```
+
+**Defect (a) is a false negative, and it is the more serious one.**
+`_parse_number_words` accumulates adjacent number tokens unconditionally, so the
+comma-separated list `15, 1945` canonicalizes to the single value `num1960`. Audio
+that actually said *"one thousand nine hundred sixty"* therefore **matches** a
+script that meant two distinct values: the gate passes wrong narration. The
+unconditional `current +=` is reached because the digit branch exists to support
+`1300 करोड़` (run 51429785706), where continuing is correct — the parser cannot tell
+that case from a list.
+
+**Defect (b) is the false positive that blocked the run.** The existing
+year-style rule (src/narration_phrase_qa.py:468-474) composes only
+`[teen|tens] + [bare tens]`, covering *"nineteen ninety"* → 1990 (run 51513875643)
+but not *"nineteen forty-five"* → 1945, the far commoner form, because the second
+half there is tens+unit (45), not a bare tens value in `{20…90}`.
+
+**Attempted, reverted.** I bounded the accumulation and widened the year rule. It
+traded one wrong merge for another: *"fifteen, nineteen"* — a list — composed to
+`num1519` under the widened rule, which is wrong in a new way. Root reason:
+`tokens()` (src/code_video_sync_qa.py:10, shared with code-video sync QA) discards
+punctuation **before** number canonicalization, so the comma — the only signal
+separating *"fifteen, nineteen forty-five"* from *"fifteen nineteen hundred"* — is
+not available at the parse site. A correct repair must restore a list boundary,
+which means either a phrase-QA-local tokenizer variant or passing segmented token
+runs into `_canonical_number_tokens`; both touch a shared component used by other
+QA, and neither should be improvised inside this audit. Shipped code is unchanged
+and all 71 phrase-QA/word-alignment tests still pass.
+
+**Second observation from the same annotation: `uninspected=97`.** `stop_on_unresolved`
+is `len(sentences) > 80 and not full_scan` (src/narration_production_gate.py:368-369),
+so on a ~100-phrase long-form programme the gate aborts after the first unresolved
+phrase and 97 phrases are never independently inspected. That is documented intent
+(the PN-016 full-scan opt-out exists precisely because it is not), but it means a
+long-form QA failure is simultaneously a coverage gap: "unresolved=[2]" does not
+mean "phrases 3-99 were fine".
+
+**Recommendation, for a focused follow-up.** Order matters. Fix (a) first because
+it is a silent pass; (b) becomes a narrower problem once lists are not summed. The
+durable design is to canonicalize numbers per *punctuation-delimited group* rather
+than over a flat token stream, then extend the year rule to `[10-20|tens] +
+[tens(+unit)]`.
+
 ### RC-9 — The narration QA verdict was invisible to the production scorecard  *(repaired)*
 
 Found by reading the live evidence of run 51987544626 — the same run that verified

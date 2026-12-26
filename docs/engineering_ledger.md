@@ -830,3 +830,49 @@ Tests: 5 new, including four negative cases (unresolved phrases, speaker
 mismatch, no repair run, mastering open) that must never publish PASS. 104
 gate/scorecard/phrase-QA tests pass; 1164 passed in the affected broad subset.
 Manifest regenerated (narration gate is now itself a monitored module, per RC-8).
+
+### A01-RC1-CI-2 — documentary reaches audio stage; new blocker RC-10 diagnosed (2026-12-26)
+
+18-minute production-shape dispatch **51986609495** ran ~2h45m and failed at step 17.
+This is **forward progress worth stating precisely**: the run passed the research
+gate (RC-1) with zero claim-integrity errors, passed structure (six chapters, so the
+`sections=5` problem was specific to the 5-minute dispatch), and reached the
+narration QA stage — deeper than any of the 32 previous documentary attempts, all of
+which died before rendering.
+
+New blocker, reproduced offline against shipped code:
+
+```
+EXPECTED -> ['on','august','num79','japan', …]    # fifteen+nineteen+forty+five summed = 79
+OBSERVED -> ['on','august','15','1945','japan', …]
+score()  -> REVIEW substitution 'num79' -> 'num1960'   # 15+1945 = 1960
+```
+
+(a) **False negative, the serious one.** `_parse_number_words` adds adjacent number
+tokens unconditionally, so a list "15, 1945" becomes one value `num1960`; audio
+saying "one thousand nine hundred sixty" would MATCH. The gate passes wrong
+narration. The unconditional `+=` exists for "1300 करोड़" (run 51429785706), where
+continuing is right — the parser cannot distinguish the two.
+(b) **False positive, the blocker.** The year rule (narration_phrase_qa.py:468-474)
+composes only [teen|tens] + [bare tens], so "nineteen ninety"=1990 works (run
+51513875643) but "nineteen forty-five"=1945 — the commoner form — does not.
+
+**Attempted and reverted.** Bounding accumulation + widening the year rule made
+"fifteen, nineteen" (a list) compose to num1519: wrong in a new way. The real
+obstacle is that `tokens()` (src/code_video_sync_qa.py:10, shared with code-video
+sync QA) drops punctuation before number canonicalization, so the comma — the only
+signal separating "fifteen, nineteen forty-five" from "fifteen nineteen hundred" —
+does not exist at the parse site. Fixing this properly means canonicalizing per
+punctuation-delimited group, which changes a component other QA depends on; not
+something to improvise here. Shipped code untouched; 71 phrase-QA/word-alignment
+tests pass.
+
+Also recorded: `uninspected=97` because `stop_on_unresolved` is
+`len(sentences) > 80 and not full_scan` — deliberate (PN-016 opt-out exists for it),
+but a long-form failure report is therefore also a coverage gap: `unresolved=[2]`
+does not mean phrases 3-99 passed.
+
+Ordering recommendation: fix (a) first — silent passes are worse than blocked builds —
+then (b) is narrower once lists stop being summed.
+
+Documentary remains **not VERIFIED end to end**. No completion claim made.
