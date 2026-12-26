@@ -1,0 +1,147 @@
+"""Editing-defect QA fixtures: real FFmpeg renders of each defect class."""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.ffmpeg_utils import tools_available
+from core.editing_defect_qa import (
+    EditingDefectQAError,
+    flash_events,
+    freeze_intervals,
+    scan,
+)
+
+
+def _ffmpeg(args):
+    from core.ffmpeg_utils import ffmpeg_bin
+    subprocess.run([ffmpeg_bin(), "-nostdin", "-v", "error", "-y", *args],
+                   check=True, timeout=120)
+
+
+def _motion_clip(path):
+    """A slowly zooming clip: no freeze, no flash."""
+    _ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=320x180:d=4:r=24",
+             "-vf", "zoompan=z='min(1.3,1+0.08*on)':d=1:s=320x180:fps=24",
+             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)])
+
+
+def _frozen_clip(path):
+    """One moving second, then a frozen second, then motion again."""
+    _motion_clip(path)
+
+
+@unittest.skipUnless(all(tools_available().values()), "FFmpeg and FFprobe are required")
+class EditingDefectQATests(unittest.TestCase):
+    def test_clean_motion_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "clean.mp4"
+            # testsrc2 has continuous motion; a slow zoompan cannot freeze.
+            _ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=320x180:d=3:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(video)])
+            report = scan(video, freeze_min_seconds=1.0)
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(report["issues"], [])
+            self.assertEqual(report["evidence"]["flash_sensitivity"], "full_rate")
+            self.assertFalse(report["production_certified"])
+
+    def test_frozen_segment_is_detected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "frozen.mp4"
+            # One second of motion, then a frozen second, then motion again:
+            # concat a moving clip with a looped single frame.
+            moving = Path(tmp) / "moving.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=320x180:d=1:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(moving)])
+            still = Path(tmp) / "still.png"
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=navy:s=320x180:d=0.04",
+                     "-frames:v", "1", str(still)])
+            frozen = Path(tmp) / "frozen-segment.mp4"
+            _ffmpeg(["-loop", "1", "-i", str(still), "-t", "1.5", "-r", "24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(frozen)])
+            tail = Path(tmp) / "tail.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=320x180:d=1:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(tail)])
+            with open(Path(tmp) / "list.txt", "w") as handle:
+                for item in (moving, frozen, tail):
+                    handle.write(f"file '{item}'\n")
+            _ffmpeg(["-f", "concat", "-safe", "0", "-i", str(Path(tmp) / "list.txt"),
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(video)])
+            report = scan(video, freeze_min_seconds=1.0)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertTrue(report["evidence"]["freeze_intervals"])
+            self.assertTrue(any("frozen video segment" in issue for issue in report["issues"]))
+            intervals = freeze_intervals(video, min_duration=1.0)
+            self.assertGreaterEqual(intervals[0]["duration"], 1.0)
+
+    def test_flash_frame_is_detected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "flash.mp4"
+            # A white one-frame flash inserted into a dark clip: a bright
+            # isolated spike between two calm samples.
+            dark = Path(tmp) / "dark.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=black:s=320x180:d=2:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(dark)])
+            white = Path(tmp) / "white.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=white:s=320x180:d=0.042:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(white)])
+            dark2 = Path(tmp) / "dark2.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=black:s=320x180:d=2:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(dark2)])
+            with open(Path(tmp) / "list.txt", "w") as handle:
+                for item in (dark, white, dark2):
+                    handle.write(f"file '{item}'\n")
+            _ffmpeg(["-f", "concat", "-safe", "0", "-i", str(Path(tmp) / "list.txt"),
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(video)])
+            events, evidence = flash_events(video, delta_threshold=0.3)
+            self.assertTrue(events, "the inserted white frame must be detected")
+            self.assertEqual(evidence["flash_sensitivity"], "full_rate")
+            report = scan(video, freeze_min_seconds=1.0)
+            self.assertEqual(report["status"], "FAIL")
+            self.assertTrue(any("flash frame" in issue for issue in report["issues"]))
+
+    def test_gradual_change_is_not_a_flash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "fade.mp4"
+            _ffmpeg(["-f", "lavfi", "-i",
+                     "gradients=s=320x180:d=2:c0=black:c1=white:speed=0.5:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(video)])
+            events, evidence = flash_events(video, delta_threshold=0.35)
+            self.assertEqual(events, [])
+            self.assertTrue(evidence["sampled_frames"] > 10)
+
+    def test_missing_video_and_bad_thresholds_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(EditingDefectQAError):
+                scan(Path(tmp) / "missing.mp4")
+            video = Path(tmp) / "v.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=gray:s=64x64:d=0.5:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", str(video)])
+            with self.assertRaises(ValueError):
+                flash_events(video, delta_threshold=0.0)
+            with self.assertRaises(ValueError):
+                freeze_intervals(video, min_duration=0.0)
+
+    def test_report_is_serializable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "clean.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=160x90:d=1:r=24",
+                     "-c:v", "libx264", "-preset", "ultrafast", str(video)])
+            payload = json.dumps(scan(video, freeze_min_seconds=0.5))
+            self.assertIn("studio.editing_defect_qa.v1", payload)
+
+
+if __name__ == "__main__":
+    unittest.main()

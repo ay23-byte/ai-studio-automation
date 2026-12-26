@@ -300,6 +300,7 @@ def run_pipeline(content_type: str, title: str, dossier: ResearchDossier, config
             "technical": media,
             "visual": qa.visual(video, store.root, config, content_type,
                                 scene_count=len(script.scenes)),
+            "editing": qa.editing_defects(video, config),
             "audio": qa.audio(master, config),
             "subtitles": subtitle_check,
             "research": qa.research(dossier, research),

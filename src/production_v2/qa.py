@@ -119,6 +119,23 @@ def audio(wav: Path, config: V2Config) -> dict:
             "warnings": [], "evidence": report}
 
 
+def editing_defects(video: Path, config: V2Config) -> dict:
+    """Obvious editing defects: frozen segments and flash frames.
+
+    The acceptance for the editing mission is a video "free from obvious
+    editing defects"; these two defect classes were previously unmeasured.
+    Bounded and deterministic; fails closed when FFmpeg is unavailable.
+    """
+    from core.editing_defect_qa import EditingDefectQAError, scan
+    try:
+        report = scan(video)
+    except EditingDefectQAError as exc:
+        return {"status": "FAIL", "issues": [f"editing-defect scan unavailable: {exc}"],
+                "warnings": [], "evidence": {"scanner": "unavailable"}}
+    return {"status": report["status"], "issues": report["issues"],
+            "warnings": [], "evidence": report["evidence"]}
+
+
 def subtitles(srt: str, segments: list[NarrationSegment], config: V2Config,
               video_duration: float | None = None) -> dict:
     assessment = validate_subtitles(srt, segments, config, video_duration)

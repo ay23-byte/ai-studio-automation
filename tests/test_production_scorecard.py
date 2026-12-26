@@ -78,3 +78,29 @@ def test_full_passing_scorecard_certifies_and_serializes(tmp_path):
     jp, mp = write_scorecard(sc, tmp_path)
     assert jp.is_file() and mp.is_file()
     assert "CERTIFIED" in mp.read_text(encoding="utf-8")
+
+
+class EditingDefectScorecardTests(unittest.TestCase):
+    """The measured obvious-editing-defect gate feeds cinematic_editing (editing mission)."""
+
+    def test_defect_report_deducts_and_measures(self):
+        report = production_scorecard.evaluate_production_scorecard(
+            editing_defects={"status": "FAIL",
+                             "issues": ["frozen video segment at 1.00s (duration 1.5)",
+                                        "flash frame at 2.20s"]})
+        category = report["categories"]["cinematic_editing"]
+        self.assertTrue(category["measured"])
+        self.assertEqual(category["earned_points"], 10.0)
+        self.assertIn("editing_defects=2", category["evidence"])
+
+    def test_clean_defect_report_is_full_marks_with_note(self):
+        report = production_scorecard.evaluate_production_scorecard(
+            editing_defects={"status": "PASS", "issues": []})
+        category = report["categories"]["cinematic_editing"]
+        self.assertEqual(category["earned_points"], 15)
+        self.assertIn("editing_defect_qa=PASS", category["evidence"])
+
+    def test_absent_report_stays_unmeasured(self):
+        report = production_scorecard.evaluate_production_scorecard()
+        category = report["categories"]["cinematic_editing"]
+        self.assertFalse(category["measured"])
