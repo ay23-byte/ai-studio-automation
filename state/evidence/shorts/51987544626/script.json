@@ -1,0 +1,261 @@
+{
+  "title": "बर्फ़ पानी पर क्यों तैरती है? | Why Ice Floats",
+  "description": "जानिए कि बर्फ़ का घनत्व पानी से कम क्यों होता है। यह विषम घटना ही है जो हमारे जलवायु प्रणाली को बनाए रखती है।",
+  "hook": "बर्फ़ पानी पर क्यों तैरती है?",
+  "hooks_options": [
+    {
+      "spoken": "बर्फ़ पानी पर क्यों तैरती है?",
+      "on_screen_text": "बर्फ़ क्यों तैरती है?",
+      "first_frame": "Extreme close-up of a clear ice cube floating in dark water, surface tension visible.",
+      "recommended": true
+    },
+    {
+      "spoken": "क्या आपने कभी सोचा है कि बर्फ़ डूबती नहीं? Why does ice float?",
+      "on_screen_text": "Ice doesn't sink?",
+      "first_frame": "A hand dropping an ice cube into a glass of water, slow motion.",
+      "recommended": false
+    },
+    {
+      "spoken": "पानी का सबसे अजीब गुण। The weirdest property of water.",
+      "on_screen_text": "Weirdest Property",
+      "first_frame": "Macro shot of water molecules forming a hexagonal lattice structure, abstract visualization.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "A visual explanation of how water expands when it freezes, making ice less dense than liquid water.",
+    "emotional_payoff": "A sense of wonder at the hidden order in nature and relief that oceans don't freeze solid.",
+    "curiosity_gap": "Why is frozen water lighter than liquid water, unlike almost every other substance?"
+  },
+  "cover": {
+    "concept": "A single glowing ice cube suspended in dark blue water, with a subtle hexagonal grid overlay in the background.",
+    "text": "पानी का रहस्य",
+    "colors": "Deep Ocean Blue, Ice White, Neon Cyan"
+  },
+  "caption": "बर्फ़ पानी पर क्यों तैरती है? इसका जवाब है घनत्व।",
+  "hashtags": [
+    "#Physics",
+    "#Ice",
+    "#Science",
+    "#Water",
+    "#EngineeringPhysics"
+  ],
+  "pinned_comment": "अगर बर्फ़ डूबती, तो समुद्र कैसे बचते? क्या आपने कभी ऐसा सोचा है?",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "The Density of Water and Ice",
+      "publisher": "Physics Classroom",
+      "url": "https://www.physicsclassroom.com/class/solids/Lesson-1/The-Density-of-Water-and-Ice",
+      "supports": "Ice is less dense than liquid water due to hydrogen bonding."
+    },
+    {
+      "source_id": "S2",
+      "title": "Why Ice Floats",
+      "publisher": "NASA Earth Observatory",
+      "url": "https://earthobservatory.nasa.gov/features/ice/view/ice_floats",
+      "supports": "Ice floating keeps the ocean surface from freezing solid, allowing life to survive."
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "Ice is less dense than liquid water.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "Ice is less dense than liquid water because the hydrogen bonds in ice hold the molecules further apart."
+    },
+    {
+      "claim_id": "C2",
+      "claim_type": "fact",
+      "text": "Water expands when it freezes.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "Water is unique because it expands when it freezes, unlike most substances."
+    },
+    {
+      "claim_id": "C3",
+      "claim_type": "fact",
+      "text": "Floating ice insulates the water below.",
+      "source_ids": [
+        "S2"
+      ],
+      "evidence": "Sea ice acts as an insulating blanket, preventing the ocean from freezing solid."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "बर्फ़ पानी पर क्यों तैरती है? Most solids sink in their liquid forms, but water is different.",
+      "caption": "Ice floats, but most solids sink.",
+      "accent": "floats",
+      "label": "प्रश्न",
+      "image": "A single clear ice cube floating in a glass of dark water, centered. Foreground: ripples on the surface. Midground: the ice cube. Background: blurred dark blue depth.",
+      "keywords": [
+        "ice cube",
+        "floating water",
+        "macro shot"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[curious tone]"
+    },
+    {
+      "say": "सामान्य रूप से, ठोस पदार्थ तरल से भारी होते हैं। But water does the opposite when it freezes.",
+      "caption": "Usually solids are heavier than liquids.",
+      "accent": "heavier",
+      "label": "नियम",
+      "image": "Split screen visual: left side shows a metal block sinking, right side shows ice floating. Centered composition with clear separation between the two states.",
+      "keywords": [
+        "metal sinking",
+        "ice floating",
+        "comparison"
+      ],
+      "sfx": "impact"
+    },
+    {
+      "say": "जब पानी जमता है, तो इसके अणु फैल जाते हैं। The molecules spread out and form a rigid structure.",
+      "caption": "Water molecules spread out when freezing.",
+      "accent": "spread out",
+      "label": "विस्तार",
+      "image": "Abstract 3D visualization of water molecules. Foreground: individual H2O molecules moving. Midground: molecules locking into a hexagonal lattice. Background: soft blue glow.",
+      "keywords": [
+        "water molecules",
+        "hexagonal lattice",
+        "3D animation"
+      ],
+      "sfx": "riser"
+    },
+    {
+      "say": "यह ढाँचा खाली जगह बना देता है। This creates empty space between the particles.",
+      "caption": "This creates empty space.",
+      "accent": "empty space",
+      "label": "खाली जगह",
+      "image": "Close-up of the hexagonal ice crystal structure. Foreground: gaps between the oxygen atoms. Midground: the crystal lattice. Background: deep blue emptiness.",
+      "keywords": [
+        "ice crystal",
+        "hexagonal gaps",
+        "structure"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "इसलिए बर्फ़ का घनत्व कम हो जाता है। Lower density means it becomes lighter than the water below.",
+      "caption": "Lower density makes it lighter.",
+      "accent": "lighter",
+      "label": "घनत्व",
+      "image": "A scale balancing a cube of ice against a cube of water. The ice side is up, water side is down. Centered on a clean white background with soft shadows.",
+      "keywords": [
+        "balance scale",
+        "ice vs water",
+        "density"
+      ],
+      "sfx": "shutter"
+    },
+    {
+      "say": "जब घनत्व कम होता है, तो वह ऊपर तैरता है। Buoyancy pushes the ice to the surface.",
+      "caption": "Buoyancy pushes ice to the surface.",
+      "accent": "surface",
+      "label": "तैरना",
+      "image": "Underwater view looking up at an ice layer. Foreground: bubbles rising. Midground: the underside of the ice. Background: dark water depth.",
+      "keywords": [
+        "underwater view",
+        "ice underside",
+        "bubbles"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "यह बर्फ़ नीचे के पानी को गर्म रखती है। It acts as an insulating blanket for the ocean.",
+      "caption": "It acts as an insulating blanket.",
+      "accent": "insulating",
+      "label": "रक्षा",
+      "image": "Wide shot of a frozen lake. Foreground: cracked ice surface. Midground: dark water visible through cracks. Background: snowy trees and overcast sky.",
+      "keywords": [
+        "frozen lake",
+        "cracked ice",
+        "winter landscape"
+      ],
+      "sfx": "paper"
+    },
+    {
+      "say": "इसलिए समुद्र पूरी तरह जमता नहीं। Marine life survives because the bottom stays liquid.",
+      "caption": "The ocean doesn't freeze solid.",
+      "accent": "liquid",
+      "label": "जीवन",
+      "image": "Underwater scene in an arctic region. Foreground: fish swimming. Midground: ice floes above. Background: dim blue light filtering through the water.",
+      "keywords": [
+        "arctic fish",
+        "underwater ice",
+        "marine life"
+      ],
+      "sfx": "soft paper rustle"
+    },
+    {
+      "say": "यही कारण है कि हमारा जलवायु संतुलित रहता है। Without this, Earth would be a frozen ball.",
+      "caption": "This keeps Earth's climate balanced.",
+      "accent": "balanced",
+      "label": "संतुलन",
+      "image": "A globe showing ice caps. Foreground: swirling clouds. Midground: the blue oceans. Background: starry space.",
+      "keywords": [
+        "earth globe",
+        "ice caps",
+        "climate"
+      ],
+      "sfx": "riser"
+    },
+    {
+      "say": "तो अगली बार जब आप बर्फ़ देखें, तो याद रखें। It’s not just cold, it’s physics. बर्फ़ पानी पर क्यों तैरती है?",
+      "caption": "It’s not just cold, it’s physics.",
+      "accent": "physics",
+      "label": "निष्कर्ष",
+      "image": "Close-up of a hand holding an ice cube against a bright sky. Foreground: the ice cube. Midground: the hand. Background: blurred blue sky.",
+      "keywords": [
+        "hand holding ice",
+        "blue sky",
+        "close up"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[slower pace]",
+      "beat_after": true
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 174,
+      "scene_words": [
+        17,
+        18,
+        19,
+        14,
+        18,
+        17,
+        18,
+        14,
+        17,
+        22
+      ],
+      "language": "hindi",
+      "estimated_seconds": 69.6,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "groq",
+    "model": "llama-3.3-70b-versatile",
+    "attempted_models": [
+      "llama-3.3-70b-versatile"
+    ],
+    "fallback_used": true
+  },
+  "voice_gender": "male"
+}

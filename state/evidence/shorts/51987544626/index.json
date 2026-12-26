@@ -1,0 +1,68 @@
+{
+  "pipeline": "shorts",
+  "run_id": "51987544626",
+  "job_dir": "job_1",
+  "generated_at": "2026-12-26T18:40:48Z",
+  "persisted": [
+    {
+      "path": "script.json",
+      "bytes": 10736,
+      "sha256": "7416930695b9fc4471fb918f83fa1ae1ff527b08ddda608fdaf7cb16dacc1d8c"
+    },
+    {
+      "path": "voice_timings.json",
+      "bytes": 2242,
+      "sha256": "8e47527cb7c0327ffb4c55c43a193491d9366866f8adac48246bb5db364efd70"
+    },
+    {
+      "path": "scene_timing.json",
+      "bytes": 2381,
+      "sha256": "57c96a64168ece7f53f7fc44571c768458e39ab54783c92d8f973cfc7a6ababb"
+    },
+    {
+      "path": "narration_synthesis_report.json",
+      "bytes": 2799,
+      "sha256": "3a93e3650d73be39ce0e41eaa2281a65bd58c5521bc08f020827c50b16afd229"
+    },
+    {
+      "path": "package_audit.json",
+      "bytes": 941,
+      "sha256": "0dcfaef59f334ce614efd887de9339638a98461c8a213d335eb2f228274aa575"
+    },
+    {
+      "path": "reproducibility_manifest.json",
+      "bytes": 1383,
+      "sha256": "0d138479eeae581cb65a86e2b2faa72d115ea3dc364e4f6a803ecfbe5983c4d3"
+    },
+    {
+      "path": "production_scorecard.json",
+      "bytes": 2724,
+      "sha256": "b56903e0da192aed88bc433ea151b32de06310f7c56a260ab67d07a5ce8da1fa"
+    },
+    {
+      "path": "visual_style_bible.json",
+      "bytes": 2530,
+      "sha256": "8228f8f012009027758a8ca764fd685b828f7a3625f4cc0619552e6c03331bc7"
+    }
+  ],
+  "skipped": [
+    {
+      "path": "gate.json",
+      "reason": "missing"
+    },
+    {
+      "path": "repair/repair_report.json",
+      "reason": "missing"
+    },
+    {
+      "path": "audio_production_report.json",
+      "reason": "missing"
+    },
+    {
+      "path": "production_manifest.json",
+      "reason": "missing"
+    }
+  ],
+  "persisted_bytes": 25736,
+  "sha256": "33f80b85fd38994173d544af23587ef46dfaf19ce5e0a77c821937cebf3c0588"
+}

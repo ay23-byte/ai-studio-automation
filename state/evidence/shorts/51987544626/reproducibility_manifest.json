@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "format": "standard_short",
+  "title": "बर्फ़ पानी पर क्यों तैरती है? | Why Ice Floats",
+  "git_head": "db5552c88fe9feda6f463d0e88c9efdfdb7cb27d",
+  "python_version": "3.11.18",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "34f022180fba550ca7fc8b3b79f7ad25aa8cc82336f54af510e6047f6a312498",
+  "artifact_sha256": {
+    "script.json": "7416930695b9fc4471fb918f83fa1ae1ff527b08ddda608fdaf7cb16dacc1d8c",
+    "visual_style_bible.json": "8228f8f012009027758a8ca764fd685b828f7a3625f4cc0619552e6c03331bc7",
+    "asset_manifest.json": "bb46206f58dc44579b8a9ba4fb19fda9eb0a715a21dc9723fa0dfa6769d4e64d",
+    "licenses.csv": "ae90e43bc26d94f2dca246241f478e49c869d60db3feb3fc1d89838ddfab7111",
+    "quality_report.json": "8237b57124dc2e058d1146238e22ea83bc20497963dee514e8b0c6c0bbe17412",
+    "audio_quality_report.json": "9639369cd69c26a1e706338e430a572ecbe3e884acd878dfa02264b00856cf6c",
+    "production_package.json": "652d60dd1be5f0a2710cafdd3e502cc40d81df96ae58b1ce68cd97e4159f96c8",
+    "release_metadata.json": "bc105bba757d15c1382857dd524300d54ce2d8c869e2f70ddf4825006dd45737",
+    "production_scorecard.json": "b56903e0da192aed88bc433ea151b32de06310f7c56a260ab67d07a5ce8da1fa",
+    "package_audit.json": "0dcfaef59f334ce614efd887de9339638a98461c8a213d335eb2f228274aa575"
+  }
+}

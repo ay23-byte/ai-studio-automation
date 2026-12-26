@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "theme_id": "science_blueprint",
+  "pipeline": "shorts",
+  "aspect": "9:16",
+  "layout_grid": {
+    "columns": 6,
+    "margin_ratio": 0.065,
+    "safe_bottom_ratio": 0.16
+  },
+  "typography": {
+    "headline_family": "sans",
+    "body_family": "Noto Sans / Noto Sans Devanagari",
+    "mono_family": "DejaVu Sans Mono",
+    "hierarchy": {
+      "display_year": "140px bold serif/sans, low-opacity watermark",
+      "title": "56-68px bold, <=2 lines",
+      "kicker": "22-26px bold uppercase, tracked accent",
+      "body": "28-36px regular/semibold, high contrast",
+      "caption_footer": "19-22px muted source attribution"
+    }
+  },
+  "visual_density_rules": {
+    "max_bullets_per_frame": 4,
+    "max_title_chars": 54,
+    "max_chart_series_points": 12,
+    "min_text_bg_contrast_ratio": 4.5
+  },
+  "caption_styling": {
+    "color": "#eef4fc",
+    "accent_word_color": "#38cee8",
+    "panel_color": "#122236"
+  },
+  "palette_hex": {
+    "bg": "#0a1422",
+    "bg_alt": "#102238",
+    "panel": "#122236",
+    "panel_alt": "#182c44",
+    "ink": "#eef4fc",
+    "muted": "#92acc6",
+    "accent": "#38cee8",
+    "secondary": "#f6c056",
+    "positive": "#48d498",
+    "negative": "#f25c5c",
+    "grid": "#224060",
+    "ocean": "#0a1626",
+    "land": "#223e58",
+    "land_edge": "#52acce"
+  },
+  "label": "Science & Engineering Blueprint",
+  "description": "Deep slate-navy technical canvas with electric cyan vectors, crisp coordinate grids, geometric sans headlines, and precision ticks.",
+  "headline_family": "sans",
+  "background_mode": "blueprint_grid",
+  "bg": [
+    10,
+    20,
+    34
+  ],
+  "bg_alt": [
+    16,
+    34,
+    56
+  ],
+  "panel": [
+    18,
+    34,
+    54
+  ],
+  "panel_alt": [
+    24,
+    44,
+    68
+  ],
+  "ink": [
+    238,
+    244,
+    252
+  ],
+  "muted": [
+    146,
+    172,
+    198
+  ],
+  "accent": [
+    56,
+    206,
+    232
+  ],
+  "secondary": [
+    246,
+    192,
+    86
+  ],
+  "positive": [
+    72,
+    212,
+    152
+  ],
+  "negative": [
+    242,
+    92,
+    92
+  ],
+  "grid": [
+    34,
+    64,
+    96
+  ],
+  "ocean": [
+    10,
+    22,
+    38
+  ],
+  "land": [
+    34,
+    62,
+    88
+  ],
+  "land_edge": [
+    82,
+    172,
+    206
+  ],
+  "highlight_wash": [
+    56,
+    206,
+    232,
+    54
+  ],
+  "camera_language": "controlled orthographic zooms, clean axis tracks",
+  "transition_language": "precision wipes and crisp frame-aligned cuts",
+  "easing_curve": "cubic-bezier(0.16, 1, 0.3, 1)",
+  "grain_strength": 3,
+  "vignette_strength": 0.32,
+  "border_style": "corner_brackets"
+}

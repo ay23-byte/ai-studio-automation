@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "target_score": 95.0,
+  "total_earned": 52.0,
+  "total_possible": 100,
+  "measured_possible": 65,
+  "unmeasured_categories": [
+    "natural_voiceover",
+    "animation_synchronization",
+    "visual_consistency",
+    "production_reliability"
+  ],
+  "categories": {
+    "motion_graphics": {
+      "max_points": 20,
+      "earned_points": 20,
+      "measured": true,
+      "evidence": "technical media + motion checks passed"
+    },
+    "cinematic_editing": {
+      "max_points": 15,
+      "earned_points": 15,
+      "measured": true,
+      "evidence": "editing_defect_qa=PASS"
+    },
+    "natural_voiceover": {
+      "max_points": 15,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no narration QA report provided"
+    },
+    "visual_relevance_storytelling": {
+      "max_points": 15,
+      "earned_points": 3.0,
+      "measured": true,
+      "evidence": "2/10 shots passed relevance inspection (deterministic brief/asset overlap, not semantic vision screening; human review still mandatory)"
+    },
+    "animation_synchronization": {
+      "max_points": 10,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no narration-animation sync QA report provided"
+    },
+    "factual_accuracy": {
+      "max_points": 10,
+      "earned_points": 10.0,
+      "measured": true,
+      "evidence": "3/3 claims linked, 0 integrity errors, 0 explicitly unverified (structural traceability, not passage-level corroboration)"
+    },
+    "sound_design": {
+      "max_points": 5,
+      "earned_points": 4.0,
+      "measured": true,
+      "evidence": "no_sidechain_ducking"
+    },
+    "visual_consistency": {
+      "max_points": 5,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no visual consistency report provided"
+    },
+    "production_reliability": {
+      "max_points": 5,
+      "earned_points": null,
+      "measured": false,
+      "evidence": "unmeasured: no pipeline reliability/recovery record provided"
+    }
+  },
+  "mandatory_gates": {
+    "technical_media": {
+      "name": "technical_media",
+      "status": "PASS",
+      "passed": true,
+      "detail": "status=PASS, issues=0"
+    },
+    "factual": {
+      "name": "factual",
+      "status": "PASS",
+      "passed": true,
+      "detail": "errors=0, claims=3"
+    },
+    "licensing": {
+      "name": "licensing",
+      "status": "PASS",
+      "passed": true,
+      "detail": "blocked=0"
+    },
+    "authorization": {
+      "name": "authorization",
+      "status": "UNMEASURED",
+      "passed": false,
+      "detail": "no report provided"
+    }
+  },
+  "all_mandatory_gates_pass": false,
+  "certified": false,
+  "status": "PENDING_MEASUREMENTS"
+}

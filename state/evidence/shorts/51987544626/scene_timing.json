@@ -1,0 +1,62 @@
+[
+  {
+    "scene": 1,
+    "start": 0.0,
+    "duration": 7.34,
+    "say": "बर्फ़ पानी पर क्यों तैरती है? Most solids sink in their liquid forms, but water is different."
+  },
+  {
+    "scene": 2,
+    "start": 7.34,
+    "duration": 7.293,
+    "say": "सामान्य रूप से, ठोस पदार्थ तरल से भारी होते हैं। But water does the opposite when it freezes."
+  },
+  {
+    "scene": 3,
+    "start": 14.634,
+    "duration": 7.501,
+    "say": "जब पानी जमता है, तो इसके अणु फैल जाते हैं। The molecules spread out and form a rigid structure."
+  },
+  {
+    "scene": 4,
+    "start": 22.134,
+    "duration": 6.012,
+    "say": "यह ढाँचा खाली जगह बना देता है। This creates empty space between the particles."
+  },
+  {
+    "scene": 5,
+    "start": 28.147,
+    "duration": 7.243,
+    "say": "इसलिए बर्फ़ का घनत्व कम हो जाता है। Lower density means it becomes lighter than the water below."
+  },
+  {
+    "scene": 6,
+    "start": 35.389,
+    "duration": 6.496,
+    "say": "जब घनत्व कम होता है, तो वह ऊपर तैरता है। Buoyancy pushes the ice to the surface."
+  },
+  {
+    "scene": 7,
+    "start": 41.885,
+    "duration": 6.844,
+    "say": "यह बर्फ़ नीचे के पानी को गर्म रखती है। It acts as an insulating blanket for the ocean."
+  },
+  {
+    "scene": 8,
+    "start": 48.729,
+    "duration": 6.644,
+    "say": "इसलिए समुद्र पूरी तरह जमता नहीं। Marine life survives because the bottom stays liquid."
+  },
+  {
+    "scene": 9,
+    "start": 55.373,
+    "duration": 6.999,
+    "say": "यही कारण है कि हमारा जलवायु संतुलित रहता है। Without this, Earth would be a frozen ball."
+  },
+  {
+    "scene": 10,
+    "start": 62.372,
+    "duration": 9.051,
+    "say": "तो अगली बार जब आप बर्फ़ देखें, तो याद रखें। It’s not just cold, it’s physics. बर्फ़ पानी पर क्यों तैरती है?"
+  }
+]
