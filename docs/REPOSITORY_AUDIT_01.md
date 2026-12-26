@@ -244,6 +244,8 @@ pass, manifest regenerated.
 | Workflow hygiene (`test_automation_flow.py`) | Failed on CI after the RC-4 edit (run 51970105578) → fixed in RC-7 → 109 tests + 551 subtests pass |
 | Offline e2e render | Reproduced locally with the CI media toolchain: 1080x1920, 30 fps, h264/aac, editing-defect scan PASS on the rendered deliverable |
 | `news-collect-minimal-env` parity | requests + Pillow only; no optional provider imported at module scope |
+| **GitHub Actions, PR #590 head `a63a59f`** | run 51972787408 **completed/success**: `unit-tests`, `news-collect-minimal-env`, `ffmpeg-smoke`, `production-speech (english/hindi/hinglish)` — all six green |
+| Same run, previous head `c76cf8a` | completed/failure — the RC-7 injection defect, caught by CI and repaired |
 
 ## 6. Remaining external blockers (not software defects)
 
