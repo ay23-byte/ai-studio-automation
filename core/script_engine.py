@@ -11,6 +11,40 @@ DOCUMENTARY_MIN_DOMAINS = 5
 DOCUMENTARY_MIN_CLAIMS = 15
 DOCUMENTARY_MIN_LINKED_CLAIMS = 0.80
 
+# Two-part public suffixes that must stay attached when a publisher host is
+# reduced to its registrable domain, otherwise "bbc.co.uk" collapses to "bbc"
+# and two distinct publishers can be counted as one (or vice versa).
+_TWO_LEVEL_SUFFIXES = frozenset({
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "net.uk", "ltd.uk", "plc.uk",
+    "com.au", "net.au", "org.au", "edu.au", "gov.au",
+    "co.in", "net.in", "org.in", "gov.in", "ac.in", "edu.in",
+    "co.jp", "or.jp", "ne.jp", "ac.jp", "go.jp",
+    "co.nz", "co.za", "com.br", "com.cn", "com.mx", "com.tr", "com.sg",
+    "com.hk", "co.kr", "com.ar", "com.pe", "com.co", "co.id", "com.my",
+})
+
+
+def registrable_host(url: str) -> str:
+    """Return the publisher registrable domain for ``url`` (\"\" when unusable).
+
+    ``www.bbc.co.uk`` -> ``bbc.co.uk``, ``edition.CNN.com`` -> ``cnn.com``.
+    Used both for publisher-domain diversity and to derive the publisher name
+    a source record is missing, so the two views can never disagree.
+    """
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").strip().lower().removeprefix("www.")
+    if not host or "." not in host:
+        return host
+    labels = host.split(".")
+    if all(label.isdigit() for label in labels):
+        return host  # IP literal: keep it whole, it has no registrable domain.
+    if len(labels) >= 3 and ".".join(labels[-2:]) in _TWO_LEVEL_SUFFIXES:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
 
 class GeminiRequestError(RuntimeError):
     """Gemini API failure with metadata for safe model failover."""
@@ -1368,22 +1402,41 @@ def validate_longform_research_quality(script: dict, min_sources: int = DOCUMENT
     claims = script.get("claims") if isinstance(script.get("claims"), list) else []
     valid_sources = {}
     domains = set()
+    derived_publishers = []
     for source in sources:
         if not isinstance(source, dict):
             continue
         source_id = str(source.get("source_id") or source.get("id") or "").strip()
         title = str(source.get("title") or "").strip()
-        publisher = str(source.get("publisher") or "").strip()
         url = str(source.get("url") or "").strip()
         try:
             parsed = urlparse(url)
             valid_url = parsed.scheme in {"http", "https"} and bool(parsed.hostname)
         except ValueError:
             valid_url = False
-            parsed = None
+        # The publisher is carried by the URL itself, so an omitted model
+        # field must not discard a source that is fully traceable. Deriving it
+        # adds no unverifiable claim: the domain-diversity count below has
+        # always come from the same hostname.
+        host = registrable_host(url) if valid_url else ""
+        publisher = str(source.get("publisher") or "").strip()
+        if source_id and title and valid_url and not publisher:
+            publisher = host
+            derived_publishers.append({"source_id": source_id, "publisher": host})
         if source_id and title and publisher and valid_url:
+            if not str(source.get("publisher") or "").strip():
+                # Write the derived name back into the record so the review
+                # package and on-screen credits attribute the source instead
+                # of showing a blank field.
+                source["publisher"] = publisher
             valid_sources[source_id] = source
-            domains.add(parsed.hostname.lower().removeprefix("www."))
+            domains.add(host)
+    if derived_publishers:
+        script["publisher_derivation"] = {
+            "policy": "url_host_v1",
+            "count": len(derived_publishers),
+            "sources": derived_publishers,
+        }
     linked_claims = 0
     for claim in claims:
         if not isinstance(claim, dict):
@@ -1508,10 +1561,18 @@ def _speak_orphaned_claims(script: dict, language: str) -> dict | None:
         return None
     claim_by_id = {str(claim.get("claim_id")): claim for claim in claims
                    if isinstance(claim, dict)}
-    exclude_types = {"cold_open", "resolved_outro"}
+    # The editorial contract normalizes aliases before it validates, and it
+    # requires the last chapter to be an outro ("ending"/"conclusion" are the
+    # aliases it accepts). Compare against the same normalized vocabulary:
+    # a raw "outro" must be excluded too, or narration is appended to the
+    # closing chapter the docstring forbids touching.
+    from core.documentary_editorial_engine import _ALIASES as _SECTION_ALIASES
+    exclude_types = {"cold_open", "outro"}
     editable = [index for index, section in enumerate(sections)
                 if isinstance(section, dict)
-                and str(section.get("section_type") or "").lower() not in exclude_types]
+                and _SECTION_ALIASES.get(str(section.get("section_type") or "").strip().lower(),
+                                         str(section.get("section_type") or "").strip().lower())
+                not in exclude_types]
     if not editable:
         editable = [index for index, section in enumerate(sections)
                     if isinstance(section, dict)]

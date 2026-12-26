@@ -588,3 +588,59 @@ Documentary cases (12) dispatch `make_longform` with a fixed topic; its
 `studio-build-longform` concurrency group serialises them, which dominates
 cycle wall-time and is recorded honestly in docs/PHASE8_ACCEPTANCE.md.
 Cycle policy: repeat only on a fully green cycle; target 72/72.
+
+## Session 2026-12-26 (audit 01 — branch `arena/85f59532-ai-studio-automation`, base `bd5a644`)
+
+Full-repository audit across all three pipelines. Evidence base: two complete
+local suite runs under the CI media toolchain (imageio-ffmpeg 7.0.2 + ffprobe
+5.2.0, installed exactly as `scripts/ci/install_media_tools.sh` does), 700
+GitHub Actions runs with per-job failing-step aggregation and check-run
+annotations, and an AST/text reachability scan over 309 production modules.
+Companion artefacts: `docs/REPOSITORY_AUDIT_01.md` (root causes) and
+`docs/CAPABILITY_REGISTRY.md` (per-capability status).
+
+Baseline before this session's changes: 3019 passed, 1 failed, 30 skipped.
+After: **3033 passed, 0 failed, 30 skipped** (637 s). The one baseline failure
+(`test_storyboard_completion.py::test_the_script_provenance_is_stamped_before_the_storyboard_calls`)
+was a false signal caused by this session editing `core/script_engine.py` while
+that suite was mid-run — the test reads `inspect.getsource()`; it passes in
+isolation and on a clean re-run with the edits settled.
+
+| ID | Finding / change | Status | Evidence |
+| --- | --- | --- | --- |
+| A01-RC1 | `validate_longform_research_quality` required a model-supplied `publisher` string while deriving publisher diversity from the URL hostname, so traceable sources were discarded for a formatting omission. Root cause of `2. Build a Documentary` never completing (0/32; run 51954556764 "only 5 complete source records; need at least 8"). Publisher now derived via shared `registrable_host()` (two-level public suffixes preserved, IP literals intact), written back for credits, and recorded in `publisher_derivation`. Fail-closed preserved: no usable URL / no title / no id still rejects, and an explicit publisher is never overwritten. | FIXED (unit-verified; **not yet CI-verified**) | `core/script_engine.py`, `tests/test_documentary_research_regressions.py` (12 tests) |
+| A01-RC3 | `_speak_orphaned_claims` excluded section types `{"cold_open","resolved_outro"}`; `resolved_outro` is emitted nowhere in the contract (prompt, alias table and `validate_documentary_script` all use `outro`), so the closing chapter was always editable and orphaned claims were appended to it against the function's own docstring. Exclusion now resolves through `documentary_editorial_engine._ALIASES`. | FIXED (regression-verified both ways) | `core/script_engine.py`, 2 new tests in `tests/test_claim_integrity.py`; reverting the fix reproduces the claim text in "What the miracle left behind" |
+| A01-RC4 | `regenerate-protected-manifest.yml` fired only on four hardcoded stale feature branches, so an ordinary branch that edited a monitored module had no sanctioned path back to green; both manifest guards failed on the first drifted file with no remediation (PR run 51961930954 red). Triggers now additionally cover `main` and `workflow_dispatch(branch=)` (original allow-list kept), a pre-step prints the full drift inventory, and the guards report every drifted file plus the exact command. Assertion strength unchanged. | FIXED | `.github/workflows/regenerate-protected-manifest.yml`, `tests/test_protected_workflow_manifest.py`, regenerated `docs/audit/protected-workflow-manifest.json` |
+| A01-RC5 | General Shorts scheduled builds block on Devanagari ASR **orthographic** variants, not mispronunciations (run 51935037411: `unresolved=[6,8,12,16]`; `फ़ील्ड`/`फील्ड`, `इनमें`/`इन में`, `अणु`/`अनु`). The phrase-QA curated-allowlist design is correct per instance but structurally loses to open-vocabulary ASR. Two concrete defects found: (a) `bounded_rescue` via the independent Hindi CTC recognizer is **inert in production** — `STUDIO_LOCAL_HINDI_CTC_MODEL`/`STUDIO_SECONDARY_RESCUE` are set only inside `core/production_speech.py`'s calibration scope, never on the failing build path; (b) `word_boundary_v1` is all-or-nothing per phrase, so one unseeded variant disables boundary reconciliation and the reporter emits phantom `extra`/`substitution` edits over a single real difference. | OPEN (diagnosed, deliberately not patched) | `src/narration_phrase_qa.py`, `src/narration_secondary_asr.py`, `core/production_speech.py:210` |
+| A01-RC5b | A local-window boundary-reconciliation rule **was** implemented for RC-5(b) and **reverted**: it fixed the intended case but broke five existing safety tests (`nasal_contrast`, `infinitive_segmentation`, `hyphen_word_split_merge`, `latin_word_boundary_redistribution` ×3 subtests) because it did not carry their deliberate guards (the `ने` ergative/infinitive ambiguity; the hyphen-only restriction). Shipping it would weaken a hardened QA module to silence a symptom. | REVERTED | `git` history; 375 narration/phrase tests green after revert |
+| A01-RC2 | All four `schedule` triggers fire 6–7 h after their declared cron (`make_shorts` 03:30 UTC → runs 10:31/10:59/10:50/10:44/10:40; `daily-news-*` similarly). `created_at == run_started_at`, so this is scheduler offset, not job backlog. The documented editorial cadence ("09:00 IST daily") is not met, and the documentary Sunday cadence inherits the risk. Not code-patched: re-croning would encode a guess about GitHub latency and break the reviewed `EXPECTED_SCHEDULES` invariant. Remediation option recorded: treat `schedule` as advisory and add a dispatch fallback. | OPEN (operational) | Actions API `event=schedule` run inventory |
+| A01-ORPHAN | Reachability scan: 26 production modules have zero non-test, non-self referrers (excluding Streamlit `pages/*`, loaded by filename convention). Consequential: `core/service_registry.py` and `core/execution_profiles.py` are never consulted at runtime, so the zero-paid-provider guarantee currently rests on `tests/test_zero_paid_provider_policy.py` and workflow env defaults, not on the code the docs credit. Also `core/higgsfield_client.py`, `core/api_contracts.py`, `core/cinematic_renderer.py`, `core/muapi_video.py`, `core/rae_probe.py`, `src/code_video_tts_events.py`, `src/motion_asset_import.py`, 6 `scripts/` CLIs and `tools/live_narration_acceptance.py`. Outcome is safe; the guarantee is recorded in the wrong place. Wiring an authorization path without live CI verification was judged the higher risk. | OPEN (wire or retire, per module) | `docs/CAPABILITY_REGISTRY.md` §Implemented but unreachable |
+| A01-EXT | External integration reconciliation: **VoiceStudio** is genuinely absent (dropped on AGPL-3.0 / non-commercial weights / 0-of-94 commercial grounds) — no licence exposure. **Reverse API Engineer** (MIT, pinned `6330142`) had `core/rae_probe.py` implemented and tested while ledger `V2-RAE-001` still read NOT_STARTED — reconciled to ORPHANED, and it must stay out of the production path (`IsolationTests` forbids the import). **Docuframe** is the only upstream with real repeated CI execution evidence (`docuframe-acceptance` 6/6, latest 2026-12-25). **OpenHiggsfield** and **DataForSEO** stay disabled by operator decision; no restriction was circumvented and no paid call was made. | VERIFIED | `docs/CAPABILITY_REGISTRY.md` §External repository integrations |
+| A01-FP | False positives closed during the audit: the CI annotation `BUILD_RECOVERY_COMMAND_TIMEOUT_SECONDS=1s` is **not** a misconfigured production timeout — the default is 14400 s and the message originates from `tests/test_build_with_recovery.py:22` exercising the timeout path. The Actions API listing ~20 extra `pn016-*`/`diag-*` workflows is branch/history noise; `main` carries 52 files. | CLOSED | `scripts/build_with_recovery.py:48`, `tests/test_build_with_recovery.py` |
+| A01-PERF | `bpy==4.2.23` in `requirements-animation.txt` was checked against PyPI rather than assumed: the pin exists and resolves. | VERIFIED | pypi.org `bpy` release index |
+
+Pipeline status after this session: **Daily News Shorts** build VERIFIED (12/14
+runs; research queue 11/11). **General Shorts** BROKEN on narration phrase QA
+(RC-5) — 12/91 runs. **Long-form Documentary** software causes removed (RC-1,
+RC-3) but still **unverified end-to-end**, because no run has exercised the
+repaired path; one `make_longform.yml` dispatch is the next acceptance step.
+### A01-RC7 — self-introduced workflow injection, caught by CI (2026-12-26)
+
+The RC-4 remediation initially interpolated `github.event.inputs.branch` directly
+inside a `run:` block. `tests/test_automation_flow.py::WorkflowHygieneTests::
+test_user_inputs_are_never_interpolated_into_shell` failed PR #590 run 51970105578.
+Cause was under-verification, not missing coverage: the 3033-test green run had
+started **before** the workflow was edited, and the post-edit targeted runs omitted
+`test_automation_flow.py`, which scans every workflow's shell blocks and would have
+failed locally in under a second.
+
+Fixed by routing the input through `env:` only, validating the resolved ref
+(`^[A-Za-z0-9._/-]+$`, rejecting leading `-`, `..` and >250 chars), and converting
+the `${{ steps.ref.outputs.target }}` interpolation in the commit step to `env:` as
+well — that second sink was outside the guard's regex (`steps` is not in its
+alternation) yet is the same class, which is the argument for keeping the guard
+broad rather than allow-list-shaped.
+
+Standing rule adopted: **any change under `.github/` re-runs
+`tests/test_automation_flow.py`, and a suite result predating an edit is never
+cited as evidence for the edited files.**

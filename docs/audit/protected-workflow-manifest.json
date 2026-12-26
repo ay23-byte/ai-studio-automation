@@ -194,7 +194,7 @@
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
     ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
     ".github/workflows/phase8-acceptance.yml": "1b9247c13d611ff582530f4544c56e4b580aafac3869bbe8b97d4d80a081527b",
-    ".github/workflows/regenerate-protected-manifest.yml": "f9f91ce505c2ebe4edb383f1304e3417185f3dad9a2a969a1b30a5f9a368bbc6",
+    ".github/workflows/regenerate-protected-manifest.yml": "bf05003c498bba9df95044a43bbab4366c0804ab8be79e9f84312487a660abd5",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
@@ -330,7 +330,7 @@
     "core/run_report.py": "2b5f4cfae0b83138f6149ac6e9a61640eade4762b8da04c9e109a669b7ac6203",
     "core/scheduler.py": "e89d4573732cc0cfa5521d3be250b30dff74457edf04cd82a33921a68002010e",
     "core/scientific_verification.py": "4e35cc5509f7a65de25102fe3e53322045863f41453eaadb8850a28dc6d0b2a2",
-    "core/script_engine.py": "0e39ec80223332cae4b1ab69a466061b9657bb520241b0cd98e86962f26a75a2",
+    "core/script_engine.py": "1ee2e294ea9326ec380c2bdb88540ea0ead532c7458f52be11eb8b439211ee64",
     "core/script_studio.py": "e549dce56f47602ca9149aedc4caaea46bcce64dff33fea0e5770a830037fef9",
     "core/seo.py": "b6eb4380865119416bac1d5f29401d2dcc0debdd79753d584fbe679f479b102b",
     "core/seo_signals.py": "e86eab1d1ea365d0fd807d20fec16912b55c0350db27da044255f61a2e906d7c",
@@ -2309,14 +2309,21 @@
       "upload_lines": []
     },
     "regenerate-protected-manifest.yml": {
-      "sha256": "f9f91ce505c2ebe4edb383f1304e3417185f3dad9a2a969a1b30a5f9a368bbc6",
+      "sha256": "bf05003c498bba9df95044a43bbab4366c0804ab8be79e9f84312487a660abd5",
       "display_name": "Regenerate protected manifest",
-      "on_sha256": "ce4fdfa9313b5d054f26c9c523b0d92139e6f81ed1aa23e1036459203d60c1fe",
+      "on_sha256": "7570e2679d345f55505acd115eb84d6291688a047cc67cac175fc85d9e584f58",
       "triggers": [
-        "push"
+        "push",
+        "workflow_dispatch"
       ],
       "schedules": [],
-      "dispatch_inputs": {},
+      "dispatch_inputs": {
+        "branch": {
+          "default": "main",
+          "description": "Branch to regenerate the manifest on (must exist on origin)",
+          "required": "true"
+        }
+      },
       "secrets": [
         "GITHUB_TOKEN"
       ],
