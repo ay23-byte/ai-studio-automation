@@ -161,7 +161,7 @@ SHORTS_SCRIPTS: dict[tuple[int, str], dict] = {
         "scenes": [
             _short_scene("Transformer में ताँबे के तार की दो अलग-अलग coils एक साझे लोहे के core पर लिपटी होती हैं।",
                          "Do coils, ek saajha core.", "Do coils",
-                         "copper coils around an iron core close up", ["transformer coil", "copper wire"]),
+                         "two copper coils wrapped around a shared iron core, close up photograph", ["transformer coil", "copper wire"]),
             _short_scene("पहली coil में बहती बदलती हुई current दिशा बदलता हुआ magnetic field बनाती है, जो हर पल बदलता रहता है।",
                          "Badalti current, badalta field.", "Magnetic field",
                          "magnetic field lines around a coil", ["magnetic field", "electric current"]),
