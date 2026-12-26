@@ -201,7 +201,7 @@
     ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
     ".github/workflows/resource-exhaustion-drill.yml": "ea8c366a55d8342151105865dd3d3b3758c1da2714f25ebbfabe1abcf0fdc664",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
-    ".github/workflows/unified-studio.yml": "de3f299b4cce0a4a50cb4d1b69a2c7803676032d9eacf300854af16007fd0a04",
+    ".github/workflows/unified-studio.yml": "71688d478c92277c2a024529e449b4b2f4bca001e4c635f26adec3438b393959",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
     ".github/workflows/v3-reliability-acceptance.yml": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
     ".github/workflows/validate.yml": "1605f0e1b0ebacb6209ba1294028bf934eea95bedd5a72f0c5c0bec1fbd89f6f",
@@ -251,7 +251,7 @@
     "core/documentary_visual_production.py": "15016dd13d7f2e769c029408eaf55893e90296640dc87136346dcb67fa172ad8",
     "core/downloads.py": "8df346e8b36dfb3db7848fb4793e1f3fc1de6baa1187ad5b8991cba6e4deb195",
     "core/edit_rhythm.py": "8216104d8c7a7a23727f9a7d438d355be5c945678c2592e1bb107799d6031f12",
-    "core/editing_defect_qa.py": "5491dc08281a78c94bcfd1697bd2f563710a2f45740d4b23e70677a690a19e3d",
+    "core/editing_defect_qa.py": "300e3a769042bcef259e4f89f01bfcd1ed1297eca6068a6134ee32c7fad2c5ff",
     "core/editor_longform.py": "a222bd554b44c9dcbdbc4cd50403ecc3d0315436c038d3bc0910902b30566441",
     "core/editor_shorts.py": "eeb4e36e73d8af6d5e47318c4fb509c9ce9849dd5b2b6c760216ce0401ade39f",
     "core/editorial_review.py": "dcb41407416281a167ae0c9d38dccb9d51a40074bea0447ab9b3b0e41d11b3c5",
@@ -2627,7 +2627,7 @@
       "upload_lines": []
     },
     "unified-studio.yml": {
-      "sha256": "de3f299b4cce0a4a50cb4d1b69a2c7803676032d9eacf300854af16007fd0a04",
+      "sha256": "71688d478c92277c2a024529e449b4b2f4bca001e4c635f26adec3438b393959",
       "display_name": "Unified Studio production",
       "on_sha256": "9938ce6f0b42ef755901651752f1411772c0e711d9e39da36625cc9f85ecf6ab",
       "triggers": [
