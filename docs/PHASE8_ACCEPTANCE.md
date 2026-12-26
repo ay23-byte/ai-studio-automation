@@ -59,9 +59,28 @@ Hinglish; only the contract gates rejected it.
 
 | Cycle | SH (6) | NW (6) | DC (12) | Verdict |
 |---|---|---|---|---|
-| 1 | dispatched — see run IDs below | dispatched | dispatched (serial queue) | pending |
+| 1 | in progress (attempts 1–5 below) | in progress | in progress (serial queue) | pending |
 | 2 | gated on cycle 1 | gated | gated | — |
 | 3 | gated on cycle 2 | gated | gated | — |
 
 Run IDs and per-case measured durations are recorded here as cycles complete
 (each Shorts/News job annotates `PHASE8_RESULT case=… measured=… verdict=PASS`).
+
+Cycle 1 attempt history (Shorts run / News run; PASS counts are per attempt):
+
+- Attempt 1 @ main (`51942059452`): 0/12 — harness gaps (secrets, log capture).
+- Attempt 2 @ `86b52ed` (`51943730077` / `51943732863`): 0/12 — Roman-Hinglish
+  fixtures vs Devanagari ASR; missing render-log capture.
+- Attempt 3 @ `3bc9ae4` (`51946036639` / `51946039039`): 1/12 (SH-30-EN).
+- Attempt 4 @ `252fc3e` (`51949355619` / `51949357889`): 1/12 (SH-30-HI).
+- Attempt 5 @ `a2add1b` (`51951698001` / `51951700875`): 5/12, all Shorts —
+  SH-30-EN 31.07s, SH-30-HI 28.50s, SH-60-EN 56.13s, SH-60-HI 55.47s,
+  SH-60-HG 59.30s. SH-30-HG failed on a deterministic flash-frame clip
+  effect; all News cases failed (sanitized-clip sidecar loss at 60s,
+  opening still-image freeze at 30s).
+
+Documentary (topic: Hubble Space Telescope; tides topic failed audit 0/15
+twice and was replaced). DC-5m-hindi: script-word overshoot refusal
+(948 > 792 @144wpm). DC-5m-english: narration phrase QA unresolved=[11, 23]
+on the generated script — re-dispatch with a fresh generation. DC-5m-hinglish:
+queued. 10/20/30-minute cases follow once the 5-minute trio resolves.

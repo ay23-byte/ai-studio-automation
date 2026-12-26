@@ -164,9 +164,13 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
             # (§9.2/§9.7) Black leaders/tails are trimmed first so a stock
             # clip cannot put black frames into a news scene.
             from core.source_sanitizer import sanitize_clip
-            source = sanitize_clip(source, workdir, name=f"news{index:02d}_clean", grade=0.0)
+            # The sanitized copy is a render intermediate only: provenance
+            # verification and the segment report must stay bound to the
+            # original asset (its sidecar lives beside the original, and
+            # the identity hashes describe the original bytes).
+            render_source = sanitize_clip(source, workdir, name=f"news{index:02d}_clean", grade=0.0)
             args = common + [
-                "-stream_loop", "-1", "-i", str(source),
+                "-stream_loop", "-1", "-i", str(render_source),
                 "-t", f"{visual_duration:.9f}",
                 "-vf",
                 "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
@@ -184,8 +188,9 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
                 "-t", f"{visual_duration:.9f}",
                 "-vf",
                 f"scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,"
-                f"crop=2160:3840,zoompan=z='min(1.12,1+0.12*on/{frame_count})':"
-                f"d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"crop=2160:3840,zoompan=z='min(1.22,1+0.22*(1-(1-on/{frame_count})*(1-on/{frame_count})))':"
+                f"d=1:x='max(0,iw/2-(iw/zoom/2)-0.015*iw*(1-(1-on/{frame_count})*(1-on/{frame_count})))':"
+                f"y='max(0,ih/2-(ih/zoom/2)-0.015*ih*(1-(1-on/{frame_count})*(1-on/{frame_count})))':"
                 f"s=1080x1920:fps=30,setsar=1,"
                 "eq=contrast=1.035:saturation=0.92:brightness=0.005,"
                 "vignette=PI/6,noise=alls=3:allf=t",
@@ -288,7 +293,8 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     # similarity, mastering gates) runs for every scene phrase. The daily
     # news workflows provision the production speech stack
     # (scripts/ci/install_production_speech.sh) required for Indic QA.
-    from core.production_speech import production_session, synthesise_checked, verify_report
+    from core.production_speech import (production_session, record_session,
+                                        synthesise_checked, verify_report)
     news_language = script.get("language", "hindi")
     news_gender = script.get("voice_gender", "female")
     wavs, durations, narration_scenes = [], [], []
@@ -302,6 +308,12 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
                 raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
             report_path = phrase_dir / "narration_synthesis_report.json"
             report = json.loads(report_path.read_text(encoding="utf-8"))
+            # Bind the session fingerprint/profile into the report before
+            # verifying it — the pipeline path does the same via
+            # record_session (core/pipeline.py); without it every
+            # verified-production news render fails verify_report on
+            # profile/voice_identity_mode/speaker_reference_sha256.
+            record_session(report_path, report, news_language, session_reference)
             verify_report(report, news_language, session_reference)
             identity, scene_report = scene_narration_identity(
                 wav, report_path, scene["say"],

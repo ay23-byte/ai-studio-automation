@@ -97,6 +97,20 @@ class EditingDefectQATests(unittest.TestCase):
             self.assertEqual(report["status"], "FAIL")
             self.assertTrue(any("flash frame" in issue for issue in report["issues"]))
 
+    def test_near_black_noise_wiggle_is_not_a_flash(self):
+        # Live CI evidence (run 51949355619): near-black stock frames wiggle
+        # by ~1.2 YAVG (luma 3.51->4.75->3.51). At that level the 25%
+        # relative floor falls below encoder noise; the 4.0 absolute floor
+        # keeps invisible near-black noise from counting as a flash defect.
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "nearblack.mp4"
+            _ffmpeg(["-f", "lavfi", "-i", "color=c=0x080808:s=320x180:d=4:r=24",
+                     "-vf", "drawbox=x=0:y=0:w=iw:h=ih:color=0x0B0B0B:t=fill:enable='eq(n,48)'",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "5", "-pix_fmt", "yuv420p",
+                     str(video)])
+            events, _ = flash_events(video, delta_threshold=0.35)
+            self.assertEqual(events, [], "a ~3-luma near-black wiggle is not a flash defect")
+
     def test_two_frame_flash_is_detected(self):
         """Real broken transitions often span two frames; the plateau rule
         catches them (the docstring promises 1-2 frame coverage)."""
@@ -127,7 +141,7 @@ class EditingDefectQATests(unittest.TestCase):
             self.assertEqual(events, [])
             self.assertEqual(
                 evidence["flash_noise_floor_rule"],
-                "max(delta_threshold, 0.25 * min involved luma)")
+                "max(delta_threshold, 0.25 * min involved luma, 4.0 absolute)")
 
     def test_scene_cut_level_change_is_not_a_flash(self):
         """Live CI evidence (run 51927165052): an edit point on real stock

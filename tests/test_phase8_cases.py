@@ -29,7 +29,7 @@ def test_shorts_case_loads_through_controller(tmp_path, duration, language):
     out = tmp_path / "case"
     summary = cases.shorts_case(duration, language, out)
     assert summary["case"] == cases.case_id("SH", duration, language)
-    low, high = cases.WORD_BANDS[(duration, language)]
+    low, high = cases.WORD_BANDS[("SH", duration, language)]
     assert low <= summary["words"] <= high
     script = json.loads((out / "reviewed_script.json").read_text(encoding="utf-8"))
     assert 4 <= len(script["scenes"]) <= 6
@@ -52,7 +52,7 @@ def test_news_case_passes_asset_prep_validation(tmp_path, duration, language):
     out = tmp_path / "input-news"
     summary = cases.news_case(duration, language, out)
     assert summary["case"] == cases.case_id("NW", duration, language)
-    low, high = cases.WORD_BANDS[(duration, language)]
+    low, high = cases.WORD_BANDS[("NW", duration, language)]
     assert low <= summary["words"] <= high
     packet = json.loads((out / "reviewed_story.json").read_text(encoding="utf-8"))
     draft = json.loads((out / "shorts_script_draft.json").read_text(encoding="utf-8"))
