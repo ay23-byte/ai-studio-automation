@@ -417,3 +417,24 @@ times: stray-diff capture → reset to origin → re-verify); a commit briefly c
 test append (collection error) — fixed in the immediately following commit before any CI run.
 Live evidence: unified-studio run `51896495693` (production-v2-smoke executes the new editing
 QA part on a real render).
+
+## 2026-12-25 (third session, continued): architecture-diagram verification (nine stages × three pipelines)
+
+**Task (from the user's diagram):** verify the studio implements the depicted flow — three
+pipelines (Daily News, General Shorts, Documentary) → shared stages (research & fact
+verification, scriptwriting & storyboarding, professional narration engine, visual generation
+& animation, narration–visual synchronization, cinematic editing & mastering) → **independent
+quality assurance → automatic repair & revalidation** (highlighted) → final export &
+authorized publishing.
+
+**Matrix verdict (code-verified, evidence in prior ledger entries):** stages 1–6 hold in all
+three pipelines (research: news_research + shorts research leads + longform dossiers; script/
+storyboard engines; one verified narration engine — mission closed; visuals/animations per
+pipeline; word/scene-level sync incl. the explain-contract; editors + mastering with ducking).
+Stage 7 gap CLOSED (commit `abffad6`): the editing-defect gate now runs in EVERY pipeline's
+independent QA — shared `_quality_check` (Shorts + documentary), news `verify_rendered_media`
+(review MP4), production-v2 `editing` QA part. Stage 8 topology (honest): v2 repair loop
+revalidates the editing part; narration phrase repair, sync repair, animation render repair
+and build_with_recovery cover other artifacts; gates fail closed where no bounded strategy
+exists (news review pipeline: re-dispatch is the repair). Stage 9 unchanged: release gate +
+review contract + private-only publishing. Live evidence: unified-studio run on `abffad6`.
