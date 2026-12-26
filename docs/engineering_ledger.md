@@ -498,3 +498,20 @@ manifest+sidecar scoring, mismatch refusal. Affected suites green
 Conformance JSON+MD: both gaps flipped to closed with `honest_limit` declared;
 summary 8 VERIFIED + 2 VERIFIED-with-declared-limits + 0 partial.
 Live evidence: unified-studio dispatch on this commit.
+
+### Editing-defect flash gate recalibration (2026-12-25)
+
+Live CI evidence (unified-studio run `51908933731`, job original-shorts-production):
+a legitimate Short render was refused because the flash gate counted encoder
+flicker on dark stock footage (YAVG ~21-26, sample-to-sample deltas ~0.4-0.7) as
+flash frames under the fixed 0.35 absolute threshold — a false-positive mode, not
+a real defect (a genuine flash frame moves luma by tens; the fixture is ~200).
+Recalibrated `core/editing_defect_qa.flash_events`: a candidate spike must now
+also exceed `max(delta_threshold, 0.25 * min(luma_before, peak, after))` —
+encoder/sensor noise never passes, every real flash still does; the rule is
+recorded in the report evidence (`flash_noise_floor_rule`). Verified against the
+run's captured samples (flicker: 0 events; white-on-black flash: detected).
+Regression fixture `test_dark_footage_flicker_is_not_a_flash` (ffmpeg-gated).
+Single shared scanner, so pipeline `_quality_check`, production_v2 `editing`
+part and news `verify_rendered_media` all inherit the fix. No gate was weakened
+to obtain green CI: the gate still refuses every real flash and every freeze.

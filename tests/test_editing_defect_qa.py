@@ -111,6 +111,23 @@ class EditingDefectQATests(unittest.TestCase):
             self.assertEqual(report["status"], "FAIL")
             self.assertTrue(any("flash frame" in issue for issue in report["issues"]))
 
+    def test_dark_footage_flicker_is_not_a_flash(self):
+        """Live CI evidence (run 51908933731): compressed dark stock footage
+        flickers ~0.5 YAVG around luma ~22; a fixed 0.35 threshold refused the
+        render. Encoder-noise-scale oscillation must never count as a flash."""
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "flicker.mp4"
+            _ffmpeg(["-f", "lavfi", "-i",
+                     "color=c=black:s=320x180:d=2:r=24,"
+                     "geq=lum='22+0.7*sin(2*PI*T*3)':cb=128:cr=128",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                     str(video)])
+            events, evidence = flash_events(video, delta_threshold=0.35)
+            self.assertEqual(events, [])
+            report = scan(video, freeze_min_seconds=1.0)
+            self.assertEqual(report["status"], "PASS")
+            self.assertEqual(report["evidence"]["flash_events"], [])
+
     def test_gradual_change_is_not_a_flash(self):
         with tempfile.TemporaryDirectory() as tmp:
             video = Path(tmp) / "fade.mp4"

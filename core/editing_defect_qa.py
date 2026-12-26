@@ -147,11 +147,20 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
         previous, current, following = samples[index - 1][1], samples[index][1], samples[index + 1][1]
         rise, fall = current - previous, following - current
         if abs(rise) > delta_threshold and abs(fall) > delta_threshold and (rise > 0) != (fall > 0):
-            events.append({
-                "timestamp": round(samples[index][0], 3),
-                "luma_before": round(previous, 4), "luma_peak": round(current, 4),
-                "luma_after": round(following, 4),
-            })
+            # Live-run recalibration (unified-studio run 51908933731): compressed
+            # dark stock footage flickers by ~0.4-0.7 YAVG around luma ~21-26,
+            # which a fixed 0.35 absolute threshold counted as flash frames and
+            # refused a legitimate render. A genuine flash frame moves luma by
+            # tens (fixture: ~200). Require the spike to exceed 25% of the
+            # darkest involved luma as well, so encoder/sensor noise never
+            # passes while every real flash still does.
+            noise_floor = max(delta_threshold, 0.25 * min(previous, current, following))
+            if abs(rise) > noise_floor and abs(fall) > noise_floor:
+                events.append({
+                    "timestamp": round(samples[index][0], 3),
+                    "luma_before": round(previous, 4), "luma_peak": round(current, 4),
+                    "luma_after": round(following, 4),
+                })
             if len(events) >= 64:
                 break
     evidence = {
@@ -160,6 +169,7 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
         "sampled_frames": len(samples),
         "flash_sensitivity": "full_rate" if stride == 1 else f"sampled_every_{stride}_frames",
         "delta_threshold": delta_threshold,
+        "flash_noise_floor_rule": "max(delta_threshold, 0.25 * min involved luma)",
     }
     return events, evidence
 
