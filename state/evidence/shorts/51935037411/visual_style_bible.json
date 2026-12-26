@@ -87,19 +87,18 @@
     232
   ],
   "secondary": [
-    246,
+    86,
     192,
-    86
+    246
   ],
   "positive": [
     72,
-    212,
-    152
+    152,
+    212
   ],
   "negative": [
-    242,
     92,
-    92
+    242
   ],
   "grid": [
     34,
@@ -122,10 +121,10 @@
     206
   ],
   "highlight_wash": [
+    54,
     56,
     206,
-    232,
-    54
+    232
   ],
   "camera_language": "controlled orthographic zooms, clean axis tracks",
   "transition_language": "precision wipes and crisp frame-aligned cuts",
