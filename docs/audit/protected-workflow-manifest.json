@@ -201,7 +201,7 @@
     ".github/workflows/research-acceptance.yml": "6c4c4b523ab174ba3c153eb43ac1dbf6865b52623c0703977bd056fd2d50e821",
     ".github/workflows/resource-exhaustion-drill.yml": "ea8c366a55d8342151105865dd3d3b3758c1da2714f25ebbfabe1abcf0fdc664",
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
-    ".github/workflows/unified-studio.yml": "de3f299b4cce0a4a50cb4d1b69a2c7803676032d9eacf300854af16007fd0a04",
+    ".github/workflows/unified-studio.yml": "71688d478c92277c2a024529e449b4b2f4bca001e4c635f26adec3438b393959",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
     ".github/workflows/v3-reliability-acceptance.yml": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
     ".github/workflows/validate.yml": "1605f0e1b0ebacb6209ba1294028bf934eea95bedd5a72f0c5c0bec1fbd89f6f",
@@ -2627,7 +2627,7 @@
       "upload_lines": []
     },
     "unified-studio.yml": {
-      "sha256": "de3f299b4cce0a4a50cb4d1b69a2c7803676032d9eacf300854af16007fd0a04",
+      "sha256": "71688d478c92277c2a024529e449b4b2f4bca001e4c635f26adec3438b393959",
       "display_name": "Unified Studio production",
       "on_sha256": "9938ce6f0b42ef755901651752f1411772c0e711d9e39da36625cc9f85ecf6ab",
       "triggers": [
