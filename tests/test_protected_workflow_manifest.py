@@ -158,7 +158,9 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         # resource-exhaustion-drill.yml is the A01-A12 real-render
         # resource-exhaustion drill (unscheduled, no secrets, artifact upload only).
         # PN-010 adds one explicitly audited, unscheduled, artifact-only test.
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 50)
+        # phase8-acceptance.yml is the Phase 8 matrix workflow (unscheduled,
+        # dispatch-only; reads stock-provider secrets like production news).
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 51)
         renderer = self.manifest["workflows"]["renderer-provisioning.yml"]
         self.assertEqual(renderer["schedules"], [])
         self.assertEqual(set(renderer["triggers"]), {"workflow_dispatch", "pull_request"})

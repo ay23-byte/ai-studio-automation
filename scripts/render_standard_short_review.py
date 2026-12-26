@@ -23,7 +23,7 @@ from core.pipeline import build_shorts
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--script", required=True, help="Path to a reviewed scene-based script JSON")
-    parser.add_argument("--language", choices=("english", "hindi"), default="english")
+    parser.add_argument("--language", choices=("english", "hindi", "hinglish"), default="english")
     parser.add_argument("--voice-gender", choices=("male", "female"), default="male")
     parser.add_argument("--output-dir", default="output/standard_shorts")
     args = parser.parse_args()

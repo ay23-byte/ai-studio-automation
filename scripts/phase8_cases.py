@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""Phase 8 acceptance matrix: fixed case inputs (General Shorts + Daily News).
+
+The 24-case matrix (docs/PHASE8_ACCEPTANCE.md) runs *fixed, reviewed inputs*
+through the real production stages: unified-controller original Shorts for
+General Shorts, and asset preparation + reviewed-news render for Daily News.
+Content is deterministic fixture text; acquisition, narration QA, rendering
+and every release gate downstream execute for real. Documentary cases run
+through make_longform with a fixed topic (see the Phase 8 doc).
+
+Narration length is calibrated by word count. At the qualified Edge rates
+(~150 wpm English/Hinglish, ~145 wpm Hindi) a 30-second case needs roughly
+72 (66 Hindi) narration words and a 60-second case roughly twice that; the
+generator refuses to emit a case outside its calibration band so a careless
+edit fails loudly here instead of silently missing its duration target in CI.
+Measured-duration acceptance (workflow band +/-25% of target) is checked by
+the phase8-acceptance workflow, not here.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+LANGUAGES = ("english", "hindi", "hinglish")
+DURATIONS = (30, 60)
+
+# Total narration-word bands per case (generation sanity, see module docstring).
+WORD_BANDS = {
+    (30, "english"): (64, 84), (60, "english"): (128, 168),
+    (30, "hindi"): (58, 78), (60, "hindi"): (116, 156),
+    (30, "hinglish"): (64, 84), (60, "hinglish"): (128, 168),
+}
+
+
+def case_id(suite: str, duration: int, language: str) -> str:
+    tag = {"english": "EN", "hindi": "HI", "hinglish": "HG"}[language]
+    return f"{suite}-{duration}-{tag}"
+
+
+def _words(scenes: list[dict]) -> int:
+    return sum(len(str(scene.get("say") or "").split()) for scene in scenes)
+
+
+def _check_band(suite: str, duration: int, language: str, scenes: list[dict]) -> int:
+    total = _words(scenes)
+    low, high = WORD_BANDS[(duration, language)]
+    if not low <= total <= high:
+        raise ValueError(
+            f"{case_id(suite, duration, language)}: narration is {total} words, "
+            f"outside the calibrated band {low}-{high} for a {duration}s {language} case. "
+            "Adjust the fixture text (see scripts/phase8_cases.py docstring).")
+    return total
+
+
+# ---------------------------------------------------------------------------
+# General Shorts: reviewed scripts for the unified controller (9:16, physics).
+# ---------------------------------------------------------------------------
+
+def _short_scene(say: str, caption: str, label: str, image: str, keywords: list[str]) -> dict:
+    return {"say": say, "caption": caption, "label": label, "image": image, "keywords": keywords}
+
+
+SHORTS_SCRIPTS: dict[tuple[int, str], dict] = {
+    (30, "english"): {
+        "title": "How a transformer changes voltage: the short version",
+        "scenes": [
+            _short_scene("A transformer has two separate coils of copper wire wrapped around one shared iron core.",
+                         "Two coils share one iron core.", "Two coils",
+                         "copper coils around an iron core close up", ["transformer coil", "copper wire"]),
+            _short_scene("Alternating current in the first coil creates a magnetic field that keeps changing direction every cycle.",
+                         "Changing current, changing field.", "Magnetic field",
+                         "magnetic field lines around a coil", ["magnetic field", "electric current"]),
+            _short_scene("That changing field induces a voltage in the second coil, set by its number of turns.",
+                         "The field induces voltage in coil two.", "Induction",
+                         "a glowing second coil with induced voltage", ["voltage induction", "second coil"]),
+            _short_scene("More turns mean more induced voltage, and fewer turns mean less. That simple ratio sets the output voltage.",
+                         "Turns ratio sets the voltage.", "Turns ratio",
+                         "transformer turns ratio diagram demonstration", ["transformer turns", "voltage ratio"]),
+        ],
+    },
+    (60, "english"): {
+        "title": "How a transformer changes voltage",
+        "scenes": [
+            _short_scene("A transformer moves electrical energy between two circuits using only a changing magnetic field, and it has no moving parts at all.",
+                         "Energy moves without moving parts.", "No moving parts",
+                         "transformer on electricity pylon at sunset", ["transformer", "power lines"]),
+            _short_scene("The first coil, called the primary, connects to an alternating current supply whose direction reverses many times every second.",
+                         "The primary coil reverses constantly.", "Primary coil",
+                         "electrical coil connected to power source", ["primary coil", "alternating current"]),
+            _short_scene("Each reversal grows and collapses the magnetic field inside the shared iron core, and the iron guides that field into the second coil.",
+                         "The core guides the changing field.", "Iron core",
+                         "iron core inside transformer close up", ["iron core", "transformer"]),
+            _short_scene("Whenever the field changes through the second coil, a voltage is induced there, exactly as Faraday described in eighteen thirty one.",
+                         "Faraday's induction principle.", "Induction",
+                         "magnetic field passing through coil demonstration", ["faraday induction", "electromagnetic induction"]),
+            _short_scene("If the second coil has twice as many turns, the induced voltage doubles, because every turn adds its own small voltage to the total.",
+                         "Double the turns, double the voltage.", "Turns double",
+                         "coil with many turns of copper wire", ["copper coil turns", "induced voltage"]),
+            _short_scene("That is how grids raise voltage for efficient transmission, then lower it again before electricity safely reaches your home.",
+                         "Raised for travel, lowered for homes.", "The grid",
+                         "electricity transmission lines over landscape", ["power transmission", "electricity grid"]),
+        ],
+    },
+    (30, "hindi"): {
+        "title": "ट्रांसफार्मर वोल्टेज कैसे बदलता है: संक्षिप्त संस्करण",
+        "scenes": [
+            _short_scene("ट्रांसफार्मर में ताँबे के तार की दो अलग-अलग कुंडलियाँ एक साझा लोहे के कोर पर लिपटी होती हैं।",
+                         "दो कुंडलियाँ, एक साझा कोर।", "दो कुंडलियाँ",
+                         "copper coils around an iron core close up", ["transformer coil", "copper wire"]),
+            _short_scene("पहली कुंडली में बहती बदलती धारा दिशा बदलता चुंबकीय क्षेत्र बनाती है, जो हर पल बदलता रहता है।",
+                         "बदलती धारा, बदलता क्षेत्र।", "चुंबकीय क्षेत्र",
+                         "magnetic field lines around a coil", ["magnetic field", "electric current"]),
+            _short_scene("वही बदलता क्षेत्र दूसरी कुंडली में वोल्टेज उत्पन्न करता है, जिसका मान उसके चक्करों की संख्या से तय होता है।",
+                         "क्षेत्र दूसरी कुंडली में वोल्टेज बनाता है।", "प्रेरण",
+                         "a glowing second coil with induced voltage", ["voltage induction", "second coil"]),
+            _short_scene("चक्कर ज़्यादा हों तो उत्पन्न वोल्टेज ज़्यादा, कम हों तो कम। यही अनुपात आउटपुट तय करता है।",
+                         "चक्करों का अनुपात वोल्टेज तय करता है।", "चक्कर अनुपात",
+                         "transformer turns ratio demonstration", ["transformer turns", "voltage ratio"]),
+        ],
+    },
+    (60, "hindi"): {
+        "title": "ट्रांसफार्मर वोल्टेज कैसे बदलता है",
+        "scenes": [
+            _short_scene("ट्रांसफार्मर दो परिपथों के बीच विद्युत ऊर्जा केवल बदलते चुंबकीय क्षेत्र से पहुँचाता है, और इसमें कोई गतिशील पुर्जा होता ही नहीं है।",
+                         "बिना गतिशील पुर्जों के ऊर्जा स्थानांतरण।", "कोई गतिशील पुर्जा नहीं",
+                         "transformer on electricity pylon at sunset", ["transformer", "power lines"]),
+            _short_scene("पहली कुंडली, जिसे प्राथमिक कहते हैं, ऐसे प्रत्यावर्ती धारा स्रोत से जुड़ती है जिसकी दिशा हर सेकंड में कई बार बदलती है।",
+                         "प्राथमिक कुंडली लगातार दिशा बदलती है।", "प्राथमिक कुंडली",
+                         "electrical coil connected to power source", ["primary coil", "alternating current"]),
+            _short_scene("हर बदलाव साझा लोहे के कोर के भीतर चुंबकीय क्षेत्र को बढ़ाता और घटाता है, और लोहा उस क्षेत्र को दूसरी कुंडली तक पहुँचाता है।",
+                         "कोर बदलते क्षेत्र को आगे बढ़ाता है।", "लोहे का कोर",
+                         "iron core inside transformer close up", ["iron core", "transformer"]),
+            _short_scene("जब भी क्षेत्र दूसरी कुंडली के आरपार बदलता है, वहाँ वोल्टेज उत्पन्न होता है, ठीक वैसा ही जैसा फैराडे ने अठारह सौ इकतीस में बताया था।",
+                         "फैराडे का प्रेरण सिद्धांत।", "प्रेरण",
+                         "magnetic field passing through coil demonstration", ["faraday induction", "electromagnetic induction"]),
+            _short_scene("दूसरी कुंडली में चक्कर दुगुने हों तो उत्पन्न वोल्टेज भी दुगुना हो जाता है, क्योंकि हर चक्कर अपना छोटा वोल्टेज कुल में जोड़ता है।",
+                         "चक्कर दुगुने, वोल्टेज दुगुना।", "दुगुने चक्कर",
+                         "coil with many turns of copper wire", ["copper coil turns", "induced voltage"]),
+            _short_scene("इसीलिए ग्रिड पहले वोल्टेज बढ़ाकर बिजली दूर भेजता है, फिर घरों तक पहुँचने से पहले उसे वापस घटा देता है।",
+                         "यात्रा के लिए बढ़ा, घरों के लिए घटा।", "विद्युत ग्रिड",
+                         "electricity transmission lines over landscape", ["power transmission", "electricity grid"]),
+        ],
+    },
+    (30, "hinglish"): {
+        "title": "Transformer voltage kaise badalta hai: short version",
+        "scenes": [
+            _short_scene("Transformer mein taambe ke taar ki do alag-alag coils ek saajha lohe ke core par lipti hoti hain.",
+                         "Do coils, ek saajha core.", "Do coils",
+                         "copper coils around an iron core close up", ["transformer coil", "copper wire"]),
+            _short_scene("Pehli coil mein behti badalti hui current disha badalta hua magnetic field banati hai, jo har pal badalta rehta hai.",
+                         "Badalti current, badalta field.", "Magnetic field",
+                         "magnetic field lines around a coil", ["magnetic field", "electric current"]),
+            _short_scene("Wahi badalta hua field dusri coil mein voltage paida karta hai, aur uska maan uske turns ki ginti tay karta hai.",
+                         "Field dusri coil mein voltage banata hai.", "Induction",
+                         "a glowing second coil with induced voltage", ["voltage induction", "second coil"]),
+            _short_scene("Turns zyada hon to voltage zyada, kam hon to kam. Yahi ratio output voltage tay karta hai.",
+                         "Turns ka ratio voltage tay karta hai.", "Turns ratio",
+                         "transformer turns ratio demonstration", ["transformer turns", "voltage ratio"]),
+        ],
+    },
+    (60, "hinglish"): {
+        "title": "Transformer voltage kaise badalta hai",
+        "scenes": [
+            _short_scene("Transformer do circuits ke beech electrical energy sirf badalte hue magnetic field se pahunchata hai, aur ismein koi hilta hua hissa hota hi nahi hai.",
+                         "Bina hile hisse ke energy transfer.", "Koi hilta hissa nahi",
+                         "transformer on electricity pylon at sunset", ["transformer", "power lines"]),
+            _short_scene("Pehli coil, jise primary kehte hain, aise alternating current source se judti hai jiska current har second mein kai baar disha badalta hai.",
+                         "Primary coil lagatar disha badalti hai.", "Primary coil",
+                         "electrical coil connected to power source", ["primary coil", "alternating current"]),
+            _short_scene("Har badlaav saajhe lohe ke core ke andar magnetic field ko badhata aur ghataata hai, aur loha us field ko dusri coil tak pahunchaata hai.",
+                         "Core badalte field ko aage badhata hai.", "Lohe ka core",
+                         "iron core inside transformer close up", ["iron core", "transformer"]),
+            _short_scene("Jab bhi field dusri coil ke through badalta hai, wahaan voltage induce hota hai, bilkul waisa hi jaisa Faraday ne atharah sau iktees mein bataya tha.",
+                         "Faraday ka induction siddhant.", "Induction",
+                         "magnetic field passing through coil demonstration", ["faraday induction", "electromagnetic induction"]),
+            _short_scene("Dusri coil mein turns dugne hon to induced voltage bhi dugna ho jaata hai, kyunki har turn apna chhota voltage total mein jod deta hai.",
+                         "Turns dugne, voltage dugna.", "Dugne turns",
+                         "coil with many turns of copper wire", ["copper coil turns", "induced voltage"]),
+            _short_scene("Isi liye power grid pehle voltage badha kar bijli door bhejta hai, phir gharon tak pahunchne se pehle use wapas ghata deta hai.",
+                         "Yatra ke liye badha, gharon ke liye ghata.", "Power grid",
+                         "electricity transmission lines over landscape", ["power transmission", "electricity grid"]),
+        ],
+    },
+}
+
+
+def shorts_case(duration: int, language: str, out_dir: str | Path) -> dict:
+    """Write reviewed_script.json + controller request.json for one Shorts case."""
+    fixture = SHORTS_SCRIPTS[(duration, language)]
+    scenes = fixture["scenes"]
+    words = _check_band("SH", duration, language, scenes)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    script = {
+        "title": fixture["title"],
+        "hook": "Two coils, one changing field",
+        "category": "physics",
+        "scenes": scenes,
+    }
+    (out / "reviewed_script.json").write_text(
+        json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+    request = {
+        "schema_version": 2,
+        "topic": fixture["title"],
+        "production_mode": "general_educational_short",
+        "content_type": "general_short",
+        "language": language,
+        "target_duration_seconds": duration,
+        "audience": "electronics beginners",
+        "visual_style": "clean educational",
+        "aspect_ratio": "9:16",
+        "narration": {"voice_gender": "male", "provider": "edge"},
+        "quality": {"require_captions": True, "min_quality": "PASS"},
+        "output_destination": str(out),
+        "publishing_policy": "review_only",
+        "inputs": {"reviewed_script": "reviewed_script.json"},
+    }
+    (out / "request.json").write_text(
+        json.dumps(request, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"case": case_id("SH", duration, language), "words": words,
+            "scenes": len(scenes), "out": str(out)}
+
+
+# ---------------------------------------------------------------------------
+# Daily News: evidence packet + script draft for prepare_news_short_assets.
+# ---------------------------------------------------------------------------
+
+NEWS_SOURCES = [
+    {"source_id": "S1", "title": "Acceptance fixture: regional weather bulletin",
+     "publisher": "Fixture Meteorological Service", "url": "https://example.org/phase8/weather-bulletin"},
+    {"source_id": "S2", "title": "Acceptance fixture: wire agency corroboration",
+     "publisher": "Fixture Wire Service", "url": "https://example.org/phase8/wire-report"},
+]
+
+NEWS_FACTS = [
+    "The southwest monsoon arrived over the Kerala coast ahead of its usual date in this acceptance fixture.",
+    "Meteorologists forecast heavy rainfall bands along the western coastal districts for the next forty eight hours.",
+    "Disaster management authorities advised fishing communities to stay off the sea during rough conditions.",
+]
+
+
+def _news_scene(say: str, caption: str, image: str, keywords: list[str], refs: list[str]) -> dict:
+    return {"say": say, "caption": caption, "image": image, "keywords": keywords, "source_ids": refs}
+
+
+NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
+    (30, "english"): [
+        _news_scene("The southwest monsoon has arrived over the Kerala coast, several days ahead of its usual seasonal date this year.",
+                    "Monsoon arrives early", "monsoon rain clouds over a green tropical coastline, aerial view",
+                    ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
+        _news_scene("Weather officials expect bands of heavy rainfall across western coastal districts over the next forty eight hours.",
+                    "Heavy rain expected", "heavy rain falling on a coastal town street",
+                    ["heavy rain street", "monsoon downpour"], ["S1"]),
+        _news_scene("Fishing communities have been advised to stay off the sea while gusty winds and rough waves continue along the coast.",
+                    "Fishermen advised to stay ashore", "fishing boats in a harbor in stormy seas",
+                    ["fishing boats harbor", "rough sea waves"], ["S2"]),
+        _news_scene("Farmers welcome the early onset, even as city teams clear drains and prepare relief shelters.",
+                    "Farmers welcome early rains", "farmers working in green paddy fields in rain",
+                    ["paddy field rain", "farmer monsoon"], ["S2"]),
+    ],
+    (60, "english"): [
+        _news_scene("The southwest monsoon has arrived over the Kerala coast, several days ahead of its usual seasonal date, the weather office announced on Sunday.",
+                    "Monsoon arrives early", "monsoon rain clouds over a green tropical coastline, aerial view",
+                    ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
+        _news_scene("Satellite images show a strong cloud band advancing steadily inland, signalling a vigorous and widespread onset across the western coastal districts this week.",
+                    "Strong cloud band advancing", "satellite view of monsoon cloud system over ocean",
+                    ["monsoon clouds satellite", "storm cloud ocean"], ["S1"]),
+        _news_scene("Forecasters expect heavy to very heavy rainfall in several districts over the next forty eight hours, with gusty winds reaching high speeds.",
+                    "Heavy rain forecast", "heavy rain falling on a coastal town street",
+                    ["heavy rain street", "monsoon downpour"], ["S1"]),
+        _news_scene("Fishing communities have been advised to suspend operations at sea while rough waves and strong winds continue along the coastline.",
+                    "Fishermen advised to stay ashore", "fishing boats in a harbor in stormy seas",
+                    ["fishing boats harbor", "rough sea waves"], ["S2"]),
+        _news_scene("Disaster management teams in the rain belt have cleared drains, checked shelters and kept relief supplies ready for any emergency.",
+                    "Relief teams on standby", "workers clearing a flooded drain in a town",
+                    ["flood relief workers", "town drain"], ["S2"]),
+        _news_scene("Farmers welcomed the early rains for sowing, while commuters in coastal cities braced for waterlogged roads and slower evening traffic.",
+                    "Farmers welcome early rains", "farmers working in green paddy fields in rain",
+                    ["paddy field rain", "farmer monsoon"], ["S2"]),
+    ],
+    (30, "hindi"): [
+        _news_scene("दक्षिण-पश्चिम मानसून केरल तट पर पहुँच गया है, और इस वर्ष यह अपने सामान्य समय से कई दिन पहले आया है।",
+                    "मानसून जल्दी आया", "monsoon rain clouds over a green tropical coastline, aerial view",
+                    ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
+        _news_scene("मौसम विभाग के अनुसार अगले अड़तालीस घंटों में पश्चिमी तटीय ज़िलों में भारी बारिश के आसार हैं।",
+                    "भारी बारिश का अनुमान", "heavy rain falling on a coastal town street",
+                    ["heavy rain street", "monsoon downpour"], ["S1"]),
+        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तेज़ हवाओं और ऊँची लहरों के बीच समुद्र में न जाएँ।",
+                    "मछुआरों को तट पर रहने की सलाह", "fishing boats in a harbor in stormy seas",
+                    ["fishing boats harbor", "rough sea waves"], ["S2"]),
+        _news_scene("बारिश क्षेत्र के किसान जल्दी हुई इस शुरुआत का स्वागत कर रहे हैं, जबकि नगर टीमें नालियाँ साफ कर रही हैं।",
+                    "किसानों ने जल्दी वर्षा का स्वागत किया", "farmers working in green paddy fields in rain",
+                    ["paddy field rain", "farmer monsoon"], ["S2"]),
+    ],
+    (60, "hindi"): [
+        _news_scene("दक्षिण-पश्चिम मानसून केरल तट पर पहुँच गया है, और मौसम कार्यालय ने रविवार को घोषणा की कि यह इस वर्ष सामान्य तिथि से कई दिन पहले आया है।",
+                    "मानसून जल्दी आया", "monsoon rain clouds over a green tropical coastline, aerial view",
+                    ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
+        _news_scene("उपग्रह तस्वीरों में एक मज़बूत बादलों की पट्टी भीतर की ओर बढ़ती दिख रही है, जो इस सप्ताह पश्चिमी तटीय ज़िलों में सशक्त शुरुआत का संकेत है।",
+                    "मज़बूत बादल पट्टी आगे बढ़ रही है", "satellite view of monsoon cloud system over ocean",
+                    ["monsoon clouds satellite", "storm cloud ocean"], ["S1"]),
+        _news_scene("पूर्वानुमानकर्ताओं के अनुसार अगले अड़तालीस घंटों में कई ज़िलों में भारी से बहुत भारी बारिश और तेज़ हवाओं की संभावना है।",
+                    "भारी बारिश का पूर्वानुमान", "heavy rain falling on a coastal town street",
+                    ["heavy rain street", "monsoon downpour"], ["S1"]),
+        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तट के साथ ऊँची लहरें और तेज़ हवाएँ जारी रहने तक समुद्र में जाना स्थगित रखें।",
+                    "मछुआरों को तट पर रहने की सलाह", "fishing boats in a harbor in stormy seas",
+                    ["fishing boats harbor", "rough sea waves"], ["S2"]),
+        _news_scene("बारिश क्षेत्र में आपदा प्रबंधन टीमों ने नालियाँ साफ की हैं, आश्रय स्थलों की जाँच की है और राहत सामग्री तैयार रखी है।",
+                    "राहत टीमें तैयार", "workers clearing a flooded drain in a town",
+                    ["flood relief workers", "town drain"], ["S2"]),
+        _news_scene("जल्दी हुई वर्षा का किसानों ने बुवाई के लिए स्वागत किया, जबकि तटीय शहरों में यात्रियों को भरे हुए रास्तों और धीमी शाम की यातायात का सामना करना पड़ेगा।",
+                    "किसानों ने जल्दी वर्षा का स्वागत किया", "farmers working in green paddy fields in rain",
+                    ["paddy field rain", "farmer monsoon"], ["S2"]),
+    ],
+    (30, "hinglish"): [
+        _news_scene("Southwest monsoon Kerala coast par pahunch gaya hai, aur is saal yeh apni aam mausam taareekh se kai din pehle aaya hai.",
+                    "Monsoon jaldi aaya", "monsoon rain clouds over a green tropical coastline, aerial view",
+                    ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
+        _news_scene("Mausam vibhaag ke anusaar agle adtalis ghanton mein paschimi tatiya jilon mein bhaari baarish ke aasaar hain.",
+                    "Bhaari baarish ka anumaan", "heavy rain falling on a coastal town street",
+                    ["heavy rain street", "monsoon downpour"], ["S1"]),
+        _news_scene("Machhuaara samudaayon ko salaah di gayi hai ki tez hawaon aur unchi leheron ke beech samundar mein na jaayein.",
+                    "Machhuaaron ko kinaare par rehne ki salaah", "fishing boats in a harbor in stormy seas",
+                    ["fishing boats harbor", "rough sea waves"], ["S2"]),
+        _news_scene("Baarish kshetra ke kisaan jaldi aayi is shuruaat ka swaagat kar rahe hain, jabki nagar teamein naaliyan saaf kar rahi hain.",
+                    "Kisaanon ne jaldi baarish ka swaagat kiya", "farmers working in green paddy fields in rain",
+                    ["paddy field rain", "farmer monsoon"], ["S2"]),
+    ],
+    (60, "hinglish"): [
+        _news_scene("Southwest monsoon Kerala coast par pahunch gaya hai, aur mausam karyalaya ne Ravivaar ko ghoshna ki ki yeh is saal aam taareekh se kai din pehle aaya hai.",
+                    "Monsoon jaldi aaya", "monsoon rain clouds over a green tropical coastline, aerial view",
+                    ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
+        _news_scene("Satellite tasveeron mein ek mazboot baadalon ki patti andar ki ore badhti dikh rahi hai, jo is hafte paschimi tatiya jilon mein sashakt shuruaat ka sanket hai.",
+                    "Mazboot baadal patti aage badh rahi hai", "satellite view of monsoon cloud system over ocean",
+                    ["monsoon clouds satellite", "storm cloud ocean"], ["S1"]),
+        _news_scene("Purvaanumankartaon ke anusaar agle adtalis ghanton mein kai jilon mein bhaari se bahut bhaari baarish aur tez hawaon ki sambhaavna hai.",
+                    "Bhaari baarish ka purvaanumaan", "heavy rain falling on a coastal town street",
+                    ["heavy rain street", "monsoon downpour"], ["S1"]),
+        _news_scene("Machhuaara samudaayon ko salaah di gayi hai ki tat ke saath unchi lehrein aur tez hawaayein jaari rehne tak samundar mein jaana sthagit rakhein.",
+                    "Machhuaaron ko kinaare par rehne ki salaah", "fishing boats in a harbor in stormy seas",
+                    ["fishing boats harbor", "rough sea waves"], ["S2"]),
+        _news_scene("Baarish kshetra mein aapda prabandhan teamon ne naaliyan saaf ki hain, aashray sthalon ki jaanch ki hai aur raahat saamagri taiyaar rakhi hai.",
+                    "Raahat teamein taiyaar", "workers clearing a flooded drain in a town",
+                    ["flood relief workers", "town drain"], ["S2"]),
+        _news_scene("Jaldi hui varsha ka kisaanon ne buwai ke liye swaagat kiya, jabki tatiya sheheron mein yaatriyon ko bhare hue raaston aur dheemi shaam ki yaataayaat ka saamna karna padega.",
+                    "Kisaanon ne jaldi baarish ka swaagat kiya", "farmers working in green paddy fields in rain",
+                    ["paddy field rain", "farmer monsoon"], ["S2"]),
+    ],
+}
+
+NEWS_TITLES = {
+    "english": "Early monsoon onset brings heavy rain alert on the west coast",
+    "hindi": "मानसून की जल्दी शुरुआत, पश्चिमी तट पर भारी बारिश का अलर्ट",
+    "hinglish": "Monsoon ki jaldi shuruaat, paschimi tat par bhaari baarish ka alert",
+}
+
+
+def news_case(duration: int, language: str, out_dir: str | Path) -> dict:
+    """Write reviewed_story.json + shorts_script_draft.json for one Daily News case."""
+    scenes = NEWS_SCENES[(duration, language)]
+    words = _check_band("NW", duration, language, scenes)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    packet = {
+        "review_status": "approved",
+        "story_id": f"phase8-monsoon-{duration}-{language}",
+        "story_title": NEWS_TITLES[language],
+        "language": language,
+        "sources": NEWS_SOURCES,
+        "verified_facts": NEWS_FACTS,
+    }
+    (out / "reviewed_story.json").write_text(
+        json.dumps(packet, ensure_ascii=False, indent=2), encoding="utf-8")
+    draft = {
+        "editorial_status": "draft_requires_human_script_and_visual_review",
+        "title": NEWS_TITLES[language],
+        "language": language,
+        "scenes": scenes,
+    }
+    (out / "shorts_script_draft.json").write_text(
+        json.dumps(draft, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"case": case_id("NW", duration, language), "words": words,
+            "scenes": len(scenes), "out": str(out)}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=("shorts", "news"), required=True)
+    parser.add_argument("--duration", type=int, choices=DURATIONS, required=True)
+    parser.add_argument("--language", choices=LANGUAGES, required=True)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args(argv)
+    summary = (shorts_case(args.duration, args.language, args.out) if args.suite == "shorts"
+               else news_case(args.duration, args.language, args.out))
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

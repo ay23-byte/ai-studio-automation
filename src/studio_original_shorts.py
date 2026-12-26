@@ -80,7 +80,7 @@ def verify_review(root, content_type, record):
 def build_review(script_path, workspace, *, content_type, language, voice_gender):
     if content_type != "general_short":
         raise ValueError("Unsupported original Shorts output profile")
-    if language not in ("english", "hindi") or voice_gender not in ("male", "female"):
+    if language not in ("english", "hindi", "hinglish") or voice_gender not in ("male", "female"):
         raise ValueError("Unsupported original Shorts narration voice")
     root = Path(workspace).resolve(strict=True)
     script_path = _rooted(root, script_path)
