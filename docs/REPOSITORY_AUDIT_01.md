@@ -208,6 +208,30 @@ decoder can confirm it; otherwise regeneration is the correct outcome.
 **Process note.** My first attempt at this fix was implemented and **reverted**
 for breaking five safety tests; the replacement passes them. The tests were right.
 
+### RC-8 — The release-gating narration stack was outside the protected surface  *(repaired)*
+
+Discovered while repairing RC-5. `scripts/audit/generate_protected_manifest.py`
+monitored `core/*.py`, `scripts/*.py`, `tests/footage_*.py`, `src/__init__.py` and
+`src/production_v2/*.py` — so `core/voice.py` (the *caller*) was hash-pinned while
+`src/narration_phrase_qa.py`, `src/narration_secondary_asr.py` and
+`src/narration_production_gate.py` — the code that actually **decides whether a
+build ships** — were not. Any change to the fail-closed QA policy or the
+`len(edits) <= 2` rescue bound would have passed CI without appearing in the drift
+guard, i.e. the protection covered the import site rather than the behaviour.
+`src/narration_qwen_worker.py` is reached only by subprocess spawn
+(`src/narration_qwen_asr.py:34`), so a static-import review would also have missed
+it.
+
+Repaired by adding `src/narration_*.py` to the monitored patterns: 255 → 266
+monitored files. This **strengthens** the guard; nothing was relaxed and no
+assertion threshold changed. Verified: `test_protected_workflow_manifest.py`,
+`test_automation_flow.py` and `test_workflow_reliability.py` — 109 passed,
+551 subtests.
+
+Side effect worth knowing: editing any narration module now requires
+regenerating `docs/audit/protected-workflow-manifest.json` in the same PR, which
+is the intended cost of putting release-gating code under review.
+
 ### RC-6 — Capabilities with no production caller  *(documented)*
 
 RC-6 is the reachability table in `docs/CAPABILITY_REGISTRY.md`. The consequential

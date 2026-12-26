@@ -741,3 +741,26 @@ at a nonexistent rule. Repairs:
   own count. 13/13 editorial-engine tests pass.
 
 Threshold deliberately **not** relaxed — no test was weakened to obtain green.
+
+### A01-RC8 — narration QA stack added to the protected surface (2026-12-26)
+
+Found while repairing RC-5. The manifest generator monitored `core/*.py`,
+`scripts/*.py`, `tests/footage_*.py`, `src/__init__.py`, `src/production_v2/*.py`.
+Result: `core/voice.py` was hash-pinned but `src/narration_phrase_qa.py`,
+`src/narration_secondary_asr.py`, `src/narration_production_gate.py`,
+`src/narration_phrase_repair.py`, `src/narration_speaker_qa.py` and
+`src/narration_mastering.py` were not — although those modules are exactly what
+decides whether an Indic build ships (RC-5 proves it blocked production for six
+days). Changing the fail-closed QA policy or the `len(edits) <= 2` rescue bound
+would have sailed through CI without a drift entry: protection tracked the import
+site, not the behaviour.
+
+Also noted: `src/narration_qwen_worker.py` is reached only via subprocess spawn
+(`src/narration_qwen_asr.py:34`), so it has 0 static importers and a
+reachability-by-import audit alone would have classified it dead.
+
+Fix: add `src/narration_*.py` to the monitored patterns (255 -> 266 files).
+Strengthens the guard; no threshold or assertion was weakened. Verified: 109 tests
+pass (551 subtests) across the manifest, automation-flow and workflow-reliability
+suites. Consequence for future PRs: narration edits must regenerate
+`docs/audit/protected-workflow-manifest.json` in the same PR — the intended cost.
