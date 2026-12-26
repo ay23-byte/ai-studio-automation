@@ -151,7 +151,7 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
         # verify_report gate for every scene — not call raw synthesis.
         from contextlib import contextmanager
         from core import voice
-        entered, verified = [], []
+        entered, verified, recorded = [], [], []
 
         @contextmanager
         def recording_session(language, gender, synth):
@@ -229,7 +229,10 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
                           synth(text, directory, language=language, gender=gender)), \
                     patch("core.production_speech.verify_report",
                           side_effect=lambda report, language, reference:
-                          verified.append((language, bool(reference) or reference == ""))):
+                          verified.append((language, bool(reference) or reference == ""))), \
+                    patch("core.production_speech.record_session",
+                          side_effect=lambda path, report, language, reference:
+                          recorded.append((language, Path(path).is_file()))):
                 manifest = render_review_copy(script, approval, render)
             self.assertEqual(len(entered), 1)
             language, gender, passed_synth = entered[0]
@@ -237,6 +240,12 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
             self.assertTrue(passed_synth, "the session must wrap the same synthesise used for scenes")
             self.assertEqual(len(verified), 4)
             self.assertEqual({row[0] for row in verified}, {"english"})
+            # Regression (Phase 8 cycle 1): the report must be stamped with
+            # the session profile/fingerprint before verification, exactly
+            # as the pipeline narration path does via record_session.
+            self.assertEqual(len(recorded), 4)
+            self.assertEqual({row[0] for row in recorded}, {"english"})
+            self.assertTrue(all(row[1] for row in recorded))
             # Diagram stage 7 (independent QA): the workflow's rendered-media
             # verification must pass on this fixture WITH the editing-defect
             # gate active (verify runs the freeze/flash scan on the review MP4).

@@ -193,7 +193,7 @@
     ".github/workflows/news-visual-asset-review.yml": "0d41cfd3f26f0bf000b268720dbe86d342df3c5db4af5c142df3d217d6f25a31",
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
     ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
-    ".github/workflows/phase8-acceptance.yml": "f9d85ce92b0031ea678a6f4f8664a349486bfeef1c6fa9f5a787d0b5de473bd6",
+    ".github/workflows/phase8-acceptance.yml": "fd4cf4568fef42be79adc75878305c92d26937dea88112611145257425117c6f",
     ".github/workflows/regenerate-protected-manifest.yml": "f9f91ce505c2ebe4edb383f1304e3417185f3dad9a2a969a1b30a5f9a368bbc6",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
@@ -293,7 +293,7 @@
     "core/news_short_caption_qa.py": "3598465a023cbcd0baaf8d45ccdad322f67d3519b4374640a2479e01a150d8eb",
     "core/news_short_evidence.py": "1ea8e586094048f608b64bbb8ffd82bb257fa874791abc81ffb78123e427dfad",
     "core/news_short_presenter_qa.py": "9c2c1aa0a9fe855014b7739deba6d51dc1ead6c936f59a0fa370923fb19e3119",
-    "core/news_short_production.py": "bb2e99964f292f507cae44a96e5f8b427668a5c9d113bf811552a880d75dfca7",
+    "core/news_short_production.py": "c071f2c553aa90ec782353b555f5651c08b7b73d89111c4bc83d6dd327cb9868",
     "core/news_short_scene_qa.py": "e4084c03ceb24a1482d387ae1bcc705e3caf498dbc9c8283a69c3225f1a03b41",
     "core/news_shorts_writer.py": "d7ae656ddbef77ed1dccb9a126c23ebb868a8ba8297b5e95cec5250f82822e96",
     "core/news_source_verification.py": "40f678ee8c9eb95dae7b294823154f6f6001e6932116536a767fcf174883cc74",
@@ -392,7 +392,7 @@
     "scripts/package_longform_review.py": "47fb44dcb2720c4836ab87da22df975aa5f4d9f07f029e4ed259bfa1d5d93f09",
     "scripts/package_standard_short_review.py": "7098a30fa3d998713bf994a381388718a087b23e57bcae70bfe7d7af3b4eb8b3",
     "scripts/persist_state.py": "105e9e0b09db17163b44c5c5b90e580318d977f5338c4e96d4ef6c8b8d71c127",
-    "scripts/phase8_cases.py": "8f47002dad1d5a5377e6579f9f5b697b6e10d3279ef47169ce23ffa115a6f26c",
+    "scripts/phase8_cases.py": "2ef3d82f046e647c30134943db578331b8209f1b71632c1076da3c6939d20bda",
     "scripts/prepare_news_short_assets.py": "18af4ce73a5e9237cc11aa44a194b7b2f5df3587e0daca398023c190f94b7dd4",
     "scripts/preview_worker.py": "83db7039aa300c1181e504aa61ea9d306e2129090c686bc753f42d936baa2bcf",
     "scripts/prune_scene_cache.py": "04f66d778515cf4d4b18e5fa1901c9df454d289332153e008a9565fe0bb76eb6",
@@ -2250,7 +2250,7 @@
       "upload_lines": []
     },
     "phase8-acceptance.yml": {
-      "sha256": "f9d85ce92b0031ea678a6f4f8664a349486bfeef1c6fa9f5a787d0b5de473bd6",
+      "sha256": "fd4cf4568fef42be79adc75878305c92d26937dea88112611145257425117c6f",
       "display_name": "Phase 8 acceptance matrix — General Shorts + Daily News (fixed inputs)",
       "on_sha256": "7c1a2ed56832ba5324179fa981becd1f7652e5ec924567d94c81d014145a7308",
       "triggers": [
@@ -2283,6 +2283,7 @@
       },
       "secrets": [
         "COVERR_API_KEY",
+        "GEMINI_API_KEY",
         "PIXABAY_API_KEY"
       ],
       "variables": [

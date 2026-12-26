@@ -288,7 +288,8 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     # similarity, mastering gates) runs for every scene phrase. The daily
     # news workflows provision the production speech stack
     # (scripts/ci/install_production_speech.sh) required for Indic QA.
-    from core.production_speech import production_session, synthesise_checked, verify_report
+    from core.production_speech import (production_session, record_session,
+                                        synthesise_checked, verify_report)
     news_language = script.get("language", "hindi")
     news_gender = script.get("voice_gender", "female")
     wavs, durations, narration_scenes = [], [], []
@@ -302,6 +303,12 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
                 raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
             report_path = phrase_dir / "narration_synthesis_report.json"
             report = json.loads(report_path.read_text(encoding="utf-8"))
+            # Bind the session fingerprint/profile into the report before
+            # verifying it — the pipeline path does the same via
+            # record_session (core/pipeline.py); without it every
+            # verified-production news render fails verify_report on
+            # profile/voice_identity_mode/speaker_reference_sha256.
+            record_session(report_path, report, news_language, session_reference)
             verify_report(report, news_language, session_reference)
             identity, scene_report = scene_narration_identity(
                 wav, report_path, scene["say"],

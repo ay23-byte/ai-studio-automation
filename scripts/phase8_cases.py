@@ -32,10 +32,16 @@ LANGUAGES = ("english", "hindi", "hinglish")
 DURATIONS = (30, 60)
 
 # Total narration-word bands per case (generation sanity, see module docstring).
+# Keyed by (suite, duration, language). Daily News English narrates via
+# Chatterbox, whose speaker QA requires >=6s of audio per scene synthesis,
+# so NW-30-EN scenes are deliberately longer than the Edge-calibrated band.
 WORD_BANDS = {
-    (30, "english"): (64, 84), (60, "english"): (128, 168),
-    (30, "hindi"): (58, 78), (60, "hindi"): (116, 156),
-    (30, "hinglish"): (64, 84), (60, "hinglish"): (128, 168),
+    ("SH", 30, "english"): (64, 84), ("SH", 60, "english"): (128, 168),
+    ("SH", 30, "hindi"): (58, 78), ("SH", 60, "hindi"): (116, 156),
+    ("SH", 30, "hinglish"): (64, 84), ("SH", 60, "hinglish"): (128, 168),
+    ("NW", 30, "english"): (80, 98), ("NW", 60, "english"): (128, 168),
+    ("NW", 30, "hindi"): (58, 78), ("NW", 60, "hindi"): (116, 156),
+    ("NW", 30, "hinglish"): (64, 84), ("NW", 60, "hinglish"): (128, 168),
 }
 
 
@@ -50,7 +56,7 @@ def _words(scenes: list[dict]) -> int:
 
 def _check_band(suite: str, duration: int, language: str, scenes: list[dict]) -> int:
     total = _words(scenes)
-    low, high = WORD_BANDS[(duration, language)]
+    low, high = WORD_BANDS[(suite, duration, language)]
     if not low <= total <= high:
         raise ValueError(
             f"{case_id(suite, duration, language)}: narration is {total} words, "
@@ -130,13 +136,13 @@ SHORTS_SCRIPTS: dict[tuple[int, str], dict] = {
     (60, "hindi"): {
         "title": "ट्रांसफार्मर वोल्टेज कैसे बदलता है",
         "scenes": [
-            _short_scene("ट्रांसफार्मर दो परिपथों के बीच विद्युत ऊर्जा केवल बदलते चुंबकीय क्षेत्र से पहुँचाता है, और इसमें कोई गतिशील पुर्जा होता ही नहीं है।",
+            _short_scene("ट्रांसफार्मर दो परिपथों के बीच विद्युत ऊर्जा केवल बदलते चुंबकीय क्षेत्र से पहुंचाता है, और इसमें कोई गतिशील पुर्जा होता ही नहीं है।",
                          "बिना गतिशील पुर्जों के ऊर्जा स्थानांतरण।", "कोई गतिशील पुर्जा नहीं",
                          "transformer on electricity pylon at sunset", ["transformer", "power lines"]),
             _short_scene("पहली कुंडली, जिसे प्राथमिक कहते हैं, ऐसे प्रत्यावर्ती धारा स्रोत से जुड़ती है जिसकी दिशा हर सेकंड में कई बार बदलती है।",
                          "प्राथमिक कुंडली लगातार दिशा बदलती है।", "प्राथमिक कुंडली",
                          "electrical coil connected to power source", ["primary coil", "alternating current"]),
-            _short_scene("हर बदलाव साझा लोहे के कोर के भीतर चुंबकीय क्षेत्र को बढ़ाता और घटाता है, और लोहा उस क्षेत्र को दूसरी कुंडली तक पहुँचाता है।",
+            _short_scene("हर बदलाव साझा लोहे के कोर के भीतर चुंबकीय क्षेत्र को बढ़ाता और घटाता है, और लोहा उस क्षेत्र को दूसरी कुंडली तक पहुंचाता है।",
                          "कोर बदलते क्षेत्र को आगे बढ़ाता है।", "लोहे का कोर",
                          "iron core inside transformer close up", ["iron core", "transformer"]),
             _short_scene("जब भी क्षेत्र दूसरी कुंडली के आरपार बदलता है, वहाँ वोल्टेज उत्पन्न होता है, ठीक वैसा ही जैसा फैराडे ने अठारह सौ इकतीस में बताया था।",
@@ -145,7 +151,7 @@ SHORTS_SCRIPTS: dict[tuple[int, str], dict] = {
             _short_scene("दूसरी कुंडली में चक्कर दुगुने हों तो उत्पन्न वोल्टेज भी दुगुना हो जाता है, क्योंकि हर चक्कर अपना छोटा वोल्टेज कुल में जोड़ता है।",
                          "चक्कर दुगुने, वोल्टेज दुगुना।", "दुगुने चक्कर",
                          "coil with many turns of copper wire", ["copper coil turns", "induced voltage"]),
-            _short_scene("इसीलिए ग्रिड पहले वोल्टेज बढ़ाकर बिजली दूर भेजता है, फिर घरों तक पहुँचने से पहले उसे वापस घटा देता है।",
+            _short_scene("इसीलिए ग्रिड पहले वोल्टेज बढ़ाकर बिजली दूर भेजता है, फिर घरों तक पहुंचने से पहले उसे वापस घटा देता है।",
                          "यात्रा के लिए बढ़ा, घरों के लिए घटा।", "विद्युत ग्रिड",
                          "electricity transmission lines over landscape", ["power transmission", "electricity grid"]),
         ],
@@ -171,13 +177,13 @@ SHORTS_SCRIPTS: dict[tuple[int, str], dict] = {
     (60, "hinglish"): {
         "title": "Transformer voltage kaise badalta hai",
         "scenes": [
-            _short_scene("Transformer दो circuits के बीच electrical energy सिर्फ़ बदलते हुए magnetic field से पहुँचाता है, और इसमें कोई हिलता हुआ हिस्सा होता ही नहीं है।",
+            _short_scene("Transformer दो circuits के बीच electrical energy सिर्फ़ बदलते हुए magnetic field से पहुंचाता है, और इसमें कोई हिलता हुआ हिस्सा होता ही नहीं है।",
                          "Bina hile hisse ke energy transfer.", "Koi hilta hissa nahi",
                          "transformer on electricity pylon at sunset", ["transformer", "power lines"]),
             _short_scene("पहली coil, जिसे primary कहते हैं, ऐसे alternating current source से जुड़ती है जिसका current हर second में कई बार दिशा बदलता है।",
                          "Primary coil lagatar disha badalti hai.", "Primary coil",
                          "electrical coil connected to power source", ["primary coil", "alternating current"]),
-            _short_scene("हर बदलाव साझे लोहे के core के अंदर magnetic field को बढ़ाता और घटाता है, और लोहा उस field को दूसरी coil तक पहुँचाता है।",
+            _short_scene("हर बदलाव साझे लोहे के core के अंदर magnetic field को बढ़ाता और घटाता है, और लोहा उस field को दूसरी coil तक पहुंचाता है।",
                          "Core badalte field ko aage badhata hai.", "Lohe ka core",
                          "iron core inside transformer close up", ["iron core", "transformer"]),
             _short_scene("जब भी field दूसरी coil के through बदलता है, वहाँ voltage induce होता है, बिल्कुल वैसा ही जैसा Faraday ने अठारह सौ इकतीस में बताया था।",
@@ -186,7 +192,7 @@ SHORTS_SCRIPTS: dict[tuple[int, str], dict] = {
             _short_scene("दूसरी coil में turns दुगने हों तो induced voltage भी दुगना हो जाता है, क्योंकि हर turn अपना छोटा voltage total में जोड़ देता है।",
                          "Turns dugne, voltage dugna.", "Dugne turns",
                          "coil with many turns of copper wire", ["copper coil turns", "induced voltage"]),
-            _short_scene("इसीलिए power grid पहले voltage बढ़ा कर बिजली दूर भेजता है, फिर घरों तक पहुँचने से पहले उसे वापस घटा देता है।",
+            _short_scene("इसीलिए power grid पहले voltage बढ़ा कर बिजली दूर भेजता है, फिर घरों तक पहुंचने से पहले उसे वापस घटा देता है।",
                          "Yatra ke liye badha, gharon ke liye ghata.", "Power grid",
                          "electricity transmission lines over landscape", ["power transmission", "electricity grid"]),
         ],
@@ -255,16 +261,16 @@ def _news_scene(say: str, caption: str, image: str, keywords: list[str], refs: l
 
 NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
     (30, "english"): [
-        _news_scene("The southwest monsoon has arrived over the Kerala coast, several days ahead of its usual seasonal date this year.",
+        _news_scene("The southwest monsoon has arrived over the Kerala coast, several days ahead of its usual seasonal date this year, officials confirmed on Sunday.",
                     "Monsoon arrives early", "monsoon rain clouds over a green tropical coastline, aerial view",
                     ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
-        _news_scene("Weather officials expect bands of heavy rainfall across western coastal districts over the next forty eight hours.",
+        _news_scene("Weather officials expect bands of heavy rainfall across western coastal districts over the next forty eight hours across the region, they said today.",
                     "Heavy rain expected", "heavy rain falling on a coastal town street",
                     ["heavy rain street", "monsoon downpour"], ["S1"]),
-        _news_scene("Fishing communities have been advised to stay off the sea while gusty winds and rough waves continue along the coast.",
+        _news_scene("Fishing communities have been advised to stay off the sea while gusty winds and rough waves continue along the exposed coast today.",
                     "Fishermen advised to stay ashore", "fishing boats in a harbor in stormy seas",
                     ["fishing boats harbor", "rough sea waves"], ["S2"]),
-        _news_scene("Farmers welcome the early onset, even as city teams clear drains and prepare relief shelters.",
+        _news_scene("Farmers in the rain belt welcome the early onset, even as city teams clear drains and prepare relief shelters for nearby residents.",
                     "Farmers welcome early rains", "farmers working in green paddy fields in rain",
                     ["paddy field rain", "farmer monsoon"], ["S2"]),
     ],
@@ -289,13 +295,13 @@ NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
                     ["paddy field rain", "farmer monsoon"], ["S2"]),
     ],
     (30, "hindi"): [
-        _news_scene("दक्षिण-पश्चिम मानसून केरल तट पर पहुँच गया है, और इस वर्ष यह अपने सामान्य समय से कई दिन पहले आया है।",
+        _news_scene("दक्षिण-पश्चिम मानसून केरल तट पर पहुंच गया है, और इस वर्ष यह अपने सामान्य समय से कई दिन पहले आया है।",
                     "मानसून जल्दी आया", "monsoon rain clouds over a green tropical coastline, aerial view",
                     ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
         _news_scene("मौसम विभाग के अनुसार अगले अड़तालीस घंटों में पश्चिमी तटीय ज़िलों में भारी बारिश के आसार हैं।",
                     "भारी बारिश का अनुमान", "heavy rain falling on a coastal town street",
                     ["heavy rain street", "monsoon downpour"], ["S1"]),
-        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तेज़ हवाओं और ऊँची लहरों के बीच समुद्र में न जाएँ।",
+        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तेज़ हवाओं और ऊंची लहरों के बीच समुद्र में न जाएँ।",
                     "मछुआरों को तट पर रहने की सलाह", "fishing boats in a harbor in stormy seas",
                     ["fishing boats harbor", "rough sea waves"], ["S2"]),
         _news_scene("बारिश क्षेत्र के किसान जल्दी हुई इस शुरुआत का स्वागत कर रहे हैं, जबकि नगर टीमें नालियाँ साफ कर रही हैं।",
@@ -303,7 +309,7 @@ NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
                     ["paddy field rain", "farmer monsoon"], ["S2"]),
     ],
     (60, "hindi"): [
-        _news_scene("दक्षिण-पश्चिम मानसून केरल तट पर पहुँच गया है, और मौसम कार्यालय ने रविवार को घोषणा की कि यह इस वर्ष सामान्य तिथि से कई दिन पहले आया है।",
+        _news_scene("दक्षिण-पश्चिम मानसून केरल तट पर पहुंच गया है, और मौसम कार्यालय ने रविवार को घोषणा की कि यह इस वर्ष सामान्य तिथि से कई दिन पहले आया है।",
                     "मानसून जल्दी आया", "monsoon rain clouds over a green tropical coastline, aerial view",
                     ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
         _news_scene("उपग्रह तस्वीरों में एक मज़बूत बादलों की पट्टी भीतर की ओर बढ़ती दिख रही है, जो इस सप्ताह पश्चिमी तटीय ज़िलों में सशक्त शुरुआत का संकेत है।",
@@ -312,7 +318,7 @@ NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
         _news_scene("पूर्वानुमानकर्ताओं के अनुसार अगले अड़तालीस घंटों में कई ज़िलों में भारी से बहुत भारी बारिश और तेज़ हवाओं की संभावना है।",
                     "भारी बारिश का पूर्वानुमान", "heavy rain falling on a coastal town street",
                     ["heavy rain street", "monsoon downpour"], ["S1"]),
-        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तट के साथ ऊँची लहरें और तेज़ हवाएँ जारी रहने तक समुद्र में जाना स्थगित रखें।",
+        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तट के साथ ऊंची लहरें और तेज़ हवाएं जारी रहने तक समुद्र में जाना स्थगित रखें।",
                     "मछुआरों को तट पर रहने की सलाह", "fishing boats in a harbor in stormy seas",
                     ["fishing boats harbor", "rough sea waves"], ["S2"]),
         _news_scene("बारिश क्षेत्र में आपदा प्रबंधन टीमों ने नालियाँ साफ की हैं, आश्रय स्थलों की जाँच की है और राहत सामग्री तैयार रखी है।",
@@ -323,13 +329,13 @@ NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
                     ["paddy field rain", "farmer monsoon"], ["S2"]),
     ],
     (30, "hinglish"): [
-        _news_scene("Southwest monsoon Kerala coast पर पहुँच गया है, और इस साल यह अपनी आम मौसम तारीख़ से कई दिन पहले आया है।",
+        _news_scene("Southwest monsoon Kerala coast पर पहुंच गया है, और इस साल यह अपनी आम मौसम तारीख से कई दिन पहले आया है।",
                     "Monsoon jaldi aaya", "monsoon rain clouds over a green tropical coastline, aerial view",
                     ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
         _news_scene("मौसम विभाग के अनुसार अगले अड़तालीस घंटों में पश्चिमी तटीय ज़िलों में भारी बारिश के आसार हैं।",
                     "Bhaari baarish ka anumaan", "heavy rain falling on a coastal town street",
                     ["heavy rain street", "monsoon downpour"], ["S1"]),
-        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तेज़ हवाओं और ऊँची लहरों के बीच समुद्र में न जाएँ।",
+        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तेज़ हवाओं और ऊंची लहरों के बीच समुद्र में न जाएँ।",
                     "Machhuaaron ko kinaare par rehne ki salaah", "fishing boats in a harbor in stormy seas",
                     ["fishing boats harbor", "rough sea waves"], ["S2"]),
         _news_scene("बारिश क्षेत्र के किसान जल्दी आई इस शुरुआत का स्वागत कर रहे हैं, जबकि नगर टीमें नालियाँ साफ़ कर रही हैं।",
@@ -337,7 +343,7 @@ NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
                     ["paddy field rain", "farmer monsoon"], ["S2"]),
     ],
     (60, "hinglish"): [
-        _news_scene("Southwest monsoon Kerala coast पर पहुँच गया है, और मौसम कार्यालय ने रविवार को घोषणा की कि यह इस साल आम तारीख़ से कई दिन पहले आया है।",
+        _news_scene("Southwest monsoon Kerala coast पर पहुंच गया है, और मौसम कार्यालय ने रविवार को घोषणा की कि यह इस साल आम तारीख से कई दिन पहले आया है।",
                     "Monsoon jaldi aaya", "monsoon rain clouds over a green tropical coastline, aerial view",
                     ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
         _news_scene("Satellite तस्वीरों में एक मज़बूत बादलों की पट्टी अंदर की ओर बढ़ती दिख रही है, जो इस हफ़्ते पश्चिमी तटीय ज़िलों में सशक्त शुरुआत का संकेत है।",
@@ -346,7 +352,7 @@ NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
         _news_scene("पूर्वानुमानकर्ताओं के अनुसार अगले अड़तालीस घंटों में कई ज़िलों में भारी से बहुत भारी बारिश और तेज़ हवाओं की संभावना है।",
                     "Bhaari baarish ka purvaanumaan", "heavy rain falling on a coastal town street",
                     ["heavy rain street", "monsoon downpour"], ["S1"]),
-        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तट के साथ ऊँची लहरें और तेज़ हवाएँ जारी रहने तक समुद्र में जाना स्थगित रखें।",
+        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तट के साथ ऊंची लहरें और तेज़ हवाएं जारी रहने तक समुद्र में जाना स्थगित रखें।",
                     "Machhuaaron ko kinaare par rehne ki salaah", "fishing boats in a harbor in stormy seas",
                     ["fishing boats harbor", "rough sea waves"], ["S2"]),
         _news_scene("बारिश क्षेत्र में आपदा प्रबंधन टीमों ने नालियाँ साफ़ की हैं, आश्रय स्थलों की जाँच की है और राहत सामग्री तैयार रखी है।",
