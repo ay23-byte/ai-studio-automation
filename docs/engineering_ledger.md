@@ -372,3 +372,48 @@ narration rather than simply decorate the video.** Commit `3f8644f` (PR #585).
    excludes `motion_graphics/node_modules/` and `.cache/`; `package-lock.json` committed
    deliberately (pins the JS dependency tree; the workflow prefers `npm ci` when present).
    Force-pushed the branch (own PR head, no other consumers).
+
+## 2026-12-25 (third session, continued): editing/polish mission — ten capabilities audited
+
+**Task:** intelligent B-roll, cinematic camera movements, context-aware transitions, music+SFX,
+automatic audio ducking, consistent color grading, dynamic subtitles, retention-aware pacing,
+scene continuity, professional thumbnails. **Acceptance: coherent, polished, free from obvious
+editing defects.** Commits `cc6ba98` + `43a5422` (PR #585).
+
+**Inventory verdict (all ten measured in code, most already wired):**
+1. Intelligent B-roll: keyword/brief-driven `fetch_clip` with used-set dedupe, archival-refusal
+   guard, licence register, `replace_broll_picture` repair strategy — VERIFIED.
+2. Cinematic camera movements: `core/cinematic_motion.py` zoompan (parallax-aware) used by
+   longform + news (push-in on stills); prompt-level camera controls for AI shots;
+   editing-director variety review (monopoly warnings) — VERIFIED.
+3. Context-aware transitions: script-emitted per-scene transitions, xfade chain with
+   hard-cut fallback (`ffmpeg_utils.xfade_supported`), rotation + variety QA — VERIFIED.
+4. Music+SFX: original topic-matched underscore generator (`audio_production.create_original_music_bed`,
+   per-pipeline mood profiles), synthesized SFX library (riser/impact/whoosh/tick/shutter/paper)
+   sounded by the longform edit plan — VERIFIED.
+5. Automatic audio ducking: sidechaincompress wired in ALL FOUR renderers (editor_longform:396,
+   editor_shorts:173, news_short_production:386, narration_mastering:117) — the earlier
+   scorecard note "no sidechain ducking" is OUTDATED — VERIFIED.
+6. Consistent color grading: `visual_consistency.color_grade_filter` presets applied equally
+   per shot + audit; shorts/news documented grade chains — VERIFIED.
+7. Dynamic subtitles: karaoke ASS styles + word-level timings (`_make_ass_shorts word_times`) — VERIFIED.
+8. Retention-aware pacing: `edit_rhythm` single timing model + `retention_audit` in the package — VERIFIED.
+9. Scene continuity: voice-continuity (editing_director), visual-change detection (v2 qa),
+   EDL continuity audit (documentary_finishing) — VERIFIED.
+10. Thumbnails: `generate_topic_variants` wired before the §23 audit (stale-audit ordering fixed
+    earlier), packaging contract emits thumbnail specs — VERIFIED.
+
+**The unmeasured defect classes — CLOSED (commit `cc6ba98`):** localized **frozen segments**
+(stuck zoompan/still card while narration continues) and **flash frames** (broken transitions).
+New `core/editing_defect_qa.py`: full-timeline `freezedetect` (EOF-freeze handling), bounded
+signalstats flash detection with honest sensitivity reporting; wired as the `editing` QA part
+on every production-v2 render (repair loop escalates), into `production_package` evidence and
+the scorecard's `cinematic_editing` category (deductions per defect; PASS note; defect-only
+reports measure the category). Tests: ffmpeg-gated fixtures rendering real frozen/flash/fade/
+clean clips (CI runs them; local skips are the ffmpeg environment baseline).
+
+**Process honesty:** workspace rebuilt twice this session (documented recovery executed both
+times: stray-diff capture → reset to origin → re-verify); a commit briefly carried a broken
+test append (collection error) — fixed in the immediately following commit before any CI run.
+Live evidence: unified-studio run `51896495693` (production-v2-smoke executes the new editing
+QA part on a real render).
