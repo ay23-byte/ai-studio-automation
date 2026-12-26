@@ -57,3 +57,4 @@ scripts/ci/media-tools/node_modules/
 motion_graphics/node_modules/
 .cache/
 .bin/
+.audit-tmp/
