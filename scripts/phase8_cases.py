@@ -15,6 +15,12 @@ generator refuses to emit a case outside its calibration band so a careless
 edit fails loudly here instead of silently missing its duration target in CI.
 Measured-duration acceptance (workflow band +/-25% of target) is checked by
 the phase8-acceptance workflow, not here.
+
+Hinglish fixtures follow the production writer convention
+(core/news_shorts_writer.py): Hindi words in Devanagari, English words
+in Latin script — never romanised Hindi. The phrase-QA gate compares
+the raw sentence against Devanagari ASR output, so roman Hinglish
+fails lexical QA by construction (cycle-1 attempt 2 evidence).
 """
 from __future__ import annotations
 
@@ -147,16 +153,16 @@ SHORTS_SCRIPTS: dict[tuple[int, str], dict] = {
     (30, "hinglish"): {
         "title": "Transformer voltage kaise badalta hai: short version",
         "scenes": [
-            _short_scene("Transformer mein taambe ke taar ki do alag-alag coils ek saajha lohe ke core par lipti hoti hain.",
+            _short_scene("Transformer में ताँबे के तार की दो अलग-अलग coils एक साझे लोहे के core पर लिपटी होती हैं।",
                          "Do coils, ek saajha core.", "Do coils",
                          "copper coils around an iron core close up", ["transformer coil", "copper wire"]),
-            _short_scene("Pehli coil mein behti badalti hui current disha badalta hua magnetic field banati hai, jo har pal badalta rehta hai.",
+            _short_scene("पहली coil में बहती बदलती हुई current दिशा बदलता हुआ magnetic field बनाती है, जो हर पल बदलता रहता है।",
                          "Badalti current, badalta field.", "Magnetic field",
                          "magnetic field lines around a coil", ["magnetic field", "electric current"]),
-            _short_scene("Wahi badalta hua field dusri coil mein voltage paida karta hai, aur uska maan uske turns ki ginti tay karta hai.",
+            _short_scene("वही बदलता हुआ field दूसरी coil में voltage पैदा करता है, और उसका मान उसके turns की गिनती तय करता है।",
                          "Field dusri coil mein voltage banata hai.", "Induction",
                          "a glowing second coil with induced voltage", ["voltage induction", "second coil"]),
-            _short_scene("Turns zyada hon to voltage zyada, kam hon to kam. Yahi ratio output voltage tay karta hai.",
+            _short_scene("Turns ज़्यादा हों तो voltage ज़्यादा, कम हों तो कम। यही ratio output voltage तय करता है।",
                          "Turns ka ratio voltage tay karta hai.", "Turns ratio",
                          "electrician wrapping copper wire around a transformer core in a workshop",
                          ["copper wire wrapping", "electrician workshop"]),
@@ -165,22 +171,22 @@ SHORTS_SCRIPTS: dict[tuple[int, str], dict] = {
     (60, "hinglish"): {
         "title": "Transformer voltage kaise badalta hai",
         "scenes": [
-            _short_scene("Transformer do circuits ke beech electrical energy sirf badalte hue magnetic field se pahunchata hai, aur ismein koi hilta hua hissa hota hi nahi hai.",
+            _short_scene("Transformer दो circuits के बीच electrical energy सिर्फ़ बदलते हुए magnetic field से पहुँचाता है, और इसमें कोई हिलता हुआ हिस्सा होता ही नहीं है।",
                          "Bina hile hisse ke energy transfer.", "Koi hilta hissa nahi",
                          "transformer on electricity pylon at sunset", ["transformer", "power lines"]),
-            _short_scene("Pehli coil, jise primary kehte hain, aise alternating current source se judti hai jiska current har second mein kai baar disha badalta hai.",
+            _short_scene("पहली coil, जिसे primary कहते हैं, ऐसे alternating current source से जुड़ती है जिसका current हर second में कई बार दिशा बदलता है।",
                          "Primary coil lagatar disha badalti hai.", "Primary coil",
                          "electrical coil connected to power source", ["primary coil", "alternating current"]),
-            _short_scene("Har badlaav saajhe lohe ke core ke andar magnetic field ko badhata aur ghataata hai, aur loha us field ko dusri coil tak pahunchaata hai.",
+            _short_scene("हर बदलाव साझे लोहे के core के अंदर magnetic field को बढ़ाता और घटाता है, और लोहा उस field को दूसरी coil तक पहुँचाता है।",
                          "Core badalte field ko aage badhata hai.", "Lohe ka core",
                          "iron core inside transformer close up", ["iron core", "transformer"]),
-            _short_scene("Jab bhi field dusri coil ke through badalta hai, wahaan voltage induce hota hai, bilkul waisa hi jaisa Faraday ne atharah sau iktees mein bataya tha.",
+            _short_scene("जब भी field दूसरी coil के through बदलता है, वहाँ voltage induce होता है, बिल्कुल वैसा ही जैसा Faraday ने अठारह सौ इकतीस में बताया था।",
                          "Faraday ka induction siddhant.", "Induction",
                          "magnet moving through a copper coil, science experiment", ["magnet coil experiment", "electromagnetic induction"]),
-            _short_scene("Dusri coil mein turns dugne hon to induced voltage bhi dugna ho jaata hai, kyunki har turn apna chhota voltage total mein jod deta hai.",
+            _short_scene("दूसरी coil में turns दुगने हों तो induced voltage भी दुगना हो जाता है, क्योंकि हर turn अपना छोटा voltage total में जोड़ देता है।",
                          "Turns dugne, voltage dugna.", "Dugne turns",
                          "coil with many turns of copper wire", ["copper coil turns", "induced voltage"]),
-            _short_scene("Isi liye power grid pehle voltage badha kar bijli door bhejta hai, phir gharon tak pahunchne se pehle use wapas ghata deta hai.",
+            _short_scene("इसीलिए power grid पहले voltage बढ़ा कर बिजली दूर भेजता है, फिर घरों तक पहुँचने से पहले उसे वापस घटा देता है।",
                          "Yatra ke liye badha, gharon ke liye ghata.", "Power grid",
                          "electricity transmission lines over landscape", ["power transmission", "electricity grid"]),
         ],
@@ -317,36 +323,36 @@ NEWS_SCENES: dict[tuple[int, str], list[dict]] = {
                     ["paddy field rain", "farmer monsoon"], ["S2"]),
     ],
     (30, "hinglish"): [
-        _news_scene("Southwest monsoon Kerala coast par pahunch gaya hai, aur is saal yeh apni aam mausam taareekh se kai din pehle aaya hai.",
+        _news_scene("Southwest monsoon Kerala coast पर पहुँच गया है, और इस साल यह अपनी आम मौसम तारीख़ से कई दिन पहले आया है।",
                     "Monsoon jaldi aaya", "monsoon rain clouds over a green tropical coastline, aerial view",
                     ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
-        _news_scene("Mausam vibhaag ke anusaar agle adtalis ghanton mein paschimi tatiya jilon mein bhaari baarish ke aasaar hain.",
+        _news_scene("मौसम विभाग के अनुसार अगले अड़तालीस घंटों में पश्चिमी तटीय ज़िलों में भारी बारिश के आसार हैं।",
                     "Bhaari baarish ka anumaan", "heavy rain falling on a coastal town street",
                     ["heavy rain street", "monsoon downpour"], ["S1"]),
-        _news_scene("Machhuaara samudaayon ko salaah di gayi hai ki tez hawaon aur unchi leheron ke beech samundar mein na jaayein.",
+        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तेज़ हवाओं और ऊँची लहरों के बीच समुद्र में न जाएँ।",
                     "Machhuaaron ko kinaare par rehne ki salaah", "fishing boats in a harbor in stormy seas",
                     ["fishing boats harbor", "rough sea waves"], ["S2"]),
-        _news_scene("Baarish kshetra ke kisaan jaldi aayi is shuruaat ka swaagat kar rahe hain, jabki nagar teamein naaliyan saaf kar rahi hain.",
+        _news_scene("बारिश क्षेत्र के किसान जल्दी आई इस शुरुआत का स्वागत कर रहे हैं, जबकि नगर टीमें नालियाँ साफ़ कर रही हैं।",
                     "Kisaanon ne jaldi baarish ka swaagat kiya", "farmers working in green paddy fields in rain",
                     ["paddy field rain", "farmer monsoon"], ["S2"]),
     ],
     (60, "hinglish"): [
-        _news_scene("Southwest monsoon Kerala coast par pahunch gaya hai, aur mausam karyalaya ne Ravivaar ko ghoshna ki ki yeh is saal aam taareekh se kai din pehle aaya hai.",
+        _news_scene("Southwest monsoon Kerala coast पर पहुँच गया है, और मौसम कार्यालय ने रविवार को घोषणा की कि यह इस साल आम तारीख़ से कई दिन पहले आया है।",
                     "Monsoon jaldi aaya", "monsoon rain clouds over a green tropical coastline, aerial view",
                     ["monsoon rain coastline", "rain clouds ocean"], ["S1"]),
-        _news_scene("Satellite tasveeron mein ek mazboot baadalon ki patti andar ki ore badhti dikh rahi hai, jo is hafte paschimi tatiya jilon mein sashakt shuruaat ka sanket hai.",
+        _news_scene("Satellite तस्वीरों में एक मज़बूत बादलों की पट्टी अंदर की ओर बढ़ती दिख रही है, जो इस हफ़्ते पश्चिमी तटीय ज़िलों में सशक्त शुरुआत का संकेत है।",
                     "Mazboot baadal patti aage badh rahi hai", "satellite view of monsoon cloud system over ocean",
                     ["monsoon clouds satellite", "storm cloud ocean"], ["S1"]),
-        _news_scene("Purvaanumankartaon ke anusaar agle adtalis ghanton mein kai jilon mein bhaari se bahut bhaari baarish aur tez hawaon ki sambhaavna hai.",
+        _news_scene("पूर्वानुमानकर्ताओं के अनुसार अगले अड़तालीस घंटों में कई ज़िलों में भारी से बहुत भारी बारिश और तेज़ हवाओं की संभावना है।",
                     "Bhaari baarish ka purvaanumaan", "heavy rain falling on a coastal town street",
                     ["heavy rain street", "monsoon downpour"], ["S1"]),
-        _news_scene("Machhuaara samudaayon ko salaah di gayi hai ki tat ke saath unchi lehrein aur tez hawaayein jaari rehne tak samundar mein jaana sthagit rakhein.",
+        _news_scene("मछुआरा समुदायों को सलाह दी गई है कि तट के साथ ऊँची लहरें और तेज़ हवाएँ जारी रहने तक समुद्र में जाना स्थगित रखें।",
                     "Machhuaaron ko kinaare par rehne ki salaah", "fishing boats in a harbor in stormy seas",
                     ["fishing boats harbor", "rough sea waves"], ["S2"]),
-        _news_scene("Baarish kshetra mein aapda prabandhan teamon ne naaliyan saaf ki hain, aashray sthalon ki jaanch ki hai aur raahat saamagri taiyaar rakhi hai.",
+        _news_scene("बारिश क्षेत्र में आपदा प्रबंधन टीमों ने नालियाँ साफ़ की हैं, आश्रय स्थलों की जाँच की है और राहत सामग्री तैयार रखी है।",
                     "Raahat teamein taiyaar", "workers clearing a flooded drain in a town",
                     ["flood relief workers", "town drain"], ["S2"]),
-        _news_scene("Jaldi hui varsha ka kisaanon ne buwai ke liye swaagat kiya, jabki tatiya sheheron mein yaatriyon ko bhare hue raaston aur dheemi shaam ki yaataayaat ka saamna karna padega.",
+        _news_scene("जल्दी हुई वर्षा का किसानों ने बुवाई के लिए स्वागत किया, जबकि तटीय शहरों में यात्रियों को भरे हुए रास्तों और धीमी शाम की यातायात का सामना करना पड़ेगा।",
                     "Kisaanon ne jaldi baarish ka swaagat kiya", "farmers working in green paddy fields in rain",
                     ["paddy field rain", "farmer monsoon"], ["S2"]),
     ],

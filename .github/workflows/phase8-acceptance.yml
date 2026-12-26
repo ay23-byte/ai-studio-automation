@@ -134,6 +134,24 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          # The isolated renderer discards child output; the pipeline's
+          # sanitized failure report, checkpoint stage states and job-dir
+          # inventory carry where the child stopped.
+          for jd in build/job_*; do
+            if [ -d "$jd" ]; then
+              echo "::error::job_files $jd: $(ls "$jd" 2>/dev/null | tr '\n' ' ' | head -c 700)"
+            fi
+          done
+          for cp in build/job_*/checkpoint.json; do
+            if [ -f "$cp" ]; then
+              echo "::error::checkpoint $cp: $(head -c 1200 "$cp" | tr '\n' ' ')"
+            fi
+          done
+          for fr in build/job_*/failure_report.json; do
+            if [ -f "$fr" ]; then
+              echo "::error::failure_report $fr: $(head -c 1500 "$fr" | tr '\n' ' ')"
+            fi
+          done
           for qr in build/job_*/quality_report.json; do
             if [ -f "$qr" ]; then
               summary=$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r.get("status"), "issues:", r.get("issues"), "warnings:", r.get("warnings"))' "$qr" 2>/dev/null | tr "\n" " " | head -c 1400)
@@ -249,7 +267,7 @@ jobs:
           set -euo pipefail
           python scripts/phase8_cases.py --suite news --duration "${{ matrix.duration }}" --language "${{ matrix.language }}" --out "$PHASE8_OUT/input"
           python scripts/prepare_news_short_assets.py --artifact-dir "$PHASE8_OUT/input" --output-dir "$PHASE8_OUT/assets" 2>&1 | tee "$PHASE8_OUT/asset_prep.log"
-          python - <<'PY'
+          python - <<'PY' 2>&1 | tee "$PHASE8_OUT/render.log"
           import json, os, pathlib
           root = pathlib.Path(os.environ["PHASE8_OUT"])
           candidate = root / "assets" / "production_candidate.json"
