@@ -194,7 +194,7 @@
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
     ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
     ".github/workflows/phase8-acceptance.yml": "1b9247c13d611ff582530f4544c56e4b580aafac3869bbe8b97d4d80a081527b",
-    ".github/workflows/regenerate-protected-manifest.yml": "28735f34014e7a5135240d30fae7103efad2cc2ef0041b3aecfd5b2715663635",
+    ".github/workflows/regenerate-protected-manifest.yml": "bf05003c498bba9df95044a43bbab4366c0804ab8be79e9f84312487a660abd5",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
     ".github/workflows/release_shorts_private.yml": "6a7712314ed297225e6c0dfba39fa4579bac365eea836d236522d84560d0b251",
@@ -2309,7 +2309,7 @@
       "upload_lines": []
     },
     "regenerate-protected-manifest.yml": {
-      "sha256": "28735f34014e7a5135240d30fae7103efad2cc2ef0041b3aecfd5b2715663635",
+      "sha256": "bf05003c498bba9df95044a43bbab4366c0804ab8be79e9f84312487a660abd5",
       "display_name": "Regenerate protected manifest",
       "on_sha256": "7570e2679d345f55505acd115eb84d6291688a047cc67cac175fc85d9e584f58",
       "triggers": [

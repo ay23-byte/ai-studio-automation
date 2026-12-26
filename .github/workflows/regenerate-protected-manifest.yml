@@ -34,13 +34,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Dispatch input is attacker-influenced text, so it reaches the shell only
+      # through `env:` (never `${{ }}` inside `run:` - enforced by
+      # tests/test_automation_flow.py::test_user_inputs_are_never_interpolated_into_shell)
+      # and it is validated to a plain ref name before anything uses it.
       - name: Resolve the target ref
         id: ref
+        env:
+          REQUESTED_BRANCH: ${{ github.event.inputs.branch }}
+          PUSHED_REF: ${{ github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
-          requested="${{ github.event.inputs.branch }}"
-          echo "target=${requested:-${{ github.ref_name }}}" >> "$GITHUB_OUTPUT"
+          target="${REQUESTED_BRANCH:-$PUSHED_REF}"
+          if [[ ! "$target" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$target" == -* ]] \
+             || [[ "$target" == *..* ]] || [[ ${#target} -gt 250 ]]; then
+            echo "::error::Refusing an unexpected branch name"
+            exit 1
+          fi
+          echo "target=$target" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         with:
           ref: ${{ steps.ref.outputs.target }}
@@ -73,6 +85,8 @@ jobs:
       - name: Verify protected manifest tests
         run: python -m unittest discover -s tests -p 'test_protected_workflow_manifest.py' -v
       - name: Commit manifest if changed
+        env:
+          TARGET_BRANCH: ${{ steps.ref.outputs.target }}
         run: |
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
@@ -80,6 +94,6 @@ jobs:
           if git diff --cached --quiet; then
             echo 'Manifest is already current.'
           else
-            git commit -m "Regenerate protected workflow manifest (${{ steps.ref.outputs.target }})"
+            git commit -m "Regenerate protected workflow manifest ($TARGET_BRANCH)"
             git push
           fi

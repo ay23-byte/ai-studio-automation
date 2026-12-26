@@ -181,6 +181,46 @@ recorded in the wrong place. Wiring them into `core/provider_runtime.py` dispatc
 is the fix; it was not done here because changing an authorization path under time
 pressure without live CI verification is the higher risk.
 
+### RC-7 — A script-injection defect introduced *by this audit*  *(found by CI, fixed)*
+
+Recorded because it is the audit's most useful finding about process: the
+repository's hygiene guard is good enough to catch a security defect that this
+audit introduced.
+
+The RC-4 fix added a `workflow_dispatch` `branch` input and first wired it as
+`requested="${{ github.event.inputs.branch }}"` directly inside `run:` — i.e.
+untrusted dispatch input interpolated into a shell command.
+
+**Why local verification missed it.** My 3033-test green run was started
+*before* the workflow was edited, and after editing it I ran only the targeted
+suites I expected to touch (`test_protected_workflow_manifest.py`,
+`test_claim_integrity.py`, `test_script_engine.py`, `test_documentary_research_regressions.py`).
+The test that scans every workflow's `run:` blocks —
+`test_automation_flow.py` — was not among them. That is an under-verification on
+my part, not a gap in the repository's coverage: the guard existed and would
+have caught this locally in 0.5 s had I run it. **Lesson recorded in the ledger:
+any change under `.github/` must re-run `tests/test_automation_flow.py`, and a
+stale full-suite result must not be cited as evidence for files edited after it
+started.**
+
+The failure surfaced on GitHub's runner instead: PR #590, run 51970105578.
+
+`tests/test_automation_flow.py::WorkflowHygieneTests::test_user_inputs_are_never_interpolated_into_shell`
+failed CI on PR #590 (run 51970105578) naming `regenerate-protected-manifest.yml`.
+The guard was correct; my change was wrong.
+
+**Repair.** The input now reaches the shell only through `env:`, the resolved ref
+is validated against `^[A-Za-z0-9._/-]+$` with explicit rejection of leading
+dashes, `..` and over-long names, and the commit message consumes it via a shell
+variable rather than `${{ }}`. The `${{ steps.ref.outputs.target }}`
+interpolation in the commit step was also converted to `env:` — that one was not
+flagged by the existing regex (`steps` is outside its scope) but is the same
+class of sink, and it is precisely why an allow-list-shaped guard needs the
+broader review the hygiene test represents.
+
+Re-verified: YAML parses, `test_automation_flow.py` 109 tests + 551 subtests
+pass, manifest regenerated.
+
 ## 4. Defects found and not reproduced
 
 - **`BUILD_RECOVERY_COMMAND_TIMEOUT_SECONDS=1s`** appeared in a CI annotation and
@@ -200,7 +240,8 @@ pressure without live CI verification is the higher risk.
 | Full suite, CI-equivalent media tools | 3033 passed, 30 skipped, 0 failed (637 s) |
 | New regression tests | 14 added (`tests/test_documentary_research_regressions.py`, 2 in `tests/test_claim_integrity.py`) |
 | Regression tests fail on pre-fix code | Verified by reverting RC-3 in place: 3 failures reproduced, including the claim text appearing in the outro chapter |
-| Protected manifest | Regenerated; diff confined to the 2 changed files and the new trigger record; 12 tests + 71 subtests pass |
+| Protected manifest | Regenerated; diff confined to the changed files and the new trigger record; 12 tests + 71 subtests pass |
+| Workflow hygiene (`test_automation_flow.py`) | Failed on CI after the RC-4 edit (run 51970105578) → fixed in RC-7 → 109 tests + 551 subtests pass |
 | Offline e2e render | Reproduced locally with the CI media toolchain: 1080x1920, 30 fps, h264/aac, editing-defect scan PASS on the rendered deliverable |
 | `news-collect-minimal-env` parity | requests + Pillow only; no optional provider imported at module scope |
 

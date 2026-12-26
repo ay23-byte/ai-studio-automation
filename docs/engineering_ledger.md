@@ -624,3 +624,23 @@ runs; research queue 11/11). **General Shorts** BROKEN on narration phrase QA
 (RC-5) — 12/91 runs. **Long-form Documentary** software causes removed (RC-1,
 RC-3) but still **unverified end-to-end**, because no run has exercised the
 repaired path; one `make_longform.yml` dispatch is the next acceptance step.
+### A01-RC7 — self-introduced workflow injection, caught by CI (2026-12-26)
+
+The RC-4 remediation initially interpolated `github.event.inputs.branch` directly
+inside a `run:` block. `tests/test_automation_flow.py::WorkflowHygieneTests::
+test_user_inputs_are_never_interpolated_into_shell` failed PR #590 run 51970105578.
+Cause was under-verification, not missing coverage: the 3033-test green run had
+started **before** the workflow was edited, and the post-edit targeted runs omitted
+`test_automation_flow.py`, which scans every workflow's shell blocks and would have
+failed locally in under a second.
+
+Fixed by routing the input through `env:` only, validating the resolved ref
+(`^[A-Za-z0-9._/-]+$`, rejecting leading `-`, `..` and >250 chars), and converting
+the `${{ steps.ref.outputs.target }}` interpolation in the commit step to `env:` as
+well — that second sink was outside the guard's regex (`steps` is not in its
+alternation) yet is the same class, which is the argument for keeping the guard
+broad rather than allow-list-shaped.
+
+Standing rule adopted: **any change under `.github/` re-runs
+`tests/test_automation_flow.py`, and a suite result predating an edit is never
+cited as evidence for the edited files.**
