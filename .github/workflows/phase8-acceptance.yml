@@ -295,7 +295,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          for f in asset_prep.log; do
+          for f in render.log asset_prep.log; do
             p="$PHASE8_OUT/$f"
             if [ -f "$p" ]; then
               echo "::error::$f tail: $(tail -c 1200 "$p" | tr '\n' ' ')"
@@ -311,6 +311,7 @@ jobs:
         with:
           name: phase8-${{ env.PHASE8_CASE }}-cycle${{ inputs.cycle }}
           path: |
+            ${{ env.PHASE8_OUT }}/render.log
             ${{ env.PHASE8_OUT }}/asset_prep.log
             ${{ env.PHASE8_OUT }}/rendered/production_manifest.json
             ${{ env.PHASE8_OUT }}/rendered/editing_defect_qa.json
