@@ -80,27 +80,26 @@ def test_full_passing_scorecard_certifies_and_serializes(tmp_path):
     assert "CERTIFIED" in mp.read_text(encoding="utf-8")
 
 
-class EditingDefectScorecardTests(unittest.TestCase):
-    """The measured obvious-editing-defect gate feeds cinematic_editing (editing mission)."""
+def test_defect_report_deducts_and_measures():
+    report = evaluate_production_scorecard(
+        editing_defects={"status": "FAIL",
+                         "issues": ["frozen video segment at 1.00s (duration 1.5)",
+                                    "flash frame at 2.20s"]})
+    category = report["categories"]["cinematic_editing"]
+    assert category["measured"]
+    assert category["earned_points"] == 10.0
+    assert "editing_defects=2" in category["evidence"]
 
-    def test_defect_report_deducts_and_measures(self):
-        report = production_scorecard.evaluate_production_scorecard(
-            editing_defects={"status": "FAIL",
-                             "issues": ["frozen video segment at 1.00s (duration 1.5)",
-                                        "flash frame at 2.20s"]})
-        category = report["categories"]["cinematic_editing"]
-        self.assertTrue(category["measured"])
-        self.assertEqual(category["earned_points"], 10.0)
-        self.assertIn("editing_defects=2", category["evidence"])
 
-    def test_clean_defect_report_is_full_marks_with_note(self):
-        report = production_scorecard.evaluate_production_scorecard(
-            editing_defects={"status": "PASS", "issues": []})
-        category = report["categories"]["cinematic_editing"]
-        self.assertEqual(category["earned_points"], 15)
-        self.assertIn("editing_defect_qa=PASS", category["evidence"])
+def test_clean_defect_report_is_full_marks_with_note():
+    report = evaluate_production_scorecard(
+        editing_defects={"status": "PASS", "issues": []})
+    category = report["categories"]["cinematic_editing"]
+    assert category["earned_points"] == 15
+    assert "editing_defect_qa=PASS" in category["evidence"]
 
-    def test_absent_report_stays_unmeasured(self):
-        report = production_scorecard.evaluate_production_scorecard()
-        category = report["categories"]["cinematic_editing"]
-        self.assertFalse(category["measured"])
+
+def test_absent_report_stays_unmeasured():
+    report = evaluate_production_scorecard()
+    category = report["categories"]["cinematic_editing"]
+    assert not category["measured"]
