@@ -315,3 +315,55 @@ class StillImageAssetTests(unittest.TestCase):
             report = inspect_render(image, expect_motion=True)
         self.assertEqual(report["status"], "FAIL")
         self.assertTrue(any("static" in row for row in report["failures"]))
+
+
+class NativeRateFlashScanTests(unittest.TestCase):
+    """A 10 fps sampler steps straight over a 33 ms flash; the scan must run at native rate.
+
+    This closes a hole in the first version of this gate, found by testing the boundary of my
+    own claim rather than the happy path: a single white frame inside a 30 fps clip was reported
+    as PASS. The companion assertion is the more important one -- a hard cut between two very
+    different scenes must NOT be flagged, because a flash detector that fires on every edit is
+    turned off within a week, and then nothing catches the real artefact.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if not _ffmpeg():
+            raise unittest.SkipTest("FFmpeg is required to encode flash fixtures")
+        cls.tmp = Path(tempfile.mkdtemp())
+
+    def test_single_frame_flash_at_thirty_fps_is_caught(self):
+        clip = _encode(self.tmp / "one_flash.mp4", [
+            "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=3",
+            "-vf", "drawbox=x=0:y=0:w=iw:h=ih:color=white@1.0:t=fill:enable='eq(n,45)'",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30"])
+        report = inspect_render(clip, expect_motion=False)
+        self.assertEqual(report["flash_frame_count"], 1, report)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["flash_scan_frames_read"], 90)     # full native-rate coverage
+        self.assertEqual(report["flash_scan_error"], None)
+
+    def test_a_hard_cut_between_bright_and_dark_scenes_is_not_a_flash(self):
+        dark = _encode(self.tmp / "dark_scene.mp4", ["-f", "lavfi",
+                                                     "-i", "color=c=blue:s=320x180:r=30:d=2",
+                                                     "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        bright = _encode(self.tmp / "bright_scene.mp4", ["-f", "lavfi",
+                                                         "-i", "color=c=yellow:s=320x180:r=30:d=2",
+                                                         "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        listing = self.tmp / "cut.txt"
+        listing.write_text(f"file '{dark}'\nfile '{bright}'\n", encoding="utf-8")
+        clip = _encode(self.tmp / "cut.mp4", ["-f", "concat", "-safe", "0", "-i", str(listing),
+                                              "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30"])
+        report = inspect_render(clip, expect_motion=False)
+        self.assertEqual(report["flash_frame_count"], 0, report["failures"])
+        self.assertEqual(report["status"], "PASS", report["failures"] + report["warnings"])
+
+    def test_an_unreadable_flash_scan_is_reported_not_silently_clean(self):
+        clip = self.tmp / "cut.mp4"
+        with mock.patch("src.visual_content_qa._luma_series", side_effect=OSError("decode failed")):
+            report = inspect_render(clip, expect_motion=False)
+        self.assertEqual(report["flash_scan_frames_read"], 0)
+        self.assertIsNotNone(report["flash_scan_error"])
+        self.assertTrue(any("flash-frame scan unavailable" in row for row in report["warnings"]))
+        self.assertEqual(report["flash_frame_count"], 0)   # zero is coverage, not innocence

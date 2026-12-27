@@ -73,6 +73,11 @@ MIN_CHANGED_REGION_FRACTION = 0.015
 # union of changed pixels while its frames end where they began, and a real progressive draw
 # (Manim `Create`) changes a thin stroke per step while ending unmistakably different.
 MIN_NET_CHANGE_FRACTION = 0.010
+# How many consecutive frames may deviate and still count as a flash artefact. One frame was
+# too narrow -- a 2-frame spike at 25 fps is an 80 ms white pop and still a defect -- while
+# anything longer is an editorial transition rather than a corrupt packet, and flagging those
+# would make the detector noise.
+MAX_FLASH_RUN_FRAMES = 3
 # "Static" reserves the FAIL for a render in which nothing moved at all, anywhere, at any point.
 # Anything above this epsilon gets the marginal-motion REVIEW instead, because the CI run of
 # this gate measured a genuine Manim Create(Circle()) at 0.87% accumulated change and a per-step
@@ -103,6 +108,8 @@ def thresholds() -> dict:
         "black_frame_mean": _env_number("STUDIO_BLACK_FRAME_MEAN", BLACK_FRAME_MEAN),
         "black_frame_max": _env_number("STUDIO_BLACK_FRAME_MAX", BLACK_FRAME_MAX),
         "flash_delta": _env_number("STUDIO_FLASH_DELTA", FLASH_DELTA),
+        "flash_scan_frames": _env_number("STUDIO_FLASH_SCAN_FRAMES", 60000),
+        "max_flash_run_frames": _env_number("STUDIO_FLASH_RUN", MAX_FLASH_RUN_FRAMES),
         "frozen_pair_delta": _env_number("STUDIO_FROZEN_PAIR_DELTA", FROZEN_PAIR_DELTA),
         "static_pixel_fraction": _env_number("STUDIO_STATIC_PIXEL_FRACTION", STATIC_PIXEL_FRACTION),
         "static_epsilon_fraction": _env_number("STUDIO_STATIC_EPSILON", STATIC_EPSILON_FRACTION),
@@ -194,6 +201,27 @@ def _sample_frames(path, *, fps: float = SAMPLE_FPS, limit: int = MAX_SAMPLED_FR
     return data[: len(data) - remainder] if remainder else data
 
 
+def _luma_series(path, *, max_frames: int = 60000) -> list[float]:
+    """Mean luma of EVERY frame at the source frame rate, from a 16x9 decode.
+
+    Flash detection cannot run on the 10 fps sample used for the other metrics: a single
+    white frame in a 30 fps clip is a 33 ms event that the sampler simply steps over. This was
+    measured, not theorised -- the 10 fps pass returned PASS for a one-frame white spike.
+    Shrinking each frame to 144 bytes instead of dropping frames keeps full temporal coverage
+    at a cost that stays trivial even for a five-minute graphic, and the bound is reported as
+    ``flash_scan_frames`` so partial coverage of a long file is visible rather than implied.
+    """
+    decoder = ffmpeg_bin()
+    result = subprocess.run(
+        [decoder, "-nostdin", "-hide_banner", "-v", "error", "-xerror", "-i", str(path),
+         "-vf", "scale=16:9:flags=area,format=gray", "-frames:v", str(max_frames),
+         "-f", "rawvideo", "-"],
+        capture_output=True, timeout=1800, check=True)
+    chunk = 16 * 9
+    frames = len(result.stdout) // chunk
+    return [sum(result.stdout[start:start + chunk]) / chunk for start in range(0, frames * chunk, chunk)]
+
+
 def inspect_render(path, *, expected_seconds: float | None = None,
                    expected_aspect: str | None = None, expect_motion: bool = True) -> dict:
     """Measure a rendered visual and decide whether it is usable as delivered.
@@ -233,14 +261,40 @@ def inspect_render(path, *, expected_seconds: float | None = None,
         longest_frozen = max(longest_frozen, run / limits["sample_fps"])
 
     # --- flash frames -------------------------------------------------------------
-    # An isolated frame far from BOTH neighbours is a cut artefact or a corrupt packet.
-    # A legitimate cut sits near one neighbour, so requiring both sides diverges keeps
-    # ordinary editing off this list.
-    flash_indexes = []
-    for index in range(1, len(means) - 1):
-        neighbours = (means[index - 1] + means[index + 1]) / 2.0
-        if abs(means[index] - neighbours) >= limits["flash_delta"] and deltas[index - 1] >= limits["flash_delta"] / 2:
-            flash_indexes.append(index)
+    # Isolated single-frame luma spikes, scanned at the native frame rate (see
+    # _luma_series). The isolation test demands that the two neighbours AGREE with each
+    # other while the frame in the middle disagrees with both: a legitimate edit cut has a
+    # bright side and a dark side, so it never satisfies this, which is exactly what keeps
+    # ordinary cutting out of a defect list that would otherwise be ignored as noise.
+    flash_series, flash_frames = [], 0
+    try:
+        flash_series = _luma_series(path, max_frames=int(limits["flash_scan_frames"]))
+        flash_frames = len(flash_series)
+    except Exception as exc:  # a scan that cannot run must not invent a clean result
+        flash_series = []
+        flash_scan_error = f"{type(exc).__name__}: {str(exc)[:120]}"
+    else:
+        flash_scan_error = None
+    agreement = limits["flash_delta"] / 3.0
+    delta = limits["flash_delta"]
+    max_run = max(1, int(limits["max_flash_run_frames"]))
+    flash_indexes: list[int] = []
+    index = 1
+    while index < len(flash_series) - 1:
+        matched = 0
+        for run in range(1, max_run + 1):
+            last = index + run - 1                      # inclusive final frame of the run
+            if last > len(flash_series) - 2:
+                break
+            left, right = flash_series[index - 1], flash_series[last + 1]
+            if abs(left - right) > agreement:
+                continue                                # the two sides disagree: this is a cut
+            if all(abs(flash_series[k] - left) >= delta and abs(flash_series[k] - right) >= delta
+                   for k in range(index, last + 1)):
+                flash_indexes.extend(range(index, last + 1))
+                matched = run
+                break
+        index += matched or 1
 
     # --- motion -------------------------------------------------------------------
     # Accumulated change: the union of every pixel that moved at any point, so progressive
@@ -289,6 +343,8 @@ def inspect_render(path, *, expected_seconds: float | None = None,
         failures.append(f"{len(black_indexes)} black frames exceed {limits['max_black_fraction']:.0%} of the clip")
     elif black_fraction > 0:
         warnings.append(f"{len(black_indexes)} black frame(s) at indices {black_indexes[:6]}")
+    if flash_scan_error:
+        warnings.append(f"flash-frame scan unavailable: {flash_scan_error}")
     if flash_indexes:
         failures.append(f"{len(flash_indexes)} flash frame(s) at {flash_indexes[:6]} "
                         f"(luma jump >= {limits['flash_delta']})")
@@ -343,6 +399,8 @@ def inspect_render(path, *, expected_seconds: float | None = None,
         "sampled_frames": len(frames), "sampled_seconds": round(sampled_seconds, 3),
         "black_frame_count": len(black_indexes), "black_fraction": round(black_fraction, 4),
         "flash_frame_count": len(flash_indexes), "flash_frame_indices": flash_indexes[:12],
+        "flash_scan_frames_read": flash_frames, "flash_scan_error": flash_scan_error,
+        "flash_scan_coverage": "native-rate 16x9 luma" if flash_frames else "unavailable",
         "longest_frozen_seconds": round(longest_frozen, 3),
         "static_fraction": round(static_fraction, 4),
         "changed_region_fraction": round(changed_region_fraction, 5),
