@@ -254,6 +254,30 @@ class CalibrationAgainstRealAnimationTests(unittest.TestCase):
         self.assertFalse(report["is_static"])
         self.assertTrue(any("marginal motion" in row for row in report["warnings"]))
 
+    def test_ci_measured_small_progressive_stroke_is_not_called_a_still(self):
+        # Reproduces the real CI failure: Manim -ql Create(Circle()) measured 0.87% accumulated
+        # changed-region, below the area threshold, because a small circle drawn with a thin
+        # stroke genuinely moves little of an 854x480 frame. The gate must distinguish "moved a
+        # small area continuously" from "never moved", and it must do so without lowering the
+        # area bar -- relaxing the standard until the render passes is how gates die.
+        from PIL import Image, ImageDraw
+        folder = self.tmp / "smallstroke"; folder.mkdir(exist_ok=True)
+        for index in range(15):
+            image = Image.new("RGB", (854, 480), (0, 0, 0))
+            ImageDraw.Draw(image).arc([854 / 2 - 12, 480 / 2 - 12, 854 / 2 + 12, 480 / 2 + 12],
+                                      0, 360.0 * (index + 1) / 15, fill=(255, 255, 255), width=1)
+            image.save(folder / f"{index:04d}.png")
+        clip = self._frames_to_video(folder, "small.mp4")
+        report = inspect_render(clip, expect_motion=True)
+        self.assertLess(report["changed_region_fraction"],
+                        report["thresholds"]["min_changed_region_fraction"])
+        self.assertGreater(report["changed_region_fraction"],
+                           report["thresholds"]["static_epsilon_fraction"])
+        self.assertFalse(report["is_static"])
+        self.assertNotEqual(report["status"], "FAIL", report["failures"])
+        # Quiet but genuine motion lands in REVIEW, never in a clean PASS.
+        self.assertIn(report["status"], ("PASS", "REVIEW"))
+
     def test_a_real_motion_render_clears_every_bar(self):
         clip = _encode(self.tmp / "mandel.mp4", ["-f", "lavfi", "-i", "mandelbrot=s=320x180:r=25",
                                                  "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p"])

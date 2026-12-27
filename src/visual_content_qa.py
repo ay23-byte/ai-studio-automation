@@ -73,6 +73,12 @@ MIN_CHANGED_REGION_FRACTION = 0.015
 # union of changed pixels while its frames end where they began, and a real progressive draw
 # (Manim `Create`) changes a thin stroke per step while ending unmistakably different.
 MIN_NET_CHANGE_FRACTION = 0.010
+# "Static" reserves the FAIL for a render in which nothing moved at all, anywhere, at any point.
+# Anything above this epsilon gets the marginal-motion REVIEW instead, because the CI run of
+# this gate measured a genuine Manim Create(Circle()) at 0.87% accumulated change and a per-step
+# counter cannot see a thin stroke at all once frames are sampled at 96x54. Small real motion is
+# "inspect this", not "you submitted a still image".
+STATIC_EPSILON_FRACTION = 0.001
 MAX_STATIC_HOLD_SECONDS = 4.0     # longer still hold needs a reason
 MAX_BLACK_FRACTION = 0.20         # a fifth of the clip black is a failure, not a fade
 DURATION_TOLERANCE_SECONDS = 0.35
@@ -99,6 +105,7 @@ def thresholds() -> dict:
         "flash_delta": _env_number("STUDIO_FLASH_DELTA", FLASH_DELTA),
         "frozen_pair_delta": _env_number("STUDIO_FROZEN_PAIR_DELTA", FROZEN_PAIR_DELTA),
         "static_pixel_fraction": _env_number("STUDIO_STATIC_PIXEL_FRACTION", STATIC_PIXEL_FRACTION),
+        "static_epsilon_fraction": _env_number("STUDIO_STATIC_EPSILON", STATIC_EPSILON_FRACTION),
         "min_changed_region_fraction": _env_number("STUDIO_MIN_CHANGED_REGION", MIN_CHANGED_REGION_FRACTION),
         "min_net_change_fraction": _env_number("STUDIO_MIN_NET_CHANGE", MIN_NET_CHANGE_FRACTION),
         "max_static_hold_seconds": _env_number("STUDIO_MAX_STATIC_HOLD", MAX_STATIC_HOLD_SECONDS),
@@ -254,8 +261,14 @@ def inspect_render(path, *, expected_seconds: float | None = None,
     # Static means both readings are small: nothing ever moved anywhere, and the clip did not
     # end meaningfully different from how it started. Requiring both is what keeps a genuine
     # progressive animation from being reported as a still slide.
-    is_static = (changed_region_fraction < limits["min_changed_region_fraction"]
-                 and net_change_fraction < limits["min_net_change_fraction"])
+    # FAIL is reserved for a render in which nothing ever moved; both readings must be at the
+    # sampling floor. Anything that moved at all but too little to call a dynamic graphic falls
+    # through to the marginal-motion REVIEW below, which is the honest disposition for the two
+    # cases CI and calibration produced: a genuine thin-stroke Manim draw, and a slide carrying
+    # one small travelling marker.
+    step_pairs_changed = sum(1 for moved in moved_fractions if moved >= 0.0005)
+    is_static = (changed_region_fraction <= limits["static_epsilon_fraction"]
+                 and net_change_fraction <= limits["static_epsilon_fraction"])
     marginal_motion = (not is_static) and (
         changed_region_fraction < limits["min_changed_region_fraction"]
         or net_change_fraction < limits["min_net_change_fraction"])
@@ -335,6 +348,7 @@ def inspect_render(path, *, expected_seconds: float | None = None,
         "changed_region_fraction": round(changed_region_fraction, 5),
         "net_change_fraction": round(net_change_fraction, 5),
         "is_static": is_static,
+        "step_pairs_changed": step_pairs_changed,
         "moving_frame_pairs": moving_pairs, "sampled_frame_pairs": len(moved_fractions),
         "mean_moved_pixel_fraction": round(mean_motion, 5),
         "mean_luma": round(sum(means) / len(means), 2) if means else None,
