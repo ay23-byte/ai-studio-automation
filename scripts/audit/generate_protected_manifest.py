@@ -221,6 +221,13 @@ def build_manifest() -> dict[str, Any]:
 
     monitored: dict[str, str] = {}
     for pattern in ("core/*.py", "scripts/*.py", "tests/footage_*.py",
+                    # The narration QA stack decides whether a build ships, yet
+                    # only its caller core/voice.py was protected (audit 01):
+                    # src/narration_phrase_qa.py gated every Indic release and
+                    # src/narration_secondary_asr.py defines the rescue bound,
+                    # and neither appeared in the drift guard. Protect the whole
+                    # release-gating surface, not just the import site.
+                    "src/narration_*.py",
                     "src/__init__.py", "src/production_v2/*.py"):
         for path in sorted(ROOT.glob(pattern)):
             if path.name == "__init__.py" and pattern == "tests/footage_*.py":

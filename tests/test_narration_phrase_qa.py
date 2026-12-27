@@ -905,3 +905,152 @@ class PhraseQATests(unittest.TestCase):
                 self.assertEqual(set(c.kwargs),{"language","condition_on_previous_text","beam_size"})
             self.assertEqual(_recognition_language("air के पाठ में","hinglish"),"hi")
             self.assertEqual(_recognition_language("air moves","hinglish"),"en")
+
+
+class LocalWordBoundaryReconciliationTests(unittest.TestCase):
+    """Audit 01 / RC-5: a phantom boundary edit must not push a phrase out of
+    the bounded secondary-recognizer rescue and block a correct build.
+
+    Run 51935037411 phrase [6]: expected "इनमें" was heard as "इन में".
+    word_boundary_v1 only fires when the ENTIRE phrase's canonical character
+    streams match, so the one blocker in the same phrase (पॉज़िटिव) disabled it,
+    and the traceback reported the decoder's re-segmentation as an *extra spoken
+    word* on top of the single real difference. Three edits put the phrase past
+    bounded_rescue's len(edits) <= 2 bound, so the independent recognizer was
+    never consulted and a correct Hindi build failed.
+
+    The boundary tests below isolate the rule from the lexical seed, using an
+    unseeded variant (ज़रूरी) so the phrase still has a real edit to rescue.
+    """
+
+    EXPECTED = "इनके बीच का फासला कम करना ज़रूरी है वरना गड़बड़।"
+    HEARD = "इन के बीच का फासला कम करना जरूरी है वरना गड़बड़।"
+
+    def test_segmentation_artifacts_collapse_to_the_single_real_edit(self):
+        row = score(self.EXPECTED, self.HEARD, language="hindi")
+        self.assertEqual(len(row["edits"]), 1, row["edits"])
+        self.assertEqual(row["edits"][0]["kind"], "substitution")
+        self.assertEqual(row["edits"][0]["expected"], "ज़रूरी")
+        self.assertEqual(row["edits"][0]["observed"], "जरूरी")
+        # The phantom word must never be reported as extra spoken content.
+        self.assertEqual(row["extra_words"], 0)
+        self.assertEqual(row["missing_words"], 0)
+        self.assertTrue(any(e["policy"] == "local_word_boundary_v2"
+                            for e in row["lexical_boundary_equivalences"]))
+        # Raw transcripts are retained, never rewritten.
+        self.assertEqual(row["observed_transcript"], self.HEARD)
+
+    def test_collapse_bring_the_phrase_inside_the_rescue_bound(self):
+        from src.narration_secondary_asr import bounded_rescue
+        row = score(self.EXPECTED, self.HEARD, language="hindi")
+        self.assertLessEqual(len(row["edits"]), 2,
+                             "a bounded disagreement must reach the independent recognizer")
+        self.assertGreaterEqual(row["expected_words"], 5)
+        blind = dict(row, status="PASS", word_error_rate=0.0, edits=[])
+        self.assertEqual(bounded_rescue(row, blind), ("PASS", "bounded_secondary_rescue_v1"))
+
+    def test_a_real_edit_still_blocks_without_secondary_confirmation(self):
+        """Collapsing noise must not turn a genuine defect into a pass: the
+        secondary has to agree, and a disagreeing secondary keeps REVIEW."""
+        from src.narration_secondary_asr import bounded_rescue
+        row = score(self.EXPECTED, self.HEARD, language="hindi")
+        self.assertEqual(row["status"], "REVIEW")
+        self.assertFalse(row["phonetic_accuracy_verified"])
+        disagreeing = dict(row, status="REVIEW", word_error_rate=0.4,
+                           edits=[{"kind": "missing", "reference_index": 0, "expected": "x"}])
+        self.assertEqual(bounded_rescue(row, disagreeing),
+                         ("REVIEW", "bounded_secondary_rescue_not_met"))
+
+    def test_both_decoders_sharing_a_convention_gap_cannot_be_rescued(self):
+        """Documented structural limit (run 51935037411): bounded_rescue demands
+        the secondary transcribe the authored spelling verbatim, so a systematic
+        nukta convention that both Hindi recognizers share is unrescuable and must
+        be attested in the lexicon instead. This test pins that reasoning so the
+        seeding is not mistaken for a redundant change."""
+        from src.narration_secondary_asr import bounded_rescue
+        exp = "गरम क़ॉफी पीने का समय अब आ गया है।"
+        heard = "गरम कॉफी पीने का समय अब आ गया है।"
+        row = score(exp, heard, language="hindi")
+        # These two assertions pin the fixture's premise: क़ॉफी must stay
+        # unattested in the lexicon, otherwise the phrase PASSes outright, no
+        # rescue is consulted, and this test would prove nothing.
+        self.assertEqual(row["status"], "REVIEW")
+        self.assertEqual(len(row["edits"]), 1)
+        # A second decoder hearing the same audio shares the convention, so it
+        # reports the same single edit and can never be the "WER=0, no edits"
+        # witness bounded_rescue requires.
+        secondary = score(exp, heard, language="hindi")
+        self.assertEqual(bounded_rescue(row, secondary),
+                         ("REVIEW", "bounded_secondary_rescue_not_met"))
+        # Only a decoder that spells the authored form can confirm; the same
+        # phrase does rescue in that case, which is why the bound is the fix.
+        blind = dict(row, status="PASS", word_error_rate=0.0, edits=[])
+        self.assertEqual(bounded_rescue(row, blind),
+                         ("PASS", "bounded_secondary_rescue_v1"))
+
+    def test_ci_phrase_six_now_passes_without_needing_a_rescue(self):
+        """End-to-end regression for run 51935037411 phrases [6], [8] and [16]:
+        the nukta convention is attested and the boundary reconciled, so the
+        primary gate clears them outright."""
+        for expected, heard in (
+            ("इनमें एक सिरा पॉज़िटिव और दूसरा सिरा नेगेटिव चार्ज रखता है।",
+             "इन में एक सिरा पॉजिटिव और दूसरा सिरा नेगेटिव चार्ज रखता है।"),
+            ("ओवन का मैग्नेट्रॉन तेज़ी से बदलता इलेक्ट्रिक फ़ील्ड पैदा करता है।",
+             "ओवन का मैग्नेट्रॉन तेजी से बदलता इलेक्ट्रिक फील्ड पैदा करता है।"),
+            ("अगर खाना बिल्कुल सूखा या बर्फ़ जैसा जमा हो तो वह तैर सकता है।",
+             "अगर खाना बिल्कुल सूखा या बर्फ जैसा जमा हो तो वह तैर सकता है।"),
+        ):
+            with self.subTest(expected=expected[:12]):
+                row = score(expected, heard, language="hindi")
+                self.assertEqual(row["status"], "PASS", row["edits"])
+                self.assertEqual(row["word_error_rate"], 0.0)
+                self.assertEqual(row["edits"], [])
+
+    def test_infinitive_ergative_split_stays_review(self):
+        """The ने guard is why a naive local rule is unsafe: जाँचने vs जांच ने has
+        an identical character stream after the anusvara fold yet is a
+        grammatical ambiguity, not a segmentation artifact."""
+        for expected, observed in (("जाँचने", "जांच ने"),
+                                   ("आगे पढ़ने योग्य है", "आगे पढ़ ने योग्य है")):
+            with self.subTest(expected=expected):
+                row = score(expected, observed, language="hindi")
+                self.assertEqual(row["status"], "REVIEW")
+                self.assertFalse(any(e["policy"] == "local_word_boundary_v2"
+                                     for e in row["lexical_boundary_equivalences"]))
+
+    def test_nasal_and_vowel_contrasts_are_never_collapsed(self):
+        for expected, observed in (("सके", "सकें"), ("ऊर्जा", "उर्जा"),
+                                   ("जाए", "जाएं"), ("कुल", "कूल")):
+            with self.subTest(pair=(expected, observed)):
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
+
+    def test_seeded_variants_never_imply_global_nukta_folding(self):
+        """Adding फ़ील्ड/बर्फ़/पॉज़िटिव must not smuggle in a general rule:
+        राज़/राज and क़मर/कमर are different words and stay REVIEW."""
+        for expected, observed in (("राज़", "राज"), ("क़मर", "कमर"),
+                                   ("उसे राज़ मिला", "उसे राज मिला")):
+            with self.subTest(pair=(expected, observed)):
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
+
+    def test_dropped_and_added_words_survive(self):
+        dropped = score("The balance between gravity and speed keeps them up.",
+                        "The balance between gravity and speed keeps them.",
+                        language="english")
+        self.assertEqual(dropped["status"], "REVIEW")
+        self.assertIn("missing", [e["kind"] for e in dropped["edits"]])
+        added = score("Coils store energy.", "Coils also store energy.", language="english")
+        self.assertEqual(added["status"], "REVIEW")
+        self.assertIn("extra", [e["kind"] for e in added["edits"]])
+
+    def test_whole_phrase_policy_keeps_precedence(self):
+        """Pure re-segmentation with no other difference must still be owned by
+        word_boundary_v1, unchanged."""
+        row = score("They are in a state of continuous freefall.",
+                    "They are in a state of continuous free fall.", language="english")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+        self.assertEqual(row["word_error_rate"], 0.0)
+        self.assertTrue(any(e["policy"] == "word_boundary_v1"
+                            for e in row["lexical_boundary_equivalences"]))
+        self.assertFalse(any(e["policy"] == "local_word_boundary_v2"
+                             for e in row["lexical_boundary_equivalences"]))

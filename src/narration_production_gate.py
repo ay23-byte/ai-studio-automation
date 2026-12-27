@@ -278,6 +278,63 @@ class NarrationGate:
     def _write(self):
         (self.root/"gate.json").write_text(json.dumps(self.report,indent=2,allow_nan=False),encoding="utf-8")
 
+    def publish_report(self):
+        """Mirror the verdict to the path production consumers already look for.
+
+        Audit 01 found this report orphaned twice over. `self.root` is a
+        randomized temp directory (`mkdtemp(prefix="narration-qa-")`), while
+        `core/production_package.py:959` loads `narration_qa.json` /
+        `qa/narration_qa.json` and `scripts/ci/persist_build_evidence.py` ships
+        that name — so nothing ever wrote it, `natural_voiceover` scored
+        "unmeasured: no narration QA report provided" on every build (15 of 100
+        points forfeited by an artefact that did exist), and the only live record
+        of the gate that blocked six days of General Shorts builds was a temp
+        directory nobody read.
+
+        The second mismatch is vocabulary: this gate reports `TECHNICAL_PASS` and
+        speaker `MATCH`, but `_score_natural_voiceover` accepts only
+        PASS/REVIEW/FAIL and halves the score for any speaker status that is not
+        "PASS". Publishing the raw report would therefore have registered a
+        passing gate as unmeasured, and a MATCHING speaker as a penalty. Both are
+        translated here, never invented: each mapped value is guarded by the
+        raise that already makes it unreachable in a failing build, and the
+        original tokens plus the pre-repair unresolved indices stay in the payload
+        so the audit trail is complete.
+        """
+        build_dir = self.root.parent
+        lexical = self.report.get("repair_status")
+        technical = self.report.get("status")
+        # A returned gate is, by construction of repair_phrases/finalize, a gate
+        # whose accepted phrases each verified word_error_rate == 0
+        # (src/narration_phrase_repair.py:107-108) with speaker MATCH and
+        # mastering TECHNICAL_PASS; anything else raised before this point.
+        passed = lexical == "PASS" and technical == "TECHNICAL_PASS" \
+            and self.report.get("speaker_status") == "MATCH" \
+            and self.report.get("mastering_status") == "TECHNICAL_PASS" \
+            and not self.report.get("unresolved_phrase_indices") \
+            and not self.report.get("uninspected_phrase_count")
+        summary = dict(self.report)
+        summary.update({
+            "status": "PASS" if passed else ("REVIEW" if lexical in {"PASS", "REVIEW"} else "FAIL"),
+            "word_error_rate": 0.0 if passed else None,
+            "word_error_rate_basis": ("accepted_phrases_verified_zeroWER" if passed
+                                      else "not_estimated"),
+            # `_score_natural_voiceover` reads `speaker_status` FIRST and halves
+            # the category for anything that is not "PASS", so the contract field
+            # has to live under that name; the gate's own token is kept beside it.
+            "speaker_status": "PASS" if self.report.get("speaker_status") == "MATCH"
+                              else (self.report.get("speaker_status") or "REVIEW"),
+            "speaker_gate_status": self.report.get("speaker_status"),
+            "technical_status": technical,
+            "lexical_gate_status": lexical,
+            "human_listening_review_required": True,
+            "published_from": str(self.root/"gate.json"),
+        })
+        destination = build_dir/"qa"/"narration_qa.json"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(json.dumps(summary, indent=2, allow_nan=False), encoding="utf-8")
+        return destination
+
     def repair_phrases(self,wavs,sentences):
         from core.voice import _chatterbox_spoken_text, _chatterbox_language_id, _synth_chatterbox, _chatterbox_phrase_signature
         # Compare ASR to the intended spoken text, not to unexpanded acronyms.
@@ -437,4 +494,7 @@ class NarrationGate:
         self.report["status"]="TECHNICAL_PASS"
         self.report["audio_sha256"]=digest(output)
         self._write()
+        # Last step: publish only once every check above has passed, so the
+        # scorecard can never observe a verdict the gate did not actually grant.
+        self.publish_report()
         return output
