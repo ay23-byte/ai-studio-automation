@@ -151,10 +151,110 @@ evidence of the engine's capability even though it is now *honestly* thin eviden
    upgrade still needs a render.
 2. **Blender and Remotion evidence is 2026-12-24/25 dated** and predates this gate; needs a fresh
    `renderer-provisioning` run carrying `content_qa_*.json`.
-3. **GPU/resource detection exists for the voice path only** (`core/voice.py`, `core/presenter.py`);
-   no video-render path detects GPU or Intel iGPU limits.
+3. ~~GPU/resource detection exists for the voice path only~~ — **this claim was wrong** and is
+   retracted below. `core/ffmpeg_utils.py` has always proved hardware encoders by running real
+   throwaway encodes; what was missing was workload-aware quality planning, now `src/render_capacity.py`.
 4. **Flash/black/frozen coverage is asset-level now, but not yet enforced inside the three
    pipelines' per-scene render loops** (they run at package level).
 5. **Aspect-specific composition** is measured but not *authored* — nothing yet repositions
    elements per aspect ratio; it only rejects a wrong-ratio render.
 6. Kinetic typography breadth: one Remotion composition with GSAP easings, not a template library.
+
+---
+
+# Increment 2 — resource-aware planning, and three defects my own gate had
+
+## Corrections to the record first
+
+1. **"GPU capability detection" and "Intel iGPU support" were already done.** I had assumed a gap.
+   `core/ffmpeg_utils.py` contains `_probe_hardware_encoder()` and `resolve_video_encoder()`, which
+   select `auto | h264_qsv | h264_vaapi` and **prove** an encoder works by encoding a throwaway
+   frame, and `video_encoder_args()` / `vaapi_input_args()` are consumed by `core/editor_longform.py`,
+   `core/editor_shorts.py`, `core/map_scene.py` and `core/news_short_production.py` (four call sites).
+   Intel iGPU limits are handled the hard way — by attempting the encode. Grep first, then claim.
+2. **Two commit messages quoted test counts I had not read from output** ("159 passed", where the
+   executed figure was 102 passed + 31 subtests). The numbers were composed while writing, which is
+   the failure mode this whole programme is built to remove. Every figure below is pasted from a run.
+3. **`src/code_video_*` is a subsystem my baseline under-read.** It contains the production Manim and
+   Blender renderers, a router, an assembler with a sealed per-scene cache, and — materially — word
+   timing. Verified by reading, not inferred:
+   * `src/code_video_word_integration.py` binds **captured** word timings and refuses a bundle whose
+     `source` is not `edge_tts_word_boundary` or `local_whisper_verified_words` with `status == "PASS"`;
+     `src/code_video_word_cues.py` states in its docstring that *estimated* word timestamps are not
+     accepted as speech evidence. Mission requirement 8 is therefore already implemented here — the
+     open question is whether every pipeline feeds it, not whether it exists.
+   * `src/code_video_sequence.py` has cache receipts (`_sha256_file`, `_seal_cache`, `_cache_trusted`),
+     disk preflight, `crossfade_frames`, and a failure report carrying `last_valid_checkpoint` —
+     scene-level checkpoints for the code-video path.
+   * `src/code_video_sync_qa.py` compares reference text against recognised text with OCR timestamps
+     and declared highlight events.
+
+## What the gate got wrong, three times, and how each was measured
+
+Every one of these was found by running the gate against real output, not by reading the code.
+
+| Defect | How it was found | Measurement that settled it | Fix |
+|---|---|---|---|
+| Flash scan ran on the 10 fps sample, so a single white frame at 30 fps was invisible | I reproduced my own threshold deliberately | 3 s clip, one white frame at n=45 → `flashes: 0, status: PASS` | isolate flash detection to a native-rate luma pass (`_luma_series`, ≤60 000 frames); same clip → `flashes: 1, FAIL`, `frames_read: 90`. A hard blue→yellow concat cut still gives `flashes: 0, PASS` |
+| Frozen spans judged by mean-luma delta | CI run **52114883302** FAILED with `region=0.1080 ... frozen=4.10s` — internally contradictory | sparse growing arc: **0.077%** of pixels change per step while mean luma moves **0.025** (threshold 0.6); a truly held still is **0.000%** and **0.000** | frozen test now asks whether essentially no pixels moved (`FROZEN_PIXEL_EPSILON`); luma delta kept as a reported diagnostic |
+| First-vs-last change judged a fade-out as no motion | Same annotation, `net=0.0000` on a clip that changed 10.8% | draw-then-fade fixture: `net=0.01235`, peak-from-first `0.02411` | static/marginal rules use **peak deviation from frame zero**; a pure still has no peak and still FAILs |
+
+None of these were fixed by moving a threshold. In every case the *signal* was wrong: a metric that
+cannot distinguish a thin stroke from a dead frame, or an endpoint pair that cannot distinguish a
+fade-out from a scene that never started. The CI fixture was also enriched (Manim now draws axes and a
+sine curve, writes text, transforms a title into a square; Blender keyframes a camera with a TRACK_TO
+constraint) so the smoke test is no longer a one-second circle.
+
+## `src/render_capacity.py` — the planner, and proof that it is consulted
+
+`detect()` gathers facts by **execution, not introspection**: cores from `sched_getaffinity` →
+cgroup `cpu.max` → `cpu_count`; memory preferring `MemAvailable`; GPU from `/dev/dri` nodes and
+`nvidia-smi`; engines by *running* them — `manim --version`, `blender --version`, `node`,
+`import cairosvg`, and Blender's device list. `find_spec` was replaced after it reported cairosvg
+available in this sandbox, where importing it raises on a missing `libcairo-2`.
+
+Measured on this sandbox (2 cores, 3.53 GB): tier **low**, `x264_preset veryfast`, 8 Cycles samples,
+`-ql`, 1 worker, `render_scale 1.0` — with an explicit reason recording that resolution is **held**
+despite the low tier because scaling is off by default. The same code on a GitHub runner returned tier
+**moderate**, and the Manim frame it produced was **1280×720 instead of 854×480** — the plan changed
+rendered output, visible in the artifact dimensions.
+
+Policy choices that are deliberate: unknown facts never imply headroom (`probe()` defaults to the
+conservative tier); quality scaling is opt-in via `STUDIO_ALLOW_QUALITY_SCALING` so a slow host cannot
+quietly deliver a softer master; and `blender_python_block(plan)` can only request a device the probe
+found, which the test `test_blender_block_never_asks_for_an_unavailable_device` pins.
+
+## CI evidence for this increment
+
+| Run | Outcome | Numbers left behind |
+|---|---|---|
+| **52114883302** | **FAILED** — `frozen=4.10s exceeds 4.0s` | the gate catching a real defect in a fixture I had just written; treated as a working gate, not noise |
+| **52115257819** | **SUCCESS** | `blender PASS region=0.2274 net=0.1817 frozen=0.10s flashes=0 black=0 320×180`; `Smoke REVIEW region=0.1080 net=0.0000 frozen=0.10s flashes=0 black=2 1280×720`; `cairo_still_asset REVIEW 0.0000 64×64` |
+
+The Manim row is the interesting one: **REVIEW, not PASS**. It now animates 10.8% of the frame —
+12× more than the old fixture — but still ends on a fade with two black frames, so the gate declines
+to certify it as clean. That is the intended behaviour of a review tier, and the honest state of the
+evidence.
+
+## Verification executed in this increment
+
+| Run | Result |
+|---|---|
+| `tests/test_render_capacity.py` | **14 passed** — tier monotonicity, unknown-facts-never-claim-headroom, geometry protection, forced/invalid tier override, `find_spec` ≠ usable |
+| `tests/test_visual_content_qa.py` | **29 passed** — incl. `NativeRateFlashScanTests`, `SparseLineArtFrozenSpanTests`, `FadeOutEndingTests` |
+| `tests/test_renderer_capacity_wiring.py` | **13 passed** — fake `manim` module records the dict handed to `tempconfig`: 1920×1080 by default, 1440×810 at scale 0.75, 810×1440 vertical, aspect preserved, and a clip reporting the wrong size still raises |
+| code_video renderer layer (16 files) + capacity + content QA | **132 passed, 13 subtests passed in 49.94 s** |
+| content QA + capacity + animation + production speech + quality + sanitizer | **89 passed, 31 subtests passed in 33.48 s** |
+
+## Still open after increment 2
+
+1. **`render_capacity` governs geometry and the CI script; it does not yet govern the FFmpeg encode
+   in the pipelines.** `news_short_production.py` hardcodes `-preset veryfast`/`fast` inside the
+   `default_args` it hands to `video_encoder_args`, so `x264_preset` from the plan is not applied
+   there. `parallel_workers` and `qa_scan_frames` are likewise consumed only by the smoke script.
+2. **Enforcement still stops at the pipeline boundary** (unchanged): flash/black/frozen run per asset
+   in the smoke test and inside `_motion_check`, not in every scene loop of the three pipelines.
+3. **Aspect-specific composition is validated, never authored** (unchanged).
+4. **`INTEGRATED` still means callable for most of the registry**; the gate now makes each upgrade
+   measurable, but each needs a real render.
+5. **Kinetic typography breadth**: one Remotion composition with GSAP easings.
