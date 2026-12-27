@@ -52,7 +52,7 @@ failure.
 | Piece | Content |
 |---|---|
 | Stage graph | 10 stages (`research → script → narration/visuals → animation → captions → assembly → mix → technical → publish`) with `DEPENDS_ON` and a transitive `downstream()`. Re-doing `script` invalidates 8 stages; re-doing `mix` invalidates only `technical, publish`. |
-| Defect taxonomy | **18 classes** covering all 16 required families, each carrying *family, originating stage, recoverable flag, strategy, root cause*. 15 recoverable, 3 deliberately permanent (`publishing_failure`, `tool_unavailable`, `unclassified_critical`). |
+| Defect taxonomy | **20 classes** covering all 16 required families, each carrying *family, originating stage, recoverable flag, strategy, root cause*. 15 recoverable, 5 deliberately permanent (`publishing_failure`, `tool_unavailable`, `unclassified_critical`, and — added after merge — `verification_gap`, `binding_mismatch`). |
 | Classification | 18 gate+message matchers bound to the vocabulary Mission 05's QA actually emits, plus 16 error-text matchers for the failure path where no artifact exists. Deduplicated by (class, scene) — see below. |
 | Strategies | 12 targeted repairs: `renorm_mix`, `repair_subtitle_timing`, `repair_scene_timing`, `replace_visual_asset`, `rerender_scenes`, `regenerate_narration_phrase`, `rewrite_script_segment`, `repair_claims`, `regenerate_animation`, `provider_fallback`, `reschedule_resource`, `retry_publish`. |
 | Loop guard | `fingerprint(class, scene, strategy, artifact SHA-256)` + "no new artifact state" + NOOP detection, **persisted across passes** via `recovery_report.json`, so a restarting CI job does not get a fresh budget forever. |
@@ -130,7 +130,7 @@ the same repair" for a mode that deliberately writes nothing.
 
 | # | Requirement | Where | Evidence |
 |---|---|---|---|
-| 1 | Structured defect taxonomy | `DEFECT_CLASSES`, 18 rows | `test_required_defect_class_exists_and_is_routable` ×16 |
+| 1 | Structured defect taxonomy | `DEFECT_CLASSES`, 20 rows | `test_required_defect_class_exists_and_is_routable` ×16 |
 | 2 | Targeted repair strategies | `STRATEGIES`, 12 | `test_strategies_cover_every_required_repair_action` |
 | 3 | Dependency-aware invalidation | `DEPENDS_ON`, `downstream()`, `invalidated` on every outcome | `test_stage_graph_is_dependency_aware` |
 | 4 | Preserve unaffected scenes/assets | `strategy_rerender_scenes` deletes one key; `replace_visual_asset` edits one scene | `test_only_the_defective_segment_cache_is_invalidated` asserts siblings by SHA-256 |
@@ -162,7 +162,7 @@ the same repair" for a mode that deliberately writes nothing.
 | `scripts/scene_repair.py /tmp/rdemo/broken` (truncated container) | `rendering_failure deferred`, `::error:: … needs a render_segment callable`, `status=BLOCKED publishable=False` → **EXIT 1** |
 | `scripts/scene_repair.py <dir> --dry-run` | `status=PLANNED publishable=False` → EXIT 0, artifact SHA unchanged (asserted in tests) |
 | `scripts/scene_repair.py <dir> --error "MemoryError: cannot allocate buffer"` (no build at all) | `resource_exhaustion deferred`, `publishable=False` → **EXIT 1** |
-| `scripts/scene_repair.py --taxonomy` | 18 classes with stage/recoverable/strategy/root cause + the stage graph |
+| `scripts/scene_repair.py --taxonomy` | 20 classes with stage/recoverable/strategy/root cause + the stage graph |
 | `generate_protected_manifest.py` | 51 workflows, 54 immutable files, **273 monitored files** (was 269) |
 
 Real FFmpeg was used for every artifact claim: mis-mastered encodes are genuinely re-normalised and
