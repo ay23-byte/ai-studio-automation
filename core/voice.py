@@ -231,12 +231,83 @@ def parse_pronunciation_map(raw=None):
     return mapping
 
 
-def _apply_pronunciation_map(text, mapping=None):
-    """Apply optional user-defined word/phrase pronunciation substitutions."""
+def _voice_licensing_record(engine, reported_voice):
+    """Resolve and assess the voice identity a build is about to publish with.
+
+    Mission 03 items 25/26. Observational by default: the release gate is where an
+    unauthorized engine blocks. Recording it here means the digest, installed model
+    version and authorization state travel with the narration report instead of
+    being reconstructed (or lost) at publish time.
+    """
+    try:
+        from src.voice_licensing import assessment, resolve
+        reference = _chatterbox_reference_audio() if engine == "chatterbox" else None
+        identity = resolve(engine, voice=reported_voice, reference_path=reference)
+        return {**identity, **assessment(identity)}
+    except Exception as exc:  # pragma: no cover - observability must not break a render
+        return {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+
+
+def _delivery_intent_rows(chunks, language):
+    """Name the delivery intent each phrase resolves to, for the narration report.
+
+    Mission 03 item 9. Observational by design: this records how the engine is
+    already behaving (and which declared profiles are inert) without altering a
+    single rate, pitch or pause value. The certified delivery envelope was
+    qualified by PN-003/PN-012 against listening review; changing how a channel
+    sounds is a separate, audibly verified decision, not a side effect of a report.
+    """
+    try:
+        from src.narration_delivery import resolve
+        profile = os.getenv("TTS_DELIVERY_PROFILE", "balanced")
+        rows = []
+        total = len(chunks)
+        for index, chunk in enumerate(chunks):
+            row = resolve(str(chunk), profile=profile, position=index, total=total)
+            rows.append({"cue": row["cue"], "intent": row["intent"],
+                         "declared_profile": row["declared_profile"],
+                         "declared_profile_acoustic": row["declared_profile_acoustic"]})
+        return rows
+    except Exception as exc:  # pragma: no cover - observability must not break a render
+        return [{"error": f"{type(exc).__name__}: {str(exc)[:120]}"}]
+
+
+def shipped_pronunciation_map(language=None, overrides=None):
+    """Effective spoken-form mapping for a language.
+
+    Layer order is deliberate and deterministic: the repository's categorized lexicon
+    (``config/pronunciation_lexicon.json``) first, then ``TTS_PRONUNCIATION_MAP`` so a
+    channel can correct a word without a code change, then in-code ``overrides`` for a
+    single build. A malformed lexicon raises instead of quietly synthesizing with no
+    vocabulary -- the same fail-early rule ``parse_pronunciation_map`` uses, because a
+    pronunciation dictionary that silently disappears produces exactly the
+    mispronunciation this mission exists to eliminate. ``PRONUNCIATION_LEXICON=off`` is
+    the explicit opt-out, and it is recorded in the report rather than hidden.
+    """
+    mapping = {}
+    disabled = os.getenv("PRONUNCIATION_LEXICON", "").strip().lower() in {"off", "0", "false", "none"}
+    if language and not disabled:
+        from src.pronunciation_lexicon import resolve_map
+        mapping = resolve_map(str(language).strip().lower(), data=None)
+    for source, spoken in parse_pronunciation_map().items():
+        mapping[source] = spoken
+    for source, spoken in (overrides or {}).items():
+        if isinstance(source, str) and isinstance(spoken, str) and source.strip() and spoken.strip():
+            mapping[source.strip()] = spoken.strip()
+    return mapping
+
+
+def _apply_pronunciation_map(text, mapping=None, language=None):
+    """Apply word/phrase pronunciation substitutions.
+
+    With no explicit ``mapping`` the shipped lexicon for ``language`` is used, plus
+    ``TTS_PRONUNCIATION_MAP`` (see ``shipped_pronunciation_map``). Callers that pass a
+    mapping keep the historical tolerant behaviour.
+    """
     if mapping is None:
         # Env configuration is strict: invalid JSON fails before synthesis
         # (see parse_pronunciation_map / doctor / production_session).
-        mapping = parse_pronunciation_map()
+        mapping = shipped_pronunciation_map(language)
     elif isinstance(mapping, dict):
         # Explicit in-code mappings stay tolerant: entries that are not
         # string->string are skipped, never applied half-parsed.
@@ -1359,7 +1430,16 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     else:
         paced = _paced_chunks(text, language=language, breaks=breaks)
         original_chunks, authored = [chunk for chunk, _ in paced], [pause for _, pause in paced]
-    sentences = [_apply_pronunciation_map(chunk) for chunk in original_chunks]
+    pronunciation_map = shipped_pronunciation_map(language)
+    sentences = [_apply_pronunciation_map(chunk, pronunciation_map) for chunk in original_chunks]
+    # Record which authored forms were substituted, so the pronunciation report shows
+    # what the voice was actually asked to say instead of only what was configured.
+    from src.pronunciation_lexicon import applied_entries as _applied_entries, summary as _lexicon_summary
+    pronunciation_applied = {}
+    if pronunciation_map:
+        for chunk in original_chunks:
+            for hit in _applied_entries(chunk, pronunciation_map):
+                pronunciation_applied[hit["written"]] = hit["spoken"]
     if not sentences:
         raise ValueError("No narration text was provided.")
     # Pause after the phrase that was just spoken (not the next phrase).
@@ -1525,6 +1605,14 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
                               and _LAST_EDGE_VOICE != pick_voice(language, gender)),
         "providers_available": provider_status(),
         "language": language,
+        "voice_licensing": _voice_licensing_record(engine, reported_voice),
+        "delivery_intents": _delivery_intent_rows(original_chunks, language),
+        "pronunciation_map_entries": len(pronunciation_map),
+        "pronunciation_applied": pronunciation_applied,
+        "pronunciation_lexicon": (_lexicon_summary(str(language).strip().lower())
+                                  if language and pronunciation_map else None),
+        "pronunciation_lexicon_state": ("disabled" if os.getenv("PRONUNCIATION_LEXICON", "").strip().lower()
+                                        in {"off", "0", "false", "none"} else "shipped"),
         "hindi_pronunciation_policy": os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip() if engine=="edge" and language in {"hindi","hinglish"} else None,
         "hinglish_edge_policy": os.getenv("STUDIO_HINGLISH_EDGE_POLICY") if engine=="edge" and language=="hinglish" else None,
         "chatterbox_phrase_languages": list(_LAST_CHATTERBOX_LANGUAGES),

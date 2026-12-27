@@ -27,6 +27,25 @@ def _digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _escape(value):
+    return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")[:400]
+
+
+def annotate_repeat_failure(index, row):
+    """Surface why a repeat did not reach PASS where an API consumer can read it.
+
+    tools.live_narration_smoke already annotates which QA gate failed per language; this
+    covers the failure modes that belong to the repeat harness itself -- a non-zero live
+    subprocess, missing artifacts, a duplicate seeded programme across repeats, or an
+    evidence hash mismatch -- none of which reach the per-language annotations.
+    """
+    if row.get("status") == "PASS":
+        return False
+    detail = row.get("error") or f"returncode={row.get('returncode')}"
+    print(f"::error title=PN-015 repeat {index}::{_escape(f'repeat {index}: {detail}')}", flush=True)
+    return True
+
+
 def verify_repeat(folder, index):
     """Reject missing, mismatched or incomplete artifacts even on a zero exit code."""
     summary = _read(folder / "summary.json")
@@ -109,6 +128,7 @@ def run_repeats(workspace, *, runner=subprocess.run, timeout_seconds=3900):
             row.update(status="PASS", passed_cases=len(LANGUAGES), audio_sha256=hashes)
         except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
             row.setdefault("error", f"{type(exc).__name__}: {exc}"[:500])
+        annotate_repeat_failure(index, row)
         row["elapsed_seconds"] = round(time.monotonic() - started, 2)
         _write(destination / "execution.json", row)
         aggregate["runs"].append(row)

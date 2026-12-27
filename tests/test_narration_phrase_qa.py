@@ -1054,3 +1054,86 @@ class LocalWordBoundaryReconciliationTests(unittest.TestCase):
                             for e in row["lexical_boundary_equivalences"]))
         self.assertFalse(any(e["policy"] == "local_word_boundary_v2"
                              for e in row["lexical_boundary_equivalences"]))
+
+
+class SpokenNumberBoundaryTests(unittest.TestCase):
+    """RC-10: adjacent numbers must not accumulate into one invented value.
+
+    ``tokens()`` keeps only letters, marks and numbers, so by the time the spoken
+    number parser runs, "fifteen, nineteen forty-five" is the flat sequence
+    15 19 40 5. Unconditional accumulation turned that into 79 while the authored
+    digits "15, 1945" became 1960 -- a *correct* narration reported as defective,
+    and (because the merge was symmetric) a genuinely wrong number able to agree
+    with itself. Grammar now decides whether a value continues a number.
+    """
+
+    def test_run_rc10_comma_separated_date_is_not_merged(self):
+        self.assertEqual(score("On August 15, 1945, the treaty was signed.",
+                               "On August fifteen, nineteen forty-five, the treaty was signed.",
+                               language="english")["status"], "PASS")
+
+    def test_two_plain_numbers_do_not_sum(self):
+        self.assertEqual(score("Compare 15 and 19 degrees.",
+                               "Compare fifteen and nineteen degrees.",
+                               language="english")["status"], "PASS")
+
+    def test_range_hyphen_is_a_range_not_a_negative(self):
+        self.assertEqual(score("Years 1945-1947 were hard.",
+                               "Years 1945 1947 were hard.", language="english")["status"], "PASS")
+        self.assertEqual(score("Years 1945-1947 were hard.",
+                               "Years nineteen forty-five nineteen forty-seven were hard.",
+                               language="english")["status"], "PASS")
+
+    def test_true_negative_is_still_a_negative(self):
+        self.assertEqual(score("Temperature fell to -31 degrees.",
+                               "Temperature fell to minus thirty one degrees.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Temperature fell to -31 degrees.",
+                               "Temperature fell to 31 degrees.", language="english")["status"], "REVIEW")
+
+    def test_designation_hyphen_is_unchanged(self):
+        self.assertEqual(score("The STS-31 mission flew.", "The STS 31 mission flew.",
+                               language="english")["status"], "PASS")
+
+    def test_wrong_values_still_fail_closed(self):
+        # The whole point of canonicalizing is that a wrong number must not pass.
+        for expected, observed in [
+            ("The year 1945 ended it.", "The year 1946 ended it."),
+            ("In nineteen ninety it launched.", "In 1999 it launched."),
+            ("Years 1945-1947.", "Years 1945-1948."),
+            ("moving at seventeen thousand miles", "moving at eighteen thousand miles"),
+            ("On August 15, 1945, it ended.", "On August 16, 1945, it ended."),
+            ("On August 15, 1945, it ended.", "On August fifteen, nineteen forty-six, it ended."),
+        ]:
+            with self.subTest(expected=expected):
+                self.assertEqual(score(expected, observed, language="english")["status"], "REVIEW")
+
+    def test_legitimate_number_forms_still_compose(self):
+        for expected, observed in [
+            ("He is twenty-one years old.", "He is 21 years old."),
+            ("The mission in twenty twenty four changed.", "The mission in 2024 changed."),
+            ("In nineteen ninety the telescope launched.", "In 1990 the telescope launched."),
+            ("Apollo landed in two thousand twenty four.", "Apollo landed in 2024."),
+            ("moving at 17,000 miles per hour", "moving at seventeen thousand miles per hour"),
+            ("Growth was 10.25% of exports.", "Growth was ten point two five percent of exports."),
+            ("Temperature fell to minus thirty one degrees.", "Temperature fell to -31 degrees."),
+        ]:
+            with self.subTest(expected=expected):
+                self.assertEqual(score(expected, observed, language="english")["status"], "PASS")
+
+    def test_hindi_number_grammar_is_preserved(self):
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में तबाही हुई।",
+                               "1945 में तबाही हुई।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में तबाही हुई।",
+                               "1955 में तबाही हुई।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("यह तेरह सौ करोड़ है।", "यह 1300 करोड़ है।",
+                               language="hindi")["status"], "PASS")
+
+    def test_digit_placeholder_after_a_value_starts_a_new_number(self):
+        # Documented reason the branch exists: "1300 करोड़" must canonicalize like
+        # "तेरह सौ करोड़". That holds because the digit comes first; a second digit
+        # run is a separate number, which is what produced the invented num3892.
+        self.assertEqual(score("यह 1300 करोड़ है।", "यह तेरह सौ करोड़ है।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("Counts 1945 1947 only.", "Counts 1945 and 1947 only.",
+                               language="english")["status"], "REVIEW")

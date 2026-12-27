@@ -430,6 +430,34 @@ _ENGLISH_NUMBER_SCALES = {"thousand": 1000, "million": 1000000, "billion": 10000
 _ENGLISH_DIGIT_WORDS = {k: v for k, v in _ENGLISH_NUMBER_WORDS.items() if v < 10}
 
 
+def _continues_number_run(current, value, hundred_word, total, year_built, tens):
+    """Whether ``value`` may extend the number already read, or starts a new one.
+
+    Grammar decides, not punctuation: by the time tokens reach this parser the
+    separators are gone (``tokens()`` keeps only letters, marks and numbers), so
+    "fifteen, nineteen forty-five" arrives as the flat sequence 15 19 40 5 and
+    unconditional accumulation turns it into 79 against the reference side's 1960
+    -- a *correct* narration reported as defective, then regenerated for no
+    reason. A value continues the run only when it can be a real component of the
+    same spoken number: a unit after a tens word (twenty-one), anything up to 99
+    after a hundred-multiple (one hundred twenty-five; उन्नीस सौ पैंतालीस), a unit
+    after a composed year (nineteen forty-five), or the tens word that builds a
+    year (nineteen ninety).
+    """
+    if not current:
+        return True
+    if hundred_word == "hundred" and total == 0 and value in tens \
+            and (11 <= current <= 19 or current in tens):
+        return True
+    if 1 <= value <= 9 and current in tens:
+        return True
+    if 1 <= value <= 9 and year_built:
+        return True
+    if 1 <= value <= 99 and current % 100 == 0:
+        return True
+    return False
+
+
 def _parse_number_words(words, start, small, scales, hundred_word, negative_words,
                           decimal_word, normalize):
     """Parse one spoken number at words[start:]; return (placeholder, next) or None.
@@ -443,6 +471,9 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
         return normalize(words[position]) if position < len(words) else None
 
     index, total, current, seen = start, 0, 0, False
+    year_built = False
+    tens = {value for value in small.values() if value in {20, 30, 40, 50, 60, 70, 80, 90}} \
+        | (_ENGLISH_TENS if hundred_word == "hundred" else set())
     sign = ""
     if form(index) in negative_words:
         sign = "neg"
@@ -457,12 +488,20 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
         elif re.fullmatch(r"num(neg)?(\d+)", word or ""):
             # Digit placeholder continues a spoken number: "1300 करोड़" must
             # canonicalize like "तेरह सौ करोड़" (run 51429785706), not split.
+            # Two *digit* placeholders in a row are never one number though --
+            # thousands grouping is resolved earlier, in _canonical_digit_tokens,
+            # so "1945-1947" arriving as num1945 num1947 is a range, and adding it
+            # produced the invented value num3892 (RC-10).
             _match = re.fullmatch(r"num(neg)?(\d+)", word)
+            if current:
+                break
             if _match.group(1) and not seen:
                 sign = "neg"
             current += int(_match.group(2))
         elif word in small:
             value = small[word]
+            if not _continues_number_run(current, value, hundred_word, total, year_built, tens):
+                break
             # Year-style reading ("nineteen ninety" = 1990, heard as digits
             # 1990, run 51513875643 [1]): a tens word following 11-19 or
             # another tens word combines as hundreds. English parser only.
@@ -470,6 +509,7 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
                     and ((11 <= current <= 19) or current in _ENGLISH_TENS)
                     and value in _ENGLISH_TENS):
                 current = current * 100 + value
+                year_built = True
             else:
                 current += value
         else:
@@ -560,9 +600,14 @@ def _canonical_digit_tokens(text):
     # Thousands-grouped digits heard as "17,000" are one number (run
     # 51496880318); strip the grouping commas into a single placeholder.
     # A minus directly after a letter is a designation hyphen
-    # (STS-31), not a sign; true negatives follow space/punctuation.
-    return re.sub(r"(?<![A-Za-z\u0900-\u097f])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
-                  r"|(?<![A-Za-z\u0900-\u097f])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f])-?\d+",
+    # (STS-31), not a sign; true negatives follow space/punctuation. A minus
+    # directly after another digit is a *range* hyphen (1945-1947, 2024-12-26):
+    # it is voiced "to"/"and", so reading it as a sign turned the second value
+    # negative and made an authored range unmatchable against its own narration.
+    # Excluding digits from the lookbehind yields two placeholders, the same form
+    # the space-separated spelling already produced.
+    return re.sub(r"(?<![A-Za-z\u0900-\u097f\d])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+                  r"|(?<![A-Za-z\u0900-\u097f\d])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f\d])-?\d+",
                   replacement, text)
 
 
