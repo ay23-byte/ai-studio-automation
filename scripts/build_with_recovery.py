@@ -16,6 +16,12 @@ What happens when the command exits non-zero:
 * configuration, credential, content-gate and quality-gate failures are never
   retried, because they would fail the same way.
 
+Job-level resume rebuilds the whole video. Before that, ``src.scene_repair`` is given the chance to
+repair the *defective scenes only* — classify the finding, run the matching strategy, invalidate the
+dependent artifacts, re-run independent QA, and publish the result once. A build whose artifact still
+carries an unresolved critical defect exits non-zero, so recovery never launders a bad render into a
+green job.
+
 The attempt count is bounded by ``BUILD_RECOVERY_ATTEMPTS`` (default 1, 0 turns
 recovery off).  The original exit code is returned when recovery is not possible.
 """
@@ -28,6 +34,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import Any, Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,6 +137,72 @@ def _run(command: list[str]) -> tuple[int, str]:
     return return_code, "".join(tail)
 
 
+def _repair_enabled() -> bool:
+    return os.getenv("SCENE_REPAIR_ENABLED", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _scene_recovery(job_id: int | None, artifact: str | Path | None, *, build_error: str = "",
+                    rebuild: Callable[[], Any] | None = None, notes: str = "recovery") -> dict | None:
+    """Run the targeted scene-repair loop over a produced artifact.
+
+    Returns the structured report, or ``None`` when recovery could not be attempted at all (missing
+    module, missing artifact). Never raises: this wrapper must still report the build's own outcome.
+    """
+    if not _repair_enabled():
+        _note("Scene repair disabled (SCENE_REPAIR_ENABLED=0); no targeted recovery attempted.")
+        return None
+    from core import config as cfg
+    package = cfg.BUILD_DIR / f"job_{job_id}" if job_id else (Path(str(artifact)).parent if artifact else None)
+    if package is None or not package.is_dir():
+        return None
+    try:
+        from src.scene_repair import max_attempts, recover_build
+    except Exception as exc:
+        _note(f"Scene repair engine unavailable ({type(exc).__name__}: {str(exc)[:160]}).", "error")
+        return None
+    try:
+        providers = {}
+        if callable(rebuild):
+            # Rebuilding goes through the pipeline's own builder, never a reimplementation here: the
+            # engine's job is to invalidate the defective scene's cache key, and the builder's job is to
+            # know its own key format. Because every other segment's key still matches, that rebuild is a
+            # partial regeneration rather than a full one — which is the whole point.
+            def render_segment(**detail):
+                produced = rebuild()
+                return Path(str(produced)) if produced else None
+            providers["render_segment"] = render_segment
+        return recover_build(package, video=artifact, build_error=build_error or None,
+                             providers=providers, limit=max_attempts(),
+                             notes=lambda message: _note(f"[scene] {message}", notes))
+    except Exception as exc:
+        _note(f"Scene repair raised {type(exc).__name__}: {str(exc)[:240]}", "error")
+        return None
+
+
+def _annotate_recovery(report: dict | None) -> bool:
+    """Surface the recovery outcome in CI. Returns True when the artifact may be published."""
+    if report is None:
+        return True
+    counts = report.get("counts") or {}
+    summary = (f"classified {counts.get('classified', 0)}, repaired {counts.get('repaired', 0)}, "
+               f"deferred {counts.get('deferred', 0)}, permanent {counts.get('permanent', 0)}, "
+               f"skipped {counts.get('skipped', 0)}")
+    blockers = report.get("remaining_blockers") or []
+    if blockers:
+        for row in blockers[:5]:
+            _note(f"unresolved {row['class']} (scene {row.get('scene_id') or 'n/a'}, "
+                  f"{row.get('attempts', 0)} attempt(s)): {row.get('detail') or row.get('root_cause')} "
+                  f"-> {row.get('action')}", "error")
+        _note(f"scene repair: {summary}; artifact is NOT publishable.", "error")
+        return False
+    if report.get("revalidated"):
+        _note(f"scene repair: {summary}; revalidated by independent QA.")
+    else:
+        _note(f"scene repair: {summary}; independent revalidation did not run, so the recovery layer "
+              f"cannot certify this artifact (publishing is still gated by the release gate).", "warning")
+    return not blockers
+
+
 def _guard_success(code: int, started_at: float) -> int:
     """Never let a build report success that its own stage record contradicts.
 
@@ -175,30 +248,78 @@ def _guard_success(code: int, started_at: float) -> int:
     return code
 
 
+def _latest_artifact(before: set[int]) -> tuple[int | None, str | None]:
+    """The newest job this run finished, and its artifact if the file is actually there."""
+    try:
+        from core import recovery
+        rows = [row for row in recovery.created_jobs(before) if str(row.get("status")) == "done"]
+    except Exception:
+        return None, None
+    if not rows:
+        return None, None
+    row = max(rows, key=lambda item: int(item["id"]))
+    path = str(row.get("video_path") or "")
+    return int(row["id"]), (path if path and Path(path).is_file() else None)
+
+
+def _finished(code: int, started_at: float, before: set[int]) -> int:
+    """Every 'the build command returned' path converges here, so recovery is never optional.
+
+    A zero exit means the pipeline believed it succeeded; that belief is exactly what Mission 05
+    refused to take on trust, and what this mission repairs instead of rebuilding. A build whose
+    artifact carries an unresolved critical defect must not be reported as a success.
+    """
+    if code != 0:
+        return _guard_success(code, started_at)
+    job_id, artifact = _latest_artifact(before)
+    report = _scene_recovery(job_id, artifact)
+    if not _annotate_recovery(report):
+        _note(f"Job #{job_id}: unresolved critical defects after targeted repair; not reporting success.",
+              "error")
+        return 1
+    return _guard_success(code, started_at)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--upload-after-recovery", action="store_true",
                         help="Publish privately (through the release gate) after a successful resume")
+    parser.add_argument("--no-scene-repair", action="store_true",
+                        help="Skip the targeted scene-repair loop (diagnostics only; CI should not use this)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- followed by the build command")
     args = parser.parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("a build command is required after --")
+    if args.no_scene_repair:
+        os.environ["SCENE_REPAIR_ENABLED"] = "0"
 
     from core import recovery
     started_at = time.time()
     before = recovery.job_ids()
     code, tail = _run(command)
     if code == 0 or code in PASS_THROUGH_EXIT_CODES:
-        return _guard_success(code, started_at)
+        return _finished(code, started_at, before)
 
     attempts = recovery.max_attempts()
     for attempt in range(1, attempts + 1):
         failed = recovery.find_failed_job(before)
         if failed is not None:
+            job_id = int(failed["id"])
             ok, reason = recovery.can_resume(failed)
+            # Targeted repair before any rebuild: if the interrupted run left a usable artifact and the
+            # defect is confined to known scenes, re-encoding those scenes is the cheaper, correct fix.
+            report = _scene_recovery(job_id, failed.get("video_path"),
+                                     build_error=str(failed.get("error") or ""),
+                                     rebuild=lambda: recovery.resume(failed))
+            if report is not None and report.get("revalidated") and not (report.get("remaining_blockers") or []):
+                _note(f"Job #{job_id} recovered by targeted scene repair ({report['counts']['repaired']} "
+                      f"defect(s) repaired) — no full rebuild was needed.")
+                if args.upload_after_recovery:
+                    return _publish(job_id, report)
+                return _guard_success(0, started_at)
             if not ok:
-                _note(f"Job #{failed['id']} failed and will not be retried ({reason}).", "error")
+                _note(f"Job #{job_id} failed and will not be retried ({reason}).", "error")
                 return code
             _note(f"Job #{failed['id']} failed ({reason}); resuming from its checkpoint "
                   f"(attempt {attempt}/{attempts}) in {_delay():.0f}s.", "warning")
@@ -208,15 +329,19 @@ def main(argv=None) -> int:
             except BaseException as exc:  # the resumed build records its own error
                 _note(f"Resume of job #{failed['id']} failed: {type(exc).__name__}: {str(exc)[:300]}", "error")
                 try:
-                    recovery.write_failure_report(int(failed["id"]), exc, pipeline=failed.get("format"))
+                    recovery.write_failure_report(job_id, exc, pipeline=failed.get("format"))
                 except Exception:
                     pass
                 if isinstance(exc, KeyboardInterrupt):
                     raise
                 continue
-            _note(f"Job #{failed['id']} recovered: {Path(out).name}")
+            repair_report = _scene_recovery(job_id, out)
+            if not _annotate_recovery(repair_report):
+                _note(f"Job #{job_id} rebuilt but still carries unresolved critical defects.", "error")
+                return code or 1
+            _note(f"Job #{failed['id']} recovered: {Path(str(out)).name}")
             if args.upload_after_recovery:
-                return _publish(int(failed["id"]))
+                return _publish(job_id, repair_report)
             return _guard_success(0, started_at)
         if recovery.created_jobs(before):
             # A job exists and is not failed: the failure happened after the build.
@@ -231,7 +356,7 @@ def main(argv=None) -> int:
         time.sleep(_delay())
         code, tail = _run(command)
         if code == 0 or code in PASS_THROUGH_EXIT_CODES:
-            return _guard_success(code, started_at)
+            return _finished(code, started_at, before)
     return code or 1
 
 
@@ -249,15 +374,39 @@ def _last_error_line(tail: str) -> str:
     return ""
 
 
-def _publish(job_id: int) -> int:
+def _publish(job_id: int, report: dict | None = None) -> int:
+    """Publish a recovered artifact once, and only if recovery left nothing unresolved.
+
+    Two independent protections: the release gate (policy/compliance) and the SHA-256 publish ledger
+    (a retry of this wrapper must never put the same bytes on the channel twice).
+    """
+    from core import config as cfg
     from core.notify import send
     from core.publish import DuplicateUpload, publish_job
     from core.release_gate import ReleaseBlocked
+    from src.scene_repair import assert_publish_once, max_attempts
+
+    package = cfg.BUILD_DIR / f"job_{job_id}"
+    blockers = list((report or {}).get("remaining_blockers") or [])
+    if blockers:
+        _note(f"Job #{job_id} will not be published: {len(blockers)} unresolved defect(s) "
+              f"({', '.join(sorted({str(row['class']) for row in blockers}))}).", "error")
+        return 3
+    artifact = str((report or {}).get("video") or "")
+    checked = bool(artifact) and Path(artifact).is_file()
+    if checked:
+        allowed, detail = assert_publish_once(package, artifact, record=False)
+        if not allowed:
+            _note(f"Job #{job_id} will not be published twice: {detail}", "error")
+            send(f"⚠️ Duplicate publish refused for job #{job_id}: {detail[:300]}")
+            return 3
     try:
         result = publish_job(job_id, wait=True)
     except (ReleaseBlocked, DuplicateUpload) as exc:
         send(f"⚠️ Recovered job #{job_id} was built but NOT uploaded: {str(exc)[:400]}")
         return 3
+    if checked:
+        assert_publish_once(package, artifact)     # recorded only now that the upload really happened
     print(f"Uploaded recovered job #{job_id}: {result.get('url') or result.get('youtube_id')}")
     return 0
 
