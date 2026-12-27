@@ -130,7 +130,19 @@ gets falsely rejected. The CI case is pinned as
 `test_ci_measured_small_progressive_stroke_is_not_called_a_still`.
 
 `verify()` now also emits a `::notice` line per render with `region/net/frozen/flashes/black/size`,
-so a green run still leaves readable numbers behind.
+so a green run still leaves readable numbers behind. Run **`52113336234`** (SUCCESS) returned:
+
+| render | verdict | changed region | net change | frozen | flashes | black | size |
+|---|---|---|---|---|---|---|---|
+| `blender.mp4` (CYCLES/CPU, keyframed cube) | **PASS** | **0.1798** | 0.1559 | 0.10 s | 0 | 0 | 320×180 |
+| `Smoke` (Manim `Create(Circle())`, `-ql`) | **REVIEW** | 0.0087 | 0.0087 | 0.90 s | 0 | 1 | 854×480 |
+| `cairo.png` (svg raster asset) | **REVIEW** | 0.0000 | 0.0000 | 0.00 s | 0 | 0 | 64×64 |
+
+That is the gate doing the job a decodability check cannot: an 18%-of-frame 3D animation is
+certified, a quiet 0.87% vector draw is flagged for inspection rather than either rejected or
+blessed, and a legitimately static raster asset is not failed for lacking a timeline. The Manim row
+also quantifies remaining work item 2 — the CI fixture is a one-second small circle, which is thin
+evidence of the engine's capability even though it is now *honestly* thin evidence.
 
 ## Still open in Mission 04
 
