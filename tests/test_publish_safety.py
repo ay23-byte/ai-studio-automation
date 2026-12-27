@@ -125,10 +125,16 @@ class _Sandbox(unittest.TestCase):
         job_id = self.db.save_video(title, fmt, "english", "physics", script,
                                     topic_key=dedupe.topic_key(title))
         video = Path(self.tmp.name) / f"shorts_{job_id}.mp4"
-        video.write_bytes(b"0" * 60_000)
+        from tests.review_package_fixture import have_ffmpeg, render_real_video
+        if have_ffmpeg():
+            render_real_video(video, "shortform", seconds=2)   # the gate decodes what it reviews
+        else:
+            video.write_bytes(b"0" * 60_000)
         job_dir = self.build / f"job_{job_id}"
         job_dir.mkdir()
-        report = {"video_path": str(video), "status": quality, "score": 90, "issues": [],
+        from core import review_contract as _contract
+        report = {"video_path": str(video), "video_sha256": _contract.sha256_file(video),
+                  "status": quality, "score": 90, "issues": [],
                   "upload_blocked": upload_blocked, "upload_block_reason": "3 of 4 visuals are fallback cards"}
         (job_dir / "quality_report.json").write_text(json.dumps(report), encoding="utf-8")
         (job_dir / "asset_manifest.json").write_text(json.dumps({"without_provenance": []}), encoding="utf-8")
