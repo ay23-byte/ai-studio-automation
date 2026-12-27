@@ -316,6 +316,20 @@ def inspect_render(path, *, expected_seconds: float | None = None,
     changed_region_fraction = sum(ever_moved) / size if frames else 0.0
     net_change_fraction = (sum(1 for left, right in zip(frames[0], frames[-1]) if abs(left - right) >= 6) / size
                            if len(frames) > 1 else 0.0)
+    # First-vs-last alone punishes a scene that fades out -- the CI Manim fixture ends on black,
+    # so its net change measured 0.0000 even though 10.8% of the frame had animated through it.
+    # The question "did this clip ever differ from how it started" is the one the static and
+    # marginal rules actually need, so scan the whole clip against frame zero (bounded: comparing
+    # every 1/60th sample keeps the cost flat for long assets).
+    stride = max(1, len(frames) // 60)
+    peak_first_delta_fraction = 0.0
+    if len(frames) > 1:
+        first = frames[0]
+        for offset in range(1, len(frames), stride):
+            frame = frames[offset]
+            peak_first_delta_fraction = max(peak_first_delta_fraction,
+                                            sum(1 for a, b in zip(first, frame) if abs(a - b) >= 6) / size)
+    differed_fraction = max(net_change_fraction, peak_first_delta_fraction)
     static_pairs = sum(1 for moved in moved_fractions if moved < limits["static_pixel_fraction"])
     static_fraction = static_pairs / len(moved_fractions) if moved_fractions else 1.0
     moving_pairs = len(moved_fractions) - static_pairs
@@ -330,10 +344,10 @@ def inspect_render(path, *, expected_seconds: float | None = None,
     # one small travelling marker.
     step_pairs_changed = sum(1 for moved in moved_fractions if moved >= 0.0005)
     is_static = (changed_region_fraction <= limits["static_epsilon_fraction"]
-                 and net_change_fraction <= limits["static_epsilon_fraction"])
+                 and differed_fraction <= limits["static_epsilon_fraction"])
     marginal_motion = (not is_static) and (
         changed_region_fraction < limits["min_changed_region_fraction"]
-        or net_change_fraction < limits["min_net_change_fraction"])
+        or differed_fraction < limits["min_net_change_fraction"])
 
     # --- letterboxing (reported, never asserted) ----------------------------------
     edge_rows = [0, 1, 2, SAMPLE_HEIGHT - 3, SAMPLE_HEIGHT - 2, SAMPLE_HEIGHT - 1]
@@ -413,6 +427,7 @@ def inspect_render(path, *, expected_seconds: float | None = None,
         "static_fraction": round(static_fraction, 4),
         "changed_region_fraction": round(changed_region_fraction, 5),
         "net_change_fraction": round(net_change_fraction, 5),
+        "peak_change_from_first_fraction": round(peak_first_delta_fraction, 5),
         "is_static": is_static,
         "step_pairs_changed": step_pairs_changed,
         "moving_frame_pairs": moving_pairs, "sampled_frame_pairs": len(moved_fractions),

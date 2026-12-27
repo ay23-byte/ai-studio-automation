@@ -410,3 +410,49 @@ class SparseLineArtFrozenSpanTests(unittest.TestCase):
         self.assertGreaterEqual(report["longest_frozen_seconds"], 1.5, report)
         self.assertEqual(report["status"], "FAIL")
         self.assertTrue(report["is_static"])
+
+
+class FadeOutEndingTests(unittest.TestCase):
+    """A scene that fades to black at the end is not a scene that never moved.
+
+    First-vs-last change was the only 'did it differ' signal until the enriched Manim fixture
+    came back with net=0.0000 on a render whose accumulated change was 10.8% -- because it ends
+    on a fade-out, exactly as documentary and shorts scenes are expected to. The peak deviation
+    from the opening frame is what the static and marginal rules need.
+    """
+
+    def test_fade_out_ending_is_not_reported_as_marginal_motion(self):
+        from PIL import Image, ImageDraw
+        if not _ffmpeg():
+            self.skipTest("FFmpeg is required to encode the fade fixture")
+        folder = self.tmp / "fadeout" if hasattr(self, "tmp") else Path(tempfile.mkdtemp())
+        folder.mkdir(exist_ok=True)
+        for index in range(45):
+            image = Image.new("RGB", (854, 480), (20, 20, 20))
+            draw = ImageDraw.Draw(image)
+            if index < 30:
+                draw.arc([300, 120, 560, 380], 0, 360.0 * (index + 1) / 30, fill=(250, 250, 250), width=5)
+            else:
+                level = int(250 * (45 - index) / 15)
+                draw.arc([300, 120, 560, 380], 0, 360, fill=(level, level, level), width=5)
+            image.save(folder / f"{index:04d}.png")
+        clip = _encode(folder / "fade.mp4", ["-framerate", "15", "-start_number", "0",
+                                             "-i", str(folder / "%04d.png"),
+                                             "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        report = inspect_render(clip, expect_motion=True)
+        self.assertGreater(report["net_change_fraction"], 0.0)
+        self.assertGreater(report["peak_change_from_first_fraction"],
+                           report["net_change_fraction"])       # it came back toward the start
+        self.assertFalse(any("marginal motion" in row for row in report["warnings"]), report["warnings"])
+        self.assertFalse(report["is_static"])
+
+    def test_a_genuinely_still_frame_has_no_peak_to_rescue_it(self):
+        if not _ffmpeg():
+            self.skipTest("FFmpeg is required to encode the still fixture")
+        clip = _encode(Path(tempfile.mkdtemp()) / "s.mp4", ["-f", "lavfi",
+                                                            "-i", "color=c=0x112244:s=320x180:r=25:d=2",
+                                                            "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        report = inspect_render(clip, expect_motion=True)
+        self.assertEqual(report["peak_change_from_first_fraction"], 0.0)
+        self.assertTrue(report["is_static"])
+        self.assertEqual(report["status"], "FAIL")
