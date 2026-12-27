@@ -53,6 +53,12 @@ def verify(path, *, expect_motion=True, expected_seconds=None, label=None):
     name = label or path.stem
     (out / f"content_qa_{name}.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    # One notice line per render, so the measured numbers are retrievable through the
+    # check-run annotations API. A silent green run proves only that nothing raised; the
+    # acceptance criterion for this mission is execution evidence, and evidence has to be
+    # readable by whoever reviews it. Failures stay ::error::, which is what made the
+    # calibration of this gate possible in the first place.
+    print(f"::notice title=rendered content QA::{_escape(name + ' ' + report['status'] + ' region=' + format(report['changed_region_fraction'], '.4f') + ' net=' + format(report['net_change_fraction'], '.4f') + ' frozen=' + format(report['longest_frozen_seconds'], '.2f') + 's flashes=' + str(report['flash_frame_count']) + ' black=' + str(report['black_frame_count']) + ' size=' + str(report['width']) + 'x' + str(report['height']))}", flush=True)
     print(f"{name}: {report['status']} changed_region="
           f"{report['changed_region_fraction']:.4f} longest_frozen="
           f"{report['longest_frozen_seconds']:.2f}s flashes={report['flash_frame_count']}",
