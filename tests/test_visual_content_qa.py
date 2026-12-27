@@ -367,3 +367,46 @@ class NativeRateFlashScanTests(unittest.TestCase):
         self.assertIsNotNone(report["flash_scan_error"])
         self.assertTrue(any("flash-frame scan unavailable" in row for row in report["warnings"]))
         self.assertEqual(report["flash_frame_count"], 0)   # zero is coverage, not innocence
+
+
+class SparseLineArtFrozenSpanTests(unittest.TestCase):
+    """A thin stroke on a dark background is animation, not a dead frame.
+
+    Found by CI, not by me: the enriched Manim fixture reported region=0.1080 (10.8% of the
+    frame changed over the clip) alongside longest_frozen_seconds=4.10, because the frozen test
+    was comparing mean luma delta against a 0.6 threshold and sparse line-art shifts average
+    luma by roughly 0.03. Measured side by side: sparse animation = 0.077% of pixels changing per
+    step, a genuinely held still = 0.000%. The pixel-count test separates them; the luma test
+    called a working animation dead.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if not _ffmpeg():
+            raise unittest.SkipTest("FFmpeg is required to encode the sparse fixture")
+        cls.tmp = Path(tempfile.mkdtemp())
+
+    def test_progressive_thin_stroke_is_not_reported_as_frozen(self):
+        from PIL import Image, ImageDraw
+        folder = self.tmp / "sparse"; folder.mkdir(exist_ok=True)
+        for index in range(60):
+            image = Image.new("RGB", (1280, 720), (0, 0, 0))
+            ImageDraw.Draw(image).arc([540, 260, 740, 460], 0,
+                                      360.0 * (index + 1) / 60, fill=(255, 255, 255), width=3)
+            image.save(folder / f"{index:04d}.png")
+        clip = _encode(self.tmp / "sparse.mp4", ["-framerate", "30", "-start_number", "0",
+                                                 "-i", str(folder / "%04d.png"),
+                                                 "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p"])
+        report = inspect_render(clip, expect_motion=True)
+        self.assertLess(report["longest_frozen_seconds"], 1.0, report)
+        self.assertGreater(report["changed_region_fraction"], 0.0)
+        self.assertNotEqual(report["status"], "FAIL", report["failures"])
+
+    def test_a_held_still_is_still_caught(self):
+        clip = _encode(self.tmp / "held.mp4", ["-f", "lavfi",
+                                               "-i", "color=c=0x2266aa:s=1280x720:r=30:d=2",
+                                               "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p"])
+        report = inspect_render(clip, expect_motion=True)
+        self.assertGreaterEqual(report["longest_frozen_seconds"], 1.5, report)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(report["is_static"])

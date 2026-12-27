@@ -60,7 +60,14 @@ MAX_SAMPLED_FRAMES = 900          # 90 s of coverage; longer renders sample the 
 BLACK_FRAME_MEAN = 8.0            # whole frame near-black
 BLACK_FRAME_MAX = 24.0            # ... with no bright pixels either
 FLASH_DELTA = 45.0                # single-frame luma jump away from both neighbours
-FROZEN_PAIR_DELTA = 0.6           # adjacent sampled frames indistinguishable
+FROZEN_PAIR_DELTA = 0.6           # retained as the reported diagnostic, not the decision
+# A frame pair counts as frozen only when essentially NO pixel moved. Mean-luma delta was the
+# first choice and it is wrong for the dominant case here: a Manim/Blender line-art render on a
+# dark background moves ~0.08% of pixels per step while shifting average luma by 0.025, which a
+# 0.6 threshold reads as a dead frame -- measured on CI as "longest frozen span 4.1s" on a clip
+# whose accumulated change was 10.8%. A genuinely held still frame is 0.000% on both signals, so
+# the pixel-count test separates them without weakening either.
+FROZEN_PIXEL_EPSILON = 0.0001
 STATIC_PIXEL_FRACTION = 0.005     # 0.5% of the frame moving in one step = movement
 # How much of the frame must have moved *at some point* during the clip for it to count as
 # dynamic. This cannot be the per-step measure: a Manim `Create(Circle())` draws a thin
@@ -111,6 +118,7 @@ def thresholds() -> dict:
         "flash_scan_frames": _env_number("STUDIO_FLASH_SCAN_FRAMES", 60000),
         "max_flash_run_frames": _env_number("STUDIO_FLASH_RUN", MAX_FLASH_RUN_FRAMES),
         "frozen_pair_delta": _env_number("STUDIO_FROZEN_PAIR_DELTA", FROZEN_PAIR_DELTA),
+        "frozen_pixel_epsilon": _env_number("STUDIO_FROZEN_PIXEL_EPSILON", FROZEN_PIXEL_EPSILON),
         "static_pixel_fraction": _env_number("STUDIO_STATIC_PIXEL_FRACTION", STATIC_PIXEL_FRACTION),
         "static_epsilon_fraction": _env_number("STUDIO_STATIC_EPSILON", STATIC_EPSILON_FRACTION),
         "min_changed_region_fraction": _env_number("STUDIO_MIN_CHANGED_REGION", MIN_CHANGED_REGION_FRACTION),
@@ -254,7 +262,7 @@ def inspect_render(path, *, expected_seconds: float | None = None,
     black_fraction = len(black_indexes) / len(frames)
 
     # --- frozen spans -------------------------------------------------------------
-    frozen_pairs = [delta <= limits["frozen_pair_delta"] for delta in deltas]
+    frozen_pairs = [moved <= limits["frozen_pixel_epsilon"] for moved in moved_fractions]
     longest_frozen, run = 0.0, 0
     for flag in frozen_pairs:
         run = run + 1 if flag else 0
