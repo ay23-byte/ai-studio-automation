@@ -1,5 +1,6 @@
 """Offline renderer provisioning smoke; no production credentials."""
 from pathlib import Path
+import json
 import subprocess
 import sys
 
@@ -9,10 +10,29 @@ out.mkdir(exist_ok=True)
 def run(*args, timeout=600):
     subprocess.run(args, check=True, timeout=timeout)
 
-def verify(path):
+def verify(path, *, expect_motion=True, expected_seconds=None, label=None):
+    """Prove a render exists, decodes, and actually contains moving picture.
+
+    Existence and decodability were the whole bar before, which is not a bar at all: an empty
+    Blender collection, an off-screen Manim scene and a single still frame all satisfy it. The
+    content gate measures black frames, frozen spans, flash frames, accumulated motion and
+    duration from real pixels, and its report is kept as artifact evidence.
+    """
     if not path.is_file() or not path.stat().st_size:
         raise RuntimeError(f"Missing render: {path}")
     run("ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-")
+    from src.visual_content_qa import inspect_render
+    report = inspect_render(path, expect_motion=expect_motion, expected_seconds=expected_seconds)
+    name = label or path.stem
+    (out / f"content_qa_{name}.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    print(f"{name}: {report['status']} changed_region="
+          f"{report['changed_region_fraction']:.4f} longest_frozen="
+          f"{report['longest_frozen_seconds']:.2f}s flashes={report['flash_frame_count']}",
+          flush=True)
+    if report["status"] == "FAIL":
+        raise RuntimeError(f"{name}: rendered-content QA failed: " + "; ".join(report["failures"])[:400])
+    return report
 
 scene = out / "smoke_scene.py"
 scene.write_text("""from manim import *
@@ -57,5 +77,5 @@ run("ffmpeg", "-y", "-framerate", "8", "-start_number", "1", "-i", str(out / "fr
 verify(out / "blender.mp4")
 import cairosvg
 cairosvg.svg2png(bytestring=b'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="20" fill="red"/></svg>', write_to=str(out / "cairo.png"))
-verify(out / "cairo.png")
+verify(out / "cairo.png", expect_motion=False, label="cairo_still_asset")
 print("Manim, Blender and Cairo real-render smoke passed.")

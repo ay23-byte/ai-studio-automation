@@ -215,7 +215,7 @@
   "monitored_files": {
     "core/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "core/analytics.py": "06e8129a0c004c87ef2ac6b9f002434b90a03ad652cd0185058d02f9a95b3d9d",
-    "core/animation_integration.py": "db158bdb49a23ae5a91500ebb62d909e19a22508ccf7fefbb8c81a1209310afc",
+    "core/animation_integration.py": "75b3e230fca4f8083065b18f5567fb12603fcc49e0eefb902f058305982ae8e1",
     "core/animation_registry.py": "1107e50e72534e1eb5bdafbbb15d66fc7f1e6fe0bcc431a9a72595babb36d80f",
     "core/api_contracts.py": "22a83807ea074f4b49f36da01542512b9e54676838d72f0c02c773515f66aa35",
     "core/archival_images.py": "ff116db262f3638fc20356cdd4ae17c04f6049b11c1454037ee79373186cc84c",
