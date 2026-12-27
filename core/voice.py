@@ -231,6 +231,47 @@ def parse_pronunciation_map(raw=None):
     return mapping
 
 
+def _voice_licensing_record(engine, reported_voice):
+    """Resolve and assess the voice identity a build is about to publish with.
+
+    Mission 03 items 25/26. Observational by default: the release gate is where an
+    unauthorized engine blocks. Recording it here means the digest, installed model
+    version and authorization state travel with the narration report instead of
+    being reconstructed (or lost) at publish time.
+    """
+    try:
+        from src.voice_licensing import assessment, resolve
+        reference = _chatterbox_reference_audio() if engine == "chatterbox" else None
+        identity = resolve(engine, voice=reported_voice, reference_path=reference)
+        return {**identity, **assessment(identity)}
+    except Exception as exc:  # pragma: no cover - observability must not break a render
+        return {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+
+
+def _delivery_intent_rows(chunks, language):
+    """Name the delivery intent each phrase resolves to, for the narration report.
+
+    Mission 03 item 9. Observational by design: this records how the engine is
+    already behaving (and which declared profiles are inert) without altering a
+    single rate, pitch or pause value. The certified delivery envelope was
+    qualified by PN-003/PN-012 against listening review; changing how a channel
+    sounds is a separate, audibly verified decision, not a side effect of a report.
+    """
+    try:
+        from src.narration_delivery import resolve
+        profile = os.getenv("TTS_DELIVERY_PROFILE", "balanced")
+        rows = []
+        total = len(chunks)
+        for index, chunk in enumerate(chunks):
+            row = resolve(str(chunk), profile=profile, position=index, total=total)
+            rows.append({"cue": row["cue"], "intent": row["intent"],
+                         "declared_profile": row["declared_profile"],
+                         "declared_profile_acoustic": row["declared_profile_acoustic"]})
+        return rows
+    except Exception as exc:  # pragma: no cover - observability must not break a render
+        return [{"error": f"{type(exc).__name__}: {str(exc)[:120]}"}]
+
+
 def shipped_pronunciation_map(language=None, overrides=None):
     """Effective spoken-form mapping for a language.
 
@@ -1564,6 +1605,8 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
                               and _LAST_EDGE_VOICE != pick_voice(language, gender)),
         "providers_available": provider_status(),
         "language": language,
+        "voice_licensing": _voice_licensing_record(engine, reported_voice),
+        "delivery_intents": _delivery_intent_rows(original_chunks, language),
         "pronunciation_map_entries": len(pronunciation_map),
         "pronunciation_applied": pronunciation_applied,
         "pronunciation_lexicon": (_lexicon_summary(str(language).strip().lower())

@@ -113,6 +113,26 @@ def evaluate(row: dict, build_dir: Path | None = None, *, require_human_review: 
             check("strict_technical_qa", status == "PASS" and not quality.get("upload_blocked"),
                   f"quality status is {status or 'missing'}; automated release requires PASS with no upload block")
 
+    # Mission 03 items 25/26: publish only from a licensed model with an
+    # authorized voice. An engine missing from the register, or a paid
+    # provider, blocks outright. An *unreviewed* licence is surfaced as a
+    # visible WARN instead of being silently accepted or falsely hardened:
+    # the live narration smoke runs the local model with no reviewed
+    # weights licence today, and claiming otherwise would manufacture the
+    # compliance signal rather than record it.
+    licensing = _load(build_dir / "narration_synthesis_report.json").get("voice_licensing") or {}
+    strict_voice = _flag("STUDIO_REQUIRE_LICENSED_VOICE")
+    if licensing:
+        reasons = "; ".join(licensing.get("reasons") or []) or "voice is authorized for publication"
+        check("voice_authorization", not licensing.get("blocking"), reasons)
+        if licensing.get("status") == "UNVERIFIED":
+            check("voice_license_reviewed", False, reasons, required=False)
+    else:
+        check("voice_authorization", not strict_voice,
+              "the build wrote no voice licensing record, so the published voice "
+              "cannot be attributed to an authorized engine",
+              required=strict_voice)
+
     # Phase 7 conformance: "Missing assets — Zero". The §23 output-package
     # audit must be present and complete before anything is released; a
     # missing or incomplete audit blocks the release (never a warning).
