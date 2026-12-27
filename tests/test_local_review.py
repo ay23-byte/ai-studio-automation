@@ -51,8 +51,10 @@ class _Sandbox(unittest.TestCase):
         job_dir = self.build / f"job_{job_id}"
         job_dir.mkdir()
         video = self.output / f"shorts_{job_id}.mp4"
-        if real_video:
-            render_real_video(video, "shortform")
+        if real_video or have_ffmpeg():
+            # A decodable file, not 60 KB of NULs: the release gate now re-measures the artifact
+            # independently (Mission 05), so a placeholder video is correctly rejected as corrupt.
+            render_real_video(video, "shortform", seconds=2 if not real_video else 3)
         else:
             video.write_bytes(b"\0" * 60_000)
         assets = []
@@ -67,7 +69,8 @@ class _Sandbox(unittest.TestCase):
         (job_dir / "script.json").write_text(json.dumps(script))
         (job_dir / "subs.ass").write_text("[Script Info]\n[Events]\n")
         (job_dir / "quality_report.json").write_text(json.dumps(
-            {"video_path": str(video), "status": "PASS", "score": 95, "issues": []}))
+            {"video_path": str(video), "video_sha256": contract.sha256_file(video),
+             "status": "PASS", "score": 95, "issues": []}))
         (job_dir / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         # Production builds always run the §23 output-package audit before the
         # release gate; the fixture mirrors that (write_package_audit).
@@ -153,7 +156,11 @@ class ReviewStatusTests(_Sandbox):
         job_id = self.make_job()
         self.build_package(job_id)
         self.save_decisions(job_id)
-        Path(self.row(job_id)["video_path"]).write_bytes(b"\1" * 60_000)      # a new render of the same job
+        rendered = Path(self.row(job_id)["video_path"])
+        if have_ffmpeg():
+            render_real_video(rendered, "shortform", seconds=4)   # a new render of the same job
+        else:
+            rendered.write_bytes(b"\1" * 60_000)
         state = self.status(job_id)
         self.assertFalse(state["ok"])
         self.assertIn("artifact identity", " ".join(state["blocking"]))

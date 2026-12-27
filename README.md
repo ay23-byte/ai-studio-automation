@@ -23,6 +23,9 @@ wired): [`docs/REPOSITORY_AUDIT_01.md`](docs/REPOSITORY_AUDIT_01.md) and
 Mission 04 audit of visual production, motion graphics and cinematic editing — measured
 baseline, executed sandbox capabilities, and the per-asset rendered-content gate:
 [`docs/REPOSITORY_AUDIT_04.md`](docs/REPOSITORY_AUDIT_04.md).
+Mission 05 audit of independent release QA — why the upload gate trusted the pipeline's own
+report, the five defects intentional broken renders found in the new validator, and the audio
+measurements that retired a metric: [`docs/REPOSITORY_AUDIT_05.md`](docs/REPOSITORY_AUDIT_05.md).
 Mission 03 audit of the narration and voice subsystem — measured baseline, per-item status,
 and the two places where the implementation was kept out of the way on purpose:
 [`docs/REPOSITORY_AUDIT_03.md`](docs/REPOSITORY_AUDIT_03.md).

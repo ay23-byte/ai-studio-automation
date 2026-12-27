@@ -160,6 +160,91 @@ def evaluate(row: dict, build_dir: Path | None = None, *, require_human_review: 
         check("news_source_verification", verification.get("status") == "PASS",
               f"source verification is '{verification.get('status') or 'missing'}'")
 
+    # Mission 05: independent re-measurement of the artifact itself.
+    # Everything above this point reads JSON that the production pipeline wrote about its own work,
+    # and binds it to the video by filename. A stale report describing an earlier render under the
+    # same name satisfies those checks. This gate opens the file, decodes it, meters it and compares
+    # what it finds against what the package claims -- and in the automated path, where nobody is
+    # watching, a critical finding stops the upload. In the human path it is surfaced, not enforced:
+    # a reviewer's judgement still governs, and silently flipping that here would change release
+    # behaviour for every pipeline in one commit.
+    independent = None
+    if exists and _flag("STUDIO_SKIP_INDEPENDENT_QA"):
+        # Visible, never silent: an operator may decline the independent re-measurement, and that
+        # decision is recorded in release_gate.json as a WARN. Declining is never a PASS.
+        check("independent_final_qa", False,
+              "skipped by operator request (STUDIO_SKIP_INDEPENDENT_QA): the artifact was not "
+              "independently re-measured", required=False)
+    elif exists:
+        try:
+            from core.ffmpeg_utils import tools_available
+            media_tools = tools_available()
+        except Exception:
+            media_tools = {}
+        if not (media_tools.get("ffmpeg") and media_tools.get("ffprobe")):
+            # Missing media tools is an environment fact, not a defect in the video. Recorded as a
+            # WARN unless the deployment demands the guarantee. A production host always has them --
+            # the pipeline just used ffmpeg to render the file it is releasing.
+            independent = {"status": "UNAVAILABLE", "publish_allowed": False, "blocking": [],
+                           "unverified": ["all"], "scenes": [], "report": None}
+            check("independent_final_qa", False,
+                  "FFmpeg/FFprobe are not installed here, so the artifact could not be independently "
+                  "re-measured; this release relies on the pipeline's own reports",
+                  required=_flag("STUDIO_REQUIRE_INDEPENDENT_QA"))
+        else:
+          try:
+            from src.final_video_qa import validate as validate_final
+            package = _load(build_dir / "production_manifest.json") or {}
+            declared_scenes = package.get("scenes") or (script.get("scenes") if isinstance(script, dict) else None) or []
+            if not any(isinstance(row, dict) and "assets" in row for row in declared_scenes):
+                # Shorts and news builds record visuals in asset_manifest.json keyed by scene index,
+                # not inside the script scenes. Merge them so per-scene coverage measures the render
+                # rather than the shape of one pipeline's intermediate JSON.
+                records = (_load(build_dir / "asset_manifest.json") or {}).get("assets") or []
+                by_scene: dict[int, list] = {}
+                for record in records:
+                    index = int(record.get("scene") or record.get("scene_index") or 0)
+                    if index >= 1:
+                        by_scene.setdefault(index, []).append(record)
+                if by_scene:
+                    declared_scenes = [
+                        {**row, "scene_id": str(row.get("scene_id") or f"scene-{position}"),
+                         "assets": by_scene.get(position, [])}
+                        for position, row in enumerate(declared_scenes, 1)]
+            video_claims = package.get("video") or {}
+            final_report = validate_final(
+                video,
+                manifest=package,
+                scenes=declared_scenes,
+                claims={"language": row.get("language") or "",
+                        "scenes": declared_scenes,
+                        "duration_seconds": video_claims.get("duration_seconds") or package.get("duration_seconds"),
+                        "quality_report": quality or None},
+                expected={"resolution": video_claims.get("resolution") or package.get("resolution"),
+                          "fps": video_claims.get("fps") or package.get("fps"),
+                          "duration_seconds": video_claims.get("duration_seconds") or package.get("duration_seconds"),
+                          # Declared by the package if it states one; otherwise inferred, which the
+                          # validator treats as advisory rather than as a rejected release.
+                          "target_lufs": package.get("target_lufs") or (-16.0 if fmt == "longform" else -14.0),
+                          "target_lufs_declared": package.get("target_lufs") is not None},
+                evidence_dir=build_dir / "qa_independent")
+            independent = {
+                "status": final_report["status"],
+                "publish_allowed": final_report["publish_allowed"],
+                "blocking": [f"{row_['gate']}: {row_['message']}"
+                             for row_ in final_report["blocking_failures"]][:8],
+                "unverified": [row_["gate"] for row_ in final_report["unverified"]],
+                "scenes": [row_["scene_id"] for row_ in final_report["scenes"] if row_["worst"] == "FAIL"],
+                "report": str(build_dir / "qa_independent" / "report.json"),
+            }
+          except Exception as exc:  # never let an observability failure look like a pass
+            independent = {"status": "ERROR", "publish_allowed": False,
+                           "blocking": [f"independent QA could not run: {type(exc).__name__}: {exc}"],
+                           "unverified": [], "scenes": [], "report": None}
+          summary = "; ".join(independent["blocking"]) or "artifact re-measured clean"
+          check("independent_final_qa", not independent["blocking"], summary[:600],
+                required=(not require_human_review))
+
     # Human review: the same rules as the GitHub release workflows.  Checked last,
     # and only when a video exists, so earlier failures are reported on their own.
     review = None
@@ -170,6 +255,7 @@ def evaluate(row: dict, build_dir: Path | None = None, *, require_human_review: 
 
     return {"job_id": job_id, "format": fmt, "status": "BLOCKED" if blocking else "PASS",
             "blocking": blocking, "checks": checks,
+            "independent_qa": independent,
             "review_mode": "human" if require_human_review else "automated",
             "human_review": {"approved": bool(review and review["ok"]),
                              "reviewer": review.get("reviewer") if review else None,
