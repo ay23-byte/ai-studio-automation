@@ -975,3 +975,58 @@ Item 14 and item 17 are verified; these are not, and are listed so no later sess
 * Item 15 — resource-aware CPU/GPU/cloud execution not attempted (2 CPUs, no GPU here).
 * Items 6/7 — no `--language hinglish` **real render** yet for Shorts/Documentary, and the
   documentary English-only caption policy is still the one enforced language restriction.
+
+### A02-ITEM7 — the General Shorts Hinglish restriction was real, and two-layered (2026-12-26)
+
+An earlier reading in this session concluded "no Hinglish restriction exists" because
+`run.py:455` accepts `--language hinglish` and `make_shorts.yml` defaults to it. That was
+incomplete: it checked the **narration** path and missed the **caption** path. The
+restriction was live in `core/subtitle_translation.py`:
+
+* `shorts_subtitle_language()` raised `ValueError` for any non-English Shorts caption
+  language unless `SHORTS_SUBTITLE_POLICY=any`.
+* `needs_translation()` returned True whenever Devanagari was present, so even with the
+  gate lifted, captions were sent to an LLM to be "translated into" the language they were
+  already written in. A key-free build therefore could not finish a Hinglish Short at all —
+  it died in `_ask_gemini` after the expensive render inputs were produced.
+
+Both were removed through implementation, not configuration. A caption language matching
+the spoken language now resolves; already-Hinglish text is recognised in **both** written
+forms (mixed Devanagari+Latin, or Hindi in Latin letters via `_ROMAN_HINDI`) and needs no
+provider; the channel default `english_only` is untouched, and a caption language that
+does not match the narration is still refused. Pure-English captions asking for a Hinglish
+target still go to the provider, because this change stops pointless round-trips rather
+than inventing wording.
+
+### A02-HINGLISH-RENDER — Hinglish proven by a real render, offline (2026-12-26)
+
+`tests/test_e2e_shorts_render.py::test_hinglish_renders_as_a_first_class_production_language`
+drives the real `build_shorts` on a script written the way the production writer is
+prompted (two Devanagari and two Latin words per scene), with `_ask_gemini` patched to
+**fail the test if called**, and asserts: a playable 1080x1920 deliverable, `subs.ass`
+retaining both scripts with no U+FFFD or `???` runs, `subtitle_translation.json` reporting
+`mode: already_target_language`, and the shared contract recording `narration`, `timeline`,
+`export` all `done` with `narration.reported_as == "voice"`.
+
+Result: **5 passed in 316.95 s** for that file. Language/subtitle/shorts/documentary
+subset: **975 passed, 0 failed, 21 skipped, 255 subtests** (backward compatibility held —
+English caption behaviour is unchanged and pinned). Subtitle + contract unit run:
+**73 passed, 13 subtests**.
+
+Honest limits: this is a provider-stubbed render, not a live-provider Hinglish run; glyph
+coverage was asserted on the caption source that ffmpeg was handed, not read back off the
+rendered pixels; and no post-translation check was added for a **Hindi** caption target,
+which is pinned as an existing boundary by `test_hindi_target_behaviour_is_unchanged`.
+
+### A02-TIMELINE — the safety spine was not actually recorded by Shorts (2026-12-26)
+
+`grep -n 'checkpoint.mark(' core/pipeline.py` showed the Shorts builder marked `voice`,
+`render`, `quality` and `visual_<i>` only; `subtitles` was checkpointed exclusively on the
+documentary path (line 1940). Since `timeline` is one of the five stages the contract treats
+as a mandatory safety spine, the Shorts ledger was structurally incapable of proving it.
+Fixed by marking `subtitles` from the artifacts that exist (`subs.ass`,
+`subtitle_translation.json`) — `Checkpoint.mark()` refuses to store `done` when a declared
+output is missing or empty, so the stage cannot be claimed without the file. The canonical
+count of instrumented Shorts stages stays 4 of 12 (`voice`/`subtitles`/`render`/`quality`
+fold onto `narration`/`timeline`/`export`/`qa`), so `finalize("success")` still honestly
+answers `failed`, and the strict-completeness promotion remains deliberately deferred.

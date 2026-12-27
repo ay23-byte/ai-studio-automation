@@ -47,7 +47,11 @@ timeline, editing, mastering, qa, repair, export, publish`
 Required per content type: documentary 13, general_short 12, news_short 11. `publish` is
 not required for news_short because publication is a separate authorised step, and a
 safety spine — `narration, timeline, mastering, qa, export` — is mandatory for every
-content type. Legacy `Checkpoint.mark()` names fold onto it (`voice`→`narration`,
+content type. `timeline` was itself missing from the Shorts path: the subtitle stage was
+checkpointed only in the documentary builder, so it is now marked from the caption
+artifacts that actually exist (`subs.ass`, `subtitle_translation.json`) — and `mark()`
+refuses to store `done` when a declared output is missing or empty, so the ledger cannot
+claim a timeline the build never wrote. Legacy `Checkpoint.mark()` names fold onto it (`voice`→`narration`,
 `subtitles`→`timeline`, `render`→`export`, `quality`→`qa`, `pictures`→`assets`,
 `rights`→`publish`, `visuals`→`visual_plan`); unknown names pass through unchanged,
 because telemetry must never be the reason a render fails.
@@ -66,8 +70,8 @@ Artifacts: `production_stages.json` (authoritative record) and `production_event
 | 3 | Standardized pipeline I/O | PARTIAL | Stage I/O and verdict schema (`production_finalization_v1`) are now common. Per-pipeline manifests (`production_manifest.json` vs the Shorts manifest) still differ in shape. |
 | 4 | Shared engines | PARTIAL | Narration, timeline, mastering, QA and rendering engines are shared through `core/*` and now report through one contract. `src/production_v2` engines remain unused by production — the honest blocker for this item. |
 | 5 | Config profiles, not duplicated engines | IMPLEMENTED | `content_type` + `STAGES.required_for` make the per-pipeline difference data, not code: one contract, three required-sets. No second stage engine was added. |
-| 6 | English/Hindi/Hinglish native in all three | PARTIAL | Shorts and News accept all three (`run.py:455`, Hinglish author prompts in `core/news_auto.py:295`, `core/news_shorts_writer.py:295`). Documentary is English-caption-only unless `DOCUMENTARY_SUBTITLE_POLICY=any` (`core/subtitle_translation.py:84`). |
-| 7 | Remove the General Shorts Hinglish restriction | VERIFIED (as a non-restriction) | Re-checked rather than assumed: **no refusal exists anywhere in `core/` or `run.py`.** `make_shorts.yml:224-227` only selects a voice engine per language and defaults to `hinglish`. The one real language block is documentary burned-in captions. Live proof of Hinglish-first-class rendering is still owed. |
+| 6 | English/Hindi/Hinglish native in all three | PARTIAL | Shorts now render Hinglish **offline end to end** with Hinglish captions (proved by a real render below). News accepts all three with Hinglish author prompts (`core/news_auto.py:295`, `core/news_shorts_writer.py:295`). Documentary narration accepts all three but burned-in captions stay English unless `DOCUMENTARY_SUBTITLE_POLICY=any` (`core/subtitle_translation.py:84`). |
+| 7 | Remove the General Shorts Hinglish restriction | VERIFIED | The restriction was real, and it was two-layered. (a) `shorts_subtitle_language()` raised `ValueError` for any non-English Shorts caption language. (b) `needs_translation()` returned True whenever Devanagari was present, so even with the gate lifted the captions were sent to an LLM to be "translated into" the language they were already written in -- a key-free build could never finish a Hinglish Short. Both are fixed: a caption language matching the spoken language now resolves, and already-Hinglish text (mixed script *or* roman-Hindi) needs no provider. `tests/test_e2e_shorts_render.py` renders a real Hinglish Short with `_ask_gemini` patched to fail the test on any call. |
 | 8 | Unified scene schema | PARTIAL | Stage/timeline contracts unified. `Scene`/`VisualSpec` in `src/production_v2/models.py` still lack **quality requirements**, so a scene cannot state its own acceptance bar. |
 | 9 | Deterministic config, reproducible execution | IMPLEMENTED | Existing reproducibility manifests retained; the ledger adds ordered stage identity. Not re-proven across machines in this session. |
 | 10 | Provider adapters with capability detection | VERIFIED | Pre-existing `core/provider_runtime.py` (capability detection, bounded retry with backoff/jitter, per-provider circuit breakers). No new retry engine was added — items 10/13 were already satisfied on the legacy side. |
@@ -139,9 +143,15 @@ every News build would have passed with no contract check at all.
 4. Items 4/17: reach `src/production_v2` from production, or retire it. Today it is a
    tested component disconnected from the system it was written for.
 5. Item 12: migrate `core/pipeline.py`'s 70 `print()` calls onto the event stream.
-6. Items 6/7: real smoke renders for all three pipelines including one Hinglish run, and
-   a decision on the documentary English-only caption policy (font fallback for
-   Devanagari is already handled).
+6. Items 4/6: a real Hinglish and Hindi **documentary** render, and a decision on the
+   documentary English-only caption policy. The Shorts path is proven offline; the
+   documentary path still routes non-English caption requests through the policy gate.
+7. Item 7 follow-up: a Hinglish **live-provider** run in CI. Offline proof here is a
+   rendered file plus provider-free captions; glyph coverage of the burned-in
+   Devanagari was asserted in the `.ass` source, not read back off the pixels.
+8. Item 14 follow-up: add the post-translation check for a Hindi caption target, which
+   today is verified for English and Hinglish only (pinned by
+   `test_hindi_target_behaviour_is_unchanged`).
 7. Item 15: resource-aware execution — unmeasurable in this sandbox; must not be claimed.
 
 ## How to run the verification

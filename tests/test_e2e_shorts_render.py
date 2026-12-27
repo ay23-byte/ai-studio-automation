@@ -34,6 +34,26 @@ SCRIPT = {
 }
 
 
+# Mission 02 items 6/7. Written the way the production writer is prompted to
+# write (core/news_shorts_writer.py:295): a genuine blend with at least two
+# Devanagari words and two Latin words per scene, not an English sentence with
+# one Hindi noun dropped in.
+HINGLISH_SCRIPT = {
+    "title": "Transformer kaise work karta है", "hook": "दो coils, one field", "category": "physics",
+    "scenes": [
+        {"say": "एक transformer में two separate coils होती हैं, but they share one iron core.",
+         "caption": "दो coils, one shared iron core.", "label": "दो coils",
+         "image": "copper coils on an iron core", "keywords": ["transformer", "coil"]},
+        {"say": "पहली coil में alternating current बहता है, और इससे magnetic field बदलता रहता है.",
+         "caption": "बदलता current, बदलता field.", "label": "Magnetic field",
+         "image": "magnetic field lines around a coil", "keywords": ["magnetic field"]},
+        {"say": "यही field दूसरी coil में voltage induce करता है, according to its turns.",
+         "caption": "field induces voltage in coil two.", "label": "Induction",
+         "image": "a glowing second coil", "keywords": ["induction"]},
+    ],
+}
+
+
 def _fake_synthesise(text, build_dir, language="english", gender="male"):
     """A 6 s tone stands in for speech; timings split it by sentence."""
     path = Path(build_dir) / "voice.wav"
@@ -268,6 +288,65 @@ class ShortsEndToEndTests(unittest.TestCase):
         self.assertEqual(verdict["final_status"], "failed", verdict["blockers"])
         self.assertTrue(set(verdict["missing_stages"]) - {"repair", "publish"})
 
+
+
+    def test_hinglish_renders_as_a_first_class_production_language(self):
+        """Mission 02 items 6 and 7: Hinglish must render, not merely parse.
+
+        The provider stubs keep this offline; everything asserted on is what the
+        real build produced -- a playable 1080x1920 deliverable, burned-in
+        captions that still carry the Devanagari half of the script beside the
+        Latin half instead of silently transliterating to English, and the same
+        shared stage contract the English build writes.
+        """
+        import re
+        from core import pipeline, subtitle_translation
+        from src.production_v2.stages import read_ledger, required_stages
+        job_id = self.db.save_video(HINGLISH_SCRIPT["title"], "shorts", "hinglish",
+                                    "physics", HINGLISH_SCRIPT)
+        # Any provider call at all would mean Hinglish still needs the network to
+        # caption itself, which is the restriction this test exists to remove.
+        def no_network(*args, **kwargs):
+            raise AssertionError("Hinglish captions must not require a translation provider")
+        with patch.object(pipeline.cfg, "OUTPUT_DIR", self.output), \
+                patch.object(pipeline.cfg, "BUILD_DIR", self.build), \
+                patch.object(subtitle_translation, "_ask_gemini", no_network), \
+                patch.dict(os.environ, {"SHORTS_SUBTITLE_LANGUAGE": "hinglish"}):
+            video = Path(pipeline.build_shorts(HINGLISH_SCRIPT, job_id, language="hinglish"))
+            self.assertTrue(video.is_file(), "a Hinglish Shorts build produced no deliverable")
+            streams = ffmpeg_utils.probe_streams(video)
+            self.assertEqual((streams["width"], streams["height"]), (1080, 1920))
+            self.assertGreater(streams["duration_seconds"], 0)
+            self.assertFalse(list(self.output.glob("*.partial*")))
+
+        build = self.build / f"job_{job_id}"
+        ass_path = build / "subs.ass"
+        self.assertTrue(ass_path.is_file(), "no caption track was written for the Hinglish build")
+        ass = ass_path.read_text(encoding="utf-8")
+        devanagari = re.findall(r"[\u0900-\u097F]", ass)
+        latin = re.findall(r"[A-Za-z]", ass)
+        self.assertGreaterEqual(len(devanagari), 10,
+                                "captions dropped the Devanagari half of a Hinglish script")
+        self.assertGreaterEqual(len(latin), 20,
+                                "captions dropped the Latin half of a Hinglish script")
+        # Missing-glyph fallback shows up either as U+FFFD or as a run of
+        # question marks; a Hinglish caption that lost its Devanagari would read
+        # as boxes here even though the character counts above still pass.
+        self.assertNotIn("\ufffd", ass, "glyph fallback produced replacement boxes")
+        self.assertNotIn("?" * 3, ass, "captions contain a missing-glyph run")
+
+        report = json.loads((build / "subtitle_translation.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["target_language"], "hinglish", report)
+        self.assertEqual(report["mode"], "already_target_language", report)
+        self.assertEqual(report["caption_check"]["status"], "PASS", report["caption_check"])
+
+        ledger = read_ledger(build)
+        self.assertIsNotNone(ledger, "the Hinglish build wrote no shared stage contract")
+        self.assertEqual(ledger["content_type"], "general_short")
+        for stage in ("narration", "timeline", "export"):
+            self.assertEqual(ledger["stages"][stage]["status"], "done", stage)
+        self.assertEqual(ledger["stages"]["narration"]["reported_as"], "voice")
+        self.assertTrue(set(required_stages("general_short")) <= set(ledger["required_stages"]))
 
 @unittest.skipUnless(HAVE_FFMPEG, "FFmpeg is not installed")
 class CreditSlateQualityTests(unittest.TestCase):
