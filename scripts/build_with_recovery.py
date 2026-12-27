@@ -130,6 +130,51 @@ def _run(command: list[str]) -> tuple[int, str]:
     return return_code, "".join(tail)
 
 
+def _guard_success(code: int, started_at: float) -> int:
+    """Never let a build report success that its own stage record contradicts.
+
+    Mission 02 item 14. This runs in the wrapper shared by all three production
+    workflows, so one check covers Shorts, Daily News and Documentaries.
+
+    * A stage that recorded ``failed`` always overturns success. That is
+      unconditional: today the pipelines only reach a zero exit after their own
+      gates pass, so a recorded failure means a path exists that swallows it.
+    * A *required* stage with no record is reported as a notice, and only
+      overturns the exit status under ``STUDIO_STAGE_CONTRACT_STRICT=1``. The
+      production builders checkpoint four stages (voice, subtitles, render,
+      quality) against the fifteen-stage contract, so enforcing completeness on
+      day one would fail every build for missing telemetry rather than for a
+      real defect -- which would hide the signal instead of creating it.
+    """
+    if code in PASS_THROUGH_EXIT_CODES:
+        return code
+    try:
+        from core import config as cfg
+        from src.production_v2.stages import StageLedger, required_stages
+    except Exception as exc:  # the guard must not break a good build
+        _note(f"Stage contract unavailable ({type(exc).__name__}: {str(exc)[:160]}); skipping check.")
+        return code
+    ledger = StageLedger.latest(cfg.BUILD_DIR, not_before=started_at)
+    if ledger is None:
+        _note("No stage ledger was written by this build; stage contract not evaluated.")
+        return code
+    verdict = ledger.finalize(overall_status="success")
+    failed = verdict.get("failed_stages") or []
+    missing = [stage for stage in required_stages(ledger.content_type)
+               if not ledger.is_done(stage)]
+    if failed:
+        _note(f"Stage contract rejected success: recorded failures {', '.join(failed)}.", "error")
+        return code or 1
+    if missing:
+        strict = os.getenv("STUDIO_STAGE_CONTRACT_STRICT", "").strip().lower() in {"1", "true", "yes"}
+        _note(f"Stage contract: {len(missing)} required stage(s) unrecorded for "
+              f"{ledger.content_type}: {', '.join(missing)}. "
+              + ("Blocking the run." if strict else "Not blocking (compliance pending instrumentation)."))
+        if strict:
+            return code or 1
+    return code
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--upload-after-recovery", action="store_true",
@@ -141,10 +186,11 @@ def main(argv=None) -> int:
         parser.error("a build command is required after --")
 
     from core import recovery
+    started_at = time.time()
     before = recovery.job_ids()
     code, tail = _run(command)
     if code == 0 or code in PASS_THROUGH_EXIT_CODES:
-        return code
+        return _guard_success(code, started_at)
 
     attempts = recovery.max_attempts()
     for attempt in range(1, attempts + 1):
@@ -171,7 +217,7 @@ def main(argv=None) -> int:
             _note(f"Job #{failed['id']} recovered: {Path(out).name}")
             if args.upload_after_recovery:
                 return _publish(int(failed["id"]))
-            return 0
+            return _guard_success(0, started_at)
         if recovery.created_jobs(before):
             # A job exists and is not failed: the failure happened after the build.
             _note("The build finished but a later step of the command failed; not rebuilding.", "error")
@@ -185,7 +231,7 @@ def main(argv=None) -> int:
         time.sleep(_delay())
         code, tail = _run(command)
         if code == 0 or code in PASS_THROUGH_EXIT_CODES:
-            return code
+            return _guard_success(code, started_at)
     return code or 1
 
 

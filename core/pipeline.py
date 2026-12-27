@@ -1352,7 +1352,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         raise ValueError("Every Shorts scene must contain non-empty narration in its say field.")
     cat = script.get("category", "")
     disclaimer = cat in ("finance", "markets", "money")
-    checkpoint = Checkpoint(job_id, bd)
+    checkpoint = Checkpoint(job_id, bd, content_type="general_short")
     (bd / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
     # Phase 7 (factual accuracy): Shorts claim-level traceability evidence.
     # Structurally invalid citations refuse the script before any narration;
@@ -1528,7 +1528,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         if str(script.get("ending") or "").strip().lower() == "loop":
             cta = ""                     # the last line leads back into the first; nothing may cover it
         from core.subtitle_translation import shorts_subtitle_language, translate_short_subtitles
-        subtitle_target = shorts_subtitle_language(os.getenv("SHORTS_SUBTITLE_LANGUAGE", "english"))
+        # Mission 02 item 7: the spoken language is passed down so a Hinglish
+        # short can caption itself in Hinglish without lifting the channel policy.
+        subtitle_target = shorts_subtitle_language(
+            os.getenv("SHORTS_SUBTITLE_LANGUAGE", "english"), spoken_language=language)
         caption_items, labels, hook, cta, subtitle_report = translate_short_subtitles(
             caption_items, labels, hook, cta, target_language=subtitle_target,
             source_language=language)
@@ -1547,6 +1550,17 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             if os.getenv("STUDIO_PRODUCTION_NARRATION"):
                 raise
             print(f"WARNING: SRT/VTT caption sidecars could not be written: {exc}")
+
+        # Mission 02: burned-in captions are one of the five stages the shared
+        # contract treats as a safety spine, yet only the documentary path recorded
+        # it. Mark it here from the artifacts that genuinely exist: mark() refuses
+        # to store "done" when a declared output is missing or empty, so the ledger
+        # cannot claim a timeline this build did not write.
+        checkpoint.mark("subtitles", "done", files=[ass.name, "subtitle_translation.json"],
+                        result={"caption_language": subtitle_target,
+                                "narration_language": language,
+                                "caption_lines": len(caption_items),
+                                "mode": subtitle_report.get("mode")})
 
         # Render
         music = _pick_music()
@@ -1844,7 +1858,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
 
     # Build full narration
     full_narration = " ".join(sec.get("narration","") for sec in sections)
-    checkpoint = Checkpoint(job_id, bd)
+    checkpoint = Checkpoint(job_id, bd, content_type="documentary")
     update_video(job_id, status="building", error=None)
     voice_path, timings = _voice_stage(checkpoint, full_narration, bd, language, voice_gender,
                                        refuse_robotic=True,

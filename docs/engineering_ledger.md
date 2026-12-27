@@ -890,3 +890,155 @@ Full local suite on this tree: **3053 passed, 0 failed, 30 skipped,
 1370 subtests** (20 new tests over the pre-audit baseline of 3033).
 
 PR: https://github.com/ay23-byte/ai-studio-automation/pull/591
+
+---
+
+## Session 2026-12-26 (mission 02 — unified production architecture)
+
+### A02-CONTRACT — one stage contract, projected from both stacks (2026-12-26)
+
+Mission 02 demanded a shared orchestrator without breaking items 16/18. Measured
+baseline first: `core/pipeline.py` is 2,922 lines with 70 `print()` calls and is what the
+three production workflows actually run; `src/production_v2` is 4,725 lines across 31
+modules with **no production caller** (`grep -rn production_v2 run.py run_daily.py
+.github/workflows/` → nothing). `core/news_short_production.py` used no `Checkpoint` at
+all. Legacy code wrote 4 stage names, v2 hardcoded 7, the target architecture needs 15.
+
+Rather than a v3 or a rewrite, `src/production_v2/stages.py` now holds the canonical
+15-stage contract that both stacks project onto, and the wrapper all three workflows
+already share enforces it. Full item-by-item status lives in
+**`docs/PRODUCTION_ARCHITECTURE_02.md`**.
+
+Contract: `input, research, script, storyboard, narration, visual_plan, assets,
+motion_graphics, timeline, editing, mastering, qa, repair, export, publish`. Required
+counts documentary 13 / general_short 12 / news_short 11; mandatory safety spine
+`narration, timeline, mastering, qa, export`. Legacy names fold (`voice`→`narration`,
+`subtitles`→`timeline`, `render`→`export`, `quality`→`qa`, `pictures`→`assets`,
+`rights`→`publish`, `visuals`→`visual_plan`); unknown names pass through, because
+telemetry must never be the reason a render fails.
+
+### A02-ITEM14 — silent success closed, four ways (2026-12-26)
+
+Verified by execution, not by reading:
+
+* **48 contract tests** (`tests/test_production_stage_contract.py`), including waiver
+  semantics: a waiver only rescues an explicitly `skipped` record — never an absent one,
+  never a failure, and waiving everything still fails a thin ledger.
+* **Real Shorts render** — production `build_shorts` writes `production_stages.json` +
+  `production_events.jsonl`; `finalize("success")` answers **failed** because only 4 of 12
+  required stages are instrumented. Honest, non-silent, deliberately not relaxed.
+* **Real Daily News render** — verdict `success` with `missing_stages == []`, and
+  `research` recorded as `reused` (backed by the approved script's source references),
+  never claimed.
+* **Shared wrapper** — `_guard_success()` on all three success paths; a recorded failure
+  turns exit 0 into exit 1; exit code 3 still passes through so a gate refusal is never
+  retried into a success.
+
+Two bugs found by these tests before shipping: `Checkpoint(ledger=False)` still built a
+ledger (fixed), and `StageLedger.latest()` globbed one directory level, which hid the News
+ledger at `<output>/build/` from the wrapper — every News build would have passed with no
+contract check whatsoever (fixed with a depth-bounded walk that skips `__pycache__` and
+dot-directories).
+
+### A02-SCOPE — a required stage can be out of scope, never out of evidence (2026-12-26)
+
+The first real News render failed its own verdict, and the cause was a design flaw in the
+guard, not in the render: `finalize` counted a legitimately skipped stage (`research`
+happens upstream of `render_review_copy`) as unproven, so promoting the completeness check
+to a hard block would have turned every successful News build red in CI. Chosen
+resolution: keep the fail-closed default, and make scope explicit — upstream work is
+credited as `reused` with the hash it was verified under, and `allow_skipped_required`
+waives only a stage that was recorded as skipped, with the waiver written into the verdict
+(`waived_stages`) so a reader sees exactly what was not proven. Gates were not relaxed to
+obtain green; the test that exposed this is now the test that pins the fix.
+
+### A02-VERIFICATION — suite totals (2026-12-26)
+
+Targeted `-k` subset 509 passed; protected-boundary + manifest + contract **64 passed,
+116 subtests**; Shorts e2e **3 passed (193 s)** before the contract assertion and
+**1 passed (61.65 s)** after; News e2e **2 passed (33.39 s)**; news subset 256 passed.
+Full suite including all real-render e2e: **3102 passed, 0 failed, 30 skipped, 1384
+subtests** (49 tests over the Mission 01 baseline of 3053). `src/production_v2/stages.py`
+and `core/news_short_production.py` are now monitored protected files; the manifest was
+regenerated (51 workflows, 54 immutable, 267 monitored) and committed with the change.
+
+### A02-GAPS — what remains open (2026-12-26)
+
+Item 14 and item 17 are verified; these are not, and are listed so no later session reads
+"unified architecture" as complete:
+
+* Items 4/17 — `src/production_v2` is still unreachable from production: a tested
+  component disconnected from the system it was written for. Reach it or retire it.
+* Item 11 — Daily News writes the contract but does not checkpoint/resume.
+* Item 8 — `Scene`/`VisualSpec` have no `quality_requirements`.
+* Item 12 — 70 `print()` calls remain in `core/pipeline.py`.
+* Item 15 — resource-aware CPU/GPU/cloud execution not attempted (2 CPUs, no GPU here).
+* Items 6/7 — no `--language hinglish` **real render** yet for Shorts/Documentary, and the
+  documentary English-only caption policy is still the one enforced language restriction.
+
+### A02-ITEM7 — the General Shorts Hinglish restriction was real, and two-layered (2026-12-26)
+
+An earlier reading in this session concluded "no Hinglish restriction exists" because
+`run.py:455` accepts `--language hinglish` and `make_shorts.yml` defaults to it. That was
+incomplete: it checked the **narration** path and missed the **caption** path. The
+restriction was live in `core/subtitle_translation.py`:
+
+* `shorts_subtitle_language()` raised `ValueError` for any non-English Shorts caption
+  language unless `SHORTS_SUBTITLE_POLICY=any`.
+* `needs_translation()` returned True whenever Devanagari was present, so even with the
+  gate lifted, captions were sent to an LLM to be "translated into" the language they were
+  already written in. A key-free build therefore could not finish a Hinglish Short at all —
+  it died in `_ask_gemini` after the expensive render inputs were produced.
+
+Both were removed through implementation, not configuration. A caption language matching
+the spoken language now resolves; already-Hinglish text is recognised in **both** written
+forms (mixed Devanagari+Latin, or Hindi in Latin letters via `_ROMAN_HINDI`) and needs no
+provider; the channel default `english_only` is untouched, and a caption language that
+does not match the narration is still refused. Pure-English captions asking for a Hinglish
+target still go to the provider, because this change stops pointless round-trips rather
+than inventing wording.
+
+### A02-HINGLISH-RENDER — Hinglish proven by a real render, offline (2026-12-26)
+
+`tests/test_e2e_shorts_render.py::test_hinglish_renders_as_a_first_class_production_language`
+drives the real `build_shorts` on a script written the way the production writer is
+prompted (two Devanagari and two Latin words per scene), with `_ask_gemini` patched to
+**fail the test if called**, and asserts: a playable 1080x1920 deliverable, `subs.ass`
+retaining both scripts with no U+FFFD or `???` runs, `subtitle_translation.json` reporting
+`mode: already_target_language`, and the shared contract recording `narration`, `timeline`,
+`export` all `done` with `narration.reported_as == "voice"`.
+
+Result: **5 passed in 316.95 s** for that file. Language/subtitle/shorts/documentary
+subset: **975 passed, 0 failed, 21 skipped, 255 subtests** (backward compatibility held —
+English caption behaviour is unchanged and pinned). Subtitle + contract unit run:
+**73 passed, 13 subtests**.
+
+Honest limits: this is a provider-stubbed render, not a live-provider Hinglish run; glyph
+coverage was asserted on the caption source that ffmpeg was handed, not read back off the
+rendered pixels; and no post-translation check was added for a **Hindi** caption target,
+which is pinned as an existing boundary by `test_hindi_target_behaviour_is_unchanged`.
+
+### A02-TIMELINE — the safety spine was not actually recorded by Shorts (2026-12-26)
+
+`grep -n 'checkpoint.mark(' core/pipeline.py` showed the Shorts builder marked `voice`,
+`render`, `quality` and `visual_<i>` only; `subtitles` was checkpointed exclusively on the
+documentary path (line 1940). Since `timeline` is one of the five stages the contract treats
+as a mandatory safety spine, the Shorts ledger was structurally incapable of proving it.
+Fixed by marking `subtitles` from the artifacts that exist (`subs.ass`,
+`subtitle_translation.json`) — `Checkpoint.mark()` refuses to store `done` when a declared
+output is missing or empty, so the stage cannot be claimed without the file. The canonical
+count of instrumented Shorts stages stays 4 of 12 (`voice`/`subtitles`/`render`/`quality`
+fold onto `narration`/`timeline`/`export`/`qa`), so `finalize("success")` still honestly
+answers `failed`, and the strict-completeness promotion remains deliberately deferred.
+
+### A02-CI — validate green on the Mission 02 head (2026-12-26)
+
+`validate` run **52066790966** on head `0fcea69`: all six jobs
+**completed/success** — unit-tests, ffmpeg-smoke, news-collect-minimal-env, and
+`production-speech` for **english, hindi and hinglish**. The production-speech matrix is
+the live counterpart to the offline Hinglish render: it confirms the caption-language
+change in `core/subtitle_translation.py` did not disturb scheduled production in any of the
+three languages.
+
+PR #592 (base `main`, `+1818 -17`, 13 files). PR #591 merged while this work was in flight,
+so Mission 02 was opened as its own pull request rather than pushed onto a closed one.

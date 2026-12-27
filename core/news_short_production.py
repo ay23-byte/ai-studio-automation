@@ -261,6 +261,42 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     outdir.mkdir(parents=True, exist_ok=True)
     build_dir = outdir / "build"
     build_dir.mkdir(parents=True, exist_ok=True)
+    _pending = {}
+
+    # Mission 02: Daily News is the third pipeline and does not use
+    # core.jobs.Checkpoint, so it joins the shared stage contract directly here.
+    # Like the Shorts projection, this is observational: a telemetry failure may
+    # never break a render, so construction is guarded and every call below is
+    # skipped when the ledger is unavailable.
+    stage_ledger = None
+    try:
+        from src.production_v2.stages import StageLedger
+        # ``topic``/``language`` are only bound further down this function, so
+        # the ledger is seeded from the validated script itself.
+        stage_ledger = StageLedger(build_dir, run_id=outdir.name, content_type="news_short")
+        stage_ledger.record("input", "done",
+                            language=str(script.get("language") or ""),
+                            topic=str(script.get("topic") or script.get("title") or ""),
+                            scene_count=len(scenes))
+        # The script was authored and approved by an earlier workflow step; this
+        # function only reaches here once validate_render_inputs() has re-checked
+        # that approval against the contract, so the stage is credited as reused
+        # with the hash it was verified under -- never as freshly produced.
+        stage_ledger.reused("script", approved=True,
+                            script_sha256=script_hash[:16],
+                            approval_sha256=hashlib.sha256(approval_path.read_bytes()).hexdigest()[:16],
+                            scenes=len(scenes))
+    except Exception as exc:  # pragma: no cover - observability only
+        print(f"WARNING: news stage ledger unavailable: {type(exc).__name__}: {exc}")
+        stage_ledger = None
+
+    def _stage(stage, status, **detail):
+        if stage_ledger is None:
+            return
+        try:
+            stage_ledger.record(stage, status, **detail)
+        except Exception as exc:  # pragma: no cover - observability only
+            print(f"WARNING: could not record news stage {stage!r}: {exc}")
 
     timeline = []
     for index, scene in enumerate(scenes):
@@ -352,6 +388,7 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
                     "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_path)],
                    check=True, timeout=render_timeout())
     verify_news_narrations(scenes, voice_record, outdir)
+    _stage("narration", "done", scenes=len(wavs), voice_mix_sha256_prefix=sha256_file(voice_path)[:16])
     voice_mix_hash = sha256_file(voice_path)
     total = sum(durations) + NEWS_SCENE_GAP * (len(durations)-1)
     ass_path = outdir / "captions.ass"
@@ -362,6 +399,10 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     # generic motion-graphics cards for footage or photographs.
     visual_path = build_dir / "media_visuals.mp4"
     visual_report = _render_media_timeline(scenes, durations, visual_path, build_dir, visual_identities)
+    _stage("visual_plan", "done", scenes=len(scenes))
+    _stage("assets", "done", **{key: visual_report[key] for key in ("total_frames", "fps")
+                                if key in visual_report})
+    _stage("timeline", "done", narration_scenes=len(durations))
     final_path = outdir / "review_short.mp4"
     subtitle_filter = subtitles_filter(ass_path)
     mux_duration = visual_report["total_frames"] / NEWS_FPS
@@ -462,9 +503,32 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     )
     write_json(outdir / "visual_style_bible.json", style_bible)
     scorecard = write_package_scorecard(outdir)
+    _stage("editing", "done", visual=str(visual_path.name))
+    _stage("mastering", "done", music="original_synthesised_instrumental")
+    _stage("qa", "done", scorecard_total=scorecard.get("total_earned"))
+    _stage("export", "done", video=str(final_path))
 
+    stages = None
+    if stage_ledger is not None:
+        try:
+            # Research happens upstream of this function: the daily-news workflow
+            # researches, writes and approves the script in an earlier step, then
+            # hands the approved package here. The evidence still exists, so it is
+            # recorded as reused rather than claimed or dropped -- and if the script
+            # carries no source references at all, the contract refuses to call the
+            # build a success.
+            sourced = sum(1 for scene in scenes if scene.get("source_ids"))
+            if sourced:
+                stage_ledger.reused("research", scenes_with_source_refs=sourced,
+                                    of=len(scenes), provenance="approved news script")
+            else:
+                stage_ledger.skipped("research", "no source references in the approved script")
+            stages = stage_ledger.finalize(overall_status="success")
+        except Exception as exc:  # pragma: no cover - observability only
+            print(f"WARNING: news stage finalization failed: {exc}")
     manifest = {
         "status": "rendered_for_human_review",
+        "stages": stages,
         "video_path": str(final_path),
         "video_sha256": sha256_file(final_path),
         "script_sha256": script_hash,
