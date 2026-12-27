@@ -1094,3 +1094,22 @@ so Mission 02 was opened as its own pull request rather than pushed onto a close
   confirming the lexicon loads and ships without disturbing live synthesis. A second live smoke
   **run 52076264763** was dispatched at head `7594b3c` to cover the licensing record and gate
   changes; its result is recorded on completion.
+- 2026-12-27: **PR #593 CI evidence, including one live run that failed and did not repeat.**
+  At head `af738c3`: `unit-tests` PASS, `ffmpeg-smoke` PASS, `preflight` PASS ×3 languages,
+  `production-speech` PASS ×3 languages, and the **PN-015 live smoke (`smoke`) PASS** on real
+  Chatterbox + Whisper + ECAPA. `five_minute` (hindi) PASS; english and hindi still running at the
+  time of writing.
+  The failure is recorded rather than quietly ignored: dispatched run **52076264763** at head
+  `7594b3c` exited 2, which in `tools/repeated_narration_smoke.py` means the aggregate verdict was
+  not PASS. Two later runs of the same behaviour — **52082471773** at `98b205b` and the
+  PR-triggered **52082717374** at `af738c3` — both PASSed, and the commit between them added only
+  tests, so the failure is attributed to live-provider nondeterminism (the class PN-015 exists to
+  expose), not to the licensing/delivery/de-essing changes. It could not be pinned to a gate at the
+  time, which is the actual defect found: **the cause was unreadable from this sandbox**, because
+  step stdout and both artifacts are served from blob storage outside the allowed egress, leaving
+  only exit code 2. `.github/workflows/narration-live-smoke.yml` is listed in
+  `docs/audit/protected-workflow-manifest.json` `immutable_files`, so the fix went into the harness
+  instead: it now emits workflow-command annotations naming the failed gate per language (lexical /
+  speaker / mastering) and the repeat-level failure modes (non-zero subprocess, missing artifacts,
+  duplicate seeded programme, evidence hash mismatch), silent on success, with `%`/newline escaping.
+  A future failed live run is attributable through the check-run annotations API alone.

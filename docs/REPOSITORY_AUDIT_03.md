@@ -121,7 +121,20 @@ pass it feeds.
 | Release/gate/publish/review subset | **689 passed, 0 failed** (391 subtests) |
 | Narration/voice/TTS/shorts/news subset | **938 passed, 0 failed** (427 subtests) |
 | Full suite | running — recorded in `docs/engineering_ledger.md` on completion |
-| PN-015 live smoke, real Chatterbox + Whisper + ECAPA | dispatched: run **52072402077** |
+| PN-015 live smoke, real Chatterbox + Whisper + ECAPA | **run 52072402077 PASS** at `9fd7a6f`; **run 52082717374 PASS** at `af738c3` (PR-triggered); run 52076264763 exited 2 at `7594b3c` and did not repeat — attributed to provider nondeterminism, see below |
+| PR #593 CI at `af738c3` | `unit-tests`, `ffmpeg-smoke`, `preflight` ×3, `production-speech` ×3, `smoke` — all PASS |
+
+## A failed live run whose cause was unreadable — and what that fixed
+
+Run 52076264763 exited 2 at `7594b3c`. In `tools/repeated_narration_smoke.py` that exit code means
+only "the aggregate verdict was not PASS". Nothing more could be read from this sandbox: step stdout
+and the result artifacts are served from blob storage, which is outside the allowed egress, and
+`narration-live-smoke.yml` is immutable per `docs/audit/protected-workflow-manifest.json`. Two later
+runs — `98b205b` (tests-only delta) and the PR-triggered `af738c3` — both PASSed, so the failure is
+attributed to live-provider nondeterminism rather than to these changes, and that attribution is
+stated as inference, not as a root cause. The defect that *was* fixable is observability: the harness
+now annotates the failing gate per language and the repeat-level failure modes, so the next failed
+live run is diagnosable through the check-run annotations API alone.
 
 ## Remaining work
 
