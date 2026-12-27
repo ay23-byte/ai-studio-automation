@@ -23,12 +23,25 @@ def evaluate(spec,x):
         return a*((x-p/6.3)/4)**2
     return a*(math.sin if spec["function"]=="sine" else math.cos)(f*x+p)
 
-def render_parameters(spec,output,*,vertical=False):
+def output_geometry(vertical: bool, *, capacity=None) -> tuple[int, int]:
+    """Delivery size for this scene, honouring the resource-aware plan without changing aspect.
+
+    Separated from rendering so the decision is testable without Manim or Blender installed -- the
+    reason ``quality_plan`` reports a ``render_scale`` at all is for it to reach these engines.
+    Passing ``capacity`` lets a caller reuse one plan across a whole episode; the default probes the
+    host, which costs /proc reads and a PATH lookup, not a render.
+    """
+    from src.render_capacity import quality_plan, scaled_resolution
+    plan = capacity if isinstance(capacity, dict) and "tier" in (capacity or {}) else quality_plan()
+    return scaled_resolution(*(1080, 1920) if vertical else (1920, 1080), plan)
+
+
+def render_parameters(spec,output,*,vertical=False,capacity=None):
     spec=validate_parameters(spec)
     import manim as m
     output=Path(output).resolve()
     output.parent.mkdir(parents=True,exist_ok=True)
-    width,height=(1080,1920) if vertical else (1920,1080)
+    width,height=output_geometry(vertical,capacity=capacity)
     class FunctionScene(m.Scene):
         def construct(self):
             axes=m.Axes(x_range=[-4,4,1],y_range=[-4,4,1],

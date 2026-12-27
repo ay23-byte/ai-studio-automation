@@ -300,3 +300,36 @@ def blender_python_block(plan: dict) -> str:
 
 def as_json(plan: dict) -> str:
     return json.dumps(plan, indent=2, ensure_ascii=False, allow_nan=False, default=str)
+
+
+def scaled_resolution(width: int, height: int, plan: Mapping | None = None) -> tuple[int, int]:
+    """Return the delivery resolution this plan authorises, preserving the aspect ratio.
+
+    Renderers ask this instead of applying a scale themselves, so one policy governs every engine
+    and the policy is testable without an engine installed. Rules that are not negotiable here:
+
+    * never enlarges -- a plan can only spend headroom, not invent it;
+    * returns the requested geometry unchanged unless ``quality_scaling_allowed`` is true, which is
+      the gate that keeps default CI output at full resolution;
+    * both dimensions stay even, because ``yuv420p`` rejects odd widths and a rejected render is
+      worse than a slightly smaller one;
+    * the second dimension is derived from the first through the original ratio, so a vertical
+      1080x1920 stays vertical and 16:9 stays 16:9 rather than drifting toward the nearest common
+      preset.
+    """
+    base_w, base_h = int(width), int(height)
+    if base_w <= 0 or base_h <= 0:
+        raise ValueError(f"resolution {base_w}x{base_h} must be positive")
+    scale = 1.0
+    if plan and plan.get("quality_scaling_allowed"):
+        try:
+            scale = float(plan.get("render_scale", 1.0))
+        except (TypeError, ValueError):
+            scale = 1.0
+        scale = min(1.0, max(0.5, scale))          # never upscale, never below half
+    if scale >= 1.0:
+        return base_w, base_h
+    ratio = base_w / base_h
+    new_h = max(2, int(round(base_h * scale / 2)) * 2)
+    new_w = max(2, int(round(new_h * ratio / 2)) * 2)
+    return new_w, new_h
