@@ -890,3 +890,88 @@ Full local suite on this tree: **3053 passed, 0 failed, 30 skipped,
 1370 subtests** (20 new tests over the pre-audit baseline of 3033).
 
 PR: https://github.com/ay23-byte/ai-studio-automation/pull/591
+
+---
+
+## Session 2026-12-26 (mission 02 — unified production architecture)
+
+### A02-CONTRACT — one stage contract, projected from both stacks (2026-12-26)
+
+Mission 02 demanded a shared orchestrator without breaking items 16/18. Measured
+baseline first: `core/pipeline.py` is 2,922 lines with 70 `print()` calls and is what the
+three production workflows actually run; `src/production_v2` is 4,725 lines across 31
+modules with **no production caller** (`grep -rn production_v2 run.py run_daily.py
+.github/workflows/` → nothing). `core/news_short_production.py` used no `Checkpoint` at
+all. Legacy code wrote 4 stage names, v2 hardcoded 7, the target architecture needs 15.
+
+Rather than a v3 or a rewrite, `src/production_v2/stages.py` now holds the canonical
+15-stage contract that both stacks project onto, and the wrapper all three workflows
+already share enforces it. Full item-by-item status lives in
+**`docs/PRODUCTION_ARCHITECTURE_02.md`**.
+
+Contract: `input, research, script, storyboard, narration, visual_plan, assets,
+motion_graphics, timeline, editing, mastering, qa, repair, export, publish`. Required
+counts documentary 13 / general_short 12 / news_short 11; mandatory safety spine
+`narration, timeline, mastering, qa, export`. Legacy names fold (`voice`→`narration`,
+`subtitles`→`timeline`, `render`→`export`, `quality`→`qa`, `pictures`→`assets`,
+`rights`→`publish`, `visuals`→`visual_plan`); unknown names pass through, because
+telemetry must never be the reason a render fails.
+
+### A02-ITEM14 — silent success closed, four ways (2026-12-26)
+
+Verified by execution, not by reading:
+
+* **48 contract tests** (`tests/test_production_stage_contract.py`), including waiver
+  semantics: a waiver only rescues an explicitly `skipped` record — never an absent one,
+  never a failure, and waiving everything still fails a thin ledger.
+* **Real Shorts render** — production `build_shorts` writes `production_stages.json` +
+  `production_events.jsonl`; `finalize("success")` answers **failed** because only 4 of 12
+  required stages are instrumented. Honest, non-silent, deliberately not relaxed.
+* **Real Daily News render** — verdict `success` with `missing_stages == []`, and
+  `research` recorded as `reused` (backed by the approved script's source references),
+  never claimed.
+* **Shared wrapper** — `_guard_success()` on all three success paths; a recorded failure
+  turns exit 0 into exit 1; exit code 3 still passes through so a gate refusal is never
+  retried into a success.
+
+Two bugs found by these tests before shipping: `Checkpoint(ledger=False)` still built a
+ledger (fixed), and `StageLedger.latest()` globbed one directory level, which hid the News
+ledger at `<output>/build/` from the wrapper — every News build would have passed with no
+contract check whatsoever (fixed with a depth-bounded walk that skips `__pycache__` and
+dot-directories).
+
+### A02-SCOPE — a required stage can be out of scope, never out of evidence (2026-12-26)
+
+The first real News render failed its own verdict, and the cause was a design flaw in the
+guard, not in the render: `finalize` counted a legitimately skipped stage (`research`
+happens upstream of `render_review_copy`) as unproven, so promoting the completeness check
+to a hard block would have turned every successful News build red in CI. Chosen
+resolution: keep the fail-closed default, and make scope explicit — upstream work is
+credited as `reused` with the hash it was verified under, and `allow_skipped_required`
+waives only a stage that was recorded as skipped, with the waiver written into the verdict
+(`waived_stages`) so a reader sees exactly what was not proven. Gates were not relaxed to
+obtain green; the test that exposed this is now the test that pins the fix.
+
+### A02-VERIFICATION — suite totals (2026-12-26)
+
+Targeted `-k` subset 509 passed; protected-boundary + manifest + contract **64 passed,
+116 subtests**; Shorts e2e **3 passed (193 s)** before the contract assertion and
+**1 passed (61.65 s)** after; News e2e **2 passed (33.39 s)**; news subset 256 passed.
+Full suite including all real-render e2e: **3102 passed, 0 failed, 30 skipped, 1384
+subtests** (49 tests over the Mission 01 baseline of 3053). `src/production_v2/stages.py`
+and `core/news_short_production.py` are now monitored protected files; the manifest was
+regenerated (51 workflows, 54 immutable, 267 monitored) and committed with the change.
+
+### A02-GAPS — what remains open (2026-12-26)
+
+Item 14 and item 17 are verified; these are not, and are listed so no later session reads
+"unified architecture" as complete:
+
+* Items 4/17 — `src/production_v2` is still unreachable from production: a tested
+  component disconnected from the system it was written for. Reach it or retire it.
+* Item 11 — Daily News writes the contract but does not checkpoint/resume.
+* Item 8 — `Scene`/`VisualSpec` have no `quality_requirements`.
+* Item 12 — 70 `print()` calls remain in `core/pipeline.py`.
+* Item 15 — resource-aware CPU/GPU/cloud execution not attempted (2 CPUs, no GPU here).
+* Items 6/7 — no `--language hinglish` **real render** yet for Shorts/Documentary, and the
+  documentary English-only caption policy is still the one enforced language restriction.
