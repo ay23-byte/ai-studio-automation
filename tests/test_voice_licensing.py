@@ -1,9 +1,11 @@
 """Mission 03 items 25/26: voice licensing register, identity resolution, publish blocking."""
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -228,3 +230,96 @@ class VoiceReportIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SynthesisReportEmissionTests(unittest.TestCase):
+    """The register must reach a real build report, not just exist in the file.
+
+    Every existing narration test hand-writes narration_synthesis_report.json, so a
+    licensing record that is never emitted by synthesise() would still leave these
+    gate checks reading "no voice licensing record" -- which passes while
+    STUDIO_REQUIRE_LICENSED_VOICE is off. That is the same invisible-check failure mode
+    as a gate block placed at the wrong indentation level, so the seam is driven here
+    with the provider stubbed and real ffmpeg audio.
+    """
+
+    def _drive_synthesis(self, build_dir, phrases):
+        from core.ffmpeg_utils import ffmpeg_bin
+        import subprocess
+        from core.voice import synthesise
+
+        def fake_edge(sentences, language, gender, build_dir):
+            # One real audio file per phrase the engine actually asked for: synthesise()
+            # does its own chunking, so the count must come from it, not from the caller.
+            paths = []
+            for index, text in enumerate(sentences):
+                path = Path(build_dir) / f"phrase-{index}.wav"
+                # Realistic timing: check_narration_complete rejects a phrase whose audio
+                # is implausibly short for its text, and it should reject a stub too.
+                seconds = max(1.5, round(len(text) / 13.0, 2))
+                subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                                f"sine=frequency=220:sample_rate=48000:duration={seconds}",
+                                "-af", "volume=-12dB", "-ac", "1", "-c:a", "pcm_s16le", str(path)],
+                               check=True)
+                paths.append(path)
+            return paths
+
+        env = {"TTS_ENGINE": "edge", "TTS_REQUIRE_ENGINE": "edge", "CI": "",
+               "TTS_REJECT_ROBOTIC_FALLBACK": "0", "STUDIO_STRICT_NARRATION_QA": "",
+               "CHATTERBOX_REFERENCE_AUDIO_PATH": ""}
+        with patch.dict(os.environ, env, clear=False):
+            with patch("core.voice._synth_all_edge", side_effect=fake_edge):
+                with patch("core.voice.provider_status", return_value={}):
+                    return synthesise(" ".join(phrases), Path(build_dir), language="english")
+
+    def test_report_carries_licensing_and_delivery_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._drive_synthesis(tmp, ["The first phrase is plain.", "And the second asks a question?"])
+            report = json.loads((Path(tmp) / "narration_synthesis_report.json").read_text(encoding="utf-8"))
+            self.assertIn("voice_licensing", report)
+            self.assertIn("delivery_intents", report)
+
+            licensing = report["voice_licensing"]
+            self.assertEqual(licensing["engine"], "edge")
+            self.assertEqual(licensing["authorization"], "authorized")
+            self.assertEqual(licensing["status"], "AUTHORIZED")
+            self.assertFalse(licensing["blocking"])
+            self.assertEqual(licensing["reasons"], [])
+            # What the register actually claims about Edge: a free catalogue voice that
+            # cannot clone, and whose speaker identity is not independently verified.
+            self.assertEqual(licensing["cost_class"], "free")
+            self.assertTrue(licensing["clone_risk"].startswith("none"))
+            self.assertFalse(licensing["identity_verified"])
+            self.assertEqual(licensing["installed_version"], "7.4.3")
+
+            intents = report["delivery_intents"]
+            self.assertTrue(intents)
+            for row in intents:
+                self.assertEqual(sorted(row), ["cue", "declared_profile",
+                                               "declared_profile_acoustic", "intent"])
+                self.assertEqual(row["declared_profile"], "balanced")
+                # "balanced" carries no acoustic instruction in the engine at all.
+                self.assertFalse(row["declared_profile_acoustic"])
+
+    def test_licensing_failure_degrades_to_a_record_and_never_breaks_a_render(self):
+        # Observability must not become an outage: a resolver that raises has to be
+        # reported, not propagated into the caller's render.
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("src.voice_licensing.assessment", side_effect=RuntimeError("register unreadable")):
+                self._drive_synthesis(tmp, ["One sentence only."])
+                report = json.loads((Path(tmp) / "narration_synthesis_report.json").read_text(encoding="utf-8"))
+            self.assertIn("error", report["voice_licensing"])
+            self.assertTrue((Path(tmp) / "voice.wav").exists())
+
+    def test_declared_delivery_profile_reaches_the_report_marked_inert(self):
+        # general_shorts is the value two of the three workflows declare, and it is the
+        # value no synthesis code reads. The report has to say so, or the field looks like
+        # a setting that does something.
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"TTS_DELIVERY_PROFILE": "general_shorts"}):
+                self._drive_synthesis(tmp, ["A plain declarative sentence about the weather."])
+            report = json.loads((Path(tmp) / "narration_synthesis_report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["delivery_profile"], "general_shorts")
+        for row in report["delivery_intents"]:
+            self.assertEqual(row["declared_profile"], "general_shorts")
+            self.assertFalse(row["declared_profile_acoustic"])
