@@ -3,6 +3,33 @@ from pathlib import Path
 import json
 import subprocess
 import sys
+import traceback
+
+# This file is executed by path (`python scripts/ci/renderer_smoke.py`), which puts
+# scripts/ci -- not the repository root -- at the head of sys.path. The content gate lives in
+# the repo, so without this the very first import inside verify() raises ModuleNotFoundError and
+# the workflow dies in the render step with nothing but "exit code 1".
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+
+def _escape(value):
+    return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")[:400]
+
+
+def _annotate_unhandled(exc_type, exc, tb):
+    """Report the real failure as a check annotation, then exit non-zero.
+
+    The step log and artifacts of a failed run sit on blob storage and are unreachable for a
+    consumer restricted to the GitHub API, which made an earlier Mission 03 failure undiagnosable
+    from its exit code alone. Annotations are readable through the check-run API, so a broken
+    renderer now says which renderer and why.
+    """
+    traceback.print_exception(exc_type, exc, tb)
+    print(f"::error title=renderer smoke::{_escape(f'{exc_type.__name__}: {exc}')}", flush=True)
+    sys.exit(1)
+
+
+sys.excepthook = _annotate_unhandled
 
 out = Path("renderer-smoke").resolve()
 out.mkdir(exist_ok=True)
