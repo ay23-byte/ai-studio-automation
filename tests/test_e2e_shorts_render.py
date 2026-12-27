@@ -221,6 +221,54 @@ class ShortsEndToEndTests(unittest.TestCase):
                 pass
 
 
+
+    def test_the_shared_stage_contract_is_written_by_a_real_render(self):
+        """Mission 02: the production pipeline must actually invoke the shared
+        stage engines, not merely have them available.
+
+        This drives the real ``build_shorts`` and asserts the canonical ledger
+        and structured event stream are produced by the build itself, with the
+        pipeline's historical checkpoint names folded onto canonical ids.
+        """
+        from core import pipeline
+        from src.production_v2.stages import read_ledger, required_stages
+        job_id = self.db.save_video("Contract " + SCRIPT["title"], "shorts", "english", "physics", SCRIPT)
+        with patch.object(pipeline.cfg, "OUTPUT_DIR", self.output), \
+                patch.object(pipeline.cfg, "BUILD_DIR", self.build):
+            video = Path(pipeline.build_shorts(SCRIPT, job_id, language="english"))
+            self.assertTrue(video.is_file())
+        build = self.build / f"job_{job_id}"
+        ledger = read_ledger(build)
+        self.assertIsNotNone(ledger, "build_shorts did not emit the shared stage contract")
+        self.assertEqual(ledger["schema"], "production_stages_v1")
+        self.assertEqual(ledger["content_type"], "general_short")
+        self.assertEqual(ledger["required_stages"], list(required_stages("general_short")))
+        recorded = ledger["stages"]
+        # Every stage the pipeline has always checkpointed must now be visible
+        # under the canonical id, with its historical spelling retained.
+        self.assertIn("narration", recorded)
+        self.assertEqual(recorded["narration"]["reported_as"], "voice")
+        self.assertIn("export", recorded)
+        self.assertIn("qa", recorded)
+        self.assertTrue(all(record["status"] == "done" for record in recorded.values()),
+                        {name: record["status"] for name, record in recorded.items() if record["status"] != "done"})
+        events = build / "production_events.jsonl"
+        self.assertTrue(events.is_file(), "no structured event stream was written")
+        parsed = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertTrue(parsed)
+        self.assertTrue(all({"timestamp", "level", "run_id", "event", "fields"} <= set(row) for row in parsed))
+        self.assertEqual({row["run_id"] for row in parsed}, {str(job_id)})
+        # Fail-closed finalization: this build records the four stages the
+        # production builder checkpoints today, so it must NOT be reported as a
+        # complete fifteen-stage run. That is the honest state, and it is the
+        # reason the recovery wrapper warns rather than blocks today.
+        from src.production_v2.stages import StageLedger
+        revived = StageLedger.load(build)
+        verdict = revived.finalize(overall_status="success")
+        self.assertEqual(verdict["final_status"], "failed", verdict["blockers"])
+        self.assertTrue(set(verdict["missing_stages"]) - {"repair", "publish"})
+
+
 @unittest.skipUnless(HAVE_FFMPEG, "FFmpeg is not installed")
 class CreditSlateQualityTests(unittest.TestCase):
     """An appended credit slate is dark and silent by design, not a defect."""

@@ -1352,7 +1352,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         raise ValueError("Every Shorts scene must contain non-empty narration in its say field.")
     cat = script.get("category", "")
     disclaimer = cat in ("finance", "markets", "money")
-    checkpoint = Checkpoint(job_id, bd)
+    checkpoint = Checkpoint(job_id, bd, content_type="general_short")
     (bd / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
     # Phase 7 (factual accuracy): Shorts claim-level traceability evidence.
     # Structurally invalid citations refuse the script before any narration;
@@ -1844,7 +1844,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
 
     # Build full narration
     full_narration = " ".join(sec.get("narration","") for sec in sections)
-    checkpoint = Checkpoint(job_id, bd)
+    checkpoint = Checkpoint(job_id, bd, content_type="documentary")
     update_video(job_id, status="building", error=None)
     voice_path, timings = _voice_stage(checkpoint, full_narration, bd, language, voice_gender,
                                        refuse_robotic=True,

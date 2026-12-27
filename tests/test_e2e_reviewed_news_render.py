@@ -88,6 +88,30 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
             video = render / "review_short.mp4"
             self.assertTrue(video.is_file())
 
+            # Mission 02: the real News pipeline must reach the shared stage
+            # contract through its own entry point, and the verdict must be earned
+            # rather than asserted -- research is credited only because the approved
+            # script carries source references.
+            from src.production_v2.stages import StageLedger, required_stages
+            ledger = StageLedger.load(render / "build")
+            self.assertIsNotNone(ledger, "the news render wrote no stage ledger")
+            self.assertEqual(ledger.content_type, "news_short")
+            self.assertEqual(manifest["stages"]["final_status"], "success")
+            self.assertEqual(manifest["stages"]["missing_stages"], [])
+            self.assertEqual(manifest["stages"]["failed_stages"], [])
+            for stage in required_stages("news_short"):
+                status = ledger.records[stage]["status"]
+                self.assertIn(status, {"done", "reused"}, f"{stage} = {status}")
+            self.assertEqual(ledger.records["research"]["status"], "reused")
+            events = (render / "build" / "production_events.jsonl")
+            self.assertTrue(events.is_file())
+            rows = [json.loads(line) for line in
+                    events.read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertTrue(rows)
+            for row in rows:
+                for key in ("timestamp", "level", "run_id", "event", "fields"):
+                    self.assertIn(key, row)
+
             def assert_colour(timestamp, expected):
                 pixels = subprocess.check_output([
                     ffmpeg_bin(), "-v", "error", "-ss", f"{timestamp:.3f}", "-i", str(video),
