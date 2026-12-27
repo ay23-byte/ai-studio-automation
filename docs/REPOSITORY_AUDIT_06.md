@@ -174,6 +174,108 @@ the module that issues the publish verdict — matched no monitoring pattern, so
 been flagged. `src/final_video_qa.py`, `src/scene_repair.py` and `src/render_capacity.py` are now
 monitored, and the generator comment records why.
 
+## Post-merge: four holes in the shipped engine
+
+Mission 06 merged as `5f186f25` (PR #596). Re-reading the shipped loop against its own contract — the
+`Independent revalidation → Final acceptance` edge, not the tests — found four defects, each of which made
+the word **"clean"** mean less than this mission claims it does. All four are fixed here; the numbers below
+are measured on this branch, not on `main`.
+
+### 1. "clean" had been defined as *nothing measurable failed*
+
+`classify()` consumed only `validate()["blocking_failures"]`. Mission 05's gate returns a second list,
+`publish_blocking_unverified` — the mandatory gates that **could not run** — and its own verdict for that
+case is `publish_allowed: False`. Nothing in the recovery engine read it, so a missing measurement was
+silently promoted to a pass.
+
+Reproduced on a real encode (`640x360`, clean container) with no manifest:
+
+```
+final_video_qa.validate()  -> blocking_failures: []          publish_blocking_unverified: ['artifact_binding']
+                          -> publish_allowed:  False
+scene_repair.repair_package() -> status: "CLEAN"             publish_allowed: True      # a lie
+```
+
+The video was never measured by the binding gate, yet the recovery report licensed publishing it. Fixed by
+a fifth permanent class `verification_gap` (permanent *by construction*: no strategy, because no amount of
+re-encoding makes a gate run), `qa_certified` as a report key distinct from `repaired`,
+`policy.unverified_mandatory_gate_blocks_publish`, and `gate`/`gates` on every blocker row so the reader can
+see which measurement is missing. Same package now: `status=BLOCKED`, `publish_allowed=False`,
+`qa_certified=False`, blocker `class=verification_gap gate=artifact_binding`,
+`attempted_repair="(none: no automated repair exists)"`.
+
+### 2. Final acceptance only re-checked the defects it already knew about
+
+The per-defect loop revalidated for *its own class*, so a repair that traded one defect for another passed.
+Separately, an in-place repair leaves stale paperwork: `production_manifest.json` still records the SHA-256
+of the superseded bytes, so the binding gate correctly refuses to certify a **genuinely repaired** artifact.
+The engine therefore could not certify its own successes.
+
+Fixed with `rebind_manifest()` (bookkeeping only: it runs when and only when this pass replaced the artifact,
+it backs the superseded manifest up to `repair/backup/…pre-repair`, and it writes `repair/manifest_rebind.json`)
+plus a post-repair re-classification pass: final acceptance now re-measures, classifies **whatever it finds**,
+appends newly-found defects as blockers, and records them under `post_repair_findings`. `qa_certified` and
+`publish_allowed` are derived from the *last* measurement of the shipped bytes, not the first.
+
+Proved in both directions: a real 1080x1920 mis-mastered short repairs to
+`status=REPAIRED publish_allowed=True qa_certified=True`, `post []`, and `final_video_qa.validate()` run
+independently on those bytes agrees (`publish_allowed=True`, `hash_matches_manifest=True`); and a repair that
+clears loudness while destroying the audio stream ends `publish_allowed=False` with
+`remaining_blockers[0].class == "rendering_failure"`.
+
+### 3. My own anti-laundering guard was a tautology
+
+`rebind_manifest` refuses when "the recorded hash does not describe the pre-repair artifact" — but
+`repair_package` called it as `before_sha=pre_binding or before_hashes["video"]`, and `pre_binding` **is the
+hash the manifest claims**. So the guard compared the paperwork against itself: on a package whose manifest
+recorded `ffff…` while the artifact measured `7a33c852…`, the re-bind "succeeded" and wrote `24ef9987…`,
+turning a false claim into a matching one. Publishing stayed blocked (defect 4 below existed by then), but
+the report claimed `qa_certified: True` — which is precisely the outcome this mission must never produce.
+
+The guard now compares against the **measured** pre-repair hash and refuses outright when no pre-repair
+measurement exists. Test evidence: `quietskew2` (clean video, manifest that lied before the pass started)
+repairs the audio, refuses the re-bind with `"the recorded hash did not describe the pre-repair artifact"`,
+and leaves the false claim on disk where a human can see it: `status=BLOCKED`, exit 1,
+`manifest_rebind.skipped` set, `publish_allowed=False`, `qa_certified=False`.
+
+### 4. A contradicted binding was being filed as "we do not understand this"
+
+The same real package produced `unclassified_critical` for *"the manifest's SHA-256 does not match the file
+being validated"* — a condition this engine understands perfectly and reports on explicitly. Open item 4
+below calls every such occurrence a taxonomy hole; this was one. Added permanent class `binding_mismatch`
+(no strategy, on purpose), and routed the *other* meaning of the same gate the other way: `artifact_binding`
+"final video cannot be read" is a damaged artifact, so it maps to `rendering_failure`, where re-rendering can
+actually help. One gate, two opposite root causes, two honest classes.
+
+### 5. The loop guard checked filenames, not bytes (and always fired)
+
+Two defects in the same five lines. The no-op check compared `set(ctx.changed)` — the *paths* a strategy had
+touched — so a repair that rewrote a file with genuinely new bytes was judged "no progress" and a legitimate
+second attempt was refused; `state_signature()` now hashes each touched path **with its content**. And the
+in-pass loop guard added the current state to `states_seen` *before* testing membership, so
+`state in states_seen` was always true and every retryable defect stopped after attempt 1. `test_retry_limit_is_enforced`
+caught that: it expects the limit (3), and got 1.
+
+### Taxonomy, after
+
+```
+classes: 20   recoverable: 15   permanent: 5
+  permanent ids: verification_gap, binding_mismatch, unclassified_critical, tool_unavailable, publishing_failure
+strategies: 12   qa matchers: 20   error matchers: 16   stages: 10   families: 10
+```
+
+### Verification, after
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/test_scene_repair.py -q` | **108 passed in 98.74 s** (was 93; +15 cases, 0 removed) |
+| Protected-manifest drift guard | regenerated, 51 workflows / 54 immutable / 273 monitored; **12 passed, 71 subtests** |
+| CLI on a clean sealed package | `CLEAN publishable=True`, exit 0 |
+| CLI on a mis-mastered package | `REPAIRED publishable=True`, manifest re-bound, exit 0; independent `validate()` agrees |
+| CLI on a package with a lying manifest | `BLOCKED publishable=False`, exit 1, re-bind refused, false claim preserved |
+| CLI `--dry-run` on a defective package | `PLANNED publishable=False`, artifact SHA-256 unchanged (`7a33c85241d8` before and after) |
+| CLI on a truncated encode | `BLOCKED`, exit 1, `rendering_failure` deferred + `verification_gap` + `binding_mismatch`, no re-bind attempted |
+
 ## Not claimed
 
 * **No production build was run end-to-end.** All three workflows require provider credentials and
@@ -194,6 +296,13 @@ monitored, and the generator comment records why.
 * **`stage_checkpoint` measures presence and hash, not content.** A stage whose artifact exists and
   matches its recorded hash is "complete"; whether that artifact is *correct* is the six-stage contract's
   job, which this module does not duplicate.
+* **The post-merge fixes were exercised on synthetic job-shaped packages, not on the three pipelines.**
+  Each demo package is a real 1080x1920 encode with a real `shared_review_package`, a real sealed manifest
+  and real `final_video_qa` verdicts, and the CLI ran the same code path CI runs — but nothing here repaired
+  a video that `make_longform.yml`, `make_shorts.yml` or `daily-news-auto-short.yml` produced end to end.
+* **Re-binding is proven only against a manifest whose binding this pass made stale.** The engine never
+  "repairs" a binding it did not break; whether a `binding_mismatch` on a real job means bad paperwork or a
+  bad artifact is a judgement this module deliberately refuses to make.
 * **Resumable chapter rendering is provided and tested, but the current documentary editor renders in a
   single pass.** Its real resume substrate is the hash-verified segment cache (`lseg{i}`), not per-chapter
   files. `resume_chapter_render` is the API for builds that do emit chapter files; claiming the longform
@@ -211,8 +320,9 @@ monitored, and the generator comment records why.
 3. **Caption repair produces an SRT, not burned-in ASS.** The pipelines burn subtitles, so a caption
    timing fix also needs the assembly step; the strategy invalidates `assembly` to say so, but nothing
    yet regenerates the ASS file.
-4. **`unclassified_critical` is a growth signal, not a solution.** Fifteen QA finding shapes map today;
-   anything else blocks publishing and waits for a human — correct, but every occurrence is a taxonomy
-   hole worth closing.
+4. **`unclassified_critical` is a growth signal, not a solution.** Twenty QA finding shapes and sixteen
+   build-error signatures map today; anything else blocks publishing and waits for a human — correct, but
+   every occurrence is a taxonomy hole worth closing. Two of them were closed this way after merge
+   (`verification_gap`, `binding_mismatch`), which is the intended feedback loop, not a fix.
 5. **Resource rescheduling is advisory until the renderer reads it.** `ctx.plan` and
    `repair/reschedule.json` record the new tier; the build steps must consume them.

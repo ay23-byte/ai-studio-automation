@@ -439,7 +439,7 @@
     "src/narration_visual_events.py": "4a8627a1bf9a39f59add728ff9939bb7fab8106feae1fb9938b1bf1704eb1a52",
     "src/narration_word_alignment.py": "8a750d54d0bc7a567c523dc430f5a0754c7f8e828acf82f2ec1e4b573c6ac0f5",
     "src/final_video_qa.py": "b88b31c9982c9860291d775e1bf4d423101daaeb7d2a0ba42352540b159778e2",
-    "src/scene_repair.py": "5eb078742508a4d5f362bfa3564f8130603ff9af7dca08c7ecb882a73e70dcef",
+    "src/scene_repair.py": "057590f2ee588340fd37a931e9b7909415d193f4351400efa20efe88e6f445ed",
     "src/render_capacity.py": "2fe2ff758484a81529dfffcf525f025f63aa05c4ec1e1f2013f7eb0460556c34",
     "src/__init__.py": "cada6f619d324bd286ea5aa3dc9bca53a33420d6d8e4a8296f5c7ede2ce8fb55",
     "src/production_v2/__init__.py": "4c5fad6fe492aa5735aef15dfd4fcdf3cd87df3f9d6da8c72bc1c327bd9297b2",

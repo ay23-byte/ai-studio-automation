@@ -170,7 +170,11 @@ def test_truncated_artifact_classifies_as_rendering_failure(tmp_path: Path) -> N
     broken.write_bytes(raw[: int(len(raw) * 0.45)])
     defects = classify(validate(broken, scenes=SCENES, claims={"language": "english", "scenes": SCENES},
                                 evidence_dir=tmp_path / "qa"))
-    assert defects and all(defect.class_id == "rendering_failure" for defect in defects)
+    assert defects
+    assert "rendering_failure" in [defect.class_id for defect in defects]
+    # The gates that decode pixels and samples genuinely cannot run on half a file, so the honest
+    # report carries those as verification gaps next to the measured container failure.
+    assert {defect.class_id for defect in defects} <= {"rendering_failure", "verification_gap"}
 
 
 @requires_media
@@ -800,13 +804,9 @@ def test_recover_build_fixes_a_real_build_directory(tmp_path: Path) -> None:
     job = tmp_path / "job_42"
     package = job / "shared_review_package"
     package.mkdir(parents=True)
-    video = render(job / "shorts_42.mp4", audio_filter="loudnorm=I=-31:TP=-2", size="1080x1920")
+    video = render(job / "shorts_42.mp4", seconds=4, audio_filter="loudnorm=I=-31:TP=-2", size="1080x1920")
     (package / "narration_scenes.json").write_text(json.dumps(SCENES), encoding="utf-8")
-    (package / "production_manifest.json").write_text(json.dumps({
-        "language": "english",
-        "video": {"file": video.name},
-        "delivery": {"target_lufs": -16.0, "resolution": "1080x1920", "duration_seconds": 4},
-    }), encoding="utf-8")
+    _seal(package, video, seconds=4)
 
     inputs = sr.load_build_inputs(job, video)
     assert inputs["expected"]["target_lufs"] == -16.0, "the declared delivery target must reach the QA call"
@@ -919,11 +919,22 @@ def _wrapper_environment(tmp_path: Path, monkeypatch, *, audio_filter: str, job_
     package.mkdir(parents=True)
     video = render(job / f"shorts_{job_id}.mp4", seconds=3, size="1080x1920", audio_filter=audio_filter)
     (package / "narration_scenes.json").write_text(json.dumps(SCENES), encoding="utf-8")
-    (package / "production_manifest.json").write_text(json.dumps({
-        "language": "english", "video": {"file": video.name},
-        "delivery": {"target_lufs": -16.0, "resolution": "1080x1920", "duration_seconds": 3},
-    }), encoding="utf-8")
+    _seal(package, video)
     return job, video
+
+
+def _seal(package: Path, video: Path, *, seconds: float = 3.0) -> None:
+    """Bind the manifest to the artifact, exactly as a real build does.
+
+    Independent QA refuses to certify an unbound package, and that is the point: a test fixture that
+    skips the binding is asserting behaviour production would never see.
+    """
+    from src.final_video_qa import _sha256
+    (package / "production_manifest.json").write_text(json.dumps({
+        "language": "english",
+        "video": {"file": video.name, "sha256": _sha256(video), "bytes": video.stat().st_size},
+        "delivery": {"target_lufs": -16.0, "resolution": "1080x1920", "duration_seconds": seconds},
+    }), encoding="utf-8")
 
 
 def _stub_recovery(monkeypatch, row: dict) -> dict:
@@ -1059,9 +1070,7 @@ def _cli_job(tmp_path: Path) -> tuple[Path, Path]:
                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
                     "-shortest", str(video)], check=True, capture_output=True, timeout=600)
     (package / "narration_scenes.json").write_text(json.dumps(SCENES), encoding="utf-8")
-    (package / "production_manifest.json").write_text(json.dumps({
-        "language": "english", "video": {"file": video.name},
-        "delivery": {"target_lufs": -16.0, "resolution": "1080x1920", "duration_seconds": 3}}), encoding="utf-8")
+    _seal(package, video)
     return job, video
 
 
@@ -1132,3 +1141,244 @@ def test_discovery_falls_back_to_the_newest_render_but_not_evidence_frames(tmp_p
     time.sleep(0.02)
     decoy.touch()         # the decoy is the newest file on purpose: it must still be rejected
     assert sr.load_build_inputs(job)["video"] == newest, "evidence dumps must never be repaired as the artifact"
+
+
+# ----------------------------------------------------------------------------------------------
+# 10. the unmeasured path (added after review: "no defect found" is not "no defect could be found")
+# ----------------------------------------------------------------------------------------------
+
+def test_unverified_mandatory_gate_blocks_rather_than_passing() -> None:
+    """A QA report with zero measured criticals but an uncertifiable gate is not a clean artifact."""
+    report = {"status": "FAIL", "blocking_failures": [], "gates": {},
+              "publish_blocking_unverified": [finding("artifact_binding",
+                                                      "the manifest does not bind these bytes")]}
+    defects = classify(report)
+    assert [defect.class_id for defect in defects] == ["verification_gap"]
+    assert defects[0].spec.recoverable is False
+    assert defects[0].status == "permanent"
+
+
+def test_verification_gap_report_names_the_gate_that_failed(package: Path) -> None:
+    report = {"status": "FAIL", "blocking_failures": [],
+              "publish_blocking_unverified": [finding("audio_mix", "no audio stream to measure")]}
+    verdict = repair_package(package, video=None, qa_report=report, revalidate=lambda: report)
+    assert verdict["status"] == "BLOCKED"
+    assert verdict["publish_allowed"] is False
+    assert verdict["qa_certified"] is False, "an unrun gate is not a passed gate"
+    blocker = verdict["remaining_blockers"][0]
+    assert blocker["gate"] == "audio_mix"
+    assert "no automated repair exists" in blocker["attempted_repair"]
+    assert "bind the manifest" in blocker["action"] or "measurement" in blocker["action"]
+
+
+def test_verified_report_is_still_certified(package: Path) -> None:
+    """The fix must not over-block: a QA pass that actually ran stays certifiable."""
+    verdict = repair_package(package, video=None,
+                             qa_report={"status": "PASS", "blocking_failures": [],
+                                        "publish_blocking_unverified": []},
+                             revalidate=lambda: {"status": "PASS", "blocking_failures": []})
+    assert verdict["qa_certified"] is True
+    assert verdict["publish_allowed"] is True and verdict["status"] == "CLEAN"
+
+
+@requires_media
+def test_a_clean_video_with_no_paperwork_is_not_certified(tmp_path: Path) -> None:
+    """The operator case: nothing about this file failed, and nothing about it was verified either."""
+    from src.final_video_qa import validate
+    package = tmp_path / "job_77"
+    package.mkdir()
+    video = render(package / "final.mp4")
+    report = validate(video, scenes=SCENES, claims={"language": "english", "scenes": SCENES},
+                      manifest=None, evidence_dir=package / "qa")
+    assert report["blocking_failures"] == [], "the artifact itself is fine"
+    assert [row["gate"] for row in report["publish_blocking_unverified"]] == ["artifact_binding"]
+    assert report["publish_allowed"] is False, "and independent QA already says so"
+
+    verdict = repair_package(package, video=video, qa_report=report, revalidate=lambda: report)
+    assert verdict["publish_allowed"] is False, "the repair engine may not overrule the gate it consumes"
+    assert verdict["qa_certified"] is False
+    assert verdict["remaining_blockers"][0]["class"] == "verification_gap"
+
+
+@requires_media
+def test_recover_build_refuses_a_build_directory_with_no_manifest(tmp_path: Path) -> None:
+    """Same guarantee through the entry point the pipelines actually call."""
+    job, video = _cli_job(tmp_path)
+    (job / "shared_review_package" / "production_manifest.json").unlink()
+    report = sr.recover_build(job, video=video)
+    assert report["publish_allowed"] is False
+    assert "verification_gap" in [row["class"] for row in report["remaining_blockers"]]
+
+
+def test_verification_gap_is_listed_as_permanent(package: Path) -> None:
+    verdict = repair_package(package, video=None, qa_report={"status": "PASS", "blocking_failures": []})
+    assert "verification_gap" in verdict["policy"]["permanent_classes"]
+    assert verdict["policy"]["unverified_mandatory_gate_blocks_publish"] is True
+
+
+@requires_media
+def test_final_remeasurement_blocks_a_repair_that_introduced_a_new_defect(tmp_path: Path) -> None:
+    """The pass must be judged on what the artifact looks like *after* repair, not only on the defects
+    it started with.
+
+    Injected here is a repair that genuinely clears the loudness finding while destroying the audio
+    stream — a *different* class, which a loop that only re-checked the classes it already knew about
+    would certify as a success.
+    """
+    package = tmp_path / "job_88"
+    package.mkdir()
+    video = render(package / "final.mp4", audio_filter="loudnorm=I=-30:TP=-2")
+    silent = render(package / "silent_ok.mp4", silent=True)
+
+    def revalidate():
+        # Measured after the repair: the loudness defect is gone, and the file has no audio at all.
+        return qa_report(finding("technical_container",
+                                 "no audio stream: narration is absent from the file being published"))
+
+    def wreck(defect, ctx):
+        Path(ctx.video).write_bytes(Path(silent).read_bytes())      # a real byte-level change
+        ctx.changed.add(str(ctx.video))
+        return RepairOutcome(APPLIED, "loudness normalised")
+
+    STRATEGIES["renorm_mix"] = wreck
+    try:
+        report = repair_package(package, video=video, limit=1, revalidate=revalidate,
+                                plan={"target_lufs": -16.0},
+                                qa_report=qa_report(finding("audio_mix", "integrated loudness -30.0 LUFS "
+                                                            "is 14.0 dB from the -16.0 LUFS target")))
+    finally:
+        STRATEGIES["renorm_mix"] = sr.strategy_renorm_mix
+    assert report["counts"]["repaired"] == 1, "the original defect really was cleared"
+    assert report["publish_allowed"] is False, "but the artifact is now worse in a new way"
+    assert report["post_repair_findings"], "and the report has to say so"
+    assert report["remaining_blockers"][0]["class"] == "rendering_failure"
+    assert report["qa_certified"] is False
+
+
+def test_manifest_is_not_rebound_when_the_paperwork_already_lied(tmp_path: Path) -> None:
+    """Re-binding exists to keep bookkeeping truthful, never to launder a pre-existing mismatch."""
+    package = tmp_path / "job_99"
+    package.mkdir()
+    (package / "shared_review_package").mkdir()
+    video = package / "final.mp4"
+    video.write_bytes(b"original artifact")
+    (package / "shared_review_package" / "production_manifest.json").write_text(
+        json.dumps({"video": {"file": video.name, "sha256": "0" * 64}}), encoding="utf-8")
+    ctx = context(package, video=video, manifest={"video": {"file": video.name, "sha256": "0" * 64}})
+    before = sr._sha(video)                 # what the artifact actually was before the repair
+    video.write_bytes(b"repaired artifact")
+    ctx.replaced.append({"from": "final.mp4", "to": "final.mp4", "purpose": "audio_mix"})
+    outcome = sr.rebind_manifest(ctx, before_sha=before)
+    assert outcome and "did not describe the pre-repair artifact" in outcome["skipped"]
+    on_disk = json.loads((package / "shared_review_package" / "production_manifest.json")
+                         .read_text(encoding="utf-8"))
+    assert on_disk["video"]["sha256"] == "0" * 64, "a mismatching binding must stay visible"
+
+
+def test_rebind_updates_the_binding_and_keeps_the_previous_manifest(tmp_path: Path) -> None:
+    package = tmp_path / "job_100"
+    package.mkdir()
+    (package / "shared_review_package").mkdir()
+    video = package / "final.mp4"
+    video.write_bytes(b"original artifact")
+    original = sr._sha(video)
+    (package / "shared_review_package" / "production_manifest.json").write_text(
+        json.dumps({"video": {"file": video.name, "sha256": original}}), encoding="utf-8")
+    ctx = context(package, video=video, manifest={"video": {"file": video.name, "sha256": original}})
+    video.write_bytes(b"repaired artifact")
+    ctx.replaced.append({"from": "final.mp4", "to": "final.mp4", "purpose": "audio_mix"})
+    record = sr.rebind_manifest(ctx, before_sha=original)
+    assert record["previous_sha256"] == original and record["sha256"] == sr._sha(video)
+    assert (package / "repair" / "manifest_rebind.json").is_file()
+    assert (package / "repair" / "backup" / "production_manifest.json.pre-repair").is_file(), \
+        "the superseded paperwork must be recoverable"
+
+
+def test_a_contradicted_binding_is_its_own_defect_class(tmp_path: Path) -> None:
+    """Paperwork that disagrees with the artifact is a known condition, not an unclassified surprise.
+
+    It used to fall through to ``unclassified_critical``, which is the label this engine reserves for
+    "we do not understand this" — and the mission's taxonomy requirement says an understood failure must
+    be named. Naming it also keeps it out of every repairable family: no amount of re-encoding makes a
+    manifest tell the truth.
+    """
+    for message in ("the manifest's SHA-256 does not match the file being validated",
+                    "recorded byte size differs from the file on disk",
+                    "the pipeline's quality report names this file but does not match these bytes "
+                    "-- it describes a different render"):
+        defects = classify(qa_report(finding("artifact_binding", message)))
+        assert [defect.class_id for defect in defects] == ["binding_mismatch"], message
+        assert defects[0].spec.recoverable is False
+        assert not defects[0].spec.strategy, "no automated repair may rewrite this bookkeeping"
+
+
+def test_an_unreadable_artifact_is_a_render_defect_not_a_paperwork_one(tmp_path: Path) -> None:
+    """Same gate, opposite meaning: the file exists but cannot be opened, so re-rendering can help."""
+    defects = classify(qa_report(finding("artifact_binding", "final video cannot be read")))
+    assert [defect.class_id for defect in defects] == ["rendering_failure"]
+
+
+@requires_media
+def test_a_repair_never_launders_a_manifest_that_already_lied(tmp_path: Path) -> None:
+    """The dangerous combination: a real fix applied to an artifact of unproven origin.
+
+    Loudness repair genuinely works here, and the manifest could be made to match the new bytes with
+    one more write. Doing that would turn "we do not know where this file came from" into "certified",
+    which is exactly hiding a defect to obtain a successful status. So the pass must end BLOCKED.
+    """
+    job = tmp_path / "job_123"
+    package = job / "shared_review_package"
+    package.mkdir(parents=True)
+    video = render(job / "shorts_123.mp4", seconds=4, audio_filter="loudnorm=I=-30:TP=-2", size="1080x1920")
+    (package / "narration_scenes.json").write_text(json.dumps(SCENES), encoding="utf-8")
+    _seal(package, video, seconds=4)
+    stale = json.loads((package / "production_manifest.json").read_text(encoding="utf-8"))
+    stale["video"]["sha256"] = "1" * 64          # the paperwork lied before this pass ever started
+    (package / "production_manifest.json").write_text(json.dumps(stale), encoding="utf-8")
+
+    report = sr.recover_build(job, video=video)
+    assert report["status"] == "BLOCKED"
+    assert "binding_mismatch" in [row["class"] for row in report["remaining_blockers"]]
+    assert report["publish_allowed"] is False
+    assert report["qa_certified"] is False
+    assert report["manifest_rebind"]["skipped"], "the re-bind must refuse, and say why"
+    on_disk = json.loads((package / "production_manifest.json").read_text(encoding="utf-8"))
+    assert on_disk["video"]["sha256"] == "1" * 64, "the false claim must survive the pass, visibly"
+
+
+def test_binding_mismatch_and_verification_gap_are_both_permanent() -> None:
+    """Two different refusals, one shared property: neither can be repaired by producing new bytes."""
+    permanent = [cid for cid, spec in DEFECT_CLASSES.items() if not spec.recoverable]
+    assert {"binding_mismatch", "verification_gap", "unclassified_critical"} <= set(permanent)
+    for class_id in ("binding_mismatch", "verification_gap", "unclassified_critical"):
+        assert not DEFECT_CLASSES[class_id].strategy, f"{class_id} must offer no automated repair"
+
+
+def test_rebind_refuses_when_the_pre_repair_artifact_was_never_measured(tmp_path: Path) -> None:
+    """A guard that only runs when it has evidence is no guard at all."""
+    package = tmp_path / "job_101"
+    (package / "shared_review_package").mkdir(parents=True)
+    video = package / "final.mp4"
+    video.write_bytes(b"original artifact")
+    (package / "shared_review_package" / "production_manifest.json").write_text(
+        json.dumps({"video": {"file": video.name, "sha256": sr._sha(video)}}), encoding="utf-8")
+    ctx = context(package, video=video)
+    original = sr._sha(video)
+    video.write_bytes(b"repaired artifact")
+    ctx.replaced.append({"from": "final.mp4", "to": "final.mp4", "purpose": "audio_mix"})
+    outcome = sr.rebind_manifest(ctx, before_sha=None)
+    assert "never measured" in outcome["skipped"]
+    on_disk = json.loads((package / "shared_review_package" / "production_manifest.json")
+                         .read_text(encoding="utf-8"))
+    # The recorded hash still describes the superseded bytes. That mismatch is the evidence a human
+    # needs, so it stays on disk in plain sight instead of being tidied away.
+    assert on_disk["video"]["sha256"] == original != sr._sha(video)
+
+
+def test_report_policy_names_the_new_permanent_classes(tmp_path: Path) -> None:
+    """The taxonomy is a public contract: CI logs and the audit doc read it out of the report."""
+    report = repair_package(tmp_path / "job_102", video=None, limit=1,
+                            qa_report=qa_report(finding("artifact_binding",
+                                                        "recorded byte size differs from the file on disk")))
+    assert {"binding_mismatch", "verification_gap"} <= set(report["policy"]["permanent_classes"])
+    assert report["publish_allowed"] is False and report["status"] == "BLOCKED"
