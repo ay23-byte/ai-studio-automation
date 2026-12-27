@@ -1030,3 +1030,15 @@ output is missing or empty, so the stage cannot be claimed without the file. The
 count of instrumented Shorts stages stays 4 of 12 (`voice`/`subtitles`/`render`/`quality`
 fold onto `narration`/`timeline`/`export`/`qa`), so `finalize("success")` still honestly
 answers `failed`, and the strict-completeness promotion remains deliberately deferred.
+
+### A02-CI — validate green on the Mission 02 head (2026-12-26)
+
+`validate` run **52066790966** on head `0fcea69`: all six jobs
+**completed/success** — unit-tests, ffmpeg-smoke, news-collect-minimal-env, and
+`production-speech` for **english, hindi and hinglish**. The production-speech matrix is
+the live counterpart to the offline Hinglish render: it confirms the caption-language
+change in `core/subtitle_translation.py` did not disturb scheduled production in any of the
+three languages.
+
+PR #592 (base `main`, `+1818 -17`, 13 files). PR #591 merged while this work was in flight,
+so Mission 02 was opened as its own pull request rather than pushed onto a closed one.
