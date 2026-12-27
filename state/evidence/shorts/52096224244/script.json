@@ -1,0 +1,211 @@
+{
+  "title": "बिना तार के फोन चार्ज कैसे होता है?",
+  "description": "जानिए कैसे रेसोनेंट इंडक्टिव कपलिंग तकनीक हवा के ज़रिए फोन तक बिजली पहुँचाती है।",
+  "hook": "बिना तार के बिजली हवा में कैसे उड़ती है?",
+  "hooks_options": [
+    {
+      "spoken": "बिना तार के बिजली हवा में कैसे उड़ती है?",
+      "on_screen_text": "बिना तार बिजली?",
+      "first_frame": "एक सुंदर लकड़ी की टेबल पर रखा स्मार्टफोन हवा में तैरते हुए ग्लो कर रहा है",
+      "recommended": true
+    },
+    {
+      "spoken": "क्या आपने कभी सोचा है कि वायरलेस चार्जर फोन को कैसे छूता तक नहीं?",
+      "on_screen_text": "बिना छुए चार्जिंग",
+      "first_frame": "एक हाथ पैड के ऊपर फोन रखता है और बिना प्लग किए बैटरी भर जाती है",
+      "recommended": false
+    },
+    {
+      "spoken": "बिना किसी मेटल पिन के आपका फोन कैसे चार्ज हो जाता है?",
+      "on_screen_text": "मैजिक चार्जिंग",
+      "first_frame": "अंधेरे कमरे में कॉपर कॉइल के चारों ओर नीली रोशनी चमक रही है",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "How wireless charging uses resonant magnetic fields to transfer power across empty space.",
+    "emotional_payoff": "A sense of wonder at how invisible physics powers everyday devices.",
+    "curiosity_gap": "How does energy travel from a pad to a phone without any physical wires?"
+  },
+  "cover": {
+    "concept": "Glowing copper coil beneath a modern smartphone floating in midair against a dark background",
+    "text": "बिना तार चार्जिंग",
+    "colors": "Neon Blue and Deep Charcoal"
+  },
+  "caption": "How magnetic fields transfer power through empty space.",
+  "hashtags": [
+    "#WirelessCharging",
+    "#Physics",
+    "#TechScience",
+    "#Engineering",
+    "#Inventions"
+  ],
+  "pinned_comment": "क्या आप जानते हैं कि वायरलेस चार्जिंग में कौन सा वैज्ञानिक नियम काम करता है?",
+  "ending": "loop",
+  "category": "technology",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "Wireless Power Transfer via Resonant Inductive Coupling",
+      "publisher": "IEEE Xplore",
+      "url": "https://ieeexplore.ieee.org",
+      "supports": "Explanation of magnetic resonance and energy transfer between coils."
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "Resonant inductive coupling transfers energy using matching magnetic frequencies.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "Magnetic resonance allows efficient power transfer over relatively large distances."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "बिना तार के बिजली हवा में कैसे उड़ती है? Energy travels through empty space using invisible magnetic fields.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Energy travels through empty space using invisible magnetic fields.",
+      "accent": "magnetic fields",
+      "label": "मैग्नेटिक फील्ड",
+      "image": "Cinematic macro shot of glowing copper coils emitting subtle ripples of blue light in a dark room, foreground features the coil, midground shows field lines, background is deep black",
+      "keywords": [
+        "copper coil",
+        "magnetic field",
+        "energy transfer"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[energetic pace]",
+      "beat_after": false
+    },
+    {
+      "say": "चार्जिंग पैड के अंदर कॉपर कॉइल होती है। Inside the pad, alternating current creates a changing magnetic flux.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Inside the pad, alternating current creates a changing magnetic flux.",
+      "accent": "alternating current",
+      "label": "कॉपर कॉइल",
+      "image": "A detailed close-up of tightly wound copper wire loops on a green circuit board, studio lighting reflecting off the metallic surface",
+      "keywords": [
+        "copper wire",
+        "circuit board",
+        "current"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[lower voice]",
+      "beat_after": false
+    },
+    {
+      "say": "जब हम फोन रखते हैं, तो मैजिक शुरू होता है। When you place your phone down, magnetic resonance links both coils together.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "When you place your phone down, magnetic resonance links both coils together.",
+      "accent": "magnetic resonance",
+      "label": "रेजोनेंस",
+      "image": "Two glowing spiral coils facing each other with shimmering particles flowing between them in a dark engineering lab",
+      "keywords": [
+        "resonance",
+        "coils",
+        "energy flow"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[slow down]",
+      "beat_after": false
+    },
+    {
+      "say": "इसे कहते हैं रेसोनेंट इंडक्टिव कपलिंग। Resonant inductive coupling tunes both circuits to the exact same frequency.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Resonant inductive coupling tunes both circuits to the exact same frequency.",
+      "accent": "same frequency",
+      "label": "सेम फ्रीक्वेंसी",
+      "image": "An animated digital oscilloscope screen showing two matching sine waves overlapping perfectly in bright cyan",
+      "keywords": [
+        "sine wave",
+        "frequency",
+        "oscilloscope"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[energetic pace]",
+      "beat_after": false
+    },
+    {
+      "say": "इससे ऊर्जा बिना किसी रुकावट के ट्रांसफर होती है। Power transfers efficiently without wires touching at all.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Power transfers efficiently without wires touching at all.",
+      "accent": "without wires",
+      "label": "बगैर तार",
+      "image": "A sleek modern smartphone floating two centimeters above a glowing charging dock with sparkling energy particles around it",
+      "keywords": [
+        "floating phone",
+        "charging dock",
+        "sparkles"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[lower voice]",
+      "beat_after": false
+    },
+    {
+      "say": "और इसी तकनीक की वजह से... बिना तार के बिजली हवा में कैसे उड़ती है?",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "And that is how energy travels without physical connection.",
+      "accent": "without physical connection",
+      "label": "लूप",
+      "image": "A seamless loop shot of energy pulsing back and forth between a charging pad and a glowing smartphone screen",
+      "keywords": [
+        "energy pulse",
+        "loop",
+        "smartphone"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[energetic pace]",
+      "beat_after": true
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "REVIEW",
+    "issues": [],
+    "warnings": [
+      "Hinglish scene 6 should contain at least two Hindi words in Devanagari and two English words in Latin script."
+    ],
+    "metrics": {
+      "scene_count": 6,
+      "total_words": 107,
+      "scene_words": [
+        18,
+        18,
+        22,
+        17,
+        17,
+        15
+      ],
+      "language": "hinglish",
+      "estimated_seconds": 42.8,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "attempted_models": [
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ],
+    "fallback_used": true
+  }
+}
