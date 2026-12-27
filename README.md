@@ -20,6 +20,9 @@ Audit 01 root-cause report and the evidence-based capability registry (status of
 every pipeline stage and every external integration, including what is *not*
 wired): [`docs/REPOSITORY_AUDIT_01.md`](docs/REPOSITORY_AUDIT_01.md) and
 [`docs/CAPABILITY_REGISTRY.md`](docs/CAPABILITY_REGISTRY.md).
+Mission 03 audit of the narration and voice subsystem — measured baseline, per-item status,
+and the two places where the implementation was kept out of the way on purpose:
+[`docs/REPOSITORY_AUDIT_03.md`](docs/REPOSITORY_AUDIT_03.md).
 Current status and what still needs a live check: [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
 ```bash

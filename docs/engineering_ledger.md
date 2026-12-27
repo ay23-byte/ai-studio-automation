@@ -1042,3 +1042,55 @@ three languages.
 
 PR #592 (base `main`, `+1818 -17`, 13 files). PR #591 merged while this work was in flight,
 so Mission 02 was opened as its own pull request rather than pushed onto a closed one.
+
+
+## Mission 03 — narration delivery, voice licensing, measured de-essing (items 9, 20, 25, 26)
+
+- 2026-12-26: **Delivery intents named and resolved, without changing how any voice sounds.**
+  `src/narration_delivery.py` maps the six requested intents onto the cues `core.voice` actually
+  applies, reading the values back from the engine so the report cannot drift from the synthesis
+  behaviour, and tests pin that equivalence. Deliberate scope decision: the prosody numbers are
+  pinned by `test_narration_contextual_delivery.py` and `test_voice_pacing.py` as the certified
+  envelope PN-003/PN-012 qualified against (which explicitly describes them as *phrase* delivery
+  controls, not word-level emphasis), so editing them to make a profile look effective would be an
+  acoustic change validated by nothing but a green test. Reported instead: `curiosity` and
+  `educational_clarity` are **unavailable** (returning `None`, not approximated by a nearby cue),
+  and `TTS_DELIVERY_PROFILE=general_shorts` / `daily_news` are **inert** — verified by grep and by
+  execution: no synthesis code reads that variable; only `longform_documentary` is consulted.
+- 2026-12-26: **Voice licensing made auditable and blocking where it must be.**
+  `config/voice_licensing.json` records a per-engine decision *and the evidence for it*.
+  `edge` authorized (non-commercial, no cloning); `chatterbox` and `nvidia` recorded **unreviewed**
+  with the specific gap named — with no reference audio configured,
+  `chatterbox_reference_fingerprint()` returns the constant `"default-speaker"`, so voice-conditioned
+  synthesis is a clone of an unattributed identity that also cannot be verified as the same speaker
+  across builds, which quietly weakens the PN-007 long-form consistency claim. `groq` is
+  unauthorized as a paid provider; an engine missing from the register resolves to unauthorized
+  (fail-closed). Release gate: `voice_authorization` FAILs on unauthorized or paid engines
+  regardless of flags, `voice_license_reviewed` WARNs while an engine is unreviewed, and a build
+  with no licensing record passes only until `STUDIO_REQUIRE_LICENSED_VOICE` is enabled.
+  `src/voice_licensing.py` revalidates a reference file by SHA-256 on every read after a positive
+  stat cache — a same-size in-place rewrite now yields a different digest, which the previous
+  stat-cached fingerprint could not detect.
+- 2026-12-26: **De-essing implemented as a measured, conditional step; two bugs caught by measuring.**
+  Item 20's only genuinely missing function (FFmpeg ships no de-esser). A two-band 5–9 kHz cut is
+  applied only when the sibilant band measures loud relative to the speech band, with
+  `sibilance_before` and the reason recorded. Building it against real audio caught: an **inverted
+  comparison** that applied the maximum 7 dB cut to the *smoothest* signal — it would have dulled
+  every narration while looking like a feature — and **digital silence measuring 0.0 dB relative**,
+  the most-sibilant reading the scale allows, now refused by `MIN_SIGNAL_DB`. With `STUDIO_DEESS=1`
+  a harsh sample measures −11.5 dB, takes a 2.8 dB cut and re-measures −13.8 dB; smooth and normal
+  samples are untouched. Ships default-off, gated like PN-009, because it changes how a voice
+  sounds and needs a listening check. Measurement samples a bounded 45 s centred window so an
+  optional check cannot cost more than the mastering pass it feeds.
+- 2026-12-26: **Placement defect caught by its own test.** The first `voice_authorization` gate
+  block landed inside `if fmt == "shorts":` and `if not require_human_review:`, so it would have been
+  skipped for every human-reviewed release — the normal path for documentaries and news. Five new
+  gate tests failed with `unexpectedly None`; the check now runs at function level for all three
+  formats and both review modes. Recorded because a silently-unreachable gate check is invisible, not
+  wrong, which is the failure mode this mission exists to remove.
+- 2026-12-26: Full suite **3203 passed, 0 failed, 30 skipped, 1419 subtests** (+91 tests over the
+  Mission 02 baseline). PN-015 live smoke **run 52072402077 completed successfully on real
+  Chatterbox + Whisper + ECAPA** at head `9fd7a6f` (pronunciation lexicon + delivery report fields),
+  confirming the lexicon loads and ships without disturbing live synthesis. A second live smoke
+  **run 52076264763** was dispatched at head `7594b3c` to cover the licensing record and gate
+  changes; its result is recorded on completion.
