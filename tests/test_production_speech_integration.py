@@ -303,7 +303,21 @@ class AnimationChecks(unittest.TestCase):
                 self.assertEqual(render.call_count, 2)
                 qa = json.loads(result["path"].with_suffix(".mp4.source.json").read_text())["automated_qa"]
                 self.assertEqual(qa["render_retries"], ["RuntimeError"])
-                self.assertEqual(qa["motion"]["sampled_frames"], 10)
+                # The frozen asset was rejected for being static and the moving replacement
+                # accepted: that exchange is what this test protects. The motion record is now
+                # the shared rendered-content report rather than the old sampler's fixed
+                # ten-frame count, so assert on what it proves instead.
+                motion = qa["motion"]
+                self.assertEqual(motion["status"], "PASS")
+                self.assertFalse(motion["is_static"])
+                self.assertEqual(motion["sampled_frames"], 20)          # 2 s at 10 fps
+                self.assertGreater(motion["changed_region_fraction"],
+                                   motion["thresholds"]["min_changed_region_fraction"])
+                self.assertEqual(motion["flash_frame_count"], 0)
+                from src.visual_content_qa import inspect_render
+                rejected = inspect_render(frozen[0].image_path, expect_motion=True)
+                self.assertEqual(rejected["status"], "FAIL")
+                self.assertTrue(any("static" in row for row in rejected["failures"]))
                 render.reset_mock()
                 render.side_effect = [RenderError("encode failed"), moving]
                 with self.assertRaisesRegex(RuntimeError, "length"):

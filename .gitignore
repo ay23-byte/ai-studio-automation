@@ -58,3 +58,4 @@ motion_graphics/node_modules/
 .cache/
 .bin/
 .audit-tmp/
+renderer-smoke/

@@ -20,7 +20,20 @@ def position(spec,t):
     r=spec["radius"]
     return (r*math.cos(angle),r*math.sin(angle)*math.cos(tilt),r*math.sin(angle)*math.sin(tilt))
 
-def render_parameters(spec,output,*,vertical=False):
+def output_geometry(vertical: bool, *, capacity=None) -> tuple[int, int]:
+    """Delivery size for this scene, honouring the resource-aware plan without changing aspect.
+
+    Separated from rendering so the decision is testable without Manim or Blender installed -- the
+    reason ``quality_plan`` reports a ``render_scale`` at all is for it to reach these engines.
+    Passing ``capacity`` lets a caller reuse one plan across a whole episode; the default probes the
+    host, which costs /proc reads and a PATH lookup, not a render.
+    """
+    from src.render_capacity import quality_plan, scaled_resolution
+    plan = capacity if isinstance(capacity, dict) and "tier" in (capacity or {}) else quality_plan()
+    return scaled_resolution(*(1080, 1920) if vertical else (1920, 1080), plan)
+
+
+def render_parameters(spec,output,*,vertical=False,capacity=None):
     spec=validate_parameters(spec)
     import bpy
     from mathutils import Vector
@@ -29,7 +42,7 @@ def render_parameters(spec,output,*,vertical=False):
     # Dedicated Blender process only: factory reset clears its scene.
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene=bpy.context.scene
-    width,height=(1080,1920) if vertical else (1920,1080)
+    width,height=output_geometry(vertical,capacity=capacity)
     scene.render.resolution_x=width
     scene.render.resolution_y=height
     scene.render.resolution_percentage=100
