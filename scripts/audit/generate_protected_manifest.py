@@ -228,6 +228,13 @@ def build_manifest() -> dict[str, Any]:
                     # and neither appeared in the drift guard. Protect the whole
                     # release-gating surface, not just the import site.
                     "src/narration_*.py",
+                    # Mission 06 found the same hole in the *recovery* surface: src/final_video_qa.py
+                    # issues the independent publish verdict (audit 05) and src/scene_repair.py decides
+                    # whether a defect blocks publishing and which artifact replaces the shipped one.
+                    # Neither matched any existing pattern, so a silent edit to either would have passed
+                    # the drift guard. src/render_capacity.py is included because scene_repair's
+                    # reschedule strategy reads its quality-scaling gate from it.
+                    "src/final_video_qa.py", "src/scene_repair.py", "src/render_capacity.py",
                     "src/__init__.py", "src/production_v2/*.py"):
         for path in sorted(ROOT.glob(pattern)):
             if path.name == "__init__.py" and pattern == "tests/footage_*.py":
