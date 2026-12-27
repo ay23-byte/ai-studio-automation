@@ -5,10 +5,10 @@
   "total_possible": 100,
   "measured_possible": 65,
   "unmeasured_categories": [
-    "natural_voiceover",
     "animation_synchronization",
-    "visual_consistency",
-    "production_reliability"
+    "natural_voiceover",
+    "production_reliability",
+    "visual_consistency"
   ],
   "categories": {
     "motion_graphics": {
