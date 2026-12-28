@@ -389,6 +389,28 @@ reading logs, which is why `build/scratch/probe_bm.py` is kept and referenced.
 without a rebuild provider, and the in-pipeline loop only invokes it when a defect is classified as a segment
 repair, so the timing-repair-to-artifact path still needs a case that triggers it.
 
+### Cycle 3 on `706a689` (run 52251322129) — the repair pass certifies the package
+
+The target fix is confirmed by measurement, not argument. For `SH-60-HI`, whose review package exists:
+
+```
+ACCEPTANCE_REPAIR target=build/phase8/shorts-60-hindi/original_shorts_review/shorts_1/shared_review_package role=review package
+ACCEPTANCE_REPAIR status=CLEAN classified=0 repaired=0 deferred=0 permanent=0 revalidated=True certified=True publishable=True
+INDEPENDENT_QA  status=WARN publishable=True critical=0 warnings=9 unverified=4
+```
+
+`binding_mismatch` and *"mandatory gate 'artifact_binding' could not be evaluated"* do not appear at all once
+the loop runs against the certified directory. Across cycles 1–3 the same artifact was reported as
+uncertifiable only when a step was pointed somewhere else; no Shorts artifact ever had a broken binding.
+Jobs whose render never happened keep the labelled fallback (`role=engine directory (no review package
+exists yet)`), which is the honest outcome: nothing packaged, nothing repaired, and the log says so.
+
+That closes the Shorts evidence chain for `artifact_binding`, `repair-history` and `timeline`: a real cycle
+now produces a clean recovery report **and** an independent QA verdict on the same bytes. What is still open
+on production grounds, from these same runs: the audio measurements (`true peak 0.40 dBTP` against the
+`-1.0 dB` ceiling, 2 out-of-range samples), `unverified=4` gates per case, the isolated-renderer failure on
+the 60 s cases, and `rebuild_artifact()`, which no cycle has yet had a reason to invoke.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases
