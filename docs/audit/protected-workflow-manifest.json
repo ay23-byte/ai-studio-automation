@@ -398,7 +398,7 @@
     "scripts/phase8_cases.py": "628f5fe40ce8fe0c70fdfc61f58aadb83a791d88297c47d001de762d80aa49a0",
     "scripts/prepare_news_short_assets.py": "18af4ce73a5e9237cc11aa44a194b7b2f5df3587e0daca398023c190f94b7dd4",
     "scripts/preview_worker.py": "83db7039aa300c1181e504aa61ea9d306e2129090c686bc753f42d936baa2bcf",
-    "scripts/production_acceptance.py": "cc8fc73f1c222830fd14f2d79248ab743a4e0fd6888b73293ba573d271abd765",
+    "scripts/production_acceptance.py": "2a37f1372f88744fd875181a4b0bd736c73d11bb2c26a499502ab3f866bdb890",
     "scripts/prune_scene_cache.py": "04f66d778515cf4d4b18e5fa1901c9df454d289332153e008a9565fe0bb76eb6",
     "scripts/qa_news_short.py": "83f2d3baae82777c0f147bc48c15980fb5f615a8b2072ed392c8f0cb1c879421",
     "scripts/redact_stream.py": "f8e8e076a55048dced51686f332b80183bd71ab954f732a3c53280713a520bdd",

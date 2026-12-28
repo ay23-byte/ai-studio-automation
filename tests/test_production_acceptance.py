@@ -528,3 +528,39 @@ def test_an_oversized_render_is_bound_by_hash_instead_of_copied(tmp_path: Path,
     assert reference["sha256"] == expected and reference["bytes"] == video.stat().st_size
     assert not list((tmp_path / "bundle").glob("*.mp4")), "an oversized render must not be copied"
     assert not summary["verification"]["missing_required"], summary["verification"]["missing_required"]
+
+
+def test_the_digest_ignores_untracked_files_so_ci_and_a_sandbox_agree(tmp_path: Path) -> None:
+    """The streak rule compares digests across cycles, so a digest must be a property of the revision.
+
+    An earlier implementation walked the working tree, which pulled ``scripts/ci/media-tools/node_modules``
+    into the hash on any machine that had run ``npm install``: the same commit produced different digests in
+    CI and locally, so every cycle would have looked like a production change and the count could never reach
+    three. A clean checkout and a polluted one of the same commit must now agree.
+    """
+    import subprocess
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "core").mkdir(parents=True)
+    (repo / "scripts" / "engine.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (repo / "core" / "pipeline.py").write_text("STAGE = 'render'\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.invalid"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "t"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True, capture_output=True)
+
+    clean = pa.production_code_digest(repo)
+    # Vendored and generated trees appear only after someone runs a build locally.
+    noisy = repo / "scripts" / "ci" / "media-tools" / "node_modules" / "pkg"
+    noisy.mkdir(parents=True)
+    (noisy / "package.json").write_text('{"name": "pkg"}', encoding="utf-8")
+    (repo / "core" / "__pycache__").mkdir()
+    (repo / "core" / "__pycache__" / "pipeline.cpython-311.pyc").write_bytes(b"\x00cached")
+    (repo / "scripts" / "scratch.py").write_text("import os\n", encoding="utf-8")
+    assert pa.production_code_digest(repo)["digest"] == clean["digest"], (
+        "untracked build output changed the digest of an unchanged revision")
+
+    # A tracked change must still move it, or the reset rule would be decorative.
+    (repo / "scripts" / "engine.py").write_text("VALUE = 2\n", encoding="utf-8")
+    assert pa.production_code_digest(repo)["digest"] != clean["digest"]

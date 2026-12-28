@@ -218,6 +218,41 @@ PRODUCTION_PATHS = ("core", "src", "scripts", "run.py", "run_daily.py", "require
                     "requirements-api.txt", ".github/workflows")
 
 
+def _production_files(base: Path) -> list[str]:
+    """Production-surface paths of this revision, from the index rather than the filesystem.
+
+    ``git ls-files`` is what makes the digest a property of a *revision*: walking the working tree instead
+    once included ``scripts/ci/media-tools/node_modules/**.json`` -- files an ``npm install`` created locally
+    that no runner checkout contains -- so the same commit hashed to different digests on a sandbox and in
+    CI. Two cycles that cannot be compared are two cycles that never satisfy the streak rule.
+    """
+    tracked_suffixes = {".py", ".yml", ".yaml", ".txt", ".json"}
+    try:
+        listing = subprocess.run(["git", "-C", str(base), "ls-files", "-z", "--", *PRODUCTION_PATHS],
+                                 capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        listing = None
+    if listing is not None and listing.returncode == 0 and listing.stdout:
+        names = sorted(name.decode("utf-8", "replace") for name in listing.stdout.split(b"\x00") if name)
+        chosen = [name for name in names
+                  if Path(name).suffix in tracked_suffixes and (base / name).is_file()]
+        if chosen:
+            return chosen
+    # No index (an exported tarball, a shallow archive): fall back to the filesystem, but still refuse
+    # vendored trees, because their contents are not this repository's production code.
+    excluded = {"__pycache__", "node_modules", ".venv", "venv", "dist", "build", ".pytest_cache"}
+    found: list[str] = []
+    for rel in PRODUCTION_PATHS:
+        target = base / rel
+        if target.is_dir():
+            found.extend(path.relative_to(base).as_posix() for path in target.rglob("*")
+                         if path.is_file() and path.suffix in tracked_suffixes
+                         and not set(path.relative_to(base).parts) & excluded)
+        elif target.is_file():
+            found.append(rel)
+    return sorted(found)
+
+
 def production_code_digest(root: Path | None = None) -> dict[str, Any]:
     """A hash over the surface that produces videos, so a doc-only commit cannot mask a real change.
 
@@ -227,23 +262,7 @@ def production_code_digest(root: Path | None = None) -> dict[str, Any]:
     a streak can be built across a code change, which is worse.
     """
     base = Path(root) if root else ROOT
-    tracked = {".py", ".yml", ".yaml", ".txt", ".json"}
-    entries: list[tuple[str, str]] = []
-    for rel in PRODUCTION_PATHS:
-        target = base / rel
-        if target.is_dir():
-            candidates = [p for p in target.rglob("*")
-                          if p.is_file() and "__pycache__" not in p.parts and p.suffix in tracked]
-        elif target.is_file():
-            candidates = [target]
-        else:
-            candidates = []
-        for path in sorted(candidates):
-            try:
-                entries.append((path.relative_to(base).as_posix(),
-                                hashlib.sha256(path.read_bytes()).hexdigest()))
-            except OSError:
-                entries.append((path.relative_to(base).as_posix(), "unreadable"))
+    entries = [(rel, hashlib.sha256((base / rel).read_bytes()).hexdigest()) for rel in _production_files(base)]
     digest = hashlib.sha256(repr(sorted(entries)).encode()).hexdigest()
     return {"digest": digest, "files": len(entries),
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
