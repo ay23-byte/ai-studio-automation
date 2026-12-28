@@ -195,7 +195,7 @@
     ".github/workflows/news-visual-asset-review.yml": "0d41cfd3f26f0bf000b268720dbe86d342df3c5db4af5c142df3d217d6f25a31",
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
     ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
-    ".github/workflows/phase8-acceptance.yml": "6fd35dbcf78c7ea8c0ac57cb1fc22cbe8c50e1ea0da2b242e048c4dce7fb6cce",
+    ".github/workflows/phase8-acceptance.yml": "8b1bffbb549860c9d2dbf6a9b09bc200e97871c7bb22a88529d1f93e5e0cc3c0",
     ".github/workflows/regenerate-protected-manifest.yml": "bf05003c498bba9df95044a43bbab4366c0804ab8be79e9f84312487a660abd5",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
@@ -398,7 +398,7 @@
     "scripts/phase8_cases.py": "628f5fe40ce8fe0c70fdfc61f58aadb83a791d88297c47d001de762d80aa49a0",
     "scripts/prepare_news_short_assets.py": "18af4ce73a5e9237cc11aa44a194b7b2f5df3587e0daca398023c190f94b7dd4",
     "scripts/preview_worker.py": "83db7039aa300c1181e504aa61ea9d306e2129090c686bc753f42d936baa2bcf",
-    "scripts/production_acceptance.py": "2a37f1372f88744fd875181a4b0bd736c73d11bb2c26a499502ab3f866bdb890",
+    "scripts/production_acceptance.py": "0ff52da6abe3bb762930a4dc715a2ef5cdd95845127f6d583249a45755fd36b6",
     "scripts/prune_scene_cache.py": "04f66d778515cf4d4b18e5fa1901c9df454d289332153e008a9565fe0bb76eb6",
     "scripts/qa_news_short.py": "83f2d3baae82777c0f147bc48c15980fb5f615a8b2072ed392c8f0cb1c879421",
     "scripts/redact_stream.py": "f8e8e076a55048dced51686f332b80183bd71ab954f732a3c53280713a520bdd",
@@ -2284,7 +2284,7 @@
       "upload_lines": []
     },
     "phase8-acceptance.yml": {
-      "sha256": "6fd35dbcf78c7ea8c0ac57cb1fc22cbe8c50e1ea0da2b242e048c4dce7fb6cce",
+      "sha256": "8b1bffbb549860c9d2dbf6a9b09bc200e97871c7bb22a88529d1f93e5e0cc3c0",
       "display_name": "Phase 8 acceptance matrix — General Shorts + Daily News (fixed inputs)",
       "on_sha256": "7c1a2ed56832ba5324179fa981becd1f7652e5ec924567d94c81d014145a7308",
       "triggers": [

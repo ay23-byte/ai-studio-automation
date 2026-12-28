@@ -224,21 +224,51 @@ Every row below is an annotation from a completed Actions run, not a local estim
 | 52230299766 | `2914737` | independent QA step wired but pointed at the wrong directory: `status=FAIL critical=0 unverified=7` — a false alarm this harness created and then fixed |
 | 52234187532 | `9575ef0` | Shorts `INDEPENDENT_QA status=FAIL critical=1..3`, `evidence_missing=repair_history`; documentary path unchanged |
 
-Two findings survive on the current revision and are production work, not harness work:
+Two claims were made here on the strength of CI annotations alone. On the current revision I verified each
+against the code and against a real execution, and **one of them was wrong**. Recording that matters more
+than the original finding:
 
-1. **The delivered MP4 is not hash-bound in the Shorts package.** The verifier reports
-   *"unverified mandatory gate: the package records no SHA-256 for the final video, so no report can be
-   proven to describe this file"* even when pointed at the engine's job directory. Until
-   `production_manifest.json` records the render's digest, no independent QA report can be attached to the
-   file it certifies — the same binding `core/documentary_release_qa.py` already enforces for documentaries.
-2. **No repair history exists for a clean Shorts run.** `recovery_report.json`, `scenes_timed.json` and
-   `segment_renders.json` are written only by `src/scene_repair.py`, i.e. only when a repair fires. A case
-   that needed no repair therefore has no timeline and no repair history, so it cannot satisfy the evidence
-   contract even when it is perfect. The engine must always emit both (with an explicit "no repairs were
-   required" outcome); recording them as `PENDING` forever would train people to ignore the column.
+**Retracted — "the Shorts MP4 is not hash-bound".** It is bound. `scripts/package_standard_short_review.py`
+calls `core.review_contract.build_manifest`, which writes `video.sha256`. Proven by running the real packager
+and the real verifier against a real rendered MP4:
 
-Both are listed in the remaining-risk register the report job generates, and both keep the affected cases
-out of the pass count until they are genuinely fixed.
+```
+rendered video: /tmp/.../output/shorts_7.mp4 11854462 bytes
+manifest video sha : 08421ad2d88f46b3cc1c9784b6bc2ce028a60202f5530df5902321c9f4e83f3a
+actual video sha   : 08421ad2d88f46b3cc1c9784b6bc2ce028a60202f5530df5902321c94f... (equal)
+BINDING PRESENT    : True
+```
+
+The annotation *"the package records no SHA-256 for the final video"* was produced by my own CI step passing
+`--package build/job_7`; the binding lives in `build/job_7/shared_review_package/`. Pointed at the package,
+`artifact_binding` disappears from the verifier's unverified gates. A harness that invents production defects
+is as harmful as one that hides them, so the step now resolves the package directory explicitly and fails
+loudly when no `production_manifest.json` exists anywhere.
+
+**Restated — the Shorts acceptance job never ran the self-recovery loop.** Not "repair produces no clean
+report": `src/scene_repair.py` already writes `status: CLEAN` when nothing needed repair. The documentary job
+reaches the loop through `scripts/build_with_recovery.py`; the Shorts/News jobs invoked neither, so
+`recovery_report.json` could not exist. Fixed by calling the repository's own entry point
+(`scripts/scene_repair.py <job dir> --json-out ...`) before independent QA, so repaired bytes are what get
+certified and a clean run still leaves explicit evidence.
+
+**Also fixed — the timeline artifact was misnamed in the contract.** `core/pipeline.py` writes
+`scene_timing.json` for every Short; my aliases only listed `scenes_timed.json`, which only `scene_repair.py`
+writes when a repair runs. So a perfect build reported a missing timeline. `scene_timing.json` is now an
+alias, and a guard test asserts every artifact in `scripts/ci/persist_build_evidence.py:ALLOWLIST` is
+reachable from the evidence contract — that guard immediately exposed three more unreachables
+(`gate.json`, `production_scorecard.json`, `reproducibility_manifest.json`), now mapped, with
+`reproducibility_manifest.json` satisfying `configuration` and the gate records collected as a separate
+optional `production_gates` item rather than folded into independent QA, because a stage gate the pipeline
+ran itself is not an independent verdict on the delivered file.
+
+**One observation kept open.** Repairing that package produced
+`repair_scene_timing reported 'applied' without changing any artifact bytes` and the pass ended
+`RECOVERY status=BLOCKED ... publishable=False`. The refusal is correct behaviour — the plan claimed 12 s and
+the artifact measured 6 s, and silently rewriting the plan to match a render nobody proved right would be
+exactly the laundering #597 guards against. But the fixture that produced it used a patched probe, so the
+mismatch was synthetic. Whether `repair_scene_timing` can ever close a *real* duration mismatch stays open
+until a genuine case shows it.
 
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider

@@ -329,3 +329,23 @@ def test_a_workflow_with_non_dispatch_triggers_resolves_inputs_in_one_job() -> N
                     f"{job_id}[{index}] reads dispatch input {match.group(1)!r} directly; a scheduled run "
                     f"would see an empty value -- expose it as needs.request.outputs.{match.group(1)}")
 
+
+
+def test_the_recovery_pass_runs_and_reports_before_independent_qa() -> None:
+    """Mission 13: repair must run, its report must survive the runner, and QA must see the repaired bytes.
+
+    The documentary job reaches the loop through scripts/build_with_recovery.py; the Shorts/News jobs reached
+    neither, which is why a clean Shorts build had no repair history to submit. This pins the ordering so the
+    evidence cannot be produced after the artifact it describes has already been certified.
+    """
+    for job_id in ("general-shorts", "daily-news"):
+        names = [str(step.get("name") or "") for step in WORKFLOW["jobs"][job_id]["steps"]]
+        repair = [i for i, name in enumerate(names) if "self-recovery pass" in name]
+        qa = [i for i, name in enumerate(names) if "Independent QA" in name]
+        assert repair, f"{job_id}: no self-recovery pass step"
+        assert max(repair) < min(qa), f"{job_id}: independent QA would certify pre-repair bytes"
+        step = WORKFLOW["jobs"][job_id]["steps"][repair[0]]
+        run = str(step["run"])
+        assert "scripts/scene_repair.py" in run, f"{job_id}: not calling the production repair entry point"
+        assert "--json-out" in run and "recovery_report.json" in run, f"{job_id}: no repair report is retained"
+        assert "always()" in str(step.get("if")), f"{job_id}: a build that failed still needs its repair record"

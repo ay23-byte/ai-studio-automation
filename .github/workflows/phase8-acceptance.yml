@@ -182,6 +182,42 @@ jobs:
           if [ -f "$PHASE8_OUT/run.log" ]; then
             echo "::error::run.log tail: $(tail -c 900 "$PHASE8_OUT/run.log" | tr '\n' ' ')"
           fi
+      - name: Run the self-recovery pass and record its report
+        if: always()
+        # src/scene_repair.py already writes an explicit CLEAN report when nothing needed repair, and the
+        # documentary job reaches it through scripts/build_with_recovery.py. The Shorts/News acceptance jobs
+        # invoked neither, so a clean build left no repair-history evidence at all -- the ledger then looked
+        # like a production gap when the real gap was that this pipeline never runs the loop. Calling the
+        # repository's own production entry point keeps one implementation (no parallel architecture) and
+        # produces evidence whether or not a defect existed. continue-on-error: a blocked repair must not
+        # mask the independent QA verdict that follows; the report itself is the evidence, and the QA step
+        # re-measures the artifact afterward.
+        shell: bash
+        run: |
+          set -euo pipefail
+          JOB_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
+          if [ -z "${JOB_DIR:-}" ]; then
+            echo "::warning::ACCEPTANCE_REPAIR skipped: no build/job_* directory to inspect"
+            exit 0
+          fi
+          echo "::notice::ACCEPTANCE_REPAIR target=$JOB_DIR"
+          python scripts/scene_repair.py "$JOB_DIR" --json-out "$JOB_DIR/recovery_report.json" \
+            2>&1 | tee "$JOB_DIR/recovery_pass.log" | tail -n 40 || true
+          if [ -f "$JOB_DIR/recovery_report.json" ]; then
+            python - "$JOB_DIR/recovery_report.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          counts = report.get("counts") or {}
+          print("::notice::ACCEPTANCE_REPAIR status=%s classified=%s repaired=%s deferred=%s permanent=%s "
+                "revalidated=%s certified=%s publishable=%s" % (
+                    report.get("status"), counts.get("classified"), counts.get("repaired"),
+                    counts.get("deferred"), counts.get("permanent"), report.get("revalidated"),
+                    report.get("qa_certified"), report.get("publish_allowed")))
+          PY
+          else
+            echo "::warning::ACCEPTANCE_REPAIR produced no report; repair history will be recorded as missing"
+          fi
+        continue-on-error: true
       - name: Independent QA of the delivered render
         if: always()
         # Mission 07 requires an independent QA report per case. scripts/final_video_qa.py re-measures the
@@ -198,13 +234,23 @@ jobs:
             echo "::error::no rendered MP4 under $PHASE8_OUT to certify"
             exit 1
           fi
-          # --package must be the engine job directory: that is where production_manifest.json records the
-          # delivered video's sha256, and the verifier refuses to certify a file no manifest binds (see the
-          # usage line in scripts/final_video_qa.py). Pointing it at the case output dir instead produces a
-          # "no SHA-256 for the final video" failure that looks like a production defect and is not one --
-          # an earlier revision of this step did exactly that and turned five green cases red.
-          PKG_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
-          [ -n "${PKG_DIR:-}" ] || PKG_DIR="$PHASE8_OUT"
+          # --package must be the shared review package, because that is where
+          # scripts/package_standard_short_review.py writes production_manifest.json with the delivered
+          # video's sha256. Pointing it at the engine job directory or the case output directory makes the
+          # verifier report "the package records no SHA-256 for the final video" -- an artifact_binding
+          # failure that looks like a production defect and is not one (a probe on main confirmed the
+          # binding is present when the package is passed). An earlier revision of this step did exactly
+          # that and turned six green Shorts cases red.
+          PKG_DIR=""
+          for candidate in $(find "$PHASE8_OUT" build -type d -name shared_review_package 2>/dev/null | tail -n 3); do
+            if [ -f "$candidate/production_manifest.json" ]; then PKG_DIR="$candidate"; break; fi
+          done
+          if [ -z "$PKG_DIR" ]; then
+            # No package at all is a real delivery failure, not a wiring mistake: say which.
+            echo "::error::no shared review package (production_manifest.json) found under $PHASE8_OUT or build/"
+            exit 1
+          fi
+          echo "certifying against package $PKG_DIR"
           echo "certifying $VIDEO against package $PKG_DIR"
           # || true: the CLI exits non-zero when publication is blocked, and every Stage-1 case is
           # deliberately review-held with release_eligible=false, so its exit status is a release decision
@@ -419,6 +465,42 @@ jobs:
               echo "::error::editing_defect_qa: $(head -c 900 "$qr" | tr '\n' ' ')"
             fi
           done
+      - name: Run the self-recovery pass and record its report
+        if: always()
+        # src/scene_repair.py already writes an explicit CLEAN report when nothing needed repair, and the
+        # documentary job reaches it through scripts/build_with_recovery.py. The Shorts/News acceptance jobs
+        # invoked neither, so a clean build left no repair-history evidence at all -- the ledger then looked
+        # like a production gap when the real gap was that this pipeline never runs the loop. Calling the
+        # repository's own production entry point keeps one implementation (no parallel architecture) and
+        # produces evidence whether or not a defect existed. continue-on-error: a blocked repair must not
+        # mask the independent QA verdict that follows; the report itself is the evidence, and the QA step
+        # re-measures the artifact afterward.
+        shell: bash
+        run: |
+          set -euo pipefail
+          JOB_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
+          if [ -z "${JOB_DIR:-}" ]; then
+            echo "::warning::ACCEPTANCE_REPAIR skipped: no build/job_* directory to inspect"
+            exit 0
+          fi
+          echo "::notice::ACCEPTANCE_REPAIR target=$JOB_DIR"
+          python scripts/scene_repair.py "$JOB_DIR" --json-out "$JOB_DIR/recovery_report.json" \
+            2>&1 | tee "$JOB_DIR/recovery_pass.log" | tail -n 40 || true
+          if [ -f "$JOB_DIR/recovery_report.json" ]; then
+            python - "$JOB_DIR/recovery_report.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          counts = report.get("counts") or {}
+          print("::notice::ACCEPTANCE_REPAIR status=%s classified=%s repaired=%s deferred=%s permanent=%s "
+                "revalidated=%s certified=%s publishable=%s" % (
+                    report.get("status"), counts.get("classified"), counts.get("repaired"),
+                    counts.get("deferred"), counts.get("permanent"), report.get("revalidated"),
+                    report.get("qa_certified"), report.get("publish_allowed")))
+          PY
+          else
+            echo "::warning::ACCEPTANCE_REPAIR produced no report; repair history will be recorded as missing"
+          fi
+        continue-on-error: true
       - name: Independent QA of the delivered render
         if: always()
         # Mission 07 requires an independent QA report per case. scripts/final_video_qa.py re-measures the
@@ -435,13 +517,23 @@ jobs:
             echo "::error::no rendered MP4 under $PHASE8_OUT to certify"
             exit 1
           fi
-          # --package must be the engine job directory: that is where production_manifest.json records the
-          # delivered video's sha256, and the verifier refuses to certify a file no manifest binds (see the
-          # usage line in scripts/final_video_qa.py). Pointing it at the case output dir instead produces a
-          # "no SHA-256 for the final video" failure that looks like a production defect and is not one --
-          # an earlier revision of this step did exactly that and turned five green cases red.
-          PKG_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
-          [ -n "${PKG_DIR:-}" ] || PKG_DIR="$PHASE8_OUT"
+          # --package must be the shared review package, because that is where
+          # scripts/package_standard_short_review.py writes production_manifest.json with the delivered
+          # video's sha256. Pointing it at the engine job directory or the case output directory makes the
+          # verifier report "the package records no SHA-256 for the final video" -- an artifact_binding
+          # failure that looks like a production defect and is not one (a probe on main confirmed the
+          # binding is present when the package is passed). An earlier revision of this step did exactly
+          # that and turned six green Shorts cases red.
+          PKG_DIR=""
+          for candidate in $(find "$PHASE8_OUT" build -type d -name shared_review_package 2>/dev/null | tail -n 3); do
+            if [ -f "$candidate/production_manifest.json" ]; then PKG_DIR="$candidate"; break; fi
+          done
+          if [ -z "$PKG_DIR" ]; then
+            # No package at all is a real delivery failure, not a wiring mistake: say which.
+            echo "::error::no shared review package (production_manifest.json) found under $PHASE8_OUT or build/"
+            exit 1
+          fi
+          echo "certifying against package $PKG_DIR"
           echo "certifying $VIDEO against package $PKG_DIR"
           # || true: the CLI exits non-zero when publication is blocked, and every Stage-1 case is
           # deliberately review-held with release_eligible=false, so its exit status is a release decision

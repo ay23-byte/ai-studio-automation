@@ -186,6 +186,9 @@ EVIDENCE_ITEMS: tuple[tuple[str, tuple[str, ...], bool], ...] = (
     ("execution_logs", ("evidence/execution_logs.*", "evidence/run.log", "run.log", "render.log",
                         "build.log", "run_report.json", "production_events.jsonl"), True),
     ("resource_usage", ("evidence/resources.json",), True),
+    # Optional by design: a gate record is corroborating detail, and making it mandatory would let its
+    # absence mask the items that actually certify the artifact.
+    ("production_gates", ("evidence/production_gates.*", "gate.json", "production_scorecard.json"), False),
     ("verdict", ("evidence/verdict.json",), True),
 )
 
@@ -317,10 +320,9 @@ EVIDENCE_SOURCES: dict[str, tuple[str, ...]] = {
                         "source_evidence_capture_report.json", "research_source_text_audit.json"),
     "narration": ("narration_scenes.json", "evidence/narration.json", "narration/narration_scenes.json",
                   "shared_review_package/narration_scenes.json", "narration_synthesis_report.json",
-                  "documentary_audio_contract.json"),
+                  "documentary_audio_contract.json", "audio_production_report.json"),
     "word_timestamps": ("word_timestamps.json", "shared_review_package/word_timestamps.json",
-                       "narration/*.words.json", "evidence/word_timestamps.json",
-                       "voice_timings.json", "scene_timing.json"),
+                       "narration/*.words.json", "evidence/word_timestamps.json", "voice_timings.json"),
     "storyboard": ("storyboard.json", "scene_plan.json", "shared_review_package/storyboard.json",
                   "evidence/storyboard.json", "cinematic_shot_plan.json", "visual_style_bible.json"),
     "visual_asset_manifest": ("visual_asset_manifest.json", "asset_manifest.json", "assets/manifest.json",
@@ -330,12 +332,14 @@ EVIDENCE_SOURCES: dict[str, tuple[str, ...]] = {
     # and emits no separate animation manifest, so this item stays optional and the readiness report lists
     # it as a remaining risk instead of asserting parity that the code does not have.
     "animation_manifest": ("animation_manifest.json", "shared_review_package/animation_manifest.json"),
-    # scenes_timed.json and segment_renders.json are the original-Shorts engine's timing output (it writes
-    # no file called timeline.json); production_manifest.json is the news engine's render manifest.
-    "timeline": ("timeline.json", "edit_decision_list.json", "edl.json",
-                "shared_review_package/timeline.json", "edit_plan.json",
-                "documentary_finishing_report.json", "scenes_timed.json", "segment_renders.json",
-                "production_manifest.json"),
+    # scene_timing.json is what core/pipeline.py writes for every Short (line ~1404) and what
+    # scripts/ci/persist_build_evidence.py treats as production evidence; production_manifest.json carries
+    # per-scene start/duration for the news engine. An earlier alias list named scenes_timed.json, which
+    # only src/scene_repair.py writes, so a clean Shorts run reported a missing timeline that had existed
+    # all along -- a harness bug that would have been mistaken for a production gap.
+    "timeline": ("timeline.json", "scene_timing.json", "edit_decision_list.json", "edl.json",
+                "shared_review_package/timeline.json", "edit_plan.json", "scenes_timed.json",
+                "segment_renders.json", "production_manifest.json", "documentary_finishing_report.json"),
     # Only re-measuring verifiers qualify. documentary_release_qa.py re-probes the exact Stage 5 MP4
     # (sha256, size binding, black/silence detection); quality_report.json and visual_review_report.json are
     # the generator's self-assessment and are excluded, because accepting them would let a producer grade
@@ -346,13 +350,22 @@ EVIDENCE_SOURCES: dict[str, tuple[str, ...]] = {
     # recovery_report.json is only written when a repair actually ran, so the per-subsystem repair records the
     # engine always leaves behind count too. A case with none of these has no repair history and must show up
     # as a gap rather than as a silently satisfied item.
-    "repair_history": ("recovery_report.json", "repair/recovery_report.json",
+    # repair/repair_report.json is the pipeline's own repair record (allowlisted by
+    # scripts/ci/persist_build_evidence.py); recovery_report.json is written only when a repair pass runs.
+    "repair_history": ("recovery_report.json", "repair/recovery_report.json", "repair/repair_report.json",
                       "shared_review_package/recovery_report.json", "picture_repair_report.json",
                       "script_repairs.json", "narration_repairs.json", "asset_replacements.json",
-                      "manifest_rebind.json", "stage_checkpoint.json"),
+                      "manifest_rebind.json", "stage_checkpoint.json", "package_audit.json"),
     # evidence/*.log is matched before anything else because the harness's own verify/independent-QA
     # captures live there: those files are written by the acceptance steps themselves, so an engine cannot
     # satisfy the checklist by shipping a file it merely named run.log.
+    # reproducibility_manifest.json (core/production_package.py) records the inputs, dependency and engine
+    # selection that produced the artifact -- that is the configuration half of the evidence contract.
+    "configuration": ("configuration.json", "reproducibility_manifest.json", "request.json"),
+    # Stage gate records, kept as their own optional item rather than folded into independent QA: a stage
+    # gate the same pipeline ran is not an independent verdict on the delivered file, and conflating them
+    # would let a self-assessment satisfy the independence requirement.
+    "production_gates": ("gate.json", "production_scorecard.json", "package_audit.json"),
     "execution_logs": ("evidence/*.log", "evidence/run.log", "run.log", "render.log", "build.log",
                        "run_report.json", "production_events.jsonl"),
 }
