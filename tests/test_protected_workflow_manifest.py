@@ -300,8 +300,13 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
     def test_dispatch_inputs_are_still_present(self):
         expected = {
             "make_shorts.yml": {"topic", "category", "channel_profile", "language", "narration_voice", "upload", "force"},
+            # acceptance_cycle was added for the production-acceptance matrix (Mission 07): twelve of the 24
+            # matrix cases are documentary durations, so a dispatched build must be able to declare itself an
+            # acceptance cycle. It is a bounded choice defaulting to "0", which records no case at all, and it
+            # grants no release authority -- scheduled and ad-hoc builds cannot advance an acceptance streak.
             "make_longform.yml": {"topic", "category", "semantic_review", "minutes", "language",
-                                  "channel_profile", "voice_gender", "presenter_mode", "visual_mode"},
+                                  "channel_profile", "voice_gender", "presenter_mode", "visual_mode",
+                                  "acceptance_cycle"},
             # The news build no longer offers an "upload" input: every run of it is judged
             # and released by the automatic path, so there is nothing to request.
             "daily-news-auto-short.yml": {"language"},

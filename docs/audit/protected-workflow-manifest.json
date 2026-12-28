@@ -91,6 +91,7 @@
   "artifact_names": [
     "${{ steps.asset-source.outputs.artifact_name }}",
     "${{ steps.source.outputs.artifact }}",
+    "acceptance-report-cycle${{ inputs.cycle }}",
     "archival-documentary-production-trial",
     "archival-video-e2e-evidence",
     "automatic-private-release-${{ github.run_id }}",
@@ -110,6 +111,7 @@
     "footage-provider-api-health",
     "live-documentary-production-evidence",
     "live-documentary-validation-${{ github.run_id }}",
+    "longform-acceptance-${{ github.run_id }}",
     "longform-acceptance-${{ inputs.duration_minutes || '5' }}min-${{ github.run_id }}",
     "longform-mp4-${{ github.run_id }}",
     "longform-qa-diagnostics-${{ github.run_id }}",
@@ -180,7 +182,7 @@
     ".github/workflows/live-documentary-production-validation.yml": "d406844413a466028d8801fc3edc0f0fdacb0cbb2c960a92a57df2ec3d63d616",
     ".github/workflows/longform-acceptance.yml": "e56885b3d224357301cced0fde1e2d544122b67cad83b527fca6f44b43b5dd51",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
-    ".github/workflows/make_longform.yml": "d39addd76f91728b25ed3dc85276fe07460f36d44665483ef7fe3d303ed88b7b",
+    ".github/workflows/make_longform.yml": "68303a45d5a0fcd6ec41f7e0eb092c41549a0165b95241312633e3e2e18aefb9",
     ".github/workflows/make_shorts.yml": "cffb355ac24fc303709da3056d0a89503d1a33df80716c94c172b7223d5f3e74",
     ".github/workflows/manual-live-documentary-e2e.yml": "df1a06e4e83686e95711c88c72cad61ecbbf6964dc6d510f00a8196b1a1d7f0a",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
@@ -193,7 +195,7 @@
     ".github/workflows/news-visual-asset-review.yml": "0d41cfd3f26f0bf000b268720dbe86d342df3c5db4af5c142df3d217d6f25a31",
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
     ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
-    ".github/workflows/phase8-acceptance.yml": "1b9247c13d611ff582530f4544c56e4b580aafac3869bbe8b97d4d80a081527b",
+    ".github/workflows/phase8-acceptance.yml": "6fd35dbcf78c7ea8c0ac57cb1fc22cbe8c50e1ea0da2b242e048c4dce7fb6cce",
     ".github/workflows/regenerate-protected-manifest.yml": "bf05003c498bba9df95044a43bbab4366c0804ab8be79e9f84312487a660abd5",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
@@ -396,8 +398,10 @@
     "scripts/phase8_cases.py": "628f5fe40ce8fe0c70fdfc61f58aadb83a791d88297c47d001de762d80aa49a0",
     "scripts/prepare_news_short_assets.py": "18af4ce73a5e9237cc11aa44a194b7b2f5df3587e0daca398023c190f94b7dd4",
     "scripts/preview_worker.py": "83db7039aa300c1181e504aa61ea9d306e2129090c686bc753f42d936baa2bcf",
+    "scripts/production_acceptance.py": "cc8fc73f1c222830fd14f2d79248ab743a4e0fd6888b73293ba573d271abd765",
     "scripts/prune_scene_cache.py": "04f66d778515cf4d4b18e5fa1901c9df454d289332153e008a9565fe0bb76eb6",
     "scripts/qa_news_short.py": "83f2d3baae82777c0f147bc48c15980fb5f615a8b2072ed392c8f0cb1c879421",
+    "scripts/redact_stream.py": "f8e8e076a55048dced51686f332b80183bd71ab954f732a3c53280713a520bdd",
     "scripts/register_indian_archive_asset.py": "96af68e15cf951ffd9998afba6fa892fa38824580c8367572ae740ff3d948943",
     "scripts/register_mixkit_asset.py": "827ef7984a3f827a4b43191d5dc79d79c25be65453ea2cbcc11240ed44fbbbef",
     "scripts/release_blocked.py": "6484b8fcc12ece741b7684c0860c9a9a616df66279609a40a8b0d8c77bb1b741",
@@ -407,7 +411,7 @@
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
     "scripts/render_standard_short_review.py": "25f657875573dfeddfa720b0beeb9247287badf544ec3b77a958d2ef59208ae9",
     "scripts/research_acceptance.py": "49c27a6a5c877b526b2b346f596571304f12938b42dd5b3feab9de8500da028c",
-    "scripts/resolve_documentary_request.py": "2ec6c9bfc8f88a837d37051aa281b58afb5cac50e77e3a72be8648cf1bba5193",
+    "scripts/resolve_documentary_request.py": "e0e64fb550c272d2f1cbeb27f99959332a10f65ca841251062cf2e1c55cc434b",
     "scripts/restore_drill.py": "de83d4512199907c77b03aba3c835276e8cb4f55af44ed49ab6c0278e922dc89",
     "scripts/run_daily_news_short.py": "4befb1a386eb7fa0aa2b542e7c468590440b0bbd0f9d43f9e73f8c48751ba2bb",
     "scripts/scene_repair.py": "0a985c07103150e1d8c00441feb8e41f52b085b47f8cac6ce002275edb6c5a87",
@@ -1532,9 +1536,9 @@
       "upload_lines": []
     },
     "make_longform.yml": {
-      "sha256": "d39addd76f91728b25ed3dc85276fe07460f36d44665483ef7fe3d303ed88b7b",
+      "sha256": "68303a45d5a0fcd6ec41f7e0eb092c41549a0165b95241312633e3e2e18aefb9",
       "display_name": "2. Build a Documentary — human review required",
-      "on_sha256": "337147a74342954d94b8625b05505f1fc9681b53414a5a7bda6d3f2d9214a5df",
+      "on_sha256": "5c75cac787cbf56bdf2c4b41ae1303e66037350dda5c9489c22c89d941c5beb2",
       "triggers": [
         "workflow_dispatch",
         "schedule",
@@ -1620,6 +1624,17 @@
             "video_first",
             "image_first"
           ]
+        },
+        "acceptance_cycle": {
+          "default": "0",
+          "description": "Mission 07 production-acceptance cycle number (0 = ad-hoc build, records no acceptance case)",
+          "type": "choice",
+          "options": [
+            "0",
+            "1",
+            "2",
+            "3"
+          ]
         }
       },
       "secrets": [
@@ -1655,6 +1670,7 @@
         "TTS_PRONUNCIATION_MAP"
       ],
       "artifact_names": [
+        "longform-acceptance-${{ github.run_id }}",
         "longform-mp4-${{ github.run_id }}",
         "longform-qa-diagnostics-${{ github.run_id }}",
         "longform-review-${{ github.run_id }}"
@@ -2268,7 +2284,7 @@
       "upload_lines": []
     },
     "phase8-acceptance.yml": {
-      "sha256": "1b9247c13d611ff582530f4544c56e4b580aafac3869bbe8b97d4d80a081527b",
+      "sha256": "6fd35dbcf78c7ea8c0ac57cb1fc22cbe8c50e1ea0da2b242e048c4dce7fb6cce",
       "display_name": "Phase 8 acceptance matrix — General Shorts + Daily News (fixed inputs)",
       "on_sha256": "7c1a2ed56832ba5324179fa981becd1f7652e5ec924567d94c81d014145a7308",
       "triggers": [
@@ -2308,10 +2324,12 @@
         "TTS_PRONUNCIATION_MAP"
       ],
       "artifact_names": [
+        "acceptance-report-cycle${{ inputs.cycle }}",
         "phase8-${{ env.PHASE8_CASE }}-cycle${{ inputs.cycle }}"
       ],
       "actions": [
         "actions/checkout@v7",
+        "actions/download-artifact@v8",
         "actions/setup-python@v7",
         "actions/upload-artifact@v7"
       ],
@@ -2320,6 +2338,7 @@
         "ubuntu-latest"
       ],
       "timeout_minutes": [
+        "15",
         "45",
         "90"
       ],

@@ -101,7 +101,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
+          # Captured, not merely printed: whoever triages this run reads annotations and artifacts. An
+          # assertion that survives only in a transient step log is a failure nobody can investigate.
+          mkdir -p "$PHASE8_OUT/evidence"
+          python - <<'PY' | tee "$PHASE8_OUT/evidence/verify.log"
           import glob, json, os, pathlib, subprocess, sys
           root = pathlib.Path(os.environ["PHASE8_OUT"])
           target = float(os.environ["PHASE8_TARGET"])
@@ -132,12 +135,23 @@ jobs:
           assert packages, "shared review package missing"
           summary = json.loads(packages[0].read_text(encoding="utf-8"))
           assert summary["status"] in ("REVIEW_REQUIRED", "REVIEW"), summary
+          # Persisted for the acceptance ledger: the verdict step runs in a separate shell, and a
+          # measured duration that only exists in a log line is not evidence anyone can consume.
+          evid = pathlib.Path(os.environ["PHASE8_OUT"]) / "evidence"
+          evid.mkdir(parents=True, exist_ok=True)
+          (evid / "result.json").write_text(json.dumps(
+              {"measured_seconds": measured, "target_seconds": target, "case": os.environ["PHASE8_CASE"]}),
+              encoding="utf-8")
           print(f"::notice::PHASE8_RESULT case={os.environ['PHASE8_CASE']} cycle={os.environ['PHASE8_CYCLE']} measured={measured:.2f}s verdict=PASS")
           PY
       - name: Surface failure detail as annotation
         if: failure()
         shell: bash
         run: |
+          if [ -f "$PHASE8_OUT/evidence/verify.log" ]; then
+            # The acceptance assertion itself, verbatim, as an annotation.
+            echo "::error::verify: $(tr '\n' ' ' < "$PHASE8_OUT/evidence/verify.log" | tail -c 2500)"
+          fi
           # The isolated renderer discards child output; the pipeline's
           # sanitized failure report, checkpoint stage states and job-dir
           # inventory carry where the child stopped.
@@ -168,6 +182,69 @@ jobs:
           if [ -f "$PHASE8_OUT/run.log" ]; then
             echo "::error::run.log tail: $(tail -c 900 "$PHASE8_OUT/run.log" | tr '\n' ' ')"
           fi
+      - name: Independent QA of the delivered render
+        if: always()
+        # Mission 07 requires an independent QA report per case. scripts/final_video_qa.py re-measures the
+        # MP4 (aspect, resolution, duration, fps, loudness, captions, audio) from the file and the review
+        # package only -- not the engine's own exit status -- so a pipeline cannot certify itself. Placed
+        # before the verdict step because job.status feeds the ledger: a QA failure must make the row FAILED
+        # rather than leave a green job that never ran the check.
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PHASE8_OUT/qa_independent" "$PHASE8_OUT/evidence"
+          VIDEO=$(find "$PHASE8_OUT" -name '*.mp4' -type f -printf '%s\t%p\n' 2>/dev/null | sort -rn | head -1 | cut -f2 || true)
+          if [ -z "${VIDEO:-}" ]; then
+            echo "::error::no rendered MP4 under $PHASE8_OUT to certify"
+            exit 1
+          fi
+          # --package must be the engine job directory: that is where production_manifest.json records the
+          # delivered video's sha256, and the verifier refuses to certify a file no manifest binds (see the
+          # usage line in scripts/final_video_qa.py). Pointing it at the case output dir instead produces a
+          # "no SHA-256 for the final video" failure that looks like a production defect and is not one --
+          # an earlier revision of this step did exactly that and turned five green cases red.
+          PKG_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
+          [ -n "${PKG_DIR:-}" ] || PKG_DIR="$PHASE8_OUT"
+          echo "certifying $VIDEO against package $PKG_DIR"
+          # || true: the CLI exits non-zero when publication is blocked, and every Stage-1 case is
+          # deliberately review-held with release_eligible=false, so its exit status is a release decision
+          # this mission has no authority to make. What is judged here is the report's own technical status
+          # -- the measured outcome of re-inspecting the MP4 -- which the assertion below treats as mandatory.
+          python scripts/final_video_qa.py "$VIDEO" --package "$PKG_DIR" \
+            --json-out "$PHASE8_OUT/qa_independent/report.json" 2>&1 | tee "$PHASE8_OUT/evidence/independent_qa.log" || true
+          python - <<'PY' | tee -a "$PHASE8_OUT/evidence/independent_qa.log"
+          import json, os
+          report = json.load(open(os.environ["PHASE8_OUT"] + "/qa_independent/report.json", encoding="utf-8"))
+          print("::notice::INDEPENDENT_QA status=%s publishable=%s critical=%s warnings=%s unverified=%s" % (
+              report.get("status"), report.get("publish_allowed"), len(report.get("blocking_failures") or []),
+              len(report.get("warnings") or []), len(report.get("unverified") or [])))
+          assert report.get("status") == "PASS", (
+              "independent QA did not pass: status=%s blocking=%s" % (
+                  report.get("status"), [row.get("gate") for row in (report.get("blocking_failures") or [])][:6]))
+          if not report.get("publish_allowed"):
+              print("::notice::INDEPENDENT_QA held for human review as designed (release_eligible stays false)")
+          PY
+      - name: Record the acceptance verdict and evidence
+        if: always()
+        # One call assembles the mandatory evidence bundle, appends the ledger row and emits the
+        # ACCEPTANCE_CASE annotation. scripts/production_acceptance.py refuses a PASSED verdict whose
+        # evidence is incomplete (it downgrades to PENDING_MEASUREMENTS) so this step can never turn a
+        # green job into a fabricated acceptance case.
+        env:
+          ACCEPTANCE_VERDICT: ${{ job.status == 'success' && 'PASSED' || 'FAILED' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # build/job_* holds the engine's own reports; the case dir holds the controller outputs.
+          JOB_DIRS=$(ls -d build/job_* 2>/dev/null | tail -n 3 || true)
+          ARGS=(--case "$PHASE8_CASE" --cycle "$PHASE8_CYCLE" --verdict "$ACCEPTANCE_VERDICT"
+                --bundle "$PHASE8_OUT/acceptance"
+                --ledger "build/acceptance/$PHASE8_CASE-cycle$PHASE8_CYCLE.jsonl"
+                --result-json "$PHASE8_OUT/evidence/result.json")
+          for jd in $JOB_DIRS; do ARGS+=(--build-dir "$jd"); done
+          # The news render writes under rendered/; a missing directory is skipped by the collector.
+          ARGS+=(--build-dir "$PHASE8_OUT" --build-dir "$PHASE8_OUT/rendered")
+          python scripts/production_acceptance.py verdict "${ARGS[@]}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -177,6 +254,8 @@ jobs:
             build/job_*/editing_defect_qa.json
             build/job_*/claim_report.json
             build/job_*/semantic_qa.json
+            ${{ env.PHASE8_OUT }}/acceptance/**
+            build/acceptance/**
             ${{ env.PHASE8_OUT }}/run.log
             ${{ env.PHASE8_OUT }}/studio_state.json
             ${{ env.PHASE8_OUT }}/studio_stages.json
@@ -291,7 +370,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
+          # Captured, not merely printed: whoever triages this run reads annotations and artifacts. An
+          # assertion that survives only in a transient step log is a failure nobody can investigate.
+          mkdir -p "$PHASE8_OUT/evidence"
+          python - <<'PY' | tee "$PHASE8_OUT/evidence/verify.log"
           import json, os, pathlib, subprocess
           root = pathlib.Path(os.environ["PHASE8_OUT"]) / "rendered"
           target = float(os.environ["PHASE8_TARGET"])
@@ -311,12 +393,20 @@ jobs:
           assert low <= measured <= high, (
               f"{os.environ['PHASE8_CASE']}: measured {measured:.2f}s outside "
               f"the +/-25% band [{low:.1f}, {high:.1f}] for target {target:.0f}s")
+          evid = pathlib.Path(os.environ["PHASE8_OUT"]) / "evidence"
+          evid.mkdir(parents=True, exist_ok=True)
+          (evid / "result.json").write_text(json.dumps(
+              {"measured_seconds": measured, "target_seconds": target, "case": os.environ["PHASE8_CASE"]}),
+              encoding="utf-8")
           print(f"::notice::PHASE8_RESULT case={os.environ['PHASE8_CASE']} cycle={os.environ['PHASE8_CYCLE']} measured={measured:.2f}s verdict=PASS")
           PY
       - name: Surface failure detail as annotation
         if: failure()
         shell: bash
         run: |
+          if [ -f "$PHASE8_OUT/evidence/verify.log" ]; then
+            echo "::error::verify: $(tr '\n' ' ' < "$PHASE8_OUT/evidence/verify.log" | tail -c 2500)"
+          fi
           for f in render.log asset_prep.log; do
             p="$PHASE8_OUT/$f"
             if [ -f "$p" ]; then
@@ -329,6 +419,69 @@ jobs:
               echo "::error::editing_defect_qa: $(head -c 900 "$qr" | tr '\n' ' ')"
             fi
           done
+      - name: Independent QA of the delivered render
+        if: always()
+        # Mission 07 requires an independent QA report per case. scripts/final_video_qa.py re-measures the
+        # MP4 (aspect, resolution, duration, fps, loudness, captions, audio) from the file and the review
+        # package only -- not the engine's own exit status -- so a pipeline cannot certify itself. Placed
+        # before the verdict step because job.status feeds the ledger: a QA failure must make the row FAILED
+        # rather than leave a green job that never ran the check.
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PHASE8_OUT/qa_independent" "$PHASE8_OUT/evidence"
+          VIDEO=$(find "$PHASE8_OUT" -name '*.mp4' -type f -printf '%s\t%p\n' 2>/dev/null | sort -rn | head -1 | cut -f2 || true)
+          if [ -z "${VIDEO:-}" ]; then
+            echo "::error::no rendered MP4 under $PHASE8_OUT to certify"
+            exit 1
+          fi
+          # --package must be the engine job directory: that is where production_manifest.json records the
+          # delivered video's sha256, and the verifier refuses to certify a file no manifest binds (see the
+          # usage line in scripts/final_video_qa.py). Pointing it at the case output dir instead produces a
+          # "no SHA-256 for the final video" failure that looks like a production defect and is not one --
+          # an earlier revision of this step did exactly that and turned five green cases red.
+          PKG_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
+          [ -n "${PKG_DIR:-}" ] || PKG_DIR="$PHASE8_OUT"
+          echo "certifying $VIDEO against package $PKG_DIR"
+          # || true: the CLI exits non-zero when publication is blocked, and every Stage-1 case is
+          # deliberately review-held with release_eligible=false, so its exit status is a release decision
+          # this mission has no authority to make. What is judged here is the report's own technical status
+          # -- the measured outcome of re-inspecting the MP4 -- which the assertion below treats as mandatory.
+          python scripts/final_video_qa.py "$VIDEO" --package "$PKG_DIR" \
+            --json-out "$PHASE8_OUT/qa_independent/report.json" 2>&1 | tee "$PHASE8_OUT/evidence/independent_qa.log" || true
+          python - <<'PY' | tee -a "$PHASE8_OUT/evidence/independent_qa.log"
+          import json, os
+          report = json.load(open(os.environ["PHASE8_OUT"] + "/qa_independent/report.json", encoding="utf-8"))
+          print("::notice::INDEPENDENT_QA status=%s publishable=%s critical=%s warnings=%s unverified=%s" % (
+              report.get("status"), report.get("publish_allowed"), len(report.get("blocking_failures") or []),
+              len(report.get("warnings") or []), len(report.get("unverified") or [])))
+          assert report.get("status") == "PASS", (
+              "independent QA did not pass: status=%s blocking=%s" % (
+                  report.get("status"), [row.get("gate") for row in (report.get("blocking_failures") or [])][:6]))
+          if not report.get("publish_allowed"):
+              print("::notice::INDEPENDENT_QA held for human review as designed (release_eligible stays false)")
+          PY
+      - name: Record the acceptance verdict and evidence
+        if: always()
+        # One call assembles the mandatory evidence bundle, appends the ledger row and emits the
+        # ACCEPTANCE_CASE annotation. The recorder refuses a PASSED verdict whose evidence is incomplete
+        # (it downgrades to PENDING_MEASUREMENTS), so this step cannot turn a green job into a fabricated
+        # acceptance case.
+        env:
+          ACCEPTANCE_VERDICT: ${{ job.status == 'success' && 'PASSED' || 'FAILED' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # build/job_* holds the engine's own reports; the case dir holds the controller outputs.
+          JOB_DIRS=$(ls -d build/job_* 2>/dev/null | tail -n 3 || true)
+          ARGS=(--case "$PHASE8_CASE" --cycle "$PHASE8_CYCLE" --verdict "$ACCEPTANCE_VERDICT"
+                --bundle "$PHASE8_OUT/acceptance"
+                --ledger "build/acceptance/$PHASE8_CASE-cycle$PHASE8_CYCLE.jsonl"
+                --result-json "$PHASE8_OUT/evidence/result.json")
+          for jd in $JOB_DIRS; do ARGS+=(--build-dir "$jd"); done
+          # The news render writes under rendered/; a missing directory is skipped by the collector.
+          ARGS+=(--build-dir "$PHASE8_OUT" --build-dir "$PHASE8_OUT/rendered")
+          python scripts/production_acceptance.py verdict "${ARGS[@]}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -339,5 +492,69 @@ jobs:
             ${{ env.PHASE8_OUT }}/rendered/production_manifest.json
             ${{ env.PHASE8_OUT }}/rendered/editing_defect_qa.json
             ${{ env.PHASE8_OUT }}/rendered/licence_register.csv
+            ${{ env.PHASE8_OUT }}/acceptance/**
+            build/acceptance/**
           if-no-files-found: warn
           retention-days: 14
+
+  acceptance-report:
+    needs: [general-shorts, daily-news]
+    if: always() && github.event_name == 'workflow_dispatch'
+    name: "Acceptance ledger and readiness report (cycle ${{ inputs.cycle }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: phase8-*-cycle${{ inputs.cycle }}
+          path: acceptance-artifacts
+          merge-multiple: false
+      - name: Merge per-case ledgers and report the cycle
+        shell: bash
+        env:
+          PHASE8_CYCLE: ${{ inputs.cycle }}
+        run: |
+          set -euo pipefail
+          # Every case job wrote its own ledger row; merging them gives one record per cycle. Rows are
+          # appended, never rewritten, so a cycle cannot be edited into compliance after the fact.
+          mkdir -p build/acceptance
+          # Each case writes a uniquely-named ledger file: download-artifact with merge-multiple would
+          # otherwise collapse two cases' ledgers sitting at the same relative path into one file.
+          : > build/acceptance/merged.jsonl
+          find acceptance-artifacts -name '*-cycle*.jsonl' -print0 | sort -z | xargs -0 -r cat >> build/acceptance/merged.jsonl
+          echo "merged ledger rows: $(wc -l < build/acceptance/merged.jsonl)"
+          python scripts/production_acceptance.py preflight --json-out build/acceptance/preflight.json
+          python scripts/production_acceptance.py report \
+            --ledger build/acceptance/merged.jsonl \
+            --preflight build/acceptance/preflight.json \
+            --output-dir build/acceptance --annotate | tee build/acceptance/report-annotations.txt
+          python - <<'PY'
+          import json, os, pathlib
+          report = json.loads(pathlib.Path("build/acceptance/production_acceptance_report.json").read_text())
+          counts, cycles = report["counts"], report["cycles"]
+          print("cycle %s: passed=%s failed=%s blocked=%s pending=%s not_run=%s | "
+                "consecutive_qualified_cycles=%s/%s certified_ready=%s" % (
+                    os.environ.get("PHASE8_CYCLE", "?"), counts["PASSED"], counts["FAILED"],
+                    counts["BLOCKED"], counts["PENDING_MEASUREMENTS"], counts["NOT_RUN"],
+                    cycles["consecutive_qualified_cycles"], cycles["target_cycles"],
+                    report["certified_ready"]))
+          for blocker in report["blockers"]:
+              print("::notice::ACCEPTANCE_BLOCKER %s" % blocker[:400])
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: acceptance-report-cycle${{ inputs.cycle }}
+          path: |
+            build/acceptance/production_acceptance_report.json
+            build/acceptance/production_acceptance_report.md
+            build/acceptance/merged.jsonl
+            build/acceptance/preflight.json
+          if-no-files-found: warn
+          retention-days: 60
