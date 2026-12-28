@@ -195,16 +195,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JOB_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
-          if [ -z "${JOB_DIR:-}" ]; then
-            echo "::warning::ACCEPTANCE_REPAIR skipped: no build/job_* directory to inspect"
+          # Repair the directory that independent QA certifies. Pointing this at the engine scratch
+          # directory (build/job_*) instead made the CLI report binding_mismatch and "mandatory gate
+          # 'artifact_binding' could not be evaluated" for a package whose manifest does bind the video --
+          # the same wrong-directory error the QA step had, one level up. Run 52248052545 showed the pair
+          # side by side: INDEPENDENT_QA critical=0 against the package, ACCEPTANCE_REPAIR still blocked
+          # against build/job_*. The engine directory is only a fallback, and it is labelled as such.
+          TARGET=""
+          for candidate in $(find "$PHASE8_OUT" build -type d -name shared_review_package 2>/dev/null | tail -n 3); do
+            if [ -f "$candidate/production_manifest.json" ]; then TARGET="$candidate"; break; fi
+          done
+          ROLE="review package"
+          if [ -z "$TARGET" ]; then
+            TARGET=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
+            ROLE="engine directory (no review package exists yet)"
+          fi
+          if [ -z "${TARGET:-}" ]; then
+            echo "::warning::ACCEPTANCE_REPAIR skipped: neither a shared review package nor a build/job_* directory exists"
             exit 0
           fi
-          echo "::notice::ACCEPTANCE_REPAIR target=$JOB_DIR"
-          python scripts/scene_repair.py "$JOB_DIR" --json-out "$JOB_DIR/recovery_report.json" \
-            2>&1 | tee "$JOB_DIR/recovery_pass.log" | tail -n 40 || true
-          if [ -f "$JOB_DIR/recovery_report.json" ]; then
-            python - "$JOB_DIR/recovery_report.json" <<'PY'
+          echo "::notice::ACCEPTANCE_REPAIR target=$TARGET role=$ROLE"
+          python scripts/scene_repair.py "$TARGET" --json-out "$TARGET/recovery_report.json" \
+            2>&1 | tee "$TARGET/recovery_pass.log" | tail -n 40 || true
+          if [ -f "$TARGET/recovery_report.json" ]; then
+            python - "$TARGET/recovery_report.json" <<'PY'
           import json, sys
           report = json.load(open(sys.argv[1], encoding="utf-8"))
           counts = report.get("counts") or {}
@@ -510,16 +524,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JOB_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
-          if [ -z "${JOB_DIR:-}" ]; then
-            echo "::warning::ACCEPTANCE_REPAIR skipped: no build/job_* directory to inspect"
+          # Repair the directory that independent QA certifies. Pointing this at the engine scratch
+          # directory (build/job_*) instead made the CLI report binding_mismatch and "mandatory gate
+          # 'artifact_binding' could not be evaluated" for a package whose manifest does bind the video --
+          # the same wrong-directory error the QA step had, one level up. Run 52248052545 showed the pair
+          # side by side: INDEPENDENT_QA critical=0 against the package, ACCEPTANCE_REPAIR still blocked
+          # against build/job_*. The engine directory is only a fallback, and it is labelled as such.
+          TARGET=""
+          for candidate in $(find "$PHASE8_OUT" build -type d -name shared_review_package 2>/dev/null | tail -n 3); do
+            if [ -f "$candidate/production_manifest.json" ]; then TARGET="$candidate"; break; fi
+          done
+          ROLE="review package"
+          if [ -z "$TARGET" ]; then
+            TARGET=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)
+            ROLE="engine directory (no review package exists yet)"
+          fi
+          if [ -z "${TARGET:-}" ]; then
+            echo "::warning::ACCEPTANCE_REPAIR skipped: neither a shared review package nor a build/job_* directory exists"
             exit 0
           fi
-          echo "::notice::ACCEPTANCE_REPAIR target=$JOB_DIR"
-          python scripts/scene_repair.py "$JOB_DIR" --json-out "$JOB_DIR/recovery_report.json" \
-            2>&1 | tee "$JOB_DIR/recovery_pass.log" | tail -n 40 || true
-          if [ -f "$JOB_DIR/recovery_report.json" ]; then
-            python - "$JOB_DIR/recovery_report.json" <<'PY'
+          echo "::notice::ACCEPTANCE_REPAIR target=$TARGET role=$ROLE"
+          python scripts/scene_repair.py "$TARGET" --json-out "$TARGET/recovery_report.json" \
+            2>&1 | tee "$TARGET/recovery_pass.log" | tail -n 40 || true
+          if [ -f "$TARGET/recovery_report.json" ]; then
+            python - "$TARGET/recovery_report.json" <<'PY'
           import json, sys
           report = json.load(open(sys.argv[1], encoding="utf-8"))
           counts = report.get("counts") or {}

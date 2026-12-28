@@ -351,6 +351,28 @@ def test_the_recovery_pass_runs_and_reports_before_independent_qa() -> None:
         assert "always()" in str(step.get("if")), f"{job_id}: a build that failed still needs its repair record"
 
 
+def test_the_recovery_pass_repairs_the_package_that_gets_certified() -> None:
+    """Repair and QA must act on the same directory, or the repair verdict describes nothing shipped.
+
+    Cycle 2 (run 52248052545) is the evidence: the same artifact read as INDEPENDENT_QA critical=0 through
+    shared_review_package while ACCEPTANCE_REPAIR still reported binding_mismatch and "mandatory gate
+    'artifact_binding' could not be evaluated", because the repair step was pointed at build/job_* -- the
+    engine scratch directory, which holds no production_manifest.json. The engine directory stays a labelled
+    fallback so a build that never packaged still gets a repair record.
+    """
+    for job in ("general-shorts", "daily-news"):
+        steps = WORKFLOW["jobs"][job]["steps"]
+        repair = [s for s in steps if "self-recovery pass" in (s.get("name") or "")]
+        assert len(repair) == 1, job
+        run = str(repair[0]["run"])
+        assert 'build -type d -name shared_review_package' in run, f"{job}: recovery does not locate the package"
+        assert 'scene_repair.py "$TARGET"' in run, f"{job}: recovery is not pointed at the resolved target"
+        assert "engine directory (no review package exists yet)" in run, \
+            f"{job}: the engine-dir fallback must be labelled, not silent"
+        assert "JOB_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)\n          if" not in run, \
+            f"{job}: the engine directory must not be the primary repair target"
+
+
 def _qa_step_runs(job: str) -> str:
     steps = WORKFLOW["jobs"][job]["steps"]
     matches = [s["run"] for s in steps if "Independent QA" in (s.get("name") or "")]

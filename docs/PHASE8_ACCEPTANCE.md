@@ -337,6 +337,58 @@ real measurements of the delivered file and remain the production defect to fix;
 because the CLI repair pass runs without a rebuild provider — the in-pipeline loop (`scripts/build_with_recovery.py`)
 does supply one, so a cycle on the new head will show whether `rebuild_artifact()` closes the loop.
 
+### Cycle 2 on `186609b` (run 52248052545) — the QA fix landed, and exposed a third wrong directory
+
+The manifest-driven artifact selection worked. Every measured Shorts job went from `critical=4` to:
+
+```
+INDEPENDENT_QA status=WARN publishable=True critical=0 warnings=4..9 unverified=4
+```
+
+No job reported "the manifest's SHA-256 does not match the file being validated" any more — that finding was
+produced entirely by the size race, and it disappeared when the artifact started being read out of
+`production_manifest.json`. This is the proof that the retraction was correct and not a convenient excuse.
+
+What remained `BLOCKED` was the repair pass itself, for the *same* reason one level up:
+
+```
+ACCEPTANCE_REPAIR status=BLOCKED classified=3 repaired=0 deferred=1 permanent=2 revalidated=True
+  binding_mismatch  -> production_manifest.json contradicts these bytes
+  verification_gap  -> mandatory gate 'artifact_binding' could not be evaluated
+  rendering_failure -> no segment cache and no renderer was injected (CLI pass; correctly deferred)
+```
+
+Every job logged `ACCEPTANCE_REPAIR target=build/job_1` — including the three 30 s jobs whose package had
+just certified at `critical=0`. The step ran `scripts/scene_repair.py "$JOB_DIR"` against the engine scratch
+directory, which holds no `production_manifest.json` at all, so the same artifact read as clean through the
+package and as uncertifiable through the engine directory. **That is the behaviour being fixed in the commit
+this section accompanies — it is not yet visible in run 52248052545.** The step now resolves
+`shared_review_package` first and repairs that, falling back to `build/job_*` only when no package exists,
+and labels the fallback (`role=engine directory (no review package exists yet)`) so the log never implies
+the shipped package was repaired when it was not.
+
+Pinned by `test_the_recovery_pass_repairs_the_package_that_gets_certified`.
+
+Three of six jobs never reached QA at all, and the reason is a real production blocker rather than harness
+noise: `run.log tail: {"status": "ERROR", "error": "Isolated renderer exited with code 1"}` for
+`SH-60-EN`/`SH-60-HI`/`SH-60-HING` (the known isolated-renderer failure). With no render there is no package,
+and the QA step now says so and stops — `::error::no shared review package (production_manifest.json) found
+under build/phase8/shorts-60-english or build/`. That is the intended shape of the failure: the strict
+resolution added in this PR turns "certify whatever MP4 is lying around" into "refuse to certify an artifact
+nobody bound", so a missing render surfaces as a missing render instead of as a phantom binding defect.
+
+**Three defects in this PR were all the same mistake** — pointing a verifier or a repairer at a directory
+that is not the delivered package: the QA `--package` path (#599), the QA artifact selection (this PR), and
+the repair target (this PR). Each produced findings that looked like production failures. Two of the three
+were caught by re-running the repository's own packaging code against a real rendered MP4 rather than by
+reading logs, which is why `build/scratch/probe_bm.py` is kept and referenced.
+
+**Still open after cycle 2, and genuinely production:** the audio measurements on the delivered file
+(`true peak 0.40 dBTP` against the `-1.0 dB` ceiling, 2 out-of-range samples) and the remaining
+`unverified=4` gates. `rebuild_artifact()` was not exercised by this cycle either — the Shorts CLI pass runs
+without a rebuild provider, and the in-pipeline loop only invokes it when a defect is classified as a segment
+repair, so the timing-repair-to-artifact path still needs a case that triggers it.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases
