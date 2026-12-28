@@ -503,6 +503,16 @@ entirely frozen clip, and an ordinary moving clip. These establish the
 controlled reproduction and repair, not successful live news acceptance; the
 original CI case and full multilingual acceptance matrix still need reruns.
 
+PR #604's initial CI exposed two older reviewed-news integration fixtures
+that looped 0.8-second solid-colour videos over a longer final narration tail.
+The new segment gate correctly rejected the resulting freeze, even though
+the individual source was shorter than the gate's minimum duration. Both
+fixtures now contain a moving geometric marker on the same dominant colour,
+preserving their timing, cut-colour, provenance and narration assertions.
+A separate regression explicitly checks that short static footage still
+fails when looping extends it beyond the freeze tolerance; no detector
+threshold or production check is relaxed.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases

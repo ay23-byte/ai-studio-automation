@@ -107,6 +107,28 @@ class MediaTimelineIntegrationTests(unittest.TestCase):
                     [3.0], output, work)
             self.assertFalse(output.exists())
 
+    def test_short_static_video_cannot_evade_freeze_gate_by_looping(self):
+        from core.editing_defect_qa import freeze_intervals
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "short_static.mp4"
+            work = root / "work"
+            work.mkdir()
+            subprocess.run([
+                "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                "-i", "color=c=yellow:size=180x320:rate=30:duration=0.8",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", str(source),
+            ], check=True, timeout=120)
+            source.with_suffix(".mp4.source.json").write_text('{"provider":"local fixture"}')
+            # The source itself is shorter than the gate's 1.2 s threshold.
+            self.assertEqual(freeze_intervals(source), [])
+            output = root / "rendered.mp4"
+            with self.assertRaisesRegex(RuntimeError, "portrait render still contains a frozen interval"):
+                _render_media_timeline(
+                    [{"asset_path": str(source), "asset_type": "video"}],
+                    [1.6], output, work)
+            self.assertFalse(output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
