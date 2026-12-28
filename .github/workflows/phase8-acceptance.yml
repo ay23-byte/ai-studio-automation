@@ -62,6 +62,15 @@ jobs:
       TTS_ENGINE: edge
       TTS_REQUIRE_ENGINE: edge
       TTS_VOICE: ${{ matrix.language == 'english' && 'en-US-GuyNeural' || 'hi-IN-MadhurNeural' }}
+      # Budget policy, stated rather than inherited from a literal in the code: this job runs ONE case with a
+      # 45-minute ceiling, and the case still needs packaging, the recovery pass and independent QA after the
+      # render. 25 minutes is the render's share; src/code_video_isolation.pipeline_budget() derives the
+      # per-case need from scene count and delivered length, and this value caps it. The old flat 900 s sat
+      # below the 3600 s this repo allows a single FFmpeg render, so identical code passed one cycle and
+      # failed the next with "Isolated renderer exceeded its time budget".
+      ISOLATED_RENDERER_TIMEOUT_SECONDS: "1500"
+      FFMPEG_TIMEOUT_SECONDS: "1200"
+      EXTERNAL_TOOL_TIMEOUT_SECONDS: "1500"
       # Production provider secrets, forwarded into the isolated renderer by
       # studio_original_shorts' env allowlist (image generation / stock).
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -380,6 +389,11 @@ jobs:
     # voice, verified production narration with strict QA for every scene.
     env:
       STUDIO_PRODUCTION_NARRATION: verified-v1
+      # Same policy as general-shorts, sized for a 90-minute job that also runs chatterbox narration for
+      # English (a heavyweight engine with its own load cost). Capped in src/code_video_isolation.py.
+      ISOLATED_RENDERER_TIMEOUT_SECONDS: "1500"
+      FFMPEG_TIMEOUT_SECONDS: "1200"
+      EXTERNAL_TOOL_TIMEOUT_SECONDS: "1800"
       TTS_ENGINE: ${{ matrix.language == 'english' && 'chatterbox' || 'edge' }}
       TTS_REQUIRE_ENGINE: ${{ matrix.language == 'english' && 'chatterbox' || 'edge' }}
       TTS_VOICE: ${{ matrix.language == 'english' && '' || 'hi-IN-MadhurNeural' }}

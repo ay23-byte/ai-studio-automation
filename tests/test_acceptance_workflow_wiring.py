@@ -401,3 +401,40 @@ def test_independent_qa_certifies_the_artifact_the_manifest_binds(tmp_path=None)
         assert "certifying $VIDEO against package $PKG_DIR" in run, \
             f"{job}: the pairing actually certified must be legible in the log"
 
+
+
+def test_every_render_budget_fits_inside_its_job_ceiling() -> None:
+    """A renderer allowed more wall clock than its job owns produces a kill, not a verdict.
+
+    Cycle 3 failed every Shorts case with "Isolated renderer exceeded its time budget" while the job had
+    minutes still unspent, because src/code_video_isolation.py bounded a whole pipeline with a flat 900 s --
+    less than the 3600 s core.ffmpeg_utils.render_timeout() grants a single FFmpeg render. The fix made the
+    budget workload-derived and operator-configurable; this pins the relationship so neither number can drift
+    past the other again, and reserves headroom for packaging, the recovery pass and independent QA.
+    """
+    for job_id in ("general-shorts", "daily-news"):
+        job = WORKFLOW["jobs"][job_id]
+        env, ceiling = job["env"], job["timeout-minutes"] * 60
+        assert "ISOLATED_RENDERER_TIMEOUT_SECONDS" in env, f"{job_id}: render budget is not declared in CI"
+        render = int(env["ISOLATED_RENDERER_TIMEOUT_SECONDS"])
+        assert 0 < render < ceiling, f"{job_id}: {render}s render budget vs {ceiling}s job ceiling"
+        # Headroom for the steps that follow the render.
+        assert ceiling - render >= 600, f"{job_id}: no room left to package, repair and re-measure"
+        for name in ("FFMPEG_TIMEOUT_SECONDS", "EXTERNAL_TOOL_TIMEOUT_SECONDS"):
+            assert int(env[name]) <= ceiling, f"{job_id}: {name} can outlive its job"
+        assert int(env["FFMPEG_TIMEOUT_SECONDS"]) <= render, \
+            f"{job_id}: a single render may not be allowed more than the whole pipeline is granted"
+
+
+def test_the_acceptance_harness_forwards_timeout_policy_to_the_renderer() -> None:
+    """studio_original_shorts builds a restricted child env; timeout policy has to survive the filter.
+
+    Without these names the child inherits the parent's ceiling but re-defaults its inner timeouts, so the
+    inner limit fires first and the log blames a stage that was not at fault.
+    """
+    source = (ROOT / "src" / "studio_original_shorts.py").read_text(encoding="utf-8")
+    for name in ("ISOLATED_RENDERER_TIMEOUT_SECONDS", "FFMPEG_TIMEOUT_SECONDS",
+                 "EXTERNAL_TOOL_TIMEOUT_SECONDS"):
+        assert f'"{name}"' in source, f"{name} is not in the allowlist"
+    assert "timeout=900" not in source, "the flat 900 s literal must not come back"
+    assert "timeout=render_budget" in source, "the derived budget is not actually used"
