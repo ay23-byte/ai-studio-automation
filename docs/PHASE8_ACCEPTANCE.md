@@ -513,6 +513,16 @@ A separate regression explicitly checks that short static footage still
 fails when looping extends it beyond the freeze tolerance; no detector
 threshold or production check is relaxed.
 
+The subsequent PR #604 workflow attempt 52344172485 passed its full
+unittest discovery (2,937 tests, six skipped) and syntax check, but the
+20-minute job cap cancelled the live provider discovery step after about
+four minutes. The internal footage-validation job now reserves explicit
+22-minute full-suite and 15-minute live-search budgets inside a 45-minute
+job, with completed provider counts/statuses printed immediately. No
+provider acceptance threshold, credential requirement, or test is removed.
+This addresses the observed budget collision, not proof of live provider
+availability; the fresh workflow still has to complete.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases
