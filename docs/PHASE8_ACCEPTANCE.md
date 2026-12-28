@@ -212,6 +212,34 @@ artifacts as missing — a harness that invents blockers would eventually be wor
 A job that passes its own assertions but cannot produce the evidence is exactly the failure mode this
 harness was built to refuse, and it did: nothing was counted that had not been measured.
 
+### What the first real cycles measured (SHA 9575ef0, 2026-12-28)
+
+Every row below is an annotation from a completed Actions run, not a local estimate.
+
+| Run | Revision | Result |
+| --- | --- | --- |
+| 52219765876 | `ee747e9` (main, before this harness) | 10 of 12 case jobs failed. Shorts died in `Isolated renderer exceeded its time budget`; the decisive assertion was unreadable because nothing persisted it |
+| 52224627066 | `8c08a9e` | 4 Shorts jobs green; each recorded `verdict=PENDING_MEASUREMENTS evidence_missing=timeline,independent_qa_report,repair_history` |
+| 52224783794 | `8c08a9e` | first documentary row: `DC-5m-EN verdict=FAILED` — research stage rejected the dossier (5 complete source records, need 8; 4 publisher domains, need 5) |
+| 52230299766 | `2914737` | independent QA step wired but pointed at the wrong directory: `status=FAIL critical=0 unverified=7` — a false alarm this harness created and then fixed |
+| 52234187532 | `9575ef0` | Shorts `INDEPENDENT_QA status=FAIL critical=1..3`, `evidence_missing=repair_history`; documentary path unchanged |
+
+Two findings survive on the current revision and are production work, not harness work:
+
+1. **The delivered MP4 is not hash-bound in the Shorts package.** The verifier reports
+   *"unverified mandatory gate: the package records no SHA-256 for the final video, so no report can be
+   proven to describe this file"* even when pointed at the engine's job directory. Until
+   `production_manifest.json` records the render's digest, no independent QA report can be attached to the
+   file it certifies — the same binding `core/documentary_release_qa.py` already enforces for documentaries.
+2. **No repair history exists for a clean Shorts run.** `recovery_report.json`, `scenes_timed.json` and
+   `segment_renders.json` are written only by `src/scene_repair.py`, i.e. only when a repair fires. A case
+   that needed no repair therefore has no timeline and no repair history, so it cannot satisfy the evidence
+   contract even when it is perfect. The engine must always emit both (with an explicit "no repairs were
+   required" outcome); recording them as `PENDING` forever would train people to ignore the column.
+
+Both are listed in the remaining-risk register the report job generates, and both keep the affected cases
+out of the pass count until they are genuinely fixed.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases
