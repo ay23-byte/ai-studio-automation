@@ -1,0 +1,187 @@
+{
+  "title": "Ek Second Kaise Banta Hai?",
+  "description": "Ek second ki asli definition kya hai? Is video mein hum jaanenge ki kaise ek caesium atom ka vibration hamare time ka standard ban gaya.",
+  "hook": "Ek second ki asli lambai kya hai?",
+  "hooks_options": [
+    {
+      "spoken": "Kya aapko pata hai ki ek second ki asli lambai kaise tay hoti hai? The definition of a second is hidden inside an atom.",
+      "on_screen_text": "Ek second ki asli lambai?",
+      "first_frame": "A glowing, abstract representation of a caesium atom with electrons orbiting a central nucleus, set against a dark, deep blue void background.",
+      "recommended": true
+    }
+  ],
+  "brief": {
+    "logline": "This video explains how the transition of a caesium-133 atom defines the SI unit of time.",
+    "emotional_payoff": "The viewer gains a sense of wonder about the extreme precision required to measure reality.",
+    "curiosity_gap": "Why do we rely on a vibrating atom rather than the rotation of the Earth?"
+  },
+  "cover": {
+    "concept": "A high-contrast, glowing caesium atom model with a clock face overlay.",
+    "text": "EK SECOND KA RAAZ",
+    "colors": "Neon Blue, Deep Black, Bright White"
+  },
+  "caption": "How do we define the exact length of one second?",
+  "hashtags": [
+    "#physics",
+    "#science",
+    "#time",
+    "#engineeringphysics",
+    "#atoms"
+  ],
+  "pinned_comment": "Kya aapko lagta hai ki humein kabhi aur bhi precise clock ki zaroorat padegi? Bataiye comments mein!",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "Defining the second",
+      "publisher": "NIST",
+      "url": "https://www.nist.gov/pml/time-and-frequency-division/time-realization/primary-standard-nist-f2",
+      "supports": "The definition of the second based on caesium-133"
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "One second is defined as the duration of nine billion one hundred ninety-two million six hundred thirty-one thousand seven hundred seventy periods of the radiation corresponding to the transition between the two hyperfine levels of the ground state of the caesium-133 atom.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "The second is defined by taking the fixed numerical value of the caesium frequency, ΔνCs, the unperturbed ground-state hyperfine transition frequency of the caesium-133 atom, to be 9 192 631 770 when expressed in the unit Hz."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "क्या आपको पता है कि एक सेकंड की असली लंबाई कैसे तय होती है? The definition of a second is hidden inside an atom.",
+      "claim_refs": [],
+      "caption": "How do we define the exact length of one second?",
+      "accent": "one second",
+      "label": "Introduction",
+      "image": "Close-up of a glowing, abstract caesium atom model with a vibrant nucleus and orbiting electrons, set against a dark, deep blue void background.",
+      "keywords": [
+        "atom",
+        "physics",
+        "time"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[curious tone]",
+      "beat_after": false
+    },
+    {
+      "say": "पहले हम जमीन और सूरज के घूमने पर निर्भर थे। But the Earth's rotation is not perfectly stable.",
+      "claim_refs": [],
+      "caption": "The Earth's rotation is not perfectly stable.",
+      "accent": "not perfectly stable",
+      "label": "The problem",
+      "image": "A realistic Earth rotating in space with a subtle blur effect, showing the transition from day to night across the planet's surface.",
+      "keywords": [
+        "earth",
+        "rotation",
+        "space"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[thoughtful]",
+      "beat_after": false
+    },
+    {
+      "say": "इसलिए वैज्ञानिकों ने सीजियम परमाणु को चुना है। It is the most stable reference we have.",
+      "claim_refs": [],
+      "caption": "Scientists chose the caesium atom as a reference.",
+      "accent": "most stable reference",
+      "label": "The solution",
+      "image": "A scientific laboratory setting with a laser beam hitting a cloud of atoms, illuminated by soft blue light in the foreground.",
+      "keywords": [
+        "caesium",
+        "laboratory",
+        "science"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[confident]",
+      "beat_after": false
+    },
+    {
+      "say": "जब हम सीजियम परमाणु को ऊर्जा देते हैं, तो वह वाइब्रेट करता है। The atoms oscillate at a very specific frequency.",
+      "claim_refs": [],
+      "caption": "The atoms oscillate at a very specific frequency.",
+      "accent": "specific frequency",
+      "label": "The mechanism",
+      "image": "A microscopic view of vibrating particles, rendered with glowing light trails and high-speed motion blur.",
+      "keywords": [
+        "vibration",
+        "oscillation",
+        "physics"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[energetic]",
+      "beat_after": false
+    },
+    {
+      "say": "एक सेकंड तब होता है जब यह परमाणु नौ अरब इक्यानवे करोड़ बानवे लाख छह सौ इक्कीस हजार सात सौ सतहत्तर बार वाइब्रेट करता है। This is the exact count for one second.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "This is the exact count for one second.",
+      "accent": "exact count",
+      "label": "The definition",
+      "image": "A digital counter rapidly ticking up with large, glowing numbers overlaid on a blurred background of a laboratory clock.",
+      "keywords": [
+        "counter",
+        "time",
+        "precision"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[precise]",
+      "beat_after": true
+    },
+    {
+      "say": "इतनी प्रिसिजन की वजह से ही हमारा जीपीएस और इंटरनेट काम करता है, but do you know कि एक सेकंड की असली लंबाई कैसे तय होती है?",
+      "claim_refs": [],
+      "caption": "This precision powers our GPS and internet.",
+      "accent": "precision",
+      "label": "The payoff",
+      "image": "A satellite orbiting Earth with signal waves pulsing outwards, connecting to a city grid below in a stylized, high-tech aesthetic.",
+      "keywords": [
+        "gps",
+        "internet",
+        "satellite"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[engaging]",
+      "beat_after": false
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 6,
+      "total_words": 139,
+      "scene_words": [
+        24,
+        18,
+        16,
+        21,
+        33,
+        27
+      ],
+      "language": "hinglish",
+      "estimated_seconds": 55.6,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "attempted_models": [
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ],
+    "fallback_used": true
+  },
+  "voice_gender": "male"
+}
