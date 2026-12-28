@@ -417,6 +417,64 @@ _HINDI_NUMBER_SCALES = {_strip_nukta_form(k): v for k, v in
                         {"हज़ार": 1000, "लाख": 100000, "करोड़": 10000000, "अरब": 1000000000, "खरब": 1000000000000}.items()}
 _HINDI_DIGIT_WORDS = {k: v for k, v in _HINDI_NUMBER_WORDS.items() if v < 10}
 
+
+# Devanagari writes one nasalization two ways: an anusvara/candrabindu, or a
+# homorganic nasal consonant in front of its own articulation class. A speech
+# decoder picks either at random for the SAME spoken number word, so the closed
+# number lexicon must be looked up through a nasal-insensitive key. Run
+# 52292959111 is the root-cause case: the script authored तैंतीस (33) and the
+# independent recognizer returned तैनतीस (a bare न carrying the same nasal), so
+# "तेरह सौ तैंतीस" (1333) split into num1300 + the unrecognized word तैनतीस, and
+# a correctly spoken number was reported as a phantom extra token plus a value
+# substitution.
+#
+# Scope, deliberately narrow: this key is used ONLY to resolve a token against
+# the closed number lexicon (units, tens, scales, सौ, the negative operators and
+# the decimal word). It never rewrites a transcript, never applies to ordinary
+# words, and the lexicon is asserted collision-free at import so no two distinct
+# number words can ever fold into one key. Vowel length, aspiration, nukta and
+# every other letter stay significant — चौंतीस (34) never matches तैंतीस (33).
+_NASAL_KEY = "\u0001"  # sentinel: cannot occur in Devanagari text
+
+# Neutralize every homorganic nasal consonant (with or without halant) and the
+# two nasal marks into one key character.
+_NASAL_FOLD = re.compile(r"[\u0901\u0902\u0919\u091e\u0923\u0928\u092e]\u094d?")
+
+
+def _number_word_key(word: str) -> str:
+    """Spelling-insensitive lookup key for a Hindi number word (lexicon only)."""
+    value = _strip_nukta_form(str(word or ""))
+    return _NASAL_FOLD.sub(_NASAL_KEY, value)
+
+
+def _build_number_key_lexicon(lexicons) -> dict:
+    """Map every number-word key to its canonical lexicon spelling.
+
+    ``lexicons`` is a sequence of ``{word: value}`` tables plus plain word
+    collections. Ambiguity is a programming error here (two distinct number
+    words sharing one key would silently equate two different spoken values),
+    so it raises instead of merging.
+    """
+    table = {}
+    for lexicon in lexicons:
+        words = lexicon.keys() if hasattr(lexicon, "keys") else lexicon
+        for word in words:
+            key = _number_word_key(word)
+            existing = table.setdefault(key, word)
+            if existing != word:
+                raise AssertionError(
+                    f"Ambiguous Hindi number lexicon key {key!r}: {existing!r} vs {word!r}"
+                )
+    return table
+
+
+# Negative operators and the decimal word are part of the number grammar, so
+# they fold the same way (माइनस stays itself; only nasal spelling can vary).
+_HINDI_NUMBER_OPERATORS = {"माइनस", "ऋणात्मक", "दशमलव"}
+_HINDI_NUMBER_KEYS = _build_number_key_lexicon(
+    (_HINDI_NUMBER_WORDS, _HINDI_NUMBER_SCALES, {"सौ"}, _HINDI_NUMBER_OPERATORS)
+)
+
 _ENGLISH_TENS = {20, 30, 40, 50, 60, 70, 80, 90}
 
 _ENGLISH_NUMBER_WORDS = {
@@ -449,7 +507,11 @@ def _continues_number_run(current, value, hundred_word, total, year_built, tens)
     if hundred_word == "hundred" and total == 0 and value in tens \
             and (11 <= current <= 19 or current in tens):
         return True
-    if 1 <= value <= 9 and current in tens:
+    if 1 <= value <= 9 and (current in tens or (current % 10 == 0 and current % 100)):
+        # A unit continues a tens word (twenty-five) and equally a composed
+        # hundred that ends in a tens word (one hundred twenty-five = 125):
+        # 125 was previously read as num120 + five and reported as an extra
+        # token against the digits 125 the same narrator spoke.
         return True
     if 1 <= value <= 9 and year_built:
         return True
@@ -459,16 +521,25 @@ def _continues_number_run(current, value, hundred_word, total, year_built, tens)
 
 
 def _parse_number_words(words, start, small, scales, hundred_word, negative_words,
-                          decimal_word, normalize):
+                          decimal_word, normalize, number_keys=None):
     """Parse one spoken number at words[start:]; return (placeholder, next) or None.
 
     Digits and number words are the same spoken number in two notations;
     canonicalizing both sides to one placeholder keeps wrong values failing.
     ``normalize`` folds nukta/candrabindu variants for lexicon lookup only;
-    non-number words are never rewritten here.
+    non-number words are never rewritten here. ``number_keys`` (Hindi only)
+    resolves a token through the nasal-insensitive number-word key, so the
+    decoder's choice of anusvara versus homorganic nasal consonant cannot split
+    one spoken compound number into an extra token plus a value substitution.
     """
     def form(position):
-        return normalize(words[position]) if position < len(words) else None
+        if position >= len(words):
+            return None
+        word = normalize(words[position])
+        if word is None or number_keys is None:
+            return word
+        canonical = number_keys.get(_number_word_key(word))
+        return canonical if canonical is not None else word
 
     index, total, current, seen = start, 0, 0, False
     year_built = False
@@ -547,21 +618,24 @@ def _canonical_number_tokens(words, language):
     normalize = _strip_nukta_form if language in {"hindi", "hinglish"} else (lambda w: w)
     parsers = []
     if language in {"hindi", "hinglish"}:
+        # The Hindi parser resolves through the nasal-insensitive number-word
+        # key: anusvara vs homorganic nasal consonant is one decoder
+        # convention, not two spoken values (run 52292959111).
         parsers.append((_HINDI_NUMBER_WORDS, _HINDI_NUMBER_SCALES, "सौ",
-                        {"माइनस", "ऋणात्मक"}, "दशमलव"))
+                        {"माइनस", "ऋणात्मक"}, "दशमलव", _HINDI_NUMBER_KEYS))
     if language in {"english", "hinglish", "hindi"}:
         # Hindi builds legitimately embed whole English sentences (matrix
         # Latin spans); their number words canonicalize like hinglish
         # (run 51496876459: "two point four five" heard "2.45" under
         # language=hindi). Hindi parser above still wins for Hindi words.
         parsers.append((_ENGLISH_NUMBER_WORDS, _ENGLISH_NUMBER_SCALES, "hundred",
-                        {"minus", "negative"}, "point"))
+                        {"minus", "negative"}, "point", None))
     out, index = [], 0
     while index < len(words):
         parsed = None
-        for small, scales, hundred, negatives, decimal in parsers:
+        for small, scales, hundred, negatives, decimal, number_keys in parsers:
             parsed = _parse_number_words(words, index, small, scales, hundred,
-                                         negatives, decimal, normalize)
+                                         negatives, decimal, normalize, number_keys)
             if parsed:
                 break
         if parsed:

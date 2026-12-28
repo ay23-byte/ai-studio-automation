@@ -206,3 +206,76 @@ def assert_shorts_script(script, language: str = "english") -> dict:
     if report["status"] == "FAIL":
         raise ValueError("Shorts script failed content QA: " + "; ".join(report["issues"]))
     return report
+
+
+def shorts_language_diagnostics(script, language: str = "english") -> dict:
+    """Deterministic, per-scene language diagnosis for targeted repair.
+
+    The whole-script language gate in :func:`validate_shorts_script` answers
+    "may this script be produced?". This answers the different, actionable
+    question a repair loop needs: *which scenes* are wrong, and how. Valid
+    scenes are never re-sent to the model, so a repair cannot silently rewrite
+    narration that already passed (run 52350392506 burned both attempts on a
+    full-script rewrite of an otherwise acceptable topic).
+    """
+    selected = str(language or "english").strip().lower()
+    scenes = script.get("scenes") if isinstance(script, dict) else None
+    scenes = scenes if isinstance(scenes, list) else []
+    spoken = [str(scene.get("say") or "") if isinstance(scene, dict) else "" for scene in scenes]
+    reasons = {}
+    per_scene = []
+    for number, say in enumerate(spoken, start=1):
+        hindi_words = len(re.findall(r"[\u0900-\u097F]+", say))
+        english_words = len(re.findall(r"[A-Za-z]+", say))
+        reason = None
+        if not say.strip():
+            reason = "narration is empty"
+        elif selected == "hindi":
+            if hindi_words == 0:
+                reason = "narration has no Devanagari Hindi"
+            elif _has_isolated_latin_word(say):
+                reason = ("a single Latin-script word sits inside a Hindi sentence; spell it "
+                          "in Devanagari or use a complete English phrase")
+            elif re.search(r"[0-9\u0966-\u096F]", say):
+                reason = "a Hindi sentence contains digits; write the number in words"
+        elif selected == "hinglish":
+            if hindi_words < 2 or english_words < 2:
+                reason = ("needs at least two Hindi words in Devanagari and at least two "
+                          "English words in Latin script")
+            elif _has_isolated_latin_word(say):
+                reason = ("a single Latin-script word sits inside a Hindi sentence; spell it "
+                          "in Devanagari or use a complete English phrase")
+            elif any(_DEVANAGARI.search(sentence) and re.search(r"[0-9\u0966-\u096F]", sentence)
+                     for sentence in re.split(r"(?<=[।.!?])\s+", say)):
+                reason = "a Hindi sentence contains digits; write the number in words"
+        elif selected == "english":
+            if re.search(r"[\u0900-\u097F]", say):
+                reason = "English narration contains Devanagari text"
+        if reason:
+            reasons[number - 1] = reason
+        per_scene.append({"scene": number, "hindi_words": hindi_words,
+                          "english_words": english_words, "problem": reason})
+    devanagari, latin = _script_mix(" ".join(spoken))
+    return {
+        "language": selected,
+        "devanagari_chars": devanagari,
+        "latin_chars": latin,
+        "monolingual": bool(selected == "hinglish" and (devanagari < 8 or latin < 8)),
+        "script_floor_ok": not (selected == "hinglish" and (devanagari < 8 or latin < 8)),
+        "invalid_scenes": sorted(reasons),
+        "reasons": reasons,
+        "scenes": per_scene,
+    }
+
+
+def describe_shorts_language_failure(diagnostics: dict) -> str:
+    """Actionable one-paragraph explanation for a failed language gate."""
+    selected = diagnostics.get("language", "")
+    reasons = diagnostics.get("reasons") or {}
+    scenes = ", ".join(str(index + 1) for index in sorted(reasons)) or "none"
+    detail = "; ".join(f"scene {index + 1}: {reason}" for index, reason in sorted(reasons.items()))
+    return (f"{selected} language gate: {diagnostics.get('devanagari_chars', 0)} Devanagari "
+            f"characters and {diagnostics.get('latin_chars', 0)} Latin characters across the "
+            f"whole script; invalid scenes: {scenes}"
+            + (f" ({detail})" if detail else "")
+            + ("; the script is monolingual" if diagnostics.get("monolingual") else ""))

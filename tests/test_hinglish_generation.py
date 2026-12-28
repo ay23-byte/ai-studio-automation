@@ -691,3 +691,117 @@ class HinglishScriptQualityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShortsTargetedLanguageRepairTests(unittest.TestCase):
+    """Run 52350392506: a language failure must repair only the bad scenes.
+
+    The build failed twice with "Hinglish narration must genuinely mix Hindi in
+    Devanagari with English in Latin script" and was thrown away. Both attempts
+    re-asked for the whole script, so nothing forced the model to fix the
+    offending lines, and every attempt that DID contain valid narration was
+    discarded with the rest.
+    """
+
+    ENGLISH_ONLY = _script([
+        "Metal feels colder because it moves heat away from your skin much faster.",
+        "Both objects share the same room temperature, but your hand senses heat flow.",
+        "Thermal conductivity explains why the metal surface feels colder to touch.",
+        "Wood slows heat transfer, so your skin loses energy more slowly than metal.",
+        "The temperature is equal, but the rate of heat transfer changes what you feel.",
+    ])
+    HINGLISH = _script([
+        "जब धातु को छूते हैं तो ऊष्मा जल्दी बाहर जाती है। Heat leaves the surface quickly.",
+        "दोनों का तापमान एक समान होता है, फिर भी हाथ को ठंडा लगता है। Both objects share one room temperature.",
+        "असली कारण है ऊष्मीय चालकता। Thermal conductivity explains the feeling.",
+        "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है। Wood slows the heat transfer greatly.",
+        "तो फ़र्क तापमान नहीं, ऊष्मा की गति है। The rate of heat transfer changes what you feel.",
+    ])
+
+    def _generate(self, side_effect, **env):
+        environment = {"SHORTS_SCRIPT_ATTEMPTS": "2", "SHORTS_SCENE_REPAIR_ATTEMPTS": "2"}
+        environment.update(env)
+        with patch.dict("os.environ", environment), \
+             patch.object(script_engine, "_ask_gemini", side_effect=side_effect) as ask, \
+             patch.object(script_engine, "_stamp_generation"), \
+             patch.object(script_engine, "research_topic", return_value=[]), \
+             patch.object(script_engine, "apply_configured_channel_profile",
+                          return_value=("Engineering Physics", "", "")):
+            result = script_engine.generate_shorts_script(
+                "Why do metals feel colder than wood?", category="science", language="hinglish")
+        return result, ask
+
+    def test_targeted_repair_rescues_a_monolingual_draft(self):
+        repair = {"scenes": [{"scene": index + 1, "say": line}
+                             for index, line in enumerate(
+                                 [scene["say"] for scene in self.HINGLISH["scenes"]])]}
+        result, ask = self._generate([
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(ask.call_count, 3)
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+        self.assertEqual([scene["say"] for scene in result["scenes"]],
+                         [scene["say"] for scene in self.HINGLISH["scenes"]])
+        # Nothing outside the narration was disturbed by the repair.
+        self.assertEqual(result["title"], self.ENGLISH_ONLY["title"])
+        self.assertEqual([scene["caption"] for scene in result["scenes"]],
+                         [scene["caption"] for scene in self.ENGLISH_ONLY["scenes"]])
+        self.assertIn("SCENES TO REWRITE", ask.call_args_list[2].args[0])
+        self.assertIn("Hinglish", ask.call_args_list[2].args[0])
+
+    def test_repair_only_touches_the_scenes_it_was_given(self):
+        # Two scenes drop a single Latin word into a Hindi sentence (a real gate
+        # failure); the other three already pass. Only those two are re-sent,
+        # and a repair answer that volunteers a valid scene is discarded.
+        scripts = json.loads(json.dumps(self.HINGLISH, ensure_ascii=False))
+        scripts["scenes"][0]["say"] = "यह धातु की surface बहुत ठंडी लगती है। It feels colder."
+        scripts["scenes"][1]["say"] = "क्योंकि ऊष्मा metal में जल्दी चली जाती है। Heat leaves fast."
+        repair = {"scenes": [
+            {"scene": 1, "say": self.HINGLISH["scenes"][0]["say"]},
+            {"scene": 2, "say": self.HINGLISH["scenes"][1]["say"]},
+            {"scene": 4, "say": "Totally rewritten scene that must be ignored."},
+        ]}
+        result, ask = self._generate([
+            json.dumps(scripts, ensure_ascii=False),
+            json.dumps(scripts, ensure_ascii=False),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(ask.call_count, 3)
+        request = ask.call_args_list[2].args[0]
+        self.assertNotIn("Totally rewritten", request)
+        self.assertIn("SCENES TO REWRITE", request)
+        self.assertIn('"scene": 1', request)
+        self.assertIn('"scene": 2', request)
+        self.assertNotIn('"scene": 3', request)
+        self.assertEqual(result["scenes"][3]["say"], self.HINGLISH["scenes"][3]["say"])
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+
+    def test_exhausted_repair_reports_the_invalid_scenes(self):
+        with self.assertRaisesRegex(ValueError, "invalid scenes: 1, 2, 3, 4, 5"):
+            self._generate([
+                json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+                json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+                json.dumps({"scenes": []}, ensure_ascii=False),
+            ])
+
+    def test_repeated_attempts_rotate_the_provider_chain(self):
+        # A deterministic provider keeps returning a deterministic answer; the
+        # second attempt must move down the configured model/provider chain
+        # instead of asking the same model the same question again.
+        with patch.dict("os.environ", {"SHORTS_SCRIPT_ATTEMPTS": "2",
+                                       "SHORTS_SCENE_REPAIR_ATTEMPTS": "0"}), \
+             patch.object(script_engine, "_ask_gemini",
+                          side_effect=[json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+                                       json.dumps(self.ENGLISH_ONLY, ensure_ascii=False)]) as ask, \
+             patch.object(script_engine, "_stamp_generation"), \
+             patch.object(script_engine, "research_topic", return_value=[]), \
+             patch.object(script_engine, "apply_configured_channel_profile",
+                          return_value=("Engineering Physics", "", "")):
+            with self.assertRaisesRegex(ValueError, "invalid scenes: 1, 2, 3, 4, 5"):
+                script_engine.generate_shorts_script(
+                    "Why do metals feel colder than wood?", category="science",
+                    language="hinglish")
+        self.assertNotIn("model_offset", ask.call_args_list[0].kwargs)
+        self.assertEqual(ask.call_args_list[1].kwargs.get("model_offset"), 1)
