@@ -1382,3 +1382,101 @@ def test_report_policy_names_the_new_permanent_classes(tmp_path: Path) -> None:
                                                         "recorded byte size differs from the file on disk")))
     assert {"binding_mismatch", "verification_gap"} <= set(report["policy"]["permanent_classes"])
     assert report["publish_allowed"] is False and report["status"] == "BLOCKED"
+
+
+def _timeline_defect_report(video: Path) -> dict:
+    """A finding that classifies as sync_defect: the plan and the delivered timeline disagree."""
+    return {"status": "FAIL", "blocking_failures": [{"gate": "technical_container",
+             "message": f"final video runs 12.00s against {video.stat().st_size and 8.00}s of planned timeline length is not preserved"}],
+            "warnings": [], "unverified": [], "findings": []}
+
+
+def test_a_timeline_repair_regenerates_the_delivered_artifact(tmp_path: Path) -> None:
+    from src.final_video_qa import _sha256
+    """Requirement 13: repair changes must reach the final delivered video, not only the paperwork.
+
+    ``repair_scene_timing`` re-derives boundaries and invalidates assembly/captions/mix/technical. Before
+    this hook nothing consumed that invalidation, so a timing repair left the MP4 byte-identical and the
+    loop could only ever report the defect as still open.
+    """
+    root = tmp_path / "job_rebuild"
+    root.mkdir()
+    video = render(root / "final.mp4")
+    calls: list[dict] = []
+
+    def render_segment(**detail):
+        calls.append(detail)
+        with video.open("ab") as stream:      # the renderer genuinely produces different bytes
+            stream.write(b"REBUILT")
+        return video
+
+    report = repair_package(root, video=video, qa_report=_timeline_defect_report(video), scenes=SCENES,
+                           manifest={"video": {"sha256": _sha256(video), "file": video.name,
+                                              "duration_seconds": 12.0}, "scenes": SCENES},
+                           providers={"render_segment": render_segment}, plan={"video_seconds": 12.0},
+                           revalidate=lambda: {"status": "PASS", "blocking_failures": [], "warnings": [],
+                                               "unverified": [], "findings": []},
+                           limit=2)
+    assert calls, f"the renderer was never invoked: {report['actions']}"
+    assert calls[0]["reason"], "the rebuild must say why it ran"
+    assert report["video_changed_bytes"] is True, "the shipped artifact must actually change"
+    assert any("artifact regenerated" in (action["outcome"].get("detail") or "")
+               for action in report["actions"]), \
+        "the report must state that the artifact was regenerated, not just re-planned"
+    assert (root / "repair" / "scenes_timed.json").is_file()
+
+
+def test_a_timeline_repair_without_a_renderer_says_the_artifact_was_not_regenerated(tmp_path: Path) -> None:
+    from src.final_video_qa import _sha256
+    """No silent success: with no renderer injected the report admits the delivered file is untouched.
+
+    The strategy is still 'applied' — re-planning is real work — but the wording must not let a reader (or a
+    downstream gate) conclude the video was fixed. Revalidation, not this engine, decides whether the defect
+    cleared, and an unregenerated MP4 keeps it open.
+    """
+    root = tmp_path / "job_rebuild"
+    root.mkdir()
+    video = render(root / "final.mp4")
+    before = _sha256(video)
+    report = repair_package(root, video=video, qa_report=_timeline_defect_report(video), scenes=SCENES,
+                           manifest={"video": {"sha256": before, "file": video.name,
+                                              "duration_seconds": 12.0}, "scenes": SCENES},
+                           plan={"video_seconds": 12.0},
+                           revalidate=lambda: _timeline_defect_report(video), limit=1)
+    assert _sha256(video) == before, "no renderer was available, so the artifact must be untouched"
+    text = json.dumps(report)
+    assert "not regenerated" in text, "the report must state plainly that the artifact was not rebuilt"
+    assert report["publish_allowed"] is not True, "an artifact nobody re-rendered cannot be certified"
+
+
+def test_an_in_place_repair_does_not_trigger_a_second_rebuild(tmp_path: Path) -> None:
+    from src.final_video_qa import _sha256
+    """A mix repair installs its own fixed artifact; rebuilding after that would discard the repair.
+
+    This is the guard the first version of the hook violated and tests/test_scene_repair.py's wrapper test
+    caught: the trigger is 'nothing shipped changed', not 'the strategy ran'.
+    """
+    root = tmp_path / "job_rebuild"
+    root.mkdir()
+    video = render(root / "final.mp4", audio_filter="loudnorm=I=-30:TP=-2")
+    from src.final_video_qa import validate
+    expected = {"target_lufs": -16.0, "target_lufs_declared": True}
+
+    def revalidate():
+        return validate(video, scenes=SCENES, claims={"language": "english", "scenes": SCENES},
+                        expected=expected, manifest={"video": {"sha256": _sha256(video), "file": video.name}},
+                        evidence_dir=root / "qa")
+
+    calls: list[dict] = []
+
+    def render_segment(**detail):
+        calls.append(detail)
+        return video
+
+    report = repair_package(root, video=video, qa_report=revalidate(), scenes=SCENES,
+                           manifest={"video": {"sha256": _sha256(video), "file": video.name},
+                                     "scenes": SCENES},
+                           providers={"render_segment": render_segment}, plan=expected,
+                           revalidate=revalidate, limit=2)
+    assert report["counts"]["repaired"] == 1, report["remaining_blockers"]
+    assert not calls, "an artifact the strategy already replaced must not be rebuilt again"

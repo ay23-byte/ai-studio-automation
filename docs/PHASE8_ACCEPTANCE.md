@@ -270,6 +270,38 @@ exactly the laundering #597 guards against. But the fixture that produced it use
 mismatch was synthetic. Whether `repair_scene_timing` can ever close a *real* duration mismatch stays open
 until a genuine case shows it.
 
+#### Resolved: the repair could not reach the artifact
+
+Re-checked against the current code rather than left as an observation, and it was a real gap.
+`strategy_repair_scene_timing` re-derives boundaries, writes `repair/scenes_timed.json`, updates the
+in-memory manifest and reports `APPLIED` with `invalidated=("assembly", "captions", "mix", "technical")` —
+**and nothing consumed that invalidation**. No strategy and no loop step ever regenerated the MP4, so a
+timing repair could not clear a timing defect: the artifact stayed byte-identical, the next measurement
+reported the same defect, and the loop ended `BLOCKED`. That is mission requirement 13 — *"repair changes
+must reach the final video"* — enforced by construction instead of asserted.
+
+`src/scene_repair.py` gains `rebuild_artifact()`, called from the loop after any strategy that invalidates a
+stage in `RENDER_BOUND_STAGES`:
+
+* it invokes the pipeline's own injected `render_segment` (`scripts/build_with_recovery.py` wraps the
+  checkpoint resume, so the rebuild stays partial) — never a re-implementation;
+* the rebuilt path is appended to `ctx.replaced`, so `rebind_manifest()` re-binds `production_manifest.json`
+  and the new bytes stay hash-bound;
+* **byte-identical output is reported as a no-op**, never as success;
+* with no renderer injected the report says *"the delivered artifact was not regenerated"* and revalidation —
+  not this engine — decides whether the defect cleared, so publishing stays blocked;
+* **a strategy that already shipped a replacement through `ctx.install()` does not trigger a rebuild**, or the
+  loop would discard its own repair and re-render the whole job. The first version keyed only on
+  `invalidated` and `test_wrapper_recovers_a_mis_mastered_build_without_rebuilding_it` failed — that test is
+  now the regression guard.
+
+Three regression tests in `tests/test_scene_repair.py`: a timing repair that regenerates the artifact and
+changes its bytes; the same repair with no renderer, which must admit the artifact is untouched and stay
+unpublishable; and the in-place-repair guard.
+
+**Still open:** whether `repair_scene_timing` clears a *production* duration mismatch has to be shown on real
+rendered bytes by a dispatch cycle, not by a fixture with a patched probe.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases

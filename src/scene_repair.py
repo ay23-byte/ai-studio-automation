@@ -916,6 +916,51 @@ def max_attempts() -> int:
     return max(0, min(value, 4))
 
 
+#: Stages whose invalidation means the *delivered artifact* has to be regenerated. A strategy that only
+#: rewrote planning paperwork has not repaired a video: the viewer never sees the fix.
+RENDER_BOUND_STAGES = ("assembly", "captions", "mix", "technical")
+
+
+def rebuild_artifact(ctx: RepairContext, *, reason: str) -> RepairOutcome:
+    """Ask the pipeline's own renderer to regenerate the artifact after an invalidating repair.
+
+    ``render_segment`` is injected by ``scripts/build_with_recovery.py`` from the job's checkpoint resume, so
+    this rebuilds only what the invalidated cache keys no longer cover — a partial regeneration, which is the
+    point of the whole loop. When no renderer is injected the outcome is reported as ``APPLIED`` with an
+    explicit non-reconciliation note rather than being silently treated as finished: revalidation then decides
+    whether the defect actually cleared, instead of this engine guessing in either direction.
+    """
+    render = (ctx.providers or {}).get("render_segment")
+    if not callable(render):
+        return RepairOutcome(APPLIED, f"{reason}; the delivered artifact was not regenerated "
+                                     f"(no renderer was injected)")
+    if not ctx.video or not Path(ctx.video).is_file():
+        return RepairOutcome(APPLIED, f"{reason}; no delivered artifact to regenerate")
+    before = _sha(Path(ctx.video))
+    try:
+        produced = render(position=None, scene=None, build_dir=ctx.build_dir, plan=ctx.plan, reason=reason)
+    except Exception as exc:  # noqa: BLE001 - a renderer failure is a repair failure, not a crash
+        return RepairOutcome(FAILED, f"artifact rebuild raised {type(exc).__name__}: {str(exc)[:200]}")
+    target = Path(str(produced)) if produced else Path(ctx.video)
+    if not target.is_file():
+        return RepairOutcome(FAILED, "artifact rebuild reported a path that does not exist")
+    after = _sha(target)
+    if not after:
+        return RepairOutcome(FAILED, "artifact rebuild output could not be measured")
+    ctx.changed.add(str(target))
+    # Recorded as a replaced artifact so rebind_manifest() can update production_manifest.json afterwards:
+    # a regenerated MP4 whose manifest still names the old hash would come back from independent QA as a
+    # binding mismatch, which is the paperwork problem #597 refuses to let a repair launder.
+    ctx.replaced.append(str(target))
+    if after == before:
+        # Byte-identical output means the renderer ignored the invalidated state; saying so keeps the loop
+        # guard honest instead of letting a no-op attempt look like progress.
+        return RepairOutcome(NOOP, f"{reason}; rebuild returned byte-identical output "
+                                  f"({after[:8]}), so the artifact still carries the defect")
+    return RepairOutcome(APPLIED, f"{reason}; artifact regenerated ({before[:8]}->{after[:8]})",
+                         changed=(str(target),))
+
+
 def state_signature(ctx: RepairContext) -> str:
     """The artifact state a repair would read next time: the touched files and their *contents*.
 
@@ -1141,6 +1186,7 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                 attempt += 1
                 defect.attempts = attempt
                 state_before = state_signature(ctx)
+                replaced_before = len(ctx.replaced)
                 outcome = strategy(defect, ctx)
                 if outcome.status in {UNAVAILABLE, REFUSED, NOOP} or (outcome.status == FAILED
                                                                       and not outcome.transient):
@@ -1152,6 +1198,24 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                     defect.detail = (f"{defect.class_id} on {defect.scene_id or 'the artifact'}: would run "
                                      f"{defect.spec.strategy}; not executed (--dry-run)")
                     break
+                # A repair that invalidated render-bound stages has changed the plan, not the picture.
+                # Regenerate through the pipeline's renderer before revalidating, so the delivered MP4 is
+                # what independent QA measures (requirement 13: repair changes must reach the artifact).
+                # Only when the strategy changed planning state without shipping a replacement itself. A mix
+                # or subtitle repair installs its own fixed artifact through ctx.install(); rebuilding after
+                # that would discard the repair the loop just made and re-render the whole job for nothing.
+                if outcome.status == APPLIED and len(ctx.replaced) == replaced_before \
+                        and set(outcome.invalidated or ()) & set(RENDER_BOUND_STAGES):
+                    stages = "/".join(sorted(set(outcome.invalidated) & set(RENDER_BOUND_STAGES)))
+                    rebuilt = rebuild_artifact(ctx, reason=f"{defect.spec.strategy} invalidated {stages}")
+                    if rebuilt.status in {FAILED, NOOP}:
+                        outcome = rebuilt
+                        break
+                    if rebuilt.detail not in outcome.detail:
+                        outcome = RepairOutcome(APPLIED, f"{outcome.detail}; {rebuilt.detail}",
+                                               changed=tuple(outcome.changed) + tuple(rebuilt.changed),
+                                               invalidated=outcome.invalidated)
+                    ctx.notes.append(f"rebuild after {defect.spec.strategy}: {rebuilt.detail}")
                 state_now = state_signature(ctx)
                 if not ctx.dry_run and state_now == state_before:
                     # Strategy claims it applied but the artifact bytes are identical: a no-op dressed
