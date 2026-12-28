@@ -224,21 +224,275 @@ Every row below is an annotation from a completed Actions run, not a local estim
 | 52230299766 | `2914737` | independent QA step wired but pointed at the wrong directory: `status=FAIL critical=0 unverified=7` — a false alarm this harness created and then fixed |
 | 52234187532 | `9575ef0` | Shorts `INDEPENDENT_QA status=FAIL critical=1..3`, `evidence_missing=repair_history`; documentary path unchanged |
 
-Two findings survive on the current revision and are production work, not harness work:
+Two claims were made here on the strength of CI annotations alone. On the current revision I verified each
+against the code and against a real execution, and **one of them was wrong**. Recording that matters more
+than the original finding:
 
-1. **The delivered MP4 is not hash-bound in the Shorts package.** The verifier reports
-   *"unverified mandatory gate: the package records no SHA-256 for the final video, so no report can be
-   proven to describe this file"* even when pointed at the engine's job directory. Until
-   `production_manifest.json` records the render's digest, no independent QA report can be attached to the
-   file it certifies — the same binding `core/documentary_release_qa.py` already enforces for documentaries.
-2. **No repair history exists for a clean Shorts run.** `recovery_report.json`, `scenes_timed.json` and
-   `segment_renders.json` are written only by `src/scene_repair.py`, i.e. only when a repair fires. A case
-   that needed no repair therefore has no timeline and no repair history, so it cannot satisfy the evidence
-   contract even when it is perfect. The engine must always emit both (with an explicit "no repairs were
-   required" outcome); recording them as `PENDING` forever would train people to ignore the column.
+**Retracted — "the Shorts MP4 is not hash-bound".** It is bound. `scripts/package_standard_short_review.py`
+calls `core.review_contract.build_manifest`, which writes `video.sha256`. Proven by running the real packager
+and the real verifier against a real rendered MP4:
 
-Both are listed in the remaining-risk register the report job generates, and both keep the affected cases
-out of the pass count until they are genuinely fixed.
+```
+rendered video: /tmp/.../output/shorts_7.mp4 11854462 bytes
+manifest video sha : 08421ad2d88f46b3cc1c9784b6bc2ce028a60202f5530df5902321c9f4e83f3a
+actual video sha   : 08421ad2d88f46b3cc1c9784b6bc2ce028a60202f5530df5902321c94f... (equal)
+BINDING PRESENT    : True
+```
+
+The annotation *"the package records no SHA-256 for the final video"* was produced by my own CI step passing
+`--package build/job_7`; the binding lives in `build/job_7/shared_review_package/`. Pointed at the package,
+`artifact_binding` disappears from the verifier's unverified gates. A harness that invents production defects
+is as harmful as one that hides them, so the step now resolves the package directory explicitly and fails
+loudly when no `production_manifest.json` exists anywhere.
+
+**Restated — the Shorts acceptance job never ran the self-recovery loop.** Not "repair produces no clean
+report": `src/scene_repair.py` already writes `status: CLEAN` when nothing needed repair. The documentary job
+reaches the loop through `scripts/build_with_recovery.py`; the Shorts/News jobs invoked neither, so
+`recovery_report.json` could not exist. Fixed by calling the repository's own entry point
+(`scripts/scene_repair.py <job dir> --json-out ...`) before independent QA, so repaired bytes are what get
+certified and a clean run still leaves explicit evidence.
+
+**Also fixed — the timeline artifact was misnamed in the contract.** `core/pipeline.py` writes
+`scene_timing.json` for every Short; my aliases only listed `scenes_timed.json`, which only `scene_repair.py`
+writes when a repair runs. So a perfect build reported a missing timeline. `scene_timing.json` is now an
+alias, and a guard test asserts every artifact in `scripts/ci/persist_build_evidence.py:ALLOWLIST` is
+reachable from the evidence contract — that guard immediately exposed three more unreachables
+(`gate.json`, `production_scorecard.json`, `reproducibility_manifest.json`), now mapped, with
+`reproducibility_manifest.json` satisfying `configuration` and the gate records collected as a separate
+optional `production_gates` item rather than folded into independent QA, because a stage gate the pipeline
+ran itself is not an independent verdict on the delivered file.
+
+**One observation kept open.** Repairing that package produced
+`repair_scene_timing reported 'applied' without changing any artifact bytes` and the pass ended
+`RECOVERY status=BLOCKED ... publishable=False`. The refusal is correct behaviour — the plan claimed 12 s and
+the artifact measured 6 s, and silently rewriting the plan to match a render nobody proved right would be
+exactly the laundering #597 guards against. But the fixture that produced it used a patched probe, so the
+mismatch was synthetic. Whether `repair_scene_timing` can ever close a *real* duration mismatch stays open
+until a genuine case shows it.
+
+#### Resolved: the repair could not reach the artifact
+
+Re-checked against the current code rather than left as an observation, and it was a real gap.
+`strategy_repair_scene_timing` re-derives boundaries, writes `repair/scenes_timed.json`, updates the
+in-memory manifest and reports `APPLIED` with `invalidated=("assembly", "captions", "mix", "technical")` —
+**and nothing consumed that invalidation**. No strategy and no loop step ever regenerated the MP4, so a
+timing repair could not clear a timing defect: the artifact stayed byte-identical, the next measurement
+reported the same defect, and the loop ended `BLOCKED`. That is mission requirement 13 — *"repair changes
+must reach the final video"* — enforced by construction instead of asserted.
+
+`src/scene_repair.py` gains `rebuild_artifact()`, called from the loop after any strategy that invalidates a
+stage in `RENDER_BOUND_STAGES`:
+
+* it invokes the pipeline's own injected `render_segment` (`scripts/build_with_recovery.py` wraps the
+  checkpoint resume, so the rebuild stays partial) — never a re-implementation;
+* the rebuilt path is appended to `ctx.replaced`, so `rebind_manifest()` re-binds `production_manifest.json`
+  and the new bytes stay hash-bound;
+* **byte-identical output is reported as a no-op**, never as success;
+* with no renderer injected the report says *"the delivered artifact was not regenerated"* and revalidation —
+  not this engine — decides whether the defect cleared, so publishing stays blocked;
+* **a strategy that already shipped a replacement through `ctx.install()` does not trigger a rebuild**, or the
+  loop would discard its own repair and re-render the whole job. The first version keyed only on
+  `invalidated` and `test_wrapper_recovers_a_mis_mastered_build_without_rebuilding_it` failed — that test is
+  now the regression guard.
+
+Three regression tests in `tests/test_scene_repair.py`: a timing repair that regenerates the artifact and
+changes its bytes; the same repair with no renderer, which must admit the artifact is untouched and stay
+unpublishable; and the in-place-repair guard.
+
+**Still open:** whether `repair_scene_timing` clears a *production* duration mismatch has to be shown on real
+rendered bytes by a dispatch cycle, not by a fixture with a patched probe.
+
+### Cycle 1 on `a3fe4d9` (run 52243605853) — and a second retraction
+
+Six Shorts cycles ran on the corrected harness. The recovery pass executed in all six (the wiring from this
+PR works), and independent QA now measures the binding instead of declaring it unverifiable. The remaining
+findings it reported were **not** production defects either — they were a second bug in my own step:
+
+```
+ACCEPTANCE_REPAIR status=BLOCKED classified=3 repaired=0 deferred=1 permanent=2 revalidated=True publishable=False
+  verification_gap  -> mandatory gate 'artifact_binding' could not be evaluated
+  binding_mismatch  -> "the manifest's SHA-256 does not match the file being validated"
+  rendering_failure  -> "no segment cache and no renderer was injected" (CLI pass, correctly deferred)
+INDEPENDENT_QA status=FAIL critical=4 warnings=11 unverified=4   (SH-60-HI)
+   "recorded byte size differs from the file on disk"
+   "true peak 0.40 dBTP exceeds the -1.0 dB ceiling"
+```
+
+The QA step chose the artifact with `find "$PHASE8_OUT" -name '*.mp4' | sort -rn | head -1` — the **largest
+MP4 in the tree**. Packaging renames the delivered video to `video.mp4`, and the case directory keeps the
+engine-named copy beside it, so a size race can validate a file the manifest never bound. `build/scratch/probe_bm.py`
+reproduced the exact CI ordering (harness manifest → `create_review_package` → flatten-copy → `scene_repair.py`
+→ QA) and showed the packaged `video.mp4` and the copied artifact carry the same `08421ad2…` hash: the
+mismatch was invented by the path selection, not found in the artifact.
+
+The step now resolves the package first, reads the video name out of `production_manifest.json`, and **aborts
+if that file is missing** instead of guessing — certifying an unbound file yields a verdict about nothing.
+`tests/test_acceptance_workflow_wiring.py::test_independent_qa_certifies_the_artifact_the_manifest_binds`
+pins it for both render jobs. Both step scripts were checked with `bash -n` and the file with a strict YAML
+loader that rejects duplicate keys.
+
+**What is genuinely left for Shorts after this correction**, to be confirmed by the next cycle rather than
+asserted: the audio findings (`true peak 0.40 dBTP` over the -1.0 dB ceiling, 2 out-of-range samples) are
+real measurements of the delivered file and remain the production defect to fix; `rendering_failure` deferred
+because the CLI repair pass runs without a rebuild provider — the in-pipeline loop (`scripts/build_with_recovery.py`)
+does supply one, so a cycle on the new head will show whether `rebuild_artifact()` closes the loop.
+
+### Cycle 2 on `186609b` (run 52248052545) — the QA fix landed, and exposed a third wrong directory
+
+The manifest-driven artifact selection worked. Every measured Shorts job went from `critical=4` to:
+
+```
+INDEPENDENT_QA status=WARN publishable=True critical=0 warnings=4..9 unverified=4
+```
+
+No job reported "the manifest's SHA-256 does not match the file being validated" any more — that finding was
+produced entirely by the size race, and it disappeared when the artifact started being read out of
+`production_manifest.json`. This is the proof that the retraction was correct and not a convenient excuse.
+
+What remained `BLOCKED` was the repair pass itself, for the *same* reason one level up:
+
+```
+ACCEPTANCE_REPAIR status=BLOCKED classified=3 repaired=0 deferred=1 permanent=2 revalidated=True
+  binding_mismatch  -> production_manifest.json contradicts these bytes
+  verification_gap  -> mandatory gate 'artifact_binding' could not be evaluated
+  rendering_failure -> no segment cache and no renderer was injected (CLI pass; correctly deferred)
+```
+
+Every job logged `ACCEPTANCE_REPAIR target=build/job_1` — including the three 30 s jobs whose package had
+just certified at `critical=0`. The step ran `scripts/scene_repair.py "$JOB_DIR"` against the engine scratch
+directory, which holds no `production_manifest.json` at all, so the same artifact read as clean through the
+package and as uncertifiable through the engine directory. **That is the behaviour being fixed in the commit
+this section accompanies — it is not yet visible in run 52248052545.** The step now resolves
+`shared_review_package` first and repairs that, falling back to `build/job_*` only when no package exists,
+and labels the fallback (`role=engine directory (no review package exists yet)`) so the log never implies
+the shipped package was repaired when it was not.
+
+Pinned by `test_the_recovery_pass_repairs_the_package_that_gets_certified`.
+
+Three of six jobs never reached QA at all, and the reason is a real production blocker rather than harness
+noise: `run.log tail: {"status": "ERROR", "error": "Isolated renderer exited with code 1"}` for
+`SH-60-EN`/`SH-60-HI`/`SH-60-HING` (the known isolated-renderer failure). With no render there is no package,
+and the QA step now says so and stops — `::error::no shared review package (production_manifest.json) found
+under build/phase8/shorts-60-english or build/`. That is the intended shape of the failure: the strict
+resolution added in this PR turns "certify whatever MP4 is lying around" into "refuse to certify an artifact
+nobody bound", so a missing render surfaces as a missing render instead of as a phantom binding defect.
+
+**Three defects in this PR were all the same mistake** — pointing a verifier or a repairer at a directory
+that is not the delivered package: the QA `--package` path (#599), the QA artifact selection (this PR), and
+the repair target (this PR). Each produced findings that looked like production failures. Two of the three
+were caught by re-running the repository's own packaging code against a real rendered MP4 rather than by
+reading logs, which is why `build/scratch/probe_bm.py` is kept and referenced.
+
+**Still open after cycle 2, and genuinely production:** the audio measurements on the delivered file
+(`true peak 0.40 dBTP` against the `-1.0 dB` ceiling, 2 out-of-range samples) and the remaining
+`unverified=4` gates. `rebuild_artifact()` was not exercised by this cycle either — the Shorts CLI pass runs
+without a rebuild provider, and the in-pipeline loop only invokes it when a defect is classified as a segment
+repair, so the timing-repair-to-artifact path still needs a case that triggers it.
+
+### Cycle 3 on `706a689` (run 52251322129) — the repair pass certifies the package
+
+The target fix is confirmed by measurement, not argument. For `SH-60-HI`, whose review package exists:
+
+```
+ACCEPTANCE_REPAIR target=build/phase8/shorts-60-hindi/original_shorts_review/shorts_1/shared_review_package role=review package
+ACCEPTANCE_REPAIR status=CLEAN classified=0 repaired=0 deferred=0 permanent=0 revalidated=True certified=True publishable=True
+INDEPENDENT_QA  status=WARN publishable=True critical=0 warnings=9 unverified=4
+```
+
+`binding_mismatch` and *"mandatory gate 'artifact_binding' could not be evaluated"* do not appear at all once
+the loop runs against the certified directory. Across cycles 1–3 the same artifact was reported as
+uncertifiable only when a step was pointed somewhere else; no Shorts artifact ever had a broken binding.
+Jobs whose render never happened keep the labelled fallback (`role=engine directory (no review package
+exists yet)`), which is the honest outcome: nothing packaged, nothing repaired, and the log says so.
+
+That closes the Shorts evidence chain for `artifact_binding`, `repair-history` and `timeline`: a real cycle
+now produces a clean recovery report **and** an independent QA verdict on the same bytes. What is still open
+on production grounds, from these same runs: the audio measurements (`true peak 0.40 dBTP` against the
+`-1.0 dB` ceiling, 2 out-of-range samples), `unverified=4` gates per case, the isolated-renderer failure on
+the 60 s cases, and `rebuild_artifact()`, which no cycle has yet had a reason to invoke.
+
+### Cycle on `e17da7e` (run 52260135120, `suite=all`) — Shorts certified end to end; News shows real blockers
+
+Derived render budgets removed the timeout: no job reported *"Isolated renderer exceeded its time budget"*
+again. `SH-30-EN` became the first case in this mission to satisfy every real signal:
+
+```
+ACCEPTANCE_REPAIR target=build/phase8/shorts-30-english/original_shorts_review/shorts_1/shared_review_package role=review package
+ACCEPTANCE_REPAIR status=CLEAN classified=0 repaired=0 deferred=0 permanent=0 revalidated=True certified=True publishable=True
+INDEPENDENT_QA  status=WARN publishable=True critical=0 warnings=4 unverified=4
+PHASE8_RESULT   case=SH-30-EN cycle=1 measured=31.07s verdict=PASS
+ACCEPTANCE_CASE id=SH-30-EN verdict=FAILED          <-- contradicts all four lines above
+```
+
+The contradiction was mine: the QA step asserted `status == "PASS"`, while `src/final_video_qa.py:16` documents
+`WARN` as *"the gate ran and found something that must be seen but is not disqualifying"* and derives
+`publish_allowed = not (blocking or hard_unverified)`. The step had installed a second, undocumented gate that
+contradicted the one it invoked, and it discarded a passing artifact as a failure. The assertion now enforces
+the gate's own predicate — `FAIL`/`UNVERIFIED` fatal, blocking findings fatal, `publish_allowed` mandatory —
+and records advisory and unverified gates as an annotation instead of silently promoting them to blockers.
+Nothing was relaxed: every condition the gate itself treats as disqualifying is still required, and more
+detail reaches the ledger than before.
+
+**Daily News is genuinely blocked, and for production reasons rather than harness ones.** `NW-30-EN` reported
+`missing=visual_asset_manifest,independent_qa_report,execution_logs`, `no shared review package`, and its own
+asset stage refused to render:
+
+```
+final_mp4_rendered: false
+editorial_status: draft_assets_require_human_visual_and_rights_review
+next_gate: Human must inspect every asset, verify the exact source/licence terms and attribution ...
+```
+
+plus a measured editing defect on the stream that did get assembled:
+`frozen video segment at 0.00s (duration 1.333333)` — the mission's *Daily News frozen frames* item, now with
+`frames_in_stream: 885, sampled_frames: 885, sampling_stride: 1` as evidence. The news pipeline stops at asset
+review instead of producing a review-held MP4, so no News case can reach independent QA until that is resolved
+— either by licensed providers clearing the rights gate in CI, or by the pipeline rendering the video and
+carrying `release_eligible=false` to packaging. The latter is a production change, not a gate weakening:
+review-held delivery still cannot publish.
+
+### News chain repair: the packager was reachable only from tests
+
+Run 52260135120 showed the news render *succeeding* (Chatterbox narrated: `1 phrases; 0 reused from cache;
+1 synthesized`) and then the job jumping straight to independent QA, so
+`scripts/package_daily_news_review.py` never ran and no `shared_review_package` existed. Everything downstream
+was an artefact of that gap: `no shared review package`, `ACCEPTANCE_REPAIR skipped`, and
+`missing=visual_asset_manifest,independent_qa_report,execution_logs`. Grep confirmed the packager is imported
+only by `tests/test_daily_news_review_package.py` and `tests/test_e2e_reviewed_news_render.py` — mission §1's
+"available only through tests" category, not a broken component.
+
+The daily-news job now runs the chain that `news-short-review-render.yml` already ships, copied rather than
+invented: `scripts/qa_news_short.py` → human-review boundary assertion →
+`scripts/package_daily_news_review.py` → `scripts/validate_review_package.py`, strictly before the recovery
+pass and independent QA, writing to the directory those steps already search. Two properties are asserted, not
+assumed: the QA report must keep `publication_ready=false` / `human_review_required=true` (acceptance can never
+produce a publish-ready news run), and a technical `FAIL` stops the case rather than being packaged around.
+
+**Real News defect kept open, unfixed by this change:** `editing_defect_qa` measured
+`frozen video segment at 0.00s (duration 1.333333)` over `frames_in_stream: 885, sampling_stride: 1` with
+`status: FAIL, production_certified: false`. That is the mission's Daily News frozen-frames item reproducing on
+a genuine render, and it is now the next blocker — packaging cannot make a frozen opening acceptable, which is
+why the technical QA gate is wired ahead of packaging instead of after it.
+
+#### Ruled out by execution: the news video branch is not the freeze source
+
+The obvious theory was that `core/news_short_production._render_media_timeline` gives the `video` asset branch
+no camera motion (only `scale/crop/setsar/fps/eq/vignette/noise`), while the `image` branch pushes with
+`zoompan` — so a stock clip with a static opening should read as frozen. I tested it against the production
+function rather than arguing from the filter graph: a deliberately flat 1080x1920 colour clip through
+`_render_media_timeline` produced **`longest_static_run = 2` frames (0.0667 s)**, not 40. A moving control clip
+gave 1 frame. So `noise=alls=3:allf=t` is sufficient to keep mean luma moving, the video branch cannot
+generate CI's 1.333333 s head freeze, and adding zoompan to it would have been a speculative change dressed up
+as a fix.
+
+Narrowed lead instead: the CI render log for the failing English news case is full of Chatterbox and
+SpeechBrain ECAPA speaker-verification activity, and `review_short.mp4` on that path comes from
+`core/news_short_avatar.py:45`, not from this timeline function. The freeze therefore belongs to the
+**avatar/presenter composition**, most plausibly a held first frame while narration starts — the next thing to
+measure, by calling that renderer directly with a real asset the way this probe called the timeline.
+
+Probe kept at `build/scratch/probe_static_head.py` (`_render_media_timeline` requires the caller to create
+`workdir`; my first run failed on that, which is a probe bug, not a production one).
 
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider

@@ -564,3 +564,44 @@ def test_the_digest_ignores_untracked_files_so_ci_and_a_sandbox_agree(tmp_path: 
     # A tracked change must still move it, or the reset rule would be decorative.
     (repo / "scripts" / "engine.py").write_text("VALUE = 2\n", encoding="utf-8")
     assert pa.production_code_digest(repo)["digest"] != clean["digest"]
+
+
+def test_evidence_names_track_the_repositories_own_build_evidence_allowlist() -> None:
+    """scripts/ci/persist_build_evidence.py is the repo's authoritative list of measured build evidence.
+
+    Two lists that describe the same artifacts drift apart, and the failure mode is silent: the harness
+    reports a missing item that the engine has always written, and an operator chases a production defect
+    that does not exist. That is exactly what happened with ``scene_timing.json``. So every allowlisted
+    artifact must be reachable from the evidence contract.
+    """
+    import re
+    source = (ROOT / "scripts" / "ci" / "persist_build_evidence.py").read_text(encoding="utf-8")
+    block = re.search(r"ALLOWLIST = \((.*?)\)", source, re.S)
+    assert block, "persist_build_evidence.py no longer declares ALLOWLIST; update this guard with it"
+    allowlisted = set(re.findall(r'"([^"]+)"', block.group(1)))
+    assert allowlisted, "empty allowlist"
+    known = {item[0] for item in pa.EVIDENCE_ITEMS} | set(pa.EVIDENCE_SOURCES)
+    patterns = [pattern for patterns in pa.EVIDENCE_SOURCES.values() for pattern in patterns]
+    orphans = sorted(name for name in allowlisted
+                     if Path(name).name not in {Path(pattern).name for pattern in patterns}
+                     and Path(name).name not in known)
+    assert not orphans, f"allowlisted evidence the harness can never find: {orphans}"
+
+
+def test_scene_timing_is_accepted_as_timeline_evidence(tmp_path: Path) -> None:
+    """A clean Shorts build writes scene_timing.json and no repair artifacts; the timeline must resolve."""
+    build = tmp_path / "job_7"
+    build.mkdir()
+    (build / "scene_timing.json").write_text(json.dumps(
+        [{"scene": 1, "start": 0.0, "duration": 3.0}, {"scene": 2, "start": 3.0, "duration": 2.8}]),
+        encoding="utf-8")
+    (build / "voice_timings.json").write_text(json.dumps(
+        [{"word": "mars", "start": 0.1, "end": 0.4}]), encoding="utf-8")
+    video = build / "shorts_7.mp4"
+    video.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"T" * 4096)
+    bundle = tmp_path / "bundle"
+    summary = pa.collect_case_evidence("SH-30-EN", bundle, [build], video=video,
+                                      measured_seconds=5.8, verdict=pa.PASSED, git_sha="ab" * 20)
+    missing = summary["verification"]["missing_required"]
+    assert "timeline" not in missing, missing
+    assert "word_timestamps" not in summary["verification"]["missing_optional"], missing

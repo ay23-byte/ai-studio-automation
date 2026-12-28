@@ -329,3 +329,180 @@ def test_a_workflow_with_non_dispatch_triggers_resolves_inputs_in_one_job() -> N
                     f"{job_id}[{index}] reads dispatch input {match.group(1)!r} directly; a scheduled run "
                     f"would see an empty value -- expose it as needs.request.outputs.{match.group(1)}")
 
+
+
+def test_the_recovery_pass_runs_and_reports_before_independent_qa() -> None:
+    """Mission 13: repair must run, its report must survive the runner, and QA must see the repaired bytes.
+
+    The documentary job reaches the loop through scripts/build_with_recovery.py; the Shorts/News jobs reached
+    neither, which is why a clean Shorts build had no repair history to submit. This pins the ordering so the
+    evidence cannot be produced after the artifact it describes has already been certified.
+    """
+    for job_id in ("general-shorts", "daily-news"):
+        names = [str(step.get("name") or "") for step in WORKFLOW["jobs"][job_id]["steps"]]
+        repair = [i for i, name in enumerate(names) if "self-recovery pass" in name]
+        qa = [i for i, name in enumerate(names) if "Independent QA" in name]
+        assert repair, f"{job_id}: no self-recovery pass step"
+        assert max(repair) < min(qa), f"{job_id}: independent QA would certify pre-repair bytes"
+        step = WORKFLOW["jobs"][job_id]["steps"][repair[0]]
+        run = str(step["run"])
+        assert "scripts/scene_repair.py" in run, f"{job_id}: not calling the production repair entry point"
+        assert "--json-out" in run and "recovery_report.json" in run, f"{job_id}: no repair report is retained"
+        assert "always()" in str(step.get("if")), f"{job_id}: a build that failed still needs its repair record"
+
+
+def test_the_recovery_pass_repairs_the_package_that_gets_certified() -> None:
+    """Repair and QA must act on the same directory, or the repair verdict describes nothing shipped.
+
+    Cycle 2 (run 52248052545) is the evidence: the same artifact read as INDEPENDENT_QA critical=0 through
+    shared_review_package while ACCEPTANCE_REPAIR still reported binding_mismatch and "mandatory gate
+    'artifact_binding' could not be evaluated", because the repair step was pointed at build/job_* -- the
+    engine scratch directory, which holds no production_manifest.json. The engine directory stays a labelled
+    fallback so a build that never packaged still gets a repair record.
+    """
+    for job in ("general-shorts", "daily-news"):
+        steps = WORKFLOW["jobs"][job]["steps"]
+        repair = [s for s in steps if "self-recovery pass" in (s.get("name") or "")]
+        assert len(repair) == 1, job
+        run = str(repair[0]["run"])
+        assert 'build -type d -name shared_review_package' in run, f"{job}: recovery does not locate the package"
+        assert 'scene_repair.py "$TARGET"' in run, f"{job}: recovery is not pointed at the resolved target"
+        assert "engine directory (no review package exists yet)" in run, \
+            f"{job}: the engine-dir fallback must be labelled, not silent"
+        assert "JOB_DIR=$(ls -d build/job_* 2>/dev/null | tail -n 1 || true)\n          if" not in run, \
+            f"{job}: the engine directory must not be the primary repair target"
+
+
+def _qa_step_runs(job: str) -> str:
+    steps = WORKFLOW["jobs"][job]["steps"]
+    matches = [s["run"] for s in steps if "Independent QA" in (s.get("name") or "")]
+    assert len(matches) == 1, (job, len(matches))
+    return matches[0]
+
+
+def test_independent_qa_certifies_the_artifact_the_manifest_binds(tmp_path=None) -> None:
+    """The file handed to the verifier must come from production_manifest.json, not from a size race.
+
+    Run 52243605853 selected the largest .mp4 under the case directory. Packaging renames the delivered video
+    to video.mp4 while the engine-named copy stays beside it, so the size race certified a file the manifest
+    never bound, and independent QA reported "the manifest's SHA-256 does not match the file being validated"
+    and "recorded byte size differs from the file on disk" as critical findings about a healthy artifact.
+    A harness that manufactures production defects is as harmful as one that hides them, so the pairing is
+    now structural: resolve the package, then resolve the video the package names, and fail if it is absent.
+    """
+    for job in ("general-shorts", "daily-news"):
+        run = _qa_step_runs(job)
+        assert "-name '*.mp4'" not in run, f"{job}: QA still picks the video by a file-size race"
+        assert 'production_manifest.json' in run, f"{job}: QA does not read the manifest to find the artifact"
+        assert run.index('PKG_DIR=""') < run.index("VIDEO=$(python"), \
+            f"{job}: the package must be resolved before the artifact is read out of it"
+        assert "names a video that is not on disk" in run, \
+            f"{job}: an unbound artifact must abort the step instead of falling back to a guess"
+        assert "certifying $VIDEO against package $PKG_DIR" in run, \
+            f"{job}: the pairing actually certified must be legible in the log"
+
+
+
+def test_independent_qa_is_judged_by_the_gates_own_disqualification_predicate() -> None:
+    """The CI step must not invent a stricter verdict than the gate it invokes.
+
+    src/final_video_qa.py documents WARN as "the gate ran and found something that must be seen but is not
+    disqualifying" and derives publish_allowed = not (blocking or hard_unverified). Asserting
+    status == "PASS" replaced that contract with an undocumented second gate, and it cost real evidence:
+    SH-30-EN measured a CLEAN recovery report (certified=True), critical=0, publish_allowed=True and a PASS
+    case verdict, yet the ledger recorded the case FAILED. FAIL/UNVERIFIED stay fatal, blocking findings stay
+    fatal, publish_allowed stays mandatory -- but advisory findings are now recorded as an annotation so a
+    reviewer sees them instead of losing the run to them.
+    """
+    for job in ("general-shorts", "daily-news"):
+        run = _qa_step_runs(job)
+        assert 'report.get("status") == "PASS"' not in run, f"{job}: the strict-PASS literal is back"
+        assert 'not in ("FAIL", "UNVERIFIED")' in run, f"{job}: FAIL/UNVERIFIED are not disqualifying"
+        assert "assert not blocking" in run, f"{job}: blocking findings are not fatal"
+        assert 'assert report.get("publish_allowed")' in run, f"{job}: publish_allowed is not enforced"
+        assert "INDEPENDENT_QA advisory gates=" in run, f"{job}: advisory findings are dropped silently"
+
+
+def test_every_render_budget_fits_inside_its_job_ceiling() -> None:
+    """A renderer allowed more wall clock than its job owns produces a kill, not a verdict.
+
+    Cycle 3 failed every Shorts case with "Isolated renderer exceeded its time budget" while the job had
+    minutes still unspent, because src/code_video_isolation.py bounded a whole pipeline with a flat 900 s --
+    less than the 3600 s core.ffmpeg_utils.render_timeout() grants a single FFmpeg render. The fix made the
+    budget workload-derived and operator-configurable; this pins the relationship so neither number can drift
+    past the other again, and reserves headroom for packaging, the recovery pass and independent QA.
+    """
+    for job_id in ("general-shorts", "daily-news"):
+        job = WORKFLOW["jobs"][job_id]
+        env, ceiling = job["env"], job["timeout-minutes"] * 60
+        assert "ISOLATED_RENDERER_TIMEOUT_SECONDS" in env, f"{job_id}: render budget is not declared in CI"
+        render = int(env["ISOLATED_RENDERER_TIMEOUT_SECONDS"])
+        assert 0 < render < ceiling, f"{job_id}: {render}s render budget vs {ceiling}s job ceiling"
+        # Headroom for the steps that follow the render.
+        assert ceiling - render >= 600, f"{job_id}: no room left to package, repair and re-measure"
+        for name in ("FFMPEG_TIMEOUT_SECONDS", "EXTERNAL_TOOL_TIMEOUT_SECONDS"):
+            assert int(env[name]) <= ceiling, f"{job_id}: {name} can outlive its job"
+        assert int(env["FFMPEG_TIMEOUT_SECONDS"]) <= render, \
+            f"{job_id}: a single render may not be allowed more than the whole pipeline is granted"
+
+
+def test_the_acceptance_harness_forwards_timeout_policy_to_the_renderer() -> None:
+    """studio_original_shorts builds a restricted child env; timeout policy has to survive the filter.
+
+    Without these names the child inherits the parent's ceiling but re-defaults its inner timeouts, so the
+    inner limit fires first and the log blames a stage that was not at fault.
+    """
+    source = (ROOT / "src" / "studio_original_shorts.py").read_text(encoding="utf-8")
+    for name in ("ISOLATED_RENDERER_TIMEOUT_SECONDS", "FFMPEG_TIMEOUT_SECONDS",
+                 "EXTERNAL_TOOL_TIMEOUT_SECONDS"):
+        assert f'"{name}"' in source, f"{name} is not in the allowlist"
+    assert "timeout=900" not in source, "the flat 900 s literal must not come back"
+    assert "timeout=render_budget" in source, "the derived budget is not actually used"
+
+
+def _news_step(doc_job: str, probe: str) -> str:
+    matches = [str(s.get("run") or "") for s in WORKFLOW["jobs"][doc_job]["steps"]
+               if probe in str(s.get("name") or "")]
+    assert len(matches) == 1, (doc_job, probe, len(matches))
+    return matches[0]
+
+
+def test_the_news_job_runs_the_technical_qa_and_packaging_chain_it_requires() -> None:
+    """scripts/package_daily_news_review.py was reachable only from tests, so no news package ever existed.
+
+    Run 52260135120 measured the consequence: "no shared review package (production_manifest.json) found",
+    ACCEPTANCE_REPAIR skipped, and missing=visual_asset_manifest,independent_qa_report,execution_logs. The
+    render itself succeeded -- the job simply never packaged it. The chain now mirrors
+    news-short-review-render.yml (the production path) instead of inventing a second one: technical QA ->
+    boundary assertion -> packaging -> package validation, strictly before the recovery pass and QA.
+    """
+    names = [str(s.get("name") or "") for s in WORKFLOW["jobs"]["daily-news"]["steps"]]
+    tech = [k for k, n in enumerate(names) if "news technical QA" in n]
+    pack = [k for k, n in enumerate(names) if "daily-news review package" in n]
+    verify = [k for k, n in enumerate(names) if "Verify the case" in n]
+    repair = [k for k, n in enumerate(names) if "self-recovery pass" in n]
+    qa = [k for k, n in enumerate(names) if "Independent QA" in n]
+    assert tech and pack, names
+    assert max(tech) < min(pack) < min(verify) < min(repair) < min(qa), \
+        f"chain must run QA -> package -> verify -> repair -> independent QA: {list(zip(names, range(len(names))))}"
+
+    tech_run = _news_step("daily-news", "news technical QA")
+    assert "scripts/qa_news_short.py" in tech_run, "not calling the repository's news technical QA entry point"
+    for flag in ("--manifest", "--report"):
+        assert flag in tech_run, f"qa_news_short.py {flag} is not passed"
+    assert "review_short.mp4" in tech_run, "the packaged artifact must be the delivered review copy"
+    # The release boundary is asserted, not assumed: acceptance must never produce a publish-ready news run.
+    assert "publication_ready" in tech_run and "human_review_required" in tech_run, \
+        "the mandatory human-review boundary is not checked"
+    assert 'report.get("status") == "FAIL"' in tech_run, "technical QA failures are not treated as defects"
+
+    pack_run = _news_step("daily-news", "daily-news review package")
+    assert "scripts/package_daily_news_review.py" in pack_run, "the news packager is still never invoked"
+    for flag in ("--script", "--render-dir", "--qa-report", "--output-dir"):
+        assert flag in pack_run, f"package_daily_news_review.py {flag} is not passed"
+    assert "scripts/validate_review_package.py" in pack_run, "the package is never validated"
+    assert "NEWS_TECHNICAL_QA_FAILED" in _news_step("daily-news", "news technical QA"), \
+        "a failing gate must leave its evidence in the run, not only in a transient step log"
+    assert "shared_review_package" in pack_run, \
+        "the package must land where the recovery pass and independent QA already look for it"
+    assert "wrote no package_summary.json" in pack_run, "a silent packaging failure would pass unnoticed"
