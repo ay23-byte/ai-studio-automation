@@ -474,25 +474,34 @@ produce a publish-ready news run), and a technical `FAIL` stops the case rather 
 a genuine render, and it is now the next blocker — packaging cannot make a frozen opening acceptable, which is
 why the technical QA gate is wired ahead of packaging instead of after it.
 
-#### Ruled out by execution: the news video branch is not the freeze source
+#### Corrected diagnosis: the standard news renderer can reproduce the freeze
 
-The obvious theory was that `core/news_short_production._render_media_timeline` gives the `video` asset branch
-no camera motion (only `scale/crop/setsar/fps/eq/vignette/noise`), while the `image` branch pushes with
-`zoompan` — so a stock clip with a static opening should read as frozen. I tested it against the production
-function rather than arguing from the filter graph: a deliberately flat 1080x1920 colour clip through
-`_render_media_timeline` produced **`longest_static_run = 2` frames (0.0667 s)**, not 40. A moving control clip
-gave 1 frame. So `noise=alls=3:allf=t` is sufficient to keep mean luma moving, the video branch cannot
-generate CI's 1.333333 s head freeze, and adding zoompan to it would have been a speculative change dressed up
-as a fix.
+The earlier mean-luma probe reported a short static run on a noise-graded flat
+source, but it did not use the production FFmpeg `freezedetect` gate
+(`n=0.003:d=1.2`). Mean-luma variation from grain does not establish motion.
+The failed English job (run 52260135120, job 161611716996) calls
+`render_review_copy` in `core/news_short_production.py`; the presence of Chatterbox
+logs does not establish that the avatar renderer ran.
 
-Narrowed lead instead: the CI render log for the failing English news case is full of Chatterbox and
-SpeechBrain ECAPA speaker-verification activity, and `review_short.mp4` on that path comes from
-`core/news_short_avatar.py:45`, not from this timeline function. The freeze therefore belongs to the
-**avatar/presenter composition**, most plausibly a held first frame while narration starts — the next thing to
-measure, by calling that renderer directly with a real asset the way this probe called the timeline.
+A controlled real-video fixture with a 1.5-second held leader and subsequent
+moving content reproduces the defect through the unmodified production
+`_render_media_timeline` at 1080×1920: the actual gate reports a 1.533333-second
+opening freeze after encoding and concatenation.
 
-Probe kept at `build/scratch/probe_static_head.py` (`_render_media_timeline` requires the caller to create
-`workdir`; my first run failed on that, which is a probe bug, not a production one).
+The repair scans black-sanitized approved video, removes frozen footage by
+selecting the longest contiguous moving window, and verifies both the trimmed
+intermediate and the final portrait segment. The original approved asset and
+its provenance sidecar are unchanged, timing remains frame-exact, and the
+segment evidence records the chosen window and detected freeze intervals. If
+there is no usable moving window or the rendered portrait remains frozen, the
+renderer fails with an actionable reviewed-asset replacement error, rather
+than hiding the defect using noise or substituting unapproved material. The
+existing programme-level editing QA remains unchanged.
+
+Regression tests exercise the real encoder and gate on a held leader, an
+entirely frozen clip, and an ordinary moving clip. These establish the
+controlled reproduction and repair, not successful live news acceptance; the
+original CI case and full multilingual acceptance matrix still need reruns.
 
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
