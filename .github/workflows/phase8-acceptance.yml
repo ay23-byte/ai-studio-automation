@@ -229,17 +229,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$PHASE8_OUT/qa_independent" "$PHASE8_OUT/evidence"
-          VIDEO=$(find "$PHASE8_OUT" -name '*.mp4' -type f -printf '%s\t%p\n' 2>/dev/null | sort -rn | head -1 | cut -f2 || true)
-          if [ -z "${VIDEO:-}" ]; then
-            echo "::error::no rendered MP4 under $PHASE8_OUT to certify"
-            exit 1
-          fi
           # --package must be the shared review package, because that is where
           # scripts/package_standard_short_review.py writes production_manifest.json with the delivered
           # video's sha256. Pointing it at the engine job directory or the case output directory makes the
           # verifier report "the package records no SHA-256 for the final video" -- an artifact_binding
-          # failure that looks like a production defect and is not one (a probe on main confirmed the
-          # binding is present when the package is passed). An earlier revision of this step did exactly
+          # failure that looks like a production defect and is not one. An earlier revision did exactly
           # that and turned six green Shorts cases red.
           PKG_DIR=""
           for candidate in $(find "$PHASE8_OUT" build -type d -name shared_review_package 2>/dev/null | tail -n 3); do
@@ -251,6 +245,44 @@ jobs:
             exit 1
           fi
           echo "certifying against package $PKG_DIR"
+          # The file to certify has to be the file the manifest hashes. An earlier revision took the largest
+          # .mp4 under $PHASE8_OUT, and because packaging renames the delivered video to video.mp4 while the
+          # case directory still holds the engine-named copy, that size race can hand the verifier a file the
+          # manifest never bound. Run 52243605853 (cycle on a3fe4d9) reproduced exactly that -- "the
+          # manifest's SHA-256 does not match the file being validated" and "recorded byte size differs from
+          # the file on disk" -- critical findings invented by this step about an artifact that was fine.
+          # Resolving the artifact from the manifest makes the pairing structural instead of incidental, and
+          # refuses to certify anything nobody bound.
+          VIDEO=$(python - "$PKG_DIR" <<'PYE'
+          import json, sys
+          from pathlib import Path
+          pkg = Path(sys.argv[1])
+          try:
+              record = json.loads((pkg / "production_manifest.json").read_text(encoding="utf-8")).get("video") or {}
+          except (OSError, ValueError) as exc:
+              sys.stderr.write("production_manifest.json unreadable: %s: %s\n" % (type(exc).__name__, exc))
+              sys.exit(0)
+          name = str(record.get("file") or record.get("path") or "")
+          if not name:
+              sys.stderr.write("the manifest records no video file name\n")
+              sys.exit(0)
+          seen, candidates = set(), [pkg / name, pkg.parent / name]
+          candidates += sorted(pkg.parent.rglob(Path(name).name), key=lambda c: c.stat().st_size, reverse=True)
+          for candidate in candidates:
+              key = str(candidate)
+              if key in seen or not candidate.is_file():
+                  continue
+              seen.add(key)
+              print(candidate)
+              break
+          PYE
+          )
+          if [ -z "${VIDEO:-}" ]; then
+            # Certifying a file the manifest does not bind would produce a verdict about nothing, so this is
+            # fatal rather than a fallback to the old size race.
+            echo "::error::production_manifest.json in $PKG_DIR names a video that is not on disk; nothing can be certified against it"
+            exit 1
+          fi
           echo "certifying $VIDEO against package $PKG_DIR"
           # || true: the CLI exits non-zero when publication is blocked, and every Stage-1 case is
           # deliberately review-held with release_eligible=false, so its exit status is a release decision
@@ -512,17 +544,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$PHASE8_OUT/qa_independent" "$PHASE8_OUT/evidence"
-          VIDEO=$(find "$PHASE8_OUT" -name '*.mp4' -type f -printf '%s\t%p\n' 2>/dev/null | sort -rn | head -1 | cut -f2 || true)
-          if [ -z "${VIDEO:-}" ]; then
-            echo "::error::no rendered MP4 under $PHASE8_OUT to certify"
-            exit 1
-          fi
           # --package must be the shared review package, because that is where
           # scripts/package_standard_short_review.py writes production_manifest.json with the delivered
           # video's sha256. Pointing it at the engine job directory or the case output directory makes the
           # verifier report "the package records no SHA-256 for the final video" -- an artifact_binding
-          # failure that looks like a production defect and is not one (a probe on main confirmed the
-          # binding is present when the package is passed). An earlier revision of this step did exactly
+          # failure that looks like a production defect and is not one. An earlier revision did exactly
           # that and turned six green Shorts cases red.
           PKG_DIR=""
           for candidate in $(find "$PHASE8_OUT" build -type d -name shared_review_package 2>/dev/null | tail -n 3); do
@@ -534,6 +560,44 @@ jobs:
             exit 1
           fi
           echo "certifying against package $PKG_DIR"
+          # The file to certify has to be the file the manifest hashes. An earlier revision took the largest
+          # .mp4 under $PHASE8_OUT, and because packaging renames the delivered video to video.mp4 while the
+          # case directory still holds the engine-named copy, that size race can hand the verifier a file the
+          # manifest never bound. Run 52243605853 (cycle on a3fe4d9) reproduced exactly that -- "the
+          # manifest's SHA-256 does not match the file being validated" and "recorded byte size differs from
+          # the file on disk" -- critical findings invented by this step about an artifact that was fine.
+          # Resolving the artifact from the manifest makes the pairing structural instead of incidental, and
+          # refuses to certify anything nobody bound.
+          VIDEO=$(python - "$PKG_DIR" <<'PYE'
+          import json, sys
+          from pathlib import Path
+          pkg = Path(sys.argv[1])
+          try:
+              record = json.loads((pkg / "production_manifest.json").read_text(encoding="utf-8")).get("video") or {}
+          except (OSError, ValueError) as exc:
+              sys.stderr.write("production_manifest.json unreadable: %s: %s\n" % (type(exc).__name__, exc))
+              sys.exit(0)
+          name = str(record.get("file") or record.get("path") or "")
+          if not name:
+              sys.stderr.write("the manifest records no video file name\n")
+              sys.exit(0)
+          seen, candidates = set(), [pkg / name, pkg.parent / name]
+          candidates += sorted(pkg.parent.rglob(Path(name).name), key=lambda c: c.stat().st_size, reverse=True)
+          for candidate in candidates:
+              key = str(candidate)
+              if key in seen or not candidate.is_file():
+                  continue
+              seen.add(key)
+              print(candidate)
+              break
+          PYE
+          )
+          if [ -z "${VIDEO:-}" ]; then
+            # Certifying a file the manifest does not bind would produce a verdict about nothing, so this is
+            # fatal rather than a fallback to the old size race.
+            echo "::error::production_manifest.json in $PKG_DIR names a video that is not on disk; nothing can be certified against it"
+            exit 1
+          fi
           echo "certifying $VIDEO against package $PKG_DIR"
           # || true: the CLI exits non-zero when publication is blocked, and every Stage-1 case is
           # deliberately review-held with release_eligible=false, so its exit status is a release decision

@@ -302,6 +302,41 @@ unpublishable; and the in-place-repair guard.
 **Still open:** whether `repair_scene_timing` clears a *production* duration mismatch has to be shown on real
 rendered bytes by a dispatch cycle, not by a fixture with a patched probe.
 
+### Cycle 1 on `a3fe4d9` (run 52243605853) — and a second retraction
+
+Six Shorts cycles ran on the corrected harness. The recovery pass executed in all six (the wiring from this
+PR works), and independent QA now measures the binding instead of declaring it unverifiable. The remaining
+findings it reported were **not** production defects either — they were a second bug in my own step:
+
+```
+ACCEPTANCE_REPAIR status=BLOCKED classified=3 repaired=0 deferred=1 permanent=2 revalidated=True publishable=False
+  verification_gap  -> mandatory gate 'artifact_binding' could not be evaluated
+  binding_mismatch  -> "the manifest's SHA-256 does not match the file being validated"
+  rendering_failure  -> "no segment cache and no renderer was injected" (CLI pass, correctly deferred)
+INDEPENDENT_QA status=FAIL critical=4 warnings=11 unverified=4   (SH-60-HI)
+   "recorded byte size differs from the file on disk"
+   "true peak 0.40 dBTP exceeds the -1.0 dB ceiling"
+```
+
+The QA step chose the artifact with `find "$PHASE8_OUT" -name '*.mp4' | sort -rn | head -1` — the **largest
+MP4 in the tree**. Packaging renames the delivered video to `video.mp4`, and the case directory keeps the
+engine-named copy beside it, so a size race can validate a file the manifest never bound. `build/scratch/probe_bm.py`
+reproduced the exact CI ordering (harness manifest → `create_review_package` → flatten-copy → `scene_repair.py`
+→ QA) and showed the packaged `video.mp4` and the copied artifact carry the same `08421ad2…` hash: the
+mismatch was invented by the path selection, not found in the artifact.
+
+The step now resolves the package first, reads the video name out of `production_manifest.json`, and **aborts
+if that file is missing** instead of guessing — certifying an unbound file yields a verdict about nothing.
+`tests/test_acceptance_workflow_wiring.py::test_independent_qa_certifies_the_artifact_the_manifest_binds`
+pins it for both render jobs. Both step scripts were checked with `bash -n` and the file with a strict YAML
+loader that rejects duplicate keys.
+
+**What is genuinely left for Shorts after this correction**, to be confirmed by the next cycle rather than
+asserted: the audio findings (`true peak 0.40 dBTP` over the -1.0 dB ceiling, 2 out-of-range samples) are
+real measurements of the delivered file and remain the production defect to fix; `rendering_failure` deferred
+because the CLI repair pass runs without a rebuild provider — the in-pipeline loop (`scripts/build_with_recovery.py`)
+does supply one, so a cycle on the new head will show whether `rebuild_artifact()` closes the loop.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases

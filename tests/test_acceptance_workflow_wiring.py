@@ -349,3 +349,33 @@ def test_the_recovery_pass_runs_and_reports_before_independent_qa() -> None:
         assert "scripts/scene_repair.py" in run, f"{job_id}: not calling the production repair entry point"
         assert "--json-out" in run and "recovery_report.json" in run, f"{job_id}: no repair report is retained"
         assert "always()" in str(step.get("if")), f"{job_id}: a build that failed still needs its repair record"
+
+
+def _qa_step_runs(job: str) -> str:
+    steps = WORKFLOW["jobs"][job]["steps"]
+    matches = [s["run"] for s in steps if "Independent QA" in (s.get("name") or "")]
+    assert len(matches) == 1, (job, len(matches))
+    return matches[0]
+
+
+def test_independent_qa_certifies_the_artifact_the_manifest_binds(tmp_path=None) -> None:
+    """The file handed to the verifier must come from production_manifest.json, not from a size race.
+
+    Run 52243605853 selected the largest .mp4 under the case directory. Packaging renames the delivered video
+    to video.mp4 while the engine-named copy stays beside it, so the size race certified a file the manifest
+    never bound, and independent QA reported "the manifest's SHA-256 does not match the file being validated"
+    and "recorded byte size differs from the file on disk" as critical findings about a healthy artifact.
+    A harness that manufactures production defects is as harmful as one that hides them, so the pairing is
+    now structural: resolve the package, then resolve the video the package names, and fail if it is absent.
+    """
+    for job in ("general-shorts", "daily-news"):
+        run = _qa_step_runs(job)
+        assert "-name '*.mp4'" not in run, f"{job}: QA still picks the video by a file-size race"
+        assert 'production_manifest.json' in run, f"{job}: QA does not read the manifest to find the artifact"
+        assert run.index('PKG_DIR=""') < run.index("VIDEO=$(python"), \
+            f"{job}: the package must be resolved before the artifact is read out of it"
+        assert "names a video that is not on disk" in run, \
+            f"{job}: an unbound artifact must abort the step instead of falling back to a guess"
+        assert "certifying $VIDEO against package $PKG_DIR" in run, \
+            f"{job}: the pairing actually certified must be legible in the log"
+
