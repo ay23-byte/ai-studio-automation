@@ -1,0 +1,269 @@
+{
+  "title": "Ek second ki asli sachhai kya hai",
+  "description": "Ek second kitna lamba hota hai, yeh tay karne ke liye scientists ne ek atom ka sahara kyu liya? Aaiye dekhte hain kaise ek caesium atom time ki paribhasha badal deta hai.",
+  "hook": "Ek second kab khatam hota hai?",
+  "hooks_options": [
+    {
+      "spoken": "Ek second kab khatam hota hai?",
+      "on_screen_text": "Ek second kab khatam hota hai?",
+      "first_frame": "A close-up shot of an analog clock ticking in a dark room with dramatic rim lighting.",
+      "recommended": true
+    },
+    {
+      "spoken": "Aapko kaise pata ki ek second kitna lamba hota hai?",
+      "on_screen_text": "Ek second ki sachhai",
+      "first_frame": "A macro shot of a swinging pendulum against a glowing neon background.",
+      "recommended": false
+    },
+    {
+      "spoken": "Kya waqt bhi badal sakta hai?",
+      "on_screen_text": "Waqt kaise badalta hai?",
+      "first_frame": "A time-lapse shot of stars moving across the night sky above a modern observatory.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "Exploring how the modern definition of a second is fundamentally anchored to the hyper-fine transition frequency of a caesium atom.",
+    "emotional_payoff": "The viewer feels a sense of awe at how human precision relies on invisible atomic vibrations.",
+    "curiosity_gap": "Why do we trust an atom instead of the Earth's rotation to measure time?"
+  },
+  "cover": {
+    "concept": "A glowing atomic clock core surrounded by floating neon numbers against a deep dark background.",
+    "text": "Asli Second",
+    "colors": "Neon Cyan, Deep Black, Electric Blue"
+  },
+  "caption": "Ek second kab khatam hota hai?",
+  "hashtags": [
+    "#physics",
+    "#time",
+    "#science",
+    "#engineering",
+    "#atoms"
+  ],
+  "pinned_comment": "Aapke hisaब se waqt ki sabse sateek paribhasha kya honi chahiye? Comments mein bataiye!",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "The International System of Units (SI)",
+      "publisher": "BIPM",
+      "url": "https://www.bipm.org/en/measurement-units/si-base-units",
+      "supports": "Definition of the second based on caesium-133 transition frequency"
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "The second is defined by taking the fixed numerical value of the caesium frequency.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "The second, symbol s, is the SI unit of time. It is defined by taking the fixed numerical value of the caesium frequency... to be 9,192,631,770"
+    }
+  ],
+  "scenes": [
+    {
+      "say": "हम सब हर रोज़ वक्त देखते हैं। We check the time every single day.",
+      "claim_refs": [],
+      "caption": "We check the time every single day.",
+      "accent": "every single day",
+      "label": "Waqt",
+      "image": "A person looking at their wristwatch with a blurred city street background in daylight. Foreground: wrist and watch, midground: person's face, background: moving cars.",
+      "keywords": [
+        "wristwatch",
+        "time",
+        "city street"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[normal pace]",
+      "beat_after": false
+    },
+    {
+      "say": "लेकिन क्या आपको पता है कि असल में एक सेकंड कितना होता है? But how is a second actually defined?",
+      "claim_refs": [],
+      "caption": "But how is a second actually defined?",
+      "accent": "actually defined",
+      "label": "Paribhasha",
+      "image": "A classic pendulum clock mechanism ticking in slow motion inside a dimly lit wooden room. Foreground: brass gears, midground: swinging pendulum, background: wooden wall.",
+      "keywords": [
+        "pendulum",
+        "clock gears",
+        "mechanism"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[curious tone]",
+      "beat_after": false
+    },
+    {
+      "say": "पहले ज़माने में धरती के घूमने से वक्त नापा जाता था। The Earth's rotation was used for centuries.",
+      "claim_refs": [],
+      "caption": "The Earth's rotation was used for centuries.",
+      "accent": "Earth's rotation",
+      "label": "Prithvi",
+      "image": "A glowing globe spinning in a dark room with soft blue ambient light. Foreground: desk edge, midground: spinning globe, background: dark wall.",
+      "keywords": [
+        "spinning globe",
+        "earth",
+        "rotation"
+      ],
+      "sfx": null,
+      "delivery_cue": null,
+      "beat_after": false
+    },
+    {
+      "say": "लेकिन धरती की गति कभी एक जैसी नहीं रहती। The Earth's rotation is not completely constant.",
+      "claim_refs": [],
+      "caption": "The Earth's rotation is not completely constant.",
+      "accent": "not completely constant",
+      "label": "Gati",
+      "image": "Satellite view of the Earth showing day and night terminator line across the oceans. Foreground: atmosphere rim, midground: continents, background: stars.",
+      "keywords": [
+        "satellite earth",
+        "terminator line",
+        "space"
+      ],
+      "sfx": "riser",
+      "delivery_cue": null,
+      "beat_after": false
+    },
+    {
+      "say": "इसलिए वैज्ञानिकों को एक अचूक और पक्की चीज़ चाहिए थी। Scientists needed a much more reliable standard.",
+      "claim_refs": [],
+      "caption": "Scientists needed a much more reliable standard.",
+      "accent": "reliable standard",
+      "label": "Standard",
+      "image": "A modern scientific laboratory with laser beams and mirrors on an optical table. Foreground: laser beam, midground: optical lenses, background: lab equipment.",
+      "keywords": [
+        "laser laboratory",
+        "optics",
+        "science lab"
+      ],
+      "sfx": null,
+      "delivery_cue": null,
+      "beat_after": false
+    },
+    {
+      "say": "उन्होंने सहारा लिया एक खास धातु का। They turned to quantum mechanics and atoms.",
+      "claim_refs": [],
+      "caption": "They turned to quantum mechanics and atoms.",
+      "accent": "quantum mechanics",
+      "label": "Atom",
+      "image": "3D rendering of a caesium atom glowing with electrons orbiting a dense nucleus. Foreground: glowing electron paths, midground: nucleus, background: dark void.",
+      "keywords": [
+        "atom model",
+        "electrons",
+        "quantum"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[lower voice]",
+      "beat_after": false
+    },
+    {
+      "say": "सीज़ियम एक सौ तैंतीस एटम बहुत तेजी से वाइब्रेट करता है। Caesium-one-thirty-three atoms vibrate at a staggering rate.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Caesium-one-thirty-three atoms vibrate at a staggering rate.",
+      "accent": "staggering rate",
+      "label": "Vibration",
+      "image": "Close-up of a high-tech atomic clock chamber glowing with golden laser light. Foreground: metallic vacuum tube, midground: laser reflections, background: control rack.",
+      "keywords": [
+        "atomic clock",
+        "laser",
+        "chamber"
+      ],
+      "sfx": null,
+      "delivery_cue": null,
+      "beat_after": false
+    },
+    {
+      "say": "एक सेकंड में यह ठीक नौ अरब उन्नीस करोड़ बासठ लाख इकतीस हजार सात सौ सत्तर बार कंपन करता है। It oscillates exactly nine billion one hundred ninety two million six hundred thirty one thousand seven hundred seventy times.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "It oscillates exactly nine billion times.",
+      "accent": "nine billion",
+      "label": "Frequency",
+      "image": "Digital counter rapidly ticking up massive numbers on a dark futuristic screen. Foreground: glass screen, midground: glowing digits, background: blurred lab.",
+      "keywords": [
+        "digital counter",
+        "numbers",
+        "screen"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[energetic pace]",
+      "beat_after": true
+    },
+    {
+      "say": "यही वजह है कि आज पूरी दुनिया इसी से चलती है। This is why the entire modern world relies on this tiny atom.",
+      "claim_refs": [],
+      "caption": "This is why the entire modern world relies on this tiny atom.",
+      "accent": "entire modern world",
+      "label": "Duniya",
+      "image": "Global network map overlaying a dark view of planet Earth at night with city lights. Foreground: glowing connection lines, midground: city lights, background: dark continents.",
+      "keywords": [
+        "global network",
+        "earth at night",
+        "lights"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": null,
+      "beat_after": false
+    },
+    {
+      "say": "इसलिए हम सब हर रोज़ वक्त देखते हैं। So we check the time every single day.",
+      "claim_refs": [],
+      "caption": "So we check the time every single day.",
+      "accent": "every single day",
+      "label": "Loop",
+      "image": "A sleek wristwatch face glowing with sharp metallic hands against a dark background. Foreground: watch glass, midground: metallic hands, background: dark dial.",
+      "keywords": [
+        "wristwatch",
+        "dial",
+        "hands"
+      ],
+      "sfx": null,
+      "delivery_cue": null,
+      "beat_after": false
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 195,
+      "scene_words": [
+        14,
+        20,
+        18,
+        16,
+        17,
+        14,
+        18,
+        39,
+        23,
+        16
+      ],
+      "language": "hinglish",
+      "estimated_seconds": 78.0,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "attempted_models": [
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ],
+    "fallback_used": true
+  },
+  "voice_gender": "male"
+}
