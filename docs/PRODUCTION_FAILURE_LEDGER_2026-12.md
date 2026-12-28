@@ -49,6 +49,23 @@ code.
 | Secondary defect found while reproducing | English `one hundred twenty five` parsed as `num120` + `five`, so a correctly spoken 125 could never match the digits `125`. Fixed in `_continues_number_run`; covered by the same test class. |
 | Status | **REPAIRED + VERIFIED (unit)**. |
 
+## 2b. General Shorts — hyphenated number dropped from narration (P0, repaired)
+
+| Field | Value |
+|---|---|
+| Pipeline | `1. Daily general Shorts — build and package` |
+| Workflow run | **52354412207** — the first run executed *after* §1 and §2 were repaired, on `arena/88b19beb-ai-studio-automation` |
+| Progress | Reached `voice` (the script gate passed, which is what §1 repaired) and failed in narration phrase QA — a **later** stage than run 50392506 |
+| Exact exception | `unresolved=[13] expected='Caesium-one-thirty-three atoms vibrate at a staggering rate.' observed='Cesium atoms vibrate at a staggering rate.' edits=["missing:'caesium'->''", "missing:'num1'->''", "substitution:'num33'->'cesium'"]` |
+| Assessment | A **real** defect, not a false positive: the number never reached the recognizer. Bounded re-synthesis of the identical hyphenated string reproduced it, so the phrase was unrepairable and the whole build was discarded. |
+| Root cause | The script authored a hyphenated multi-word number (`Caesium-one-thirty-three`). Hyphenation is a presentation choice, not a spoken one — the syllables are identical to `Caesium one thirty three` — but the hyphenated shape is what the voice and the recognizer both mangle. |
+| Affected files | `core/spoken_numbers.py` (new `expand_number_compounds`), `core/script_engine.py` (`generate_shorts_script`) |
+| Required repair | Expand a hyphenated run only when an adjacent pair of its segments are both English number words; apply it to the **script** so the QA expectation and the TTS input stay identical. Ordinary hyphenation (`state-of-the-art`, `three-dimensional`, `STS-31`) is untouched. |
+| Regression test | `tests/test_hinglish_generation.py::SpokenNumberCompoundTests` (3 tests) |
+| Verification | Unit: 120 tests pass in the affected modules. Production: run **52357415815** dispatched on the repair. |
+| Status | **REPAIRED + VERIFIED (unit)**; production run in flight. |
+
+
 ## 3. Documentary — research dossier too thin (P0, open)
 
 | Field | Value |
