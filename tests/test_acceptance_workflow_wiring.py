@@ -501,6 +501,8 @@ def test_the_news_job_runs_the_technical_qa_and_packaging_chain_it_requires() ->
     for flag in ("--script", "--render-dir", "--qa-report", "--output-dir"):
         assert flag in pack_run, f"package_daily_news_review.py {flag} is not passed"
     assert "scripts/validate_review_package.py" in pack_run, "the package is never validated"
+    assert "NEWS_TECHNICAL_QA_FAILED" in _news_step("daily-news", "news technical QA"), \
+        "a failing gate must leave its evidence in the run, not only in a transient step log"
     assert "shared_review_package" in pack_run, \
         "the package must land where the recovery pass and independent QA already look for it"
     assert "wrote no package_summary.json" in pack_run, "a silent packaging failure would pass unnoticed"

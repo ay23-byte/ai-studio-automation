@@ -518,7 +518,15 @@ jobs:
               raise SystemExit("QA report must preserve the mandatory human-review boundary.")
           # Technical failures are defects, not advisories: the news renderer produced a stream this gate
           # rejects, so the case must not proceed to a package that describes an unmeasured artifact.
+          # The reason is emitted as an annotation, not just a step log: runner logs expire and are not
+          # always retrievable, and a gate that fails without leaving its evidence behind forces every
+          # investigation to be a local re-run (mission: capture the exact error before locating a cause).
           if report.get("status") == "FAIL":
+              detail = json.dumps({"errors": (report.get("errors") or [])[:4],
+                                   "warnings": (report.get("warnings") or [])[:4],
+                                   "checks": {k: v for k, v in report.items()
+                                              if isinstance(v, (int, float, str, bool))}})[:900]
+              print("::error::NEWS_TECHNICAL_QA_FAILED " + detail)
               raise SystemExit("news technical QA failed: %s" % (report.get("errors") or [])[:4])
           PYE
 
