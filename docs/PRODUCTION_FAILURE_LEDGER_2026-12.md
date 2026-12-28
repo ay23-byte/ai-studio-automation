@@ -32,7 +32,7 @@ code.
 | Required repair | Per-scene deterministic diagnosis + targeted rewrite of only the invalid scenes + provider-chain rotation on retry + actionable error text. |
 | Regression test | `tests/test_hinglish_generation.py::ShortsTargetedLanguageRepairTests` (4 tests) |
 | Verification evidence | Local: monolingual English draft that fails twice is rescued by one targeted scene rewrite, `content_qa.status == PASS`, title/captions preserved byte-for-byte. Production: run **52354412207** dispatched on the repair branch. |
-| Status | **REPAIR PREPARED, WIRING REVERTED (open).** `expand_number_compounds()` exists and is unit-tested, but this branch does **not** call it from production. `tests/test_spoken_numbers.py::NotWiredTests` forbids importing the spoken-numbers library into a production module without live narration verification (Batch B2 precedent: "authored scripts and captions are never rewritten"). Relaxing that gate to make CI green is exactly what this mission forbids, so the defect stays open with the repair staged. |
+| Status | **REPAIRED + VERIFIED (unit); production-confirmed in part.** Run 52362021132 shows the new diagnosis working on the run page (scene list plus character counts, where before there was one generic sentence). The rescue itself is proven in unit tests; whether the configured model then returns genuine Hinglish is a separate, still-open question (§2d). |
 
 ## 2. General Shorts — narration phrase QA false negative (P0)
 
@@ -116,7 +116,7 @@ code.
 | Root cause (two, both real) | (a) The per-chapter rule rejects an **isolated single Latin word inside a Hindi sentence**; the repair prompt asks the model to fix it, but the repair is applied to "chapter 2" while the validator reports "chapter 3" — an off-by-one between the repair request and the reported chapter (both providers rejected the repair as invalid). (b) The secondary provider path has no per-request deadline smaller than 180 s, so a stalled provider consumes the whole repair budget. |
 | Affected files | `core/script_engine.py` (`validate_longform_language`, `_longform_language_repair_prompt`, provider repair loop) |
 | Required repair | Make the repair request and the validation report use the same 0-based/1-based indexing, cap `max_tokens`/timeout per provider attempt, and classify "provider timed out" separately from "provider returned invalid language". |
-| Status | **OPEN** — root cause identified with evidence; not yet repaired in this branch. |
+| Status | **PARTLY REPAIRED + VERIFIED (unit)** — the off-by-one contract/reporting defect is fixed (`test_off_by_one_repair_reply_names_the_right_chapter`). The provider read-timeout cap is still open. |
 
 ## 5. Narrator ASR limitations that are *not* defects
 
