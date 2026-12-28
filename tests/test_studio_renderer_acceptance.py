@@ -63,6 +63,7 @@ def test_svg_scene_renders_pure_frame_without_cairo():
 def test_run_acceptance_aggregates_failures(tmp_path, monkeypatch):
     from scripts import studio_renderer_acceptance as acc
 
+    monkeypatch.setattr(acc, "inspect_delivered_render", lambda path: {"status": "PASS"})
     good_file = tmp_path / "good.mp4"
     good_file.write_bytes(b"x" * 16)
 
@@ -117,6 +118,7 @@ def test_audio_expectation_is_per_backend(tmp_path, monkeypatch):
     # renderer must not.  Each backend gates its own expectation.
     from scripts import studio_renderer_acceptance as acc
 
+    monkeypatch.setattr(acc, "inspect_delivered_render", lambda path: {"status": "PASS"})
     target = tmp_path / "clip.mp4"
     target.write_bytes(b"x" * 16)
     monkeypatch.setattr(acc, "probe_streams", lambda path: {
@@ -133,3 +135,32 @@ def test_audio_expectation_is_per_backend(tmp_path, monkeypatch):
     report = run_acceptance(tmp_path / "out4")
     assert report["status"] == "FAIL"
     assert any("unexpected audio" in p for p in report["results"][0]["problems"])
+
+
+def test_real_static_mp4_cannot_certify_motion(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+    from scripts import studio_renderer_acceptance as acc
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("real FFmpeg fixture required")
+    target = tmp_path / "still.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                    "color=c=blue:s=320x180:r=24:d=2", "-c:v", "libx264", str(target)],
+                   check=True, timeout=60)
+    monkeypatch.setattr(acc, "BACKENDS", [
+        ("static_fixture", lambda out: target, (320, 180), 1.8, False)])
+    report = acc.run_acceptance(tmp_path / "report")
+    assert report["status"] == "FAIL"
+    assert report["results"][0]["content_qa"]["is_static"]
+
+
+def test_local_route_really_animates(tmp_path):
+    import shutil
+    from scripts import studio_renderer_acceptance as acc
+    pytest.importorskip("cairosvg")
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("real FFmpeg fixture required")
+    video = acc._map(tmp_path)
+    measured = acc.inspect_delivered_render(video)
+    assert measured["status"] == "PASS", measured
+    assert not measured["is_static"]

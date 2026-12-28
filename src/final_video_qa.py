@@ -624,10 +624,10 @@ def _edge_contact(video: Path, samples: int = 40) -> dict:
     """
     import numpy as np
     try:
-        from src.visual_content_qa import _sample_frames
+        from src.visual_content_qa import SAMPLE_WIDTH, SAMPLE_HEIGHT, _sample_frames
     except ImportError as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
-    width, height = 64, 36
+    width, height = SAMPLE_WIDTH, SAMPLE_HEIGHT
     try:
         raw = _sample_frames(video, fps=1.0, limit=samples)
     except Exception as exc:
@@ -638,9 +638,11 @@ def _edge_contact(video: Path, samples: int = 40) -> dict:
     array = np.frombuffer(raw[:usable * width * height], dtype=np.uint8).reshape(usable, height, width)
     if usable < 2:
         return {"error": "fewer than two frames decoded"}
-    edge = max(1, round(0.03 * width))
+    edge_x = max(1, round(0.03 * width))
+    edge_y = max(1, round(0.03 * height))
     mask = np.zeros((height, width), dtype=bool)
-    mask[:, :edge] = mask[:, -edge:] = mask[:edge, :] = mask[-edge:, :] = True
+    mask[:, :edge_x] = mask[:, -edge_x:] = True
+    mask[:edge_y, :] = mask[-edge_y:, :] = True
     deltas = np.abs(array[1:].astype(np.int16) - array[:-1].astype(np.int16)) / 255.0
     edge_delta = deltas[:, mask].mean(axis=1)
     core_delta = deltas[:, ~mask].mean(axis=1)
@@ -842,7 +844,7 @@ def gate_captions(video: Path, probe: Mapping, captions: Path | None, limits: Ma
     except Exception as exc:
         return [Finding("captions", FAIL, CRITICAL, f"caption file cannot be parsed: {type(exc).__name__}",
                         {"captions": str(captions)})]
-    covered = 0.0
+    intervals = []
     previous_end = 0.0
     overlaps = 0
     overtime = 0
@@ -858,8 +860,17 @@ def gate_captions(video: Path, probe: Mapping, captions: Path | None, limits: Ma
                                     f"cue at {start:.2f}s runs to {end:.2f}s, past the last frame at {duration:.2f}s",
                                     t_start=start, t_end=end, measured={"video_seconds": duration}))
         previous_end = max(previous_end, float(end))
-        covered += max(0.0, float(end) - float(start))
+        if duration:
+            lo, hi = max(0.0, float(start)), min(duration, float(end))
+            if hi > lo:
+                intervals.append((lo, hi))
     if duration:
+        # Measure unique in-video time; overlapping or late cues must not
+        # inflate coverage and conceal long uncaptioned sections.
+        covered = end_of_union = 0.0
+        for lo, hi in sorted(intervals):
+            covered += max(0.0, hi - max(lo, end_of_union))
+            end_of_union = max(end_of_union, hi)
         coverage = covered / duration
         if coverage < limits["min_caption_coverage"]:
             findings.append(Finding("captions", WARN, ADVISORY,
