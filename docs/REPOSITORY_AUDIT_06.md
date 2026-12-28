@@ -145,7 +145,7 @@ the same repair" for a mode that deliberately writes nothing.
 | 13 | Recoverable vs permanent | `recoverable` flag; unmatched findings escalate, never vanish | `test_unclassified_critical_finding_is_reported_not_dropped` |
 | 14 | No lower-quality substitution | geometry copied with `-c:v copy`; scaling gated by the caller's plan | `test_mastering_defect_is_repaired_in_place_and_revalidated`, `test_reschedule_refuses_to_scale_without_authorisation` |
 | 15 | Never publish with critical defects | `publish_allowed` requires zero unresolved **and** revalidation | `test_publish_is_blocked_while_any_critical_defect_remains` |
-| 16 | Fault-injection tests | `tests/test_scene_repair.py` | 93 collected cases from 68 functions, 52 s |
+| 16 | Fault-injection tests | `tests/test_scene_repair.py`, `tests/test_recovery_loop_contract.py` | 108 artifact cases from 83 functions on real FFmpeg encodes, plus 17 cheap contract cases that hold the documented loop in place |
 | 17 | Integrate into all three workflows | `scripts/build_with_recovery.py` | `test_wrapper_exposes_the_recovery_hook_for_all_three_pipelines`, `test_wrapper_recovers_a_mis_mastered_build_without_rebuilding_it` |
 
 ## Verification executed
@@ -275,6 +275,40 @@ strategies: 12   qa matchers: 20   error matchers: 16   stages: 10   families: 1
 | CLI on a package with a lying manifest | `BLOCKED publishable=False`, exit 1, re-bind refused, false claim preserved |
 | CLI `--dry-run` on a defective package | `PLANNED publishable=False`, artifact SHA-256 unchanged (`7a33c85241d8` before and after) |
 | CLI on a truncated encode | `BLOCKED`, exit 1, `rendering_failure` deferred + `verification_gap` + `binding_mismatch`, no re-bind attempted |
+
+## Post-merge, part two: the loop became an enforced contract
+
+The four fixes above came from reading the shipped code against the recovery loop as it is drawn in the
+mission brief. That picture is now in the repository (`docs/SYSTEM_ARCHITECTURE.md`, *Production
+self-recovery loop*), one node per stage of the loop, each labelled with the module and symbol that
+implements it — and a picture cannot hold anything in place, so `tests/test_recovery_loop_contract.py`
+(17 cases, 0.3 s, deliberately FFmpeg-free so it runs in every job) holds it there.
+
+What the contract test actually catches, each one verified by breaking it on purpose:
+
+| Drift injected | Result |
+| --- | --- |
+| `src/scene_repair.assert_publish_once` renamed in the diagram | **caught** — `… does not resolve (missing 'publish_once_v2')` |
+| `A → F` edge relabelled from *"unresolved or unmeasured critical defect"* to *"anything else"* | **caught** — the edge text *is* the rule, not decoration |
+| `A → U` edge relabelled to *"looks shippable"* (dropping `publish_allowed` / `qa_certified`) | **caught** — acceptance may reach a publish only through both words |
+| an edge deleted (`F → K`, the checkpoint-resume return path) | **caught** — the required transition set |
+| a deferral reported as a pass, an unmeasured gate reported as clean | **caught** by behaviour, not by grep |
+
+It also pinned two things about the code that were worth saying out loud:
+
+* **`qa_certified` had one more way to overstate.** It was derived purely from the last QA payload, so a
+  pass holding a *deferred* critical finding could report `status=BLOCKED, qa_certified=True` when that last
+  payload happened to be empty — the same category of confusion as hole 1 above, arriving from the opposite
+  direction. Certification now also requires that this pass is holding nothing unresolved, so
+  `BLOCKED`/`qa_certified=True` is no longer a legal combination.
+* **`publishing_failure` is permanent and still names `retry_publish`.** That is intentional — a blocked
+  release is an answer from the gate, and the retry is a path a human authorises. The invariant is not
+  "permanent classes have no strategy" but "the engine never runs one automatically", and
+  `test_a_permanent_class_is_refused_before_any_repair_runs` pins that behaviourally (`outcome=refused`,
+  `attempts=0`, no attempt budget consumed).
+
+Verification for this part: `pytest tests/test_recovery_loop_contract.py tests/test_scene_repair.py -q` →
+**125 passed in 105.02 s**; the contract file alone runs in 0.28–0.35 s.
 
 ## Not claimed
 
