@@ -131,7 +131,12 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertEqual(complete.call_count, 2)
         for call, index, narration in zip(complete.call_args_list, (0, 1), original, strict=True):
             chapters = json.loads(call.args[1].split("Chapters to edit:\n", 1)[1])
-            self.assertEqual(chapters, [{"index": index, "narration": narration}])
+            # The payload carries the same chapter twice: the zero-based JSON
+            # index the reply must echo, and the 1-based number the prose uses.
+            self.assertEqual(chapters, [{"index": index, "narration": narration,
+                                         "chapter_number": index + 1}])
+            self.assertIn(f"chapter {index + 1} is index {index}", call.args[1])
+            self.assertIn("The \"index\" value MUST be copied exactly", call.args[1])
         self.assertIn("LANGUAGE REPAIR REQUIRED", repair_prompt)
         self.assertIn("every chapter", repair_prompt.lower())
 
@@ -205,7 +210,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
                 rejected, _ = script_engine._try_longform_language_fallback("Prompt", "hinglish", caught.exception, draft)
                 self.assertIsNone(rejected)
         sent = complete.call_args_list[0].args[1].split("Chapters to edit:\n", 1)[1]
-        self.assertEqual(json.loads(sent), [{"index": 1, "narration": bad}])
+        self.assertEqual(json.loads(sent), [{"index": 1, "narration": bad, "chapter_number": 2}])
         self.assertEqual(result["sections"][0], draft["sections"][0])
 
         self.assertEqual(result["sections"][1], {"narration": good, "claim_refs": ["C2"]})
@@ -229,7 +234,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertEqual(result["language_quality"]["status"], "PASS")
         for call, index in zip(provider.call_args_list, (1, 3), strict=True):
             chapters = json.loads(call.args[1].split("Chapters to edit:\n", 1)[1])
-            self.assertEqual(chapters, [{"index": index, "narration": bad}])
+            self.assertEqual(chapters, [{"index": index, "narration": bad,
+                                         "chapter_number": index + 1}])
 
     def test_first_pass_documentary_prompt_carries_the_hinglish_style_rules(self):
         """The generation prompt itself must demand code-mixing (scheduled
@@ -692,6 +698,40 @@ class HinglishScriptQualityTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+    def test_off_by_one_repair_reply_names_the_right_chapter(self):
+        # Run 52151873146: groq was told "repair chapter 3" and shown the
+        # zero-based index 2; it echoed index 3, and the rejection printed
+        # "chapter 2" (the 0-based index) — pointing the reader at the wrong
+        # chapter. The message is 1-based now and shows both numbers.
+        import json
+        from core import llm
+
+        mixed = " ".join(
+            ["जब क्वांटम सिस्टम की ऊर्जा बदलती है, तो उसकी मापी जा सकने वाली अवस्था भी बदल जाती है। The measurable state of the system changes as well."] * 20
+        )
+        draft = {"title": "Quantum", "sections": [
+            {"title": "One", "narration": mixed},
+            {"title": "Two", "narration": mixed},
+            {"title": "Three", "narration": " ".join(["An English-only chapter about atomic clocks."] * 20)},
+        ]}
+        provider = {"name": "groq", "model": "llama-test", "base_url": "https://example.test",
+                    "api_key": "test"}
+        with patch.object(llm, "configured_providers", return_value=[provider]), \
+             patch.object(llm, "complete",
+                          side_effect=[json.dumps({"sections": [{"index": 3, "narration": mixed}]},
+                                                  ensure_ascii=False)]):
+            with self.assertRaises(script_engine.LongformLanguageError) as caught:
+                script_engine.validate_longform_language(draft, "hinglish")
+            result, _ = script_engine._try_longform_language_fallback(
+                "prompt", "hinglish", caught.exception, draft)
+        self.assertIsNone(result)
+        failures = script_engine._LAST_LANGUAGE_REPAIR_FAILURES
+        self.assertTrue(failures, "no provider rejection evidence was recorded")
+        message = script_engine._language_failure_message(caught.exception, failures)
+        self.assertIn("chapter 3", message)
+        self.assertIn("provider returned 3", message)
+        self.assertNotIn("for chapter 2 ", message)
 
 class ShortsTargetedLanguageRepairTests(unittest.TestCase):
     """Run 52350392506: a language failure must repair only the bad scenes.

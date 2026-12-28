@@ -2171,9 +2171,18 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
             ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing. "
                        f"Original validation failure: {error}"),
             focused=True)
+        # Run 52151873146: groq answered "Invalid language repair for
+        # chapter 2" for chapter 3, because the prose asked for "chapter 3"
+        # (1-based) while the JSON contract showed a 0-based index. The model
+        # copied the number it had just been told. State the contract in the
+        # same request that supplies the index, and echo it in the payload.
         prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
-                               + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
-                               + json.dumps([chapter], ensure_ascii=False))
+                               + str(index) + ',"narration":"..."}]}. The "index" value MUST be '
+                               + 'copied exactly as supplied above (it is zero-based: chapter '
+                               + str(index + 1) + ' is index ' + str(index) + '), and exactly one '
+                               + 'chapter must be returned. Chapters to edit:\n'
+                               + json.dumps([{**chapter, "chapter_number": index + 1}],
+                                            ensure_ascii=False))
         def _retry_after(exc: Exception) -> float | None:
             # Groq-style 429s say "try again in 14.94s"; honoring the hint
             # once lets the same provider serve the chapter after its
@@ -2214,7 +2223,16 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     if (not isinstance(rewrite, dict) or rewrite.get("index") != index
                             or not isinstance(rewrite.get("narration"), str)
                             or not rewrite["narration"].strip()):
-                        raise ValueError(f"Invalid language repair for chapter {index}.")
+                        # 1-based in the message (the same convention as
+                        # every neighbour here) with the supplied index kept
+                        # for diagnosis: the old text printed the 0-based
+                        # index, so a failure on chapter 3 was reported as
+                        # "chapter 2" and sent the reader to the wrong
+                        # chapter (run 52151873146).
+                        supplied = rewrite.get("index") if isinstance(rewrite, dict) else None
+                        raise ValueError(
+                            f"Invalid language repair for chapter {index + 1} "
+                            f"(supplied index {index}, provider returned {supplied!r}).")
                     if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
                         raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
                     before = len(sections[index]["narration"].split())
