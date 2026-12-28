@@ -195,7 +195,7 @@
     ".github/workflows/news-visual-asset-review.yml": "0d41cfd3f26f0bf000b268720dbe86d342df3c5db4af5c142df3d217d6f25a31",
     ".github/workflows/openvino-ltx-local-gpu.yml": "efc0faf2c88676faaa2e983ac6a29079472bc327e542648e12ea0942bd73d235",
     ".github/workflows/phase1-reliability-evidence.yml": "4369cf770520f76267269a4b616fc015c1a7ffbbcefee17cd6419b0dcee2b724",
-    ".github/workflows/phase8-acceptance.yml": "02e36edf5ebe111c33eee0fa16e7aebcf333689d60f17fd34840ef7122455efb",
+    ".github/workflows/phase8-acceptance.yml": "4be5eb04dedbe1f34c6a008912a5b1f3ee6f1eef5a31f962691bea4155c765e4",
     ".github/workflows/regenerate-protected-manifest.yml": "bf05003c498bba9df95044a43bbab4366c0804ab8be79e9f84312487a660abd5",
     ".github/workflows/release_documentary_auto.yml": "ba229fac4ad9adef9b7c299b3a38f2f5bbdae78606fada30654c0fdff34ef258",
     ".github/workflows/release_documentary_private.yml": "7ff5e0247132ac3a18ade46b9009046b382d2066f82c4f4572d200ed95771574",
@@ -2284,7 +2284,7 @@
       "upload_lines": []
     },
     "phase8-acceptance.yml": {
-      "sha256": "02e36edf5ebe111c33eee0fa16e7aebcf333689d60f17fd34840ef7122455efb",
+      "sha256": "4be5eb04dedbe1f34c6a008912a5b1f3ee6f1eef5a31f962691bea4155c765e4",
       "display_name": "Phase 8 acceptance matrix — General Shorts + Daily News (fixed inputs)",
       "on_sha256": "7c1a2ed56832ba5324179fa981becd1f7652e5ec924567d94c81d014145a7308",
       "triggers": [

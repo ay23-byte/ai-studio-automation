@@ -491,6 +491,66 @@ jobs:
           manifest = render_review_copy(candidate, approval, root / "rendered")
           print("render_review_copy:", json.dumps(manifest, ensure_ascii=False)[:400])
           PY
+      - name: Run the news technical QA and preserve the human-review boundary
+        # Mirrors news-short-review-render.yml: technical QA must run before packaging because the review
+        # package requires a technical report as an input, and the acceptance job was skipping both, which
+        # is why no package existed to certify. The boundary check is copied deliberately: a News Short is
+        # technically screenable, never publication-ready, and an acceptance harness that let that flip
+        # would be authorising a release the mission does not permit.
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PHASE8_OUT/rendered/qa" "$PHASE8_OUT/evidence"
+          python scripts/qa_news_short.py "$PHASE8_OUT/rendered/review_short.mp4" \
+            --manifest "$PHASE8_OUT/rendered/production_manifest.json" \
+            --report "$PHASE8_OUT/rendered/qa/technical.json" 2>&1 | tail -n 25 || true
+          python - <<'PYE' | tee "$PHASE8_OUT/evidence/news_technical_qa.log"
+          import json, os
+          from pathlib import Path
+          report_path = Path(os.environ["PHASE8_OUT"]) / "rendered" / "qa" / "technical.json"
+          if not report_path.is_file():
+              raise SystemExit("news technical QA produced no report; the render cannot be packaged")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          print("::notice::NEWS_TECHNICAL_QA status=%s errors=%s warnings=%s publication_ready=%s human_review=%s" % (
+              report.get("status"), len(report.get("errors") or []), len(report.get("warnings") or []),
+              report.get("publication_ready"), report.get("human_review_required")))
+          if report.get("publication_ready") is not False or report.get("human_review_required") is not True:
+              raise SystemExit("QA report must preserve the mandatory human-review boundary.")
+          # Technical failures are defects, not advisories: the news renderer produced a stream this gate
+          # rejects, so the case must not proceed to a package that describes an unmeasured artifact.
+          if report.get("status") == "FAIL":
+              raise SystemExit("news technical QA failed: %s" % (report.get("errors") or [])[:4])
+          PYE
+
+      - name: Assemble the shared daily-news review package
+        # scripts/package_daily_news_review.py was, until this step, reachable only from tests -- the
+        # "available only through tests" category. Packaging is what produces production_manifest.json for
+        # the delivered MP4, so without it the recovery pass and independent QA had nothing bound to certify
+        # and three evidence items could never resolve.
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/package_daily_news_review.py \
+            --script "$PHASE8_OUT/assets/production_candidate.json" \
+            --render-dir "$PHASE8_OUT/rendered" \
+            --qa-report "$PHASE8_OUT/rendered/qa/technical.json" \
+            --output-dir "$PHASE8_OUT/shared_review_package" 2>&1 | tail -n 30
+          python scripts/validate_review_package.py "$PHASE8_OUT/shared_review_package" 2>&1 | tail -n 20 || true
+          python - <<'PYE'
+          import json, os
+          from pathlib import Path
+          pkg = Path(os.environ["PHASE8_OUT"]) / "shared_review_package"
+          summary_path = pkg / "package_summary.json"
+          if not summary_path.is_file():
+              raise SystemExit("packaging reported success but wrote no package_summary.json")
+          summary = json.loads(summary_path.read_text(encoding="utf-8"))
+          print("::notice::NEWS_PACKAGE status=%s manifest=%s blocking=%s" % (
+              summary.get("status"), (pkg / "production_manifest.json").is_file(),
+              len(summary.get("errors") or [])))
+          if not (pkg / "production_manifest.json").is_file():
+              raise SystemExit("the review package carries no production_manifest.json to bind the render")
+          PYE
+
       - name: Verify the case (verified manifest, defect gate, duration band)
         shell: bash
         run: |

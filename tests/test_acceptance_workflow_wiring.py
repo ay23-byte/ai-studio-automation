@@ -458,3 +458,49 @@ def test_the_acceptance_harness_forwards_timeout_policy_to_the_renderer() -> Non
         assert f'"{name}"' in source, f"{name} is not in the allowlist"
     assert "timeout=900" not in source, "the flat 900 s literal must not come back"
     assert "timeout=render_budget" in source, "the derived budget is not actually used"
+
+
+def _news_step(doc_job: str, probe: str) -> str:
+    matches = [str(s.get("run") or "") for s in WORKFLOW["jobs"][doc_job]["steps"]
+               if probe in str(s.get("name") or "")]
+    assert len(matches) == 1, (doc_job, probe, len(matches))
+    return matches[0]
+
+
+def test_the_news_job_runs_the_technical_qa_and_packaging_chain_it_requires() -> None:
+    """scripts/package_daily_news_review.py was reachable only from tests, so no news package ever existed.
+
+    Run 52260135120 measured the consequence: "no shared review package (production_manifest.json) found",
+    ACCEPTANCE_REPAIR skipped, and missing=visual_asset_manifest,independent_qa_report,execution_logs. The
+    render itself succeeded -- the job simply never packaged it. The chain now mirrors
+    news-short-review-render.yml (the production path) instead of inventing a second one: technical QA ->
+    boundary assertion -> packaging -> package validation, strictly before the recovery pass and QA.
+    """
+    names = [str(s.get("name") or "") for s in WORKFLOW["jobs"]["daily-news"]["steps"]]
+    tech = [k for k, n in enumerate(names) if "news technical QA" in n]
+    pack = [k for k, n in enumerate(names) if "daily-news review package" in n]
+    verify = [k for k, n in enumerate(names) if "Verify the case" in n]
+    repair = [k for k, n in enumerate(names) if "self-recovery pass" in n]
+    qa = [k for k, n in enumerate(names) if "Independent QA" in n]
+    assert tech and pack, names
+    assert max(tech) < min(pack) < min(verify) < min(repair) < min(qa), \
+        f"chain must run QA -> package -> verify -> repair -> independent QA: {list(zip(names, range(len(names))))}"
+
+    tech_run = _news_step("daily-news", "news technical QA")
+    assert "scripts/qa_news_short.py" in tech_run, "not calling the repository's news technical QA entry point"
+    for flag in ("--manifest", "--report"):
+        assert flag in tech_run, f"qa_news_short.py {flag} is not passed"
+    assert "review_short.mp4" in tech_run, "the packaged artifact must be the delivered review copy"
+    # The release boundary is asserted, not assumed: acceptance must never produce a publish-ready news run.
+    assert "publication_ready" in tech_run and "human_review_required" in tech_run, \
+        "the mandatory human-review boundary is not checked"
+    assert 'report.get("status") == "FAIL"' in tech_run, "technical QA failures are not treated as defects"
+
+    pack_run = _news_step("daily-news", "daily-news review package")
+    assert "scripts/package_daily_news_review.py" in pack_run, "the news packager is still never invoked"
+    for flag in ("--script", "--render-dir", "--qa-report", "--output-dir"):
+        assert flag in pack_run, f"package_daily_news_review.py {flag} is not passed"
+    assert "scripts/validate_review_package.py" in pack_run, "the package is never validated"
+    assert "shared_review_package" in pack_run, \
+        "the package must land where the recovery pass and independent QA already look for it"
+    assert "wrote no package_summary.json" in pack_run, "a silent packaging failure would pass unnoticed"

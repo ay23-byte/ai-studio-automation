@@ -451,6 +451,29 @@ review instead of producing a review-held MP4, so no News case can reach indepen
 carrying `release_eligible=false` to packaging. The latter is a production change, not a gate weakening:
 review-held delivery still cannot publish.
 
+### News chain repair: the packager was reachable only from tests
+
+Run 52260135120 showed the news render *succeeding* (Chatterbox narrated: `1 phrases; 0 reused from cache;
+1 synthesized`) and then the job jumping straight to independent QA, so
+`scripts/package_daily_news_review.py` never ran and no `shared_review_package` existed. Everything downstream
+was an artefact of that gap: `no shared review package`, `ACCEPTANCE_REPAIR skipped`, and
+`missing=visual_asset_manifest,independent_qa_report,execution_logs`. Grep confirmed the packager is imported
+only by `tests/test_daily_news_review_package.py` and `tests/test_e2e_reviewed_news_render.py` — mission §1's
+"available only through tests" category, not a broken component.
+
+The daily-news job now runs the chain that `news-short-review-render.yml` already ships, copied rather than
+invented: `scripts/qa_news_short.py` → human-review boundary assertion →
+`scripts/package_daily_news_review.py` → `scripts/validate_review_package.py`, strictly before the recovery
+pass and independent QA, writing to the directory those steps already search. Two properties are asserted, not
+assumed: the QA report must keep `publication_ready=false` / `human_review_required=true` (acceptance can never
+produce a publish-ready news run), and a technical `FAIL` stops the case rather than being packaged around.
+
+**Real News defect kept open, unfixed by this change:** `editing_defect_qa` measured
+`frozen video segment at 0.00s (duration 1.333333)` over `frames_in_stream: 885, sampling_stride: 1` with
+`status: FAIL, production_certified: false`. That is the mission's Daily News frozen-frames item reproducing on
+a genuine render, and it is now the next blocker — packaging cannot make a frozen opening acceptable, which is
+why the technical QA gate is wired ahead of packaging instead of after it.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases
