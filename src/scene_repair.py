@@ -126,6 +126,19 @@ DEFECT_CLASSES: dict[str, DefectClass] = {row.class_id: row for row in (
                 note="rescheduling changes throughput settings only, never delivery geometry"),
     DefectClass("provider_unavailable", "platform", "research", True, "provider_fallback",
                 "an external provider was unreachable, rate-limited or unauthenticated"),
+    DefectClass("verification_gap", "unknown", "technical", False, "",
+                "a mandatory QA gate could not run against these bytes, so the artifact is uncertified "
+                "rather than found-free",
+                note="not a render defect: make the measurement possible (bind the manifest hash, restore "
+                     "the media toolchain) and re-run. Reporting an unmeasured artifact as repaired is "
+                     "the one outcome this engine must never produce"),
+    DefectClass("binding_mismatch", "unknown", "technical", False, "",
+                "the package paperwork contradicts the artifact: production_manifest.json records a "
+                "SHA-256, byte count, or report binding that does not describe these bytes",
+                note="deliberately non-recoverable. This engine re-binds the manifest only when the pass "
+                     "itself replaced the artifact and the recorded hash described the pre-repair bytes; "
+                     "rewriting bookkeeping to match an artifact of unknown provenance would certify an "
+                     "unverifiable file. A human decides which of the two is wrong"),
     DefectClass("unclassified_critical", "unknown", "technical", False, "",
                 "an independent-QA critical finding matched no known defect family, so no automated "
                 "repair exists for it and a human must read the evidence",
@@ -161,6 +174,12 @@ MATCHERS: tuple[tuple[str, str, str], ...] = (
     ("unsupported_claim", "editorial_claims", r"cites no source|no supporting quote|spot-check"),
     ("provider_unavailable", "editorial_claims", r"source .* unreachable|fetch failed"),
     ("publishing_failure", "publishing_compliance", r"synthetic|credential|licence|license"),
+    # The binding gate distinguishes two things the engine must not conflate: an artifact it cannot
+    # open (a render problem, re-renderable) and an artifact the paperwork describes wrongly (a
+    # bookkeeping conflict, which no automated repair may silently "fix").
+    ("rendering_failure", "artifact_binding", r"final video cannot be read"),
+    ("binding_mismatch", "artifact_binding",
+     r"SHA-256 does not match|byte size differs|does not match these bytes|describes a different render"),
 )
 
 #: Build/CLI error text, for the failure path where no artifact exists to measure.
@@ -230,6 +249,24 @@ class Defect:
 def classify(qa_report: Mapping | None = None, build_error: str | None = None) -> list[Defect]:
     """Turn measured findings (and/or a build error string) into classified defects."""
     found: list[Defect] = []
+    # "No critical defect found" and "no critical defect could be looked for" are different claims.
+    # final_video_qa separates them deliberately: blocking_failures are measured, while
+    # publish_blocking_unverified lists mandatory gates that could not run, and its own verdict is
+    # publish_allowed = not (blocking or hard_unverified). Reading only the first list let an unbound
+    # manifest or an absent toolchain return a CLEAN recovery report for an artifact the QA layer
+    # explicitly refuses to certify -- the diagram's "unresolved critical defects block publishing"
+    # is worthless if the unmeasured path bypasses it.
+    for row in (qa_report or {}).get("publish_blocking_unverified") or []:
+        gate = str(row.get("gate") or "unknown")
+        found.append(Defect(class_id="verification_gap", gate=gate,
+                            message=str(row.get("message") or f"mandatory gate {gate} did not run"),
+                            scene_id=row.get("scene_id"), t_start=row.get("t_start"),
+                            evidence=list(row.get("evidence") or []),
+                            measured=dict(row.get("measured") or {}),
+                            status="permanent",
+                            detail=f"independent QA could not evaluate the mandatory gate '{gate}', so "
+                                   f"nothing about this artifact has been certified"))
+
     for row in (qa_report or {}).get("blocking_failures") or []:
         message = str(row.get("message") or "")
         gate = str(row.get("gate") or "")
@@ -879,6 +916,26 @@ def max_attempts() -> int:
     return max(0, min(value, 4))
 
 
+def state_signature(ctx: RepairContext) -> str:
+    """The artifact state a repair would read next time: the touched files and their *contents*.
+
+    Comparing path names is not enough. A strategy that rewrites the same file with different bytes has
+    made progress; one that rewrites it with identical bytes has not, and running it again is a loop.
+    This is also what separates a genuine no-op from a repair whose effect a set-membership check cannot
+    see — the failure mode that would let a strategy claim success while the artifact stayed broken.
+    """
+    entries = []
+    for raw in sorted(str(path) for path in ctx.changed):
+        path = Path(raw)
+        try:
+            entries.append((raw, _sha(path) if path.is_file() else "missing"))
+        except OSError:
+            entries.append((raw, "unreadable"))
+    if ctx.video is not None and Path(ctx.video).is_file():
+        entries.append(("__artifact__", _sha(Path(ctx.video)) or "unreadable"))
+    return hashlib.sha256(repr(entries).encode()).hexdigest()[:32]
+
+
 def fingerprint(defect: Defect, ctx: RepairContext) -> str:
     """Identity of "the same failure on the same bytes". A repair that does not change this is a loop."""
     primary = ctx.video or ctx.package_dir
@@ -1032,11 +1089,15 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
     before_hashes = {}
     if ctx.video and Path(ctx.video).is_file():
         before_hashes["video"] = _sha(Path(ctx.video))
+    # Captured before anything is written, because it is the only evidence that the manifest's recorded
+    # hash described the real artifact. The re-bind below is allowed only when they agree.
 
     for defect in defects:
         if not defect.spec.recoverable or defect.status == "permanent":
             defect.status = "permanent"
-            defect.detail = defect.detail or f"{defect.class_id} is classified permanent: {defect.spec.note or defect.spec.root_cause}"
+            # Detail carries the *what*; the report's `action`/`next` line carries the note (the *why*),
+            # so putting the note here too would print the same sentence twice in the CI annotation.
+            defect.detail = defect.detail or f"{defect.class_id} is classified permanent: {defect.spec.root_cause}"
             actions.append({"defect": defect.as_dict(), "outcome": RepairOutcome(REFUSED, defect.detail,
                                                                                   permanent=True).__dict__})
             continue
@@ -1070,13 +1131,16 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                 defect.status = "permanent"
                 defect.detail = f"no strategy registered for '{defect.spec.strategy}'"
                 continue
-            changed_before = set(ctx.changed)
-            states_seen = {str(sorted(set(ctx.changed)))}
+            # What this defect started with: the per-attempt signature catches a strategy that writes
+            # nothing, this baseline is what the report lists as the defect's own footprint.
+            baseline = set(ctx.changed)
+            states_seen = {state_signature(ctx)}
             attempt = 0
             outcome = RepairOutcome(FAILED, "not attempted")
             while attempt < budget:
                 attempt += 1
                 defect.attempts = attempt
+                state_before = state_signature(ctx)
                 outcome = strategy(defect, ctx)
                 if outcome.status in {UNAVAILABLE, REFUSED, NOOP} or (outcome.status == FAILED
                                                                       and not outcome.transient):
@@ -1088,10 +1152,13 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                     defect.detail = (f"{defect.class_id} on {defect.scene_id or 'the artifact'}: would run "
                                      f"{defect.spec.strategy}; not executed (--dry-run)")
                     break
-                if not ctx.dry_run and set(ctx.changed) == changed_before:
-                    # Strategy claims it applied but wrote nothing: that is a no-op dressed as a fix.
-                    outcome = RepairOutcome(NOOP, f"{defect.spec.strategy} reported '{outcome.status}' without "
-                                                  f"changing any artifact")
+                state_now = state_signature(ctx)
+                if not ctx.dry_run and state_now == state_before:
+                    # Strategy claims it applied but the artifact bytes are identical: a no-op dressed
+                    # as a fix, and the most convenient way for a pipeline to hide a defect. Path names
+                    # alone would be the wrong test — rewriting a file with new bytes is progress.
+                    outcome = RepairOutcome(NOOP, f"{defect.spec.strategy} reported '{outcome.status}' "
+                                                  f"without changing any artifact bytes")
                     break
                 if not revalidate:
                     break
@@ -1109,10 +1176,9 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                     break
                 outcome = RepairOutcome(outcome.status, outcome.detail + f"; {defect.class_id} still present after "
                                         f"attempt {attempt}: {still[0].message[:120]}")
-                changed_before = set(ctx.changed)
                 # Loop guard inside one pass: if the bytes the next attempt would read are the same bytes
                 # the last attempt already failed on, another attempt is a repeat, not a retry.
-                state = str(sorted(set(ctx.changed)))
+                state = state_signature(ctx)
                 if fingerprint(defect, ctx) == key and state in states_seen and not outcome.transient:
                     # Nothing new was written and the artifact is byte-identical, so the next attempt
                     # would feed on exactly what the last one already consumed. Loop, not retry.
@@ -1121,6 +1187,8 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                     defect.status = "permanent"
                     defect.detail = outcome.detail
                     break
+                # Record the state this attempt ended in: a next attempt that starts from exactly this
+                # state, on the same fingerprint, would be repeating work rather than retrying it.
                 states_seen.add(state)
             if defect.status not in {"repaired", "planned"}:
                 if outcome.status == UNAVAILABLE:
@@ -1134,7 +1202,7 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                     defect.status = "open"
                     defect.detail = outcome.detail
             actions.append({"defect": defect.as_dict(), "outcome": outcome.__dict__,
-                            "artifacts_changed": sorted(set(ctx.changed) - changed_before)})
+                            "artifacts_changed": sorted(set(ctx.changed) - baseline)})
         finally:
             if not dry_run:
                 release_repair(root, key, status=defect.status, detail=defect.detail or "")
@@ -1146,11 +1214,59 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
     # the engine knew the defect existed and could not act on it, which is a blocker, not a pass. A
     # real production run had a critical visual-repetition finding deferred here and the report still
     # said publishable — which is the exact failure this mission exists to prevent.
+    # Keep the package's binding truthful about the bytes that will actually ship.
+    rebind = None
+    if not dry_run and ctx.replaced:
+        try:
+            # What the artifact measured *before* this pass touched it — never the hash the manifest
+            # claims, which would make the comparison below a tautology.
+            rebind = rebind_manifest(ctx, before_sha=before_hashes.get("video"))
+        except OSError as exc:
+            rebind = {"skipped": f"could not rewrite the package manifest: {type(exc).__name__}"}
+
+    # Final acceptance re-measures the artifact and treats *whatever it finds* as blocking. Without
+    # this, the per-defect loop only ever looked for the class it had already seen, so a repair that
+    # broke something else — an in-place loudness fix that invalidates the manifest binding, say —
+    # was reported as a clean success.
+    final_report = None
+    if revalidate and not dry_run:
+        try:
+            final_report = revalidate() or {}
+        except Exception as exc:
+            final_report = None
+            defects.append(Defect(class_id="unclassified_critical", gate="revalidation",
+                                  message=f"the final independent re-measurement could not run: "
+                                          f"{type(exc).__name__}: {exc}"[:300],
+                                  status="permanent",
+                                  detail="a repair pass whose verification step crashed has no evidence, "
+                                         "so it cannot be published"))
+        if final_report is not None:
+            for extra in classify(final_report):
+                if not any(existing.class_id == extra.class_id
+                           and (existing.scene_id or None) == (extra.scene_id or None)
+                           for existing in defects):
+                    extra.status = "permanent" if not extra.spec.recoverable else "open"
+                    extra.detail = ("found by the final independent re-measurement after the repairs; "
+                                    "this defect was not present in the report that started this pass")
+                    defects.append(extra)
+                    actions.append({"defect": extra.as_dict(),
+                                    "outcome": RepairOutcome(FAILED, extra.detail).__dict__})
+
     planned = [defect for defect in defects if defect.status == "planned"]
     unresolved = [defect for defect in defects if defect.status != "repaired"]
     after_hashes = {}
     if ctx.video and Path(ctx.video).is_file():
         after_hashes["video"] = _sha(Path(ctx.video))
+    # Certification is judged on the LAST measurement of the bytes that would ship: the post-repair
+    # re-measurement when there was one, otherwise the report the caller handed us.
+    certification_source = final_report if final_report is not None else (qa_report or {})
+    final_blocking_unverified = list(certification_source.get("publish_blocking_unverified") or [])
+    if isinstance(rebind, dict) and rebind.get("sha256") and "artifact_binding" in final_blocking_unverified:
+        # `artifact_binding` shows up as an unverified gap for a reason this engine itself caused:
+        # replacing bytes leaves the manifest's recorded SHA-256 stale. The re-bind above repaired that
+        # paperwork, and only that — it is refused outright when the manifest did not describe the
+        # pre-repair artifact, so a genuine mismatch can never be laundered into a pass.
+        final_blocking_unverified = [row for row in final_blocking_unverified if row != "artifact_binding"]
     report = {
         "schema_version": SCHEMA_VERSION,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -1173,6 +1289,9 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                                       for stage in ((action["outcome"] or {}).get("invalidated") or [])}),
         "artifacts_changed": sorted(ctx.changed),
         "artifacts_replaced": list(ctx.replaced),
+        "manifest_rebind": rebind,
+        "post_repair_findings": [defect.as_dict() for defect in defects
+                                 if "final independent re-measurement" in (defect.detail or "")],
         "video_changed_bytes": bool(before_hashes.get("video") and after_hashes.get("video")
                                     and before_hashes["video"] != after_hashes["video"]),
         # One word a CI log can be searched for. "BLOCKED" means a critical defect is still open: the
@@ -1182,15 +1301,26 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
                    "BLOCKED" if unresolved else "REPAIRED"),
         "planned": [defect.as_dict() for defect in planned],
         "revalidated": bool(revalidate),
+        # Two separate questions. "repaired" asks whether the defects the engine could see are gone;
+        # "qa_certified" asks whether the independent gate actually vouches for these bytes. A pass with
+        # certified=False means the measurement is missing or negative, never that it succeeded.
+        # Certification requires BOTH halves of the gate's verdict: no measured blocker, and no
+        # mandatory gate that failed to run. Either one alone is enough to refuse.
+        "qa_certified": bool(certification_source) and not final_blocking_unverified
+                        and not (certification_source or {}).get("blocking_failures"),
         # A dry run plans; it repairs nothing, so it can never certify an artifact. Same for a pass that
         # could not revalidate: "we think it is fixed" is not a publish permission.
-        "publish_allowed": (not unresolved) and bool(revalidate) and not dry_run,
+        # `unresolved` now includes anything the final re-measurement found, so this cannot certify a
+        # pass that traded one defect for another.
+        "publish_allowed": ((not unresolved) and bool(revalidate) and not dry_run
+                            and not final_blocking_unverified),
         # Requirement 12, in order: classification, root cause, affected scene, the repair that was
         # actually attempted, how many times, what revalidation concluded, and what still blocks.
         "remaining_blockers": [{"class": defect.class_id, "stage": defect.spec.stage,
                                 "scene_id": defect.scene_id, "t_start": defect.t_start,
+                                "gate": defect.gate, "gates": defect.as_dict()["gates"],
                                 "root_cause": defect.spec.root_cause, "evidence": defect.evidence,
-                                "attempted_repair": defect.spec.strategy or "(none: unclassified)",
+                                "attempted_repair": defect.spec.strategy or "(none: no automated repair exists)",
                                 "attempts": defect.attempts, "status": defect.status,
                                 "revalidated": defect.status == "repaired",
                                 "revalidation_result": ("cleared" if defect.status == "repaired"
@@ -1201,6 +1331,7 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
         "elapsed_seconds": round(time.time() - started, 2),
         "policy": {"never_substitute_lower_quality": True, "quality_scaling_enabled": bool(ctx.plan.get("scaling_allowed")),
                    "permanent_classes": sorted(k for k, v in DEFECT_CLASSES.items() if not v.recoverable),
+                   "unverified_mandatory_gate_blocks_publish": True,
                    "loop_guard": "fingerprint(defect class, scene, strategy, artifact sha256)"},
     }
     try:
@@ -1210,6 +1341,58 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
     note(f"classified {len(defects)} defect(s); repaired {report['counts']['repaired']}, "
          f"deferred {deferred}, permanent {report['counts']['permanent']}")
     return report
+
+
+def rebind_manifest(ctx: RepairContext, *, before_sha: str | None) -> dict | None:
+    """Update the package's own binding to the bytes the repair actually produced.
+
+    An artifact repaired in place leaves stale paperwork behind: ``production_manifest.json`` still
+    names the SHA-256 of the superseded file, so independent QA correctly reports the binding as
+    unverified and a genuinely successful repair could never be certified. Re-binding is bookkeeping,
+    not judgement, and it is deliberately narrow:
+
+    * only runs when this pass replaced the artifact;
+    * only when there is a measurement of the pre-repair bytes to check against — no evidence, no
+      re-bind, because a guard that runs only when it happens to have proof is not a guard;
+    * only when the recorded hash matched those pre-repair bytes. Paperwork that lied about the original
+      artifact stays broken, because a repair must not launder a mismatch;
+    * the previous manifest and both hashes are recorded under ``repair/`` so the change is auditable
+      and reversible.
+    """
+    if not ctx.replaced or not ctx.video or not Path(ctx.video).is_file():
+        return None
+    if not before_sha:
+        # Nothing measured the artifact before this pass wrote to it, so honesty cannot be established.
+        return {"skipped": "the pre-repair artifact was never measured; refusing to re-bind on trust"}
+    manifest_path = _find_package_file(Path(ctx.package_dir), "production_manifest.json")
+    if manifest_path is None:
+        return None
+    document = _json_read(manifest_path, default=None)
+    if not isinstance(document, dict):
+        return None
+    section = document.get("video") if isinstance(document.get("video"), dict) else {}
+    recorded = str(section.get("sha256") or "").lower()
+    if not recorded:
+        return None
+    if recorded != str(before_sha).lower():
+        return {"skipped": "the recorded hash did not describe the pre-repair artifact; leaving the "
+                           "mismatch visible rather than re-binding over it"}
+    after_sha = _sha(Path(ctx.video))
+    if not after_sha or after_sha == recorded:
+        return None
+    backup = Path(ctx.package_dir) / "repair" / "backup" / f"{manifest_path.name}.pre-repair"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if not backup.is_file():
+        shutil.copy2(manifest_path, backup)
+    document["video"] = {**section, "sha256": after_sha, "file": Path(ctx.video).name,
+                         "bytes": Path(ctx.video).stat().st_size}
+    _write_json(manifest_path, document)
+    ctx.changed.add(str(manifest_path))
+    record = {"manifest": manifest_path.name, "previous_sha256": recorded, "sha256": after_sha,
+              "bytes": document["video"]["bytes"], "backup": backup.name,
+              "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    _write_json(Path(ctx.package_dir) / "repair" / "manifest_rebind.json", record)
+    return record
 
 
 # --- checkpoint-based recovery (requirement 7/8) ----------------------------------------------
