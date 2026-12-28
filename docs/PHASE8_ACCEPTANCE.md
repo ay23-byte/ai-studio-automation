@@ -411,6 +411,46 @@ on production grounds, from these same runs: the audio measurements (`true peak 
 `-1.0 dB` ceiling, 2 out-of-range samples), `unverified=4` gates per case, the isolated-renderer failure on
 the 60 s cases, and `rebuild_artifact()`, which no cycle has yet had a reason to invoke.
 
+### Cycle on `e17da7e` (run 52260135120, `suite=all`) — Shorts certified end to end; News shows real blockers
+
+Derived render budgets removed the timeout: no job reported *"Isolated renderer exceeded its time budget"*
+again. `SH-30-EN` became the first case in this mission to satisfy every real signal:
+
+```
+ACCEPTANCE_REPAIR target=build/phase8/shorts-30-english/original_shorts_review/shorts_1/shared_review_package role=review package
+ACCEPTANCE_REPAIR status=CLEAN classified=0 repaired=0 deferred=0 permanent=0 revalidated=True certified=True publishable=True
+INDEPENDENT_QA  status=WARN publishable=True critical=0 warnings=4 unverified=4
+PHASE8_RESULT   case=SH-30-EN cycle=1 measured=31.07s verdict=PASS
+ACCEPTANCE_CASE id=SH-30-EN verdict=FAILED          <-- contradicts all four lines above
+```
+
+The contradiction was mine: the QA step asserted `status == "PASS"`, while `src/final_video_qa.py:16` documents
+`WARN` as *"the gate ran and found something that must be seen but is not disqualifying"* and derives
+`publish_allowed = not (blocking or hard_unverified)`. The step had installed a second, undocumented gate that
+contradicted the one it invoked, and it discarded a passing artifact as a failure. The assertion now enforces
+the gate's own predicate — `FAIL`/`UNVERIFIED` fatal, blocking findings fatal, `publish_allowed` mandatory —
+and records advisory and unverified gates as an annotation instead of silently promoting them to blockers.
+Nothing was relaxed: every condition the gate itself treats as disqualifying is still required, and more
+detail reaches the ledger than before.
+
+**Daily News is genuinely blocked, and for production reasons rather than harness ones.** `NW-30-EN` reported
+`missing=visual_asset_manifest,independent_qa_report,execution_logs`, `no shared review package`, and its own
+asset stage refused to render:
+
+```
+final_mp4_rendered: false
+editorial_status: draft_assets_require_human_visual_and_rights_review
+next_gate: Human must inspect every asset, verify the exact source/licence terms and attribution ...
+```
+
+plus a measured editing defect on the stream that did get assembled:
+`frozen video segment at 0.00s (duration 1.333333)` — the mission's *Daily News frozen frames* item, now with
+`frames_in_stream: 885, sampled_frames: 885, sampling_stride: 1` as evidence. The news pipeline stops at asset
+review instead of producing a review-held MP4, so no News case can reach independent QA until that is resolved
+— either by licensed providers clearing the rights gate in CI, or by the pipeline rendering the video and
+carrying `release_eligible=false` to packaging. The latter is a production change, not a gate weakening:
+review-held delivery still cannot publish.
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases

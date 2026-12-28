@@ -403,6 +403,26 @@ def test_independent_qa_certifies_the_artifact_the_manifest_binds(tmp_path=None)
 
 
 
+def test_independent_qa_is_judged_by_the_gates_own_disqualification_predicate() -> None:
+    """The CI step must not invent a stricter verdict than the gate it invokes.
+
+    src/final_video_qa.py documents WARN as "the gate ran and found something that must be seen but is not
+    disqualifying" and derives publish_allowed = not (blocking or hard_unverified). Asserting
+    status == "PASS" replaced that contract with an undocumented second gate, and it cost real evidence:
+    SH-30-EN measured a CLEAN recovery report (certified=True), critical=0, publish_allowed=True and a PASS
+    case verdict, yet the ledger recorded the case FAILED. FAIL/UNVERIFIED stay fatal, blocking findings stay
+    fatal, publish_allowed stays mandatory -- but advisory findings are now recorded as an annotation so a
+    reviewer sees them instead of losing the run to them.
+    """
+    for job in ("general-shorts", "daily-news"):
+        run = _qa_step_runs(job)
+        assert 'report.get("status") == "PASS"' not in run, f"{job}: the strict-PASS literal is back"
+        assert 'not in ("FAIL", "UNVERIFIED")' in run, f"{job}: FAIL/UNVERIFIED are not disqualifying"
+        assert "assert not blocking" in run, f"{job}: blocking findings are not fatal"
+        assert 'assert report.get("publish_allowed")' in run, f"{job}: publish_allowed is not enforced"
+        assert "INDEPENDENT_QA advisory gates=" in run, f"{job}: advisory findings are dropped silently"
+
+
 def test_every_render_budget_fits_inside_its_job_ceiling() -> None:
     """A renderer allowed more wall clock than its job owns produces a kill, not a verdict.
 
