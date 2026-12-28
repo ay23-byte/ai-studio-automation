@@ -689,3 +689,30 @@ class CommandLineTests(BaseCase):
     def test_a_missing_file_is_a_tool_error_not_a_rejection(self):
         result = self._cli(str(workspace() / "does-not-exist.mp4"))
         self.assertEqual(result.returncode, 2, result.stderr[-300:])
+
+
+def test_edge_contact_uses_real_sampler_dimensions(monkeypatch):
+    import numpy as np
+    from src import visual_content_qa as visual
+    from src.final_video_qa import _edge_contact
+    first = np.full((visual.SAMPLE_HEIGHT, visual.SAMPLE_WIDTH), 30, dtype=np.uint8)
+    second = np.full_like(first, 200)
+    third = second.copy()
+    third[5:-5, 5:-5] = 30
+    monkeypatch.setattr(visual, "_sample_frames",
+                        lambda *args, **kwargs: first.tobytes() + second.tobytes() + third.tobytes())
+    result = _edge_contact(Path("unused.mp4"))
+    assert result["frames"] == 2
+    assert result["edge_active_fraction"] == 0.5
+
+
+def test_caption_coverage_counts_unique_in_video_time(tmp_path):
+    from src.final_video_qa import gate_captions, EvidenceWriter, thresholds
+    srt = tmp_path / "overlap.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:01,700\nOne\n\n"
+                   "2\n00:00:00,000 --> 00:00:01,700\nTwo\n")
+    findings = gate_captions(Path("unused.mp4"), {"duration_seconds": 4}, srt,
+                             {**thresholds(), "min_caption_coverage": 0.5},
+                             EvidenceWriter(tmp_path / "evidence"), {})
+    assert any(f.verdict == WARN and f.measured.get("coverage") == 0.425 for f in findings)
+    assert any(f.verdict == WARN and f.measured.get("overlaps") == 1 for f in findings)

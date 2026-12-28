@@ -4,7 +4,8 @@
 Renders one representative scene per backend through the exact production
 entry points (``code_video_isolation.run_native``, ``code_video_svg_render``,
 ``code_video_manim.render_parameters``, ``code_video_blender.render_parameters``),
-then media-gates each output with ``core.ffmpeg_utils.probe_streams``.
+then checks stream metadata, completely decodes each file and independently
+measures actual animated pixels with ``src.visual_content_qa.inspect_render``.
 
 Nothing is mocked or stubbed: a missing dependency or failed render is a
 failed acceptance.  Every backend is attempted even after an earlier
@@ -17,13 +18,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import subprocess
 import time
 import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.ffmpeg_utils import probe_streams  # noqa: E402
+from core.ffmpeg_utils import ffmpeg_bin, probe_streams  # noqa: E402
 
 # Each entry: renderer id, callable, expected (width, height), min duration.
 def _native(out: Path) -> Path:
@@ -149,6 +151,15 @@ BACKENDS = [
 ]
 
 
+def inspect_delivered_render(target: Path) -> dict:
+    """Decode the complete clip and measure rendered motion, not just metadata."""
+    from src.visual_content_qa import inspect_render
+    subprocess.run([ffmpeg_bin(), "-nostdin", "-v", "error", "-xerror",
+                    "-i", str(target), "-f", "null", "-"],
+                   check=True, capture_output=True, timeout=600)
+    return inspect_render(target, expect_motion=True)
+
+
 def run_acceptance(out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     results = []
@@ -185,6 +196,13 @@ def run_acceptance(out: Path) -> dict:
                     f"duration {info.get('duration_seconds')} < {min_duration}")
             if Path(target).stat().st_size <= 0:
                 problems.append("empty file")
+            if not problems:
+                content = inspect_delivered_render(Path(target))
+                entry["content_qa"] = content
+                if content.get("status") != "PASS":
+                    problems.append("rendered-content QA " + str(content.get("status", "UNVERIFIED"))
+                                    + ": " + "; ".join(content.get("failures") or content.get("warnings") or
+                                                      ["no passing evidence"]))
             entry["problems"] = problems
             entry["status"] = "PASS" if not problems else "FAIL"
         except Exception as exc:  # noqa: BLE001 - acceptance must record any failure

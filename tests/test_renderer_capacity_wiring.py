@@ -168,6 +168,9 @@ class ManimReceivesThePlanTests(unittest.TestCase):
         config = record[0]
         self.assertGreater(config["pixel_height"], config["pixel_width"])
         self.assertEqual((config["pixel_width"], config["pixel_height"]), (810, 1440))
+        # A full-canvas background is part of the visual composition; the
+        # independent border detector must remain unchanged.
+        self.assertEqual(config["background_color"], "#101827")
 
     def test_media_qa_still_rejects_a_frame_that_is_not_what_was_ordered(self):
         """The render asks for a scaled size; a clip reporting something else must not pass."""
