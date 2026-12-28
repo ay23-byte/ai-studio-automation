@@ -64,9 +64,11 @@ Streamlit loads them by filename convention.
 | `core/cinematic_renderer.py` | Documented in `docs/CINEMATIC_RENDERER.md`; no production caller (the active renderer is `core/editor_longform.py` + `core/render_join.py`). |
 | `core/muapi_video.py` | `docs/MUAPI_AI_BROLL.md` path; no caller, and `test_zero_paid_provider_policy.py` asserts its direct entry is blocked by default. |
 | `core/rae_probe.py` | See integration 5. |
-| `src/code_video_tts_events.py`, `src/motion_asset_import.py` | Implemented, not wired. |
+| `src/code_video_tts_events.py` | Implemented, not wired. |
 | `scripts/acceptance_matrix_report.py`, `build_review_dashboard.py`, `certify_studio_release.py`, `create_voice_audition.py`, `release_news_private_artifact.py`, `restore_drill.py` | CLI entry points invoked by no workflow and no other script; reachable only by hand. |
 | `tools/live_narration_acceptance.py` | Acceptance tool with no workflow caller. |
+
+`src/motion_asset_import.py` now has a live caller through `core/vecteezy_imports.py` for project-scoped Vecteezy exports. Other motion providers and live Vecteezy API discovery remain unverified.
 
 These are recorded rather than deleted: several are deliberate safety or
 diagnostic surfaces, and removing them would destroy reviewed work. Each needs

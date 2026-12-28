@@ -107,6 +107,7 @@ def build_review(script_path, workspace, *, content_type, language, voice_gender
                   ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR",
                    "LANG", "TMPDIR", "TEMP", "FFMPEG_BINARY", "FFPROBE_BINARY",
                    "GEMINI_API_KEY", "PIXABAY_API_KEY", "PEXELS_API_KEY",
+                   "VECTEEZY_PROJECT_MANIFEST", "VECTEEZY_PROJECT_ID",
                    # Narration engine selection is operator configuration, not
                    # a secret: without these the child process always demands
                    # chatterbox and environments without it cannot narrate.
