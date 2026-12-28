@@ -102,6 +102,14 @@ class NotWiredTests(unittest.TestCase):
 
     ALLOWED = {"core/voice.py", "core/production_speech.py"}
 
+    # Prepared-but-unwired (documented, not an allowance): core/spoken_numbers.py
+    # now also carries expand_number_compounds(), the repair for run 52354412207
+    # ("Caesium-one-thirty-three" narrated as "Cesium atoms"). It is deliberately
+    # NOT imported by any production module: rewriting authored narration changes
+    # the ASR comparison target, and that needs the same live narration
+    # verification Batch B2 required. The defect stays OPEN in
+    # docs/PRODUCTION_FAILURE_LEDGER_2026-12.md.
+
     def test_no_unaudited_production_module_imports_spoken_numbers(self):
         offenders = []
         for folder in ("core", "src", "scripts", "run.py", "run_daily.py"):

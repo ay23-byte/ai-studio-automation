@@ -871,7 +871,12 @@ class SpokenNumberCompoundTests(unittest.TestCase):
         self.assertTrue(expand_number_compounds("twenty-six") ==
                         expand_number_compounds(expand_number_compounds("twenty-six")))
 
-    def test_generation_narrates_the_expanded_form(self):
+    def test_generation_does_not_rewrite_authored_narration(self):
+        # The prepared repair is deliberately NOT wired: rewriting authored
+        # narration changes the ASR comparison target, and
+        # tests/test_spoken_numbers.py::NotWiredTests requires live narration
+        # verification before that is allowed. This test pins the decision so a
+        # later change has to make it explicitly.
         from core import script_engine
         script = _script([
             "Caesium-one-thirty-three atoms vibrate at a staggering rate.",
@@ -881,7 +886,7 @@ class SpokenNumberCompoundTests(unittest.TestCase):
             "That count is what your clock silently trusts every single day.",
         ])
         with patch.object(script_engine, "_ask_gemini",
-                          return_value=json.dumps(script, ensure_ascii=False)) as ask, \
+                          return_value=json.dumps(script, ensure_ascii=False)), \
              patch.object(script_engine, "_stamp_generation"), \
              patch.object(script_engine, "research_topic", return_value=[]), \
              patch.object(script_engine, "apply_configured_channel_profile",
@@ -889,8 +894,7 @@ class SpokenNumberCompoundTests(unittest.TestCase):
             result = script_engine.generate_shorts_script(
                 "How a caesium atom defines one second", category="physics", language="english")
         self.assertEqual(result["scenes"][0]["say"],
-                         "Caesium one thirty three atoms vibrate at a staggering rate.")
-        self.assertEqual(ask.call_count, 1)
+                         "Caesium-one-thirty-three atoms vibrate at a staggering rate.")
 
 
 class OverPreciseSpokenNumberTests(unittest.TestCase):
