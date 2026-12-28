@@ -1306,8 +1306,13 @@ def repair_package(package_dir: str | Path, *, video: str | Path | None = None,
         # certified=False means the measurement is missing or negative, never that it succeeded.
         # Certification requires BOTH halves of the gate's verdict: no measured blocker, and no
         # mandatory gate that failed to run. Either one alone is enough to refuse.
-        "qa_certified": bool(certification_source) and not final_blocking_unverified
-                        and not (certification_source or {}).get("blocking_failures"),
+        "qa_certified": (bool(certification_source) and not final_blocking_unverified
+                        and not (certification_source or {}).get("blocking_failures")
+                        # A pass that is still holding an unresolved or deferred critical finding must not
+                        # describe those bytes as certified, even if its last measurement came back empty.
+                        # "The gate saw nothing wrong" and "this pass could not show the defect was cleared"
+                        # are different statements, and only the conjunction is safe to publish on.
+                        and not unresolved),
         # A dry run plans; it repairs nothing, so it can never certify an artifact. Same for a pass that
         # could not revalidate: "we think it is fixed" is not a publish permission.
         # `unresolved` now includes anything the final re-measurement found, so this cannot certify a

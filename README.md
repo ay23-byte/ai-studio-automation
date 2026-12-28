@@ -27,8 +27,10 @@ Mission 05 audit of independent release QA — why the upload gate trusted the p
 report, the five defects intentional broken renders found in the new validator, and the audio
 measurements that retired a metric: [`docs/REPOSITORY_AUDIT_05.md`](docs/REPOSITORY_AUDIT_05.md).
 Mission 06 audit of production self-recovery — the defect taxonomy and targeted repairs wired into the
-wrapper all three pipelines share, and the nine defects (one of which let a deferred critical defect
-stay publishable) that fault injection found in the first draft of the engine:
+wrapper all three pipelines share, and the fourteen defects this mission had to find in it: nine that fault
+injection caught in the first draft (one of which let a deferred critical defect stay publishable), plus four
+found after merge by reading the shipped code against the loop it documents — including an unmeasured QA gate
+that reported `CLEAN` — and the contract test that now stops the picture and the code drifting apart:
 [`docs/REPOSITORY_AUDIT_06.md`](docs/REPOSITORY_AUDIT_06.md).
 Mission 03 audit of the narration and voice subsystem — measured baseline, per-item status,
 and the two places where the implementation was kept out of the way on purpose:
