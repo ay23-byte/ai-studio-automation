@@ -889,3 +889,49 @@ class SpokenNumberCompoundTests(unittest.TestCase):
         self.assertEqual(result["scenes"][0]["say"],
                          "Caesium one thirty three atoms vibrate at a staggering rate.")
         self.assertEqual(ask.call_count, 1)
+
+
+class OverPreciseSpokenNumberTests(unittest.TestCase):
+    """Run 52357415815: a thirteen-word cardinal must fail at script time."""
+
+    LONG_HI = ("एक सेकंड तब होता है जब यह परमाणु नौ अरब इक्यानवे करोड़ बानवे लाख छह सौ "
+               "इक्कीस हजार सात सौ सतहत्तर बार वाइब्रेट करता है।")
+
+    def test_run52357415815_phrase_is_detected(self):
+        from core.content_qa import over_precise_number_phrases
+        found = over_precise_number_phrases(self.LONG_HI)
+        self.assertEqual(len(found), 1)
+        self.assertIn("सतहत्तर", found[0])
+
+    def test_rounded_values_and_years_are_allowed(self):
+        from core.content_qa import over_precise_number_phrases
+        for text in ("यह परमाणु लगभग नौ अरब बार कंपन करता है।",
+                     "It vibrates nine billion times a second.",
+                     "It was decided in nineteen sixty seven by the same body.",
+                     "It vibrates 9919821777 times a second."):
+            with self.subTest(text=text):
+                self.assertEqual(over_precise_number_phrases(text), [])
+
+    def test_gate_fails_the_scene_with_an_actionable_message(self):
+        from core.content_qa import validate_shorts_script
+        script = _script([
+            self.LONG_HI,
+            "इसीलिए यह दुनिया का सबसे सटीक घड़ी मानक है। That is why it is the most exact clock.",
+            "सीज़ियम परमाणु को ठंडा करके मापा जाता है। The atom is cooled before measurement.",
+            "हर टिक इसी गिनती से बनता है। Every tick is counted from it.",
+            "तो अगली बार घड़ी देखिए और इस परमाणु को याद कीजिए। Remember this atom next time.",
+        ])
+        report = validate_shorts_script(script, "hinglish")
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("word number" in issue for issue in report["issues"]), report["issues"])
+        self.assertTrue(any("rounded value" in issue for issue in report["issues"]))
+
+    def test_diagnostics_route_the_scene_to_the_targeted_repair(self):
+        from core.content_qa import shorts_language_diagnostics
+        script = _script([
+            self.LONG_HI,
+            "इसीलिए यह दुनिया का सबसे सटीक घड़ी मानक है। That is why it is the most exact clock.",
+        ])
+        diagnostics = shorts_language_diagnostics(script, "hinglish")
+        self.assertEqual(diagnostics["invalid_scenes"], [0])
+        self.assertIn("rounded value", diagnostics["reasons"][0])

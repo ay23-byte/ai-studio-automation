@@ -1266,3 +1266,53 @@ def main():
 
 if __name__=="__main__":
     main()
+
+
+def spoken_number_span(text, language="hinglish") -> tuple:
+    """Return ``(consumed_tokens, tokens)`` for the longest spoken number.
+
+    Used by script QA to detect a cardinal so long that narrated verification is
+    not meaningful (run 52357415815: a thirteen-word figure the recognizer
+    normalised into a garbled digit run). Reuses the production number grammars,
+    so the answer cannot drift from what narration QA actually parses.
+    """
+    normalized = _canonical_digit_tokens(str(text or ""))
+    raw = tokens(normalized)
+    if language in {"hindi", "hinglish"}:
+        words = _hindi_tokens(normalized)
+        if len(words) != len(raw):
+            words = raw  # boundary normalisation changed the token count
+    else:
+        words = raw
+    canonical = _canonical_number_tokens(words, language)
+    best, run = 0, 0
+    for token in canonical:
+        if re.fullmatch(r"num(?:neg)?\d+(?:p\d+)?", token or ""):
+            run += 1
+        else:
+            best, run = max(best, run), 0
+    # A canonicalised number may collapse a run of words into ONE placeholder;
+    # what matters for verification is how many spoken words it swallowed, and
+    # that is only visible in the pre-canonical token stream. Re-measure the
+    # widest parsed span directly.
+    widest = 0
+    parsers = [(_ENGLISH_NUMBER_WORDS, _ENGLISH_NUMBER_SCALES, "hundred",
+                {"minus", "negative"}, "point", None)]
+    if language in {"hindi", "hinglish"}:
+        parsers.insert(0, (_HINDI_NUMBER_WORDS, _HINDI_NUMBER_SCALES, "सौ",
+                           {"माइनस", "ऋणात्मक"}, "दशमलव", _HINDI_NUMBER_KEYS))
+    normalize = _strip_nukta_form if language in {"hindi", "hinglish"} else (lambda w: w)
+    index = 0
+    while index < len(words):
+        parsed, span = None, 0
+        for small, scales, hundred, negatives, decimal, number_keys in parsers:
+            candidate = _parse_number_words(words, index, small, scales, hundred,
+                                            negatives, decimal, normalize, number_keys)
+            if candidate and candidate[1] - index > span:
+                parsed, span = candidate, candidate[1] - index
+        if span:
+            widest = max(widest, span)
+            index += span
+        else:
+            index += 1
+    return widest, words

@@ -36,6 +36,47 @@ LIMITS = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Over-precise spoken numbers
+# ---------------------------------------------------------------------------
+# Run 52357415815 (Hinglish, this branch) authored, in one scene:
+#   "… नौ अरब इक्यानवे करोड़ बानवे लाख छह सौ इक्कीस हजार सात सौ सतहत्तर बार …"
+# (thirteen number words for 9,919,821,777). The narrator said it; the
+# independent recognizer normalised it into a garbled digit run
+# ("9 अरब 17 करोड़ 8177621777"), so the phrase could never be verified and the
+# build was discarded after the sample budget — minutes of synthesis wasted on
+# a figure that is also simply bad writing for a 60-second Short.
+#
+# Speech-facing QA cannot verify a thirteen-component cardinal reliably, and a
+# Short does not need one: the same fact is stronger spoken as a rounded value
+# ("about nine point nine billion times a second") with the exact figure kept in
+# the caption, claims and sources. This is therefore a SCRIPT defect, caught
+# deterministically before any audio exists, and repairable by the same targeted
+# scene rewrite that handles language.
+#
+# The measurement reuses the production number grammars rather than a second
+# hand-written word list: a run is measured by how many tokens the canonical
+# parser actually consumes, so "nine billion" (2) is fine and the thirteen-word
+# figure above is not.
+MAX_SPOKEN_NUMBER_WORDS = 7
+
+
+def over_precise_number_phrases(text) -> list:
+    """Return the spoken phrases that carry an unverifiably long number.
+
+    Only a *contiguous run* of number words is measured, so ordinary prose with
+    several separate values is untouched.
+    """
+    value = str(text or "")
+    if not value.strip():
+        return []
+    from src.narration_phrase_qa import spoken_number_span  # local: keeps content_qa importable alone
+    span, words = spoken_number_span(value)
+    if span < MAX_SPOKEN_NUMBER_WORDS:
+        return []
+    return [" ".join(words)]
+
+
 def _words(text) -> int:
     return len(str(text or "").split())
 
@@ -105,6 +146,15 @@ def validate_shorts_script(script, language: str = "english") -> dict:
         elif count > LIMITS["max_scene_words"]:
             issues.append(f"Scene {number} narration is {count} words; a Shorts scene must stay under "
                           f"{LIMITS['max_scene_words']}.")
+        for run in over_precise_number_phrases(say):
+            issues.append(
+                f"Scene {number} speaks a {len(run.split())}-word number ({run[:60]}…); "
+                "narrated QA cannot verify a cardinal that long. Speak a rounded value "
+                "in at most "
+                f"{MAX_SPOKEN_NUMBER_WORDS} number words (for example \"about nine point "
+                "nine billion times a second\") and keep the exact figure in the caption, "
+                "claims and sources."
+            )
         if not str(scene.get("image") or "").strip() and not scene.get("keywords"):
             warnings.append(f"Scene {number} has neither a visual prompt nor footage keywords.")
         label = str(scene.get("label") or "")
@@ -251,6 +301,17 @@ def shorts_language_diagnostics(script, language: str = "english") -> dict:
         elif selected == "english":
             if re.search(r"[\u0900-\u097F]", say):
                 reason = "English narration contains Devanagari text"
+        # An over-precise number is an independent defect: a scene can be
+        # perfectly mixed-language and still carry a cardinal narrated QA
+        # cannot verify, so this reason is appended rather than only used when
+        # the language rule passed (run 52357415815 was exactly that case).
+        number_runs = over_precise_number_phrases(say)
+        if number_runs:
+            number_reason = (f"a {len(number_runs[0].split())}-word spoken number is too long "
+                             "for narrated QA; speak a rounded value in at most "
+                             f"{MAX_SPOKEN_NUMBER_WORDS} number words and keep the exact "
+                             "figure in the caption and claims")
+            reason = f"{reason}; {number_reason}" if reason else number_reason
         if reason:
             reasons[number - 1] = reason
         per_scene.append({"scene": number, "hindi_words": hindi_words,

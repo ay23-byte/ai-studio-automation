@@ -66,6 +66,21 @@ code.
 | Status | **REPAIRED + VERIFIED (unit)**; production run in flight. |
 
 
+## 2c. General Shorts — thirteen-word cardinal (P0, repaired at script time)
+
+| Field | Value |
+|---|---|
+| Workflow run | **52357415815** (second run on the repair branch, Hinglish, 24m01s) |
+| Progress | The hyphen fix worked (no dropped-number failure). Failed one stage later, in narration phrase QA. |
+| Exact exception | `unresolved=[8] expected='… नौ अरब इक्यानवे करोड़ बानवे लाख छह सौ इक्कीस हजार सात सौ सतहत्तर बार वाइब्रेट करता है।' observed='… 9 अरब 17 करोड़ 8177621777 बार वाइब्रेट करता है।' edits=["substitution:'num9919821777'->'num17347621777'"]` |
+| Root cause | The script spoke 9,919,821,777 as **thirteen** number words. The recognizer normalised that cardinal into a garbled digit run (`8177621777`), so no number of bounded re-syntheses could produce a verifiable transcript. This is a script defect, not a narrator defect: a 60-second Short needs a rounded spoken value, with the exact figure in the caption/claims/sources. |
+| Affected files | `core/content_qa.py` (`over_precise_number_phrases`, `validate_shorts_script`, `shorts_language_diagnostics`), `src/narration_phrase_qa.py` (`spoken_number_span`) |
+| Repair | Measure how many tokens the **production** number grammars consume; a run of ≥7 consumed number words is a script issue with an actionable message. Rounded forms ("about nine billion"), years ("nineteen sixty seven") and written digits are unaffected. The per-scene diagnostics route the scene to the existing targeted rewrite, so the defect is repaired before any audio exists instead of after minutes of synthesis. |
+| Regression test | `tests/test_hinglish_generation.py::OverPreciseSpokenNumberTests` (4 tests) |
+| Verification | Unit only (the run-52357415815 phrase is detected, rounded forms pass, the gate message is actionable, the scene is routed to repair). **No production run has confirmed this yet.** |
+| Status | **REPAIRED + VERIFIED (unit)**; production confirmation pending. |
+
+
 ## 3. Documentary — research dossier too thin (P0, open)
 
 | Field | Value |
@@ -106,6 +121,15 @@ code.
   that fail on the previous code.
 - All gates remain fail-closed: wrong numbers, wrong scripts, wrong languages and
   unattested spellings still fail. No gate was relaxed to make CI green.
+
+**Production evidence gathered on this branch:**
+
+- **52354412207** — the script language gate (§1) passed and the build advanced
+  into narration for the first time; it then failed on a genuinely dropped
+  hyphenated number (§2b).
+- **52357415815** — the hyphen fix (§2b) held; the build failed on the
+  thirteen-word cardinal (§2c). Each run reaches a strictly later stage than the
+  one before it, and each failure produced a new, actionable root cause.
 
 **Not claimed:**
 
