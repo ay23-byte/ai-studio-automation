@@ -32,7 +32,7 @@ code.
 | Required repair | Per-scene deterministic diagnosis + targeted rewrite of only the invalid scenes + provider-chain rotation on retry + actionable error text. |
 | Regression test | `tests/test_hinglish_generation.py::ShortsTargetedLanguageRepairTests` (4 tests) |
 | Verification evidence | Local: monolingual English draft that fails twice is rescued by one targeted scene rewrite, `content_qa.status == PASS`, title/captions preserved byte-for-byte. Production: run **52354412207** dispatched on the repair branch. |
-| Status | **REPAIRED + VERIFIED (unit)**; production run in flight. |
+| Status | **REPAIR PREPARED, WIRING REVERTED (open).** `expand_number_compounds()` exists and is unit-tested, but this branch does **not** call it from production. `tests/test_spoken_numbers.py::NotWiredTests` forbids importing the spoken-numbers library into a production module without live narration verification (Batch B2 precedent: "authored scripts and captions are never rewritten"). Relaxing that gate to make CI green is exactly what this mission forbids, so the defect stays open with the repair staged. |
 
 ## 2. General Shorts — narration phrase QA false negative (P0)
 
@@ -63,7 +63,7 @@ code.
 | Required repair | Expand a hyphenated run only when an adjacent pair of its segments are both English number words; apply it to the **script** so the QA expectation and the TTS input stay identical. Ordinary hyphenation (`state-of-the-art`, `three-dimensional`, `STS-31`) is untouched. |
 | Regression test | `tests/test_hinglish_generation.py::SpokenNumberCompoundTests` (3 tests) |
 | Verification | Unit: 120 tests pass in the affected modules. Production: run **52357415815** dispatched on the repair. |
-| Status | **REPAIRED + VERIFIED (unit)**; production run in flight. |
+| Status | **REPAIR PREPARED, WIRING REVERTED (open).** `expand_number_compounds()` exists and is unit-tested, but this branch does **not** call it from production. `tests/test_spoken_numbers.py::NotWiredTests` forbids importing the spoken-numbers library into a production module without live narration verification (Batch B2 precedent: "authored scripts and captions are never rewritten"). Relaxing that gate to make CI green is exactly what this mission forbids, so the defect stays open with the repair staged. |
 
 
 ## 2c. General Shorts — thirteen-word cardinal (P0, repaired at script time)
