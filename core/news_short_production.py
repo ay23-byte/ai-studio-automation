@@ -23,6 +23,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_MEDIA = {"image", "video"}
 
 
+def news_audio_master_filter() -> str:
+    """Master with AAC headroom and no automatic limiter makeup gain."""
+    return "loudnorm=I=-14:TP=-2:LRA=9,alimiter=limit=0.794328:level=0:latency=1"
+
+
 def validate_render_inputs(script: dict[str, Any], approval: dict[str, Any] | None = None) -> list[dict]:
     if script.get("editorial_status") != "approved_for_production":
         raise ValueError("Script must be explicitly marked approved_for_production after human script/fact review.")
@@ -441,7 +446,9 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         # The fade begins after the last narration beat; fading the whole mix
         # earlier would attenuate the end of the presenter's final sentence.
         f"{fade_after_narration(total, mux_duration)},"
-        "loudnorm=I=-14:TP=-1.5:LRA=9,alimiter=limit=0.95[aout]"
+        # FFmpeg alimiter defaults to automatic makeup gain, raising the
+        # just-mastered peak back toward full scale. Preserve headroom for AAC.
+        f"{news_audio_master_filter()}[aout]"
     )
     with tempfile.NamedTemporaryFile(prefix=".review-short-candidate-", suffix=".mp4",
                                      dir=outdir, delete=False) as handle:

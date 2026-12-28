@@ -235,6 +235,8 @@ def build_manifest() -> dict[str, Any]:
                     # the drift guard. src/render_capacity.py is included because scene_repair's
                     # reschedule strategy reads its quality-scaling gate from it.
                     "src/final_video_qa.py", "src/scene_repair.py", "src/render_capacity.py",
+                    # Independent final QA consumes this detector's verdict.
+                    "src/visual_content_qa.py",
                     "src/__init__.py", "src/production_v2/*.py"):
         for path in sorted(ROOT.glob(pattern)):
             if path.name == "__init__.py" and pattern == "tests/footage_*.py":

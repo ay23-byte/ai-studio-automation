@@ -161,6 +161,9 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
 
     def test_monitored_production_modules_are_unchanged(self):
         self.assertGreater(len(self.manifest["monitored_files"]), 100)
+        for gate in ("src/visual_content_qa.py", "src/final_video_qa.py",
+                     "src/scene_repair.py", "src/render_capacity.py"):
+            self.assertIn(gate, self.manifest["monitored_files"])
         missing, changed = self._drift("monitored_files")
         # Report every drifted module at once: failing on the first one made a
         # routine change look like a single mystery edit and gave no way to act
