@@ -81,6 +81,18 @@ code.
 | Status | **REPAIRED + VERIFIED (unit)**; production confirmation pending. |
 
 
+## 2d. Hinglish monolingual model output — still open (P0)
+
+| Field | Value |
+|---|---|
+| Workflow run | **52362021132** (third run on this branch, Hinglish, 11m21s) |
+| Exact exception | `Shorts script failed content QA after 2 attempts: Hinglish narration must genuinely mix Hindi in Devanagari with English in Latin script. | diagnosis: hinglish language gate: 0 Devanagari characters and 541 Latin characters across the whole script; invalid scenes: 1, 2, 3, 4, 5, 6 …` |
+| What the repair did | The diagnosis (§1) worked — the run page now names the scenes and the character counts instead of one generic sentence. The targeted rewrite was attempted and the model returned English again, so the merged script still failed and the build refused to continue. |
+| Two defects in the repair path (repaired after this run) | (a) the repair round asked the **same** primary model that had just answered English twice; (b) the diagnosis was truncated mid-sentence on the run page after "scene 3". |
+| Still open | Whether a Hinglish Short can be produced depends on the configured model actually returning code-mixed narration. Run **52357415815** on the same branch did produce genuine Hinglish (and then failed on §2c), so compliance is **stochastic, not deterministic**. A monolingual answer is refused rather than silently produced — that is the correct fail-closed behaviour, but it means the pipeline is not yet reliable for Hinglish end to end. |
+| Next step (not done) | Measure the pass rate across N dispatches and record it; only then claim Hinglish reliability. A deterministic fallback (a checked translation step from a validated Hindi script) is a design decision that needs review, not a silent substitution. |
+
+
 ## 3. Documentary — research dossier too thin (P0, open)
 
 | Field | Value |

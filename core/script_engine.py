@@ -994,7 +994,12 @@ def _repair_shorts_scene_language(script, language: str, topic: str, category: s
               '{"scenes":[{"scene":<number from the list>,"say":"<rewritten narration>"}]}'
         )
         try:
-            answer = _parse(_ask_gemini(request, model_offset=round_index))
+            # Round 0 already had two whole-script attempts on the primary
+            # model, so start the repair on the next model/provider in the
+            # chain instead of asking the same one a third time (run
+            # 52362021132: Gemini answered English twice, then the repair
+            # round asked Gemini again).
+            answer = _parse(_ask_gemini(request, model_offset=round_index + 1))
         except Exception as exc:
             print(f"Shorts targeted scene repair unavailable: {type(exc).__name__}: {exc}")
             return None

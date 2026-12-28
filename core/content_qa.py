@@ -334,7 +334,13 @@ def describe_shorts_language_failure(diagnostics: dict) -> str:
     selected = diagnostics.get("language", "")
     reasons = diagnostics.get("reasons") or {}
     scenes = ", ".join(str(index + 1) for index in sorted(reasons)) or "none"
-    detail = "; ".join(f"scene {index + 1}: {reason}" for index, reason in sorted(reasons.items()))
+    # GitHub annotations are truncated (~1 KB) and a truncated tail hides the
+    # provider/repair channel entirely (run 52362021132 lost everything after
+    # "scene 3"). Name at most three scenes and count the rest.
+    shown = sorted(reasons)[:3]
+    detail = "; ".join(f"scene {index + 1}: {reasons[index]}" for index in shown)
+    if len(reasons) > len(shown):
+        detail += f"; … and {len(reasons) - len(shown)} more"
     return (f"{selected} language gate: {diagnostics.get('devanagari_chars', 0)} Devanagari "
             f"characters and {diagnostics.get('latin_chars', 0)} Latin characters across the "
             f"whole script; invalid scenes: {scenes}"

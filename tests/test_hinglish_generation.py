@@ -790,6 +790,8 @@ class ShortsTargetedLanguageRepairTests(unittest.TestCase):
                          [scene["caption"] for scene in self.ENGLISH_ONLY["scenes"]])
         self.assertIn("SCENES TO REWRITE", ask.call_args_list[2].args[0])
         self.assertIn("Hinglish", ask.call_args_list[2].args[0])
+        # The repair does not go back to the model that just failed twice.
+        self.assertEqual(ask.call_args_list[2].kwargs.get("model_offset"), 1)
 
     def test_repair_only_touches_the_scenes_it_was_given(self):
         # Two scenes drop a single Latin word into a Hindi sentence (a real gate
