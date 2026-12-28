@@ -846,6 +846,16 @@ def generate_shorts_script(topic: str, category: str = "finance",
             continue
         script["format"] = "shorts"
         script["category"] = category
+        # Run 52354412207: "Caesium-one-thirty-three" was authored with hyphens,
+        # the voice dropped the number and bounded re-synthesis reproduced the
+        # same defect, so the build never recovered. Expanding a hyphenated
+        # multi-word number is speech-equivalent (same four syllables) and is
+        # done on the SCRIPT, so the QA expectation and the TTS input carry the
+        # same text. Ordinary hyphenation is untouched.
+        from core.spoken_numbers import expand_number_compounds
+        for scene in script.get("scenes") or []:
+            if isinstance(scene, dict) and isinstance(scene.get("say"), str):
+                scene["say"] = expand_number_compounds(scene["say"])
         report = validate_shorts_script(script, selected_language)
         if report["status"] != "FAIL":
             # Phase 7 (factual accuracy): the claim contract is structural and

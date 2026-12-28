@@ -845,3 +845,47 @@ class ShortsTargetedLanguageRepairTests(unittest.TestCase):
                     language="hinglish")
         self.assertNotIn("model_offset", ask.call_args_list[0].kwargs)
         self.assertEqual(ask.call_args_list[1].kwargs.get("model_offset"), 1)
+
+
+class SpokenNumberCompoundTests(unittest.TestCase):
+    """Run 52354412207: a hyphenated number must not cost the whole build."""
+
+    def test_hyphenated_number_compound_is_expanded(self):
+        from core.spoken_numbers import expand_number_compounds
+        self.assertEqual(
+            expand_number_compounds("Caesium-one-thirty-three atoms vibrate at a staggering rate."),
+            "Caesium one thirty three atoms vibrate at a staggering rate.")
+        self.assertEqual(expand_number_compounds("He is twenty-six years old."),
+                         "He is twenty six years old.")
+        self.assertEqual(expand_number_compounds("moving at seventeen-thousand miles per hour"),
+                         "moving at seventeen thousand miles per hour")
+
+    def test_ordinary_hyphenation_is_untouched(self):
+        from core.spoken_numbers import expand_number_compounds
+        for text in ("state-of-the-art lab", "three-dimensional map",
+                     "STS-31 flew in 1990.", "Caesium one thirty three atoms."):
+            with self.subTest(text=text):
+                self.assertEqual(expand_number_compounds(text), text)
+        self.assertTrue(expand_number_compounds("twenty-six") ==
+                        expand_number_compounds(expand_number_compounds("twenty-six")))
+
+    def test_generation_narrates_the_expanded_form(self):
+        from core import script_engine
+        script = _script([
+            "Caesium-one-thirty-three atoms vibrate at a staggering rate.",
+            "Every tick of your watch is counted from that tiny quantum heartbeat.",
+            "The atom is cooled and probed so nothing disturbs its rhythm.",
+            "Microwave energy nudges the electrons and the response is measured.",
+            "That count is what your clock silently trusts every single day.",
+        ])
+        with patch.object(script_engine, "_ask_gemini",
+                          return_value=json.dumps(script, ensure_ascii=False)) as ask, \
+             patch.object(script_engine, "_stamp_generation"), \
+             patch.object(script_engine, "research_topic", return_value=[]), \
+             patch.object(script_engine, "apply_configured_channel_profile",
+                          return_value=("Engineering Physics", "", "")):
+            result = script_engine.generate_shorts_script(
+                "How a caesium atom defines one second", category="physics", language="english")
+        self.assertEqual(result["scenes"][0]["say"],
+                         "Caesium one thirty three atoms vibrate at a staggering rate.")
+        self.assertEqual(ask.call_count, 1)
