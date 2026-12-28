@@ -237,6 +237,8 @@ def build_manifest() -> dict[str, Any]:
                     "src/final_video_qa.py", "src/scene_repair.py", "src/render_capacity.py",
                     # Independent final QA consumes this detector's verdict.
                     "src/visual_content_qa.py",
+                    # Real scientific renderer entry points must not drift from acceptance.
+                    "src/code_video_manim.py", "src/code_video_blender.py",
                     "src/__init__.py", "src/production_v2/*.py"):
         for path in sorted(ROOT.glob(pattern)):
             if path.name == "__init__.py" and pattern == "tests/footage_*.py":

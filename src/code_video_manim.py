@@ -50,13 +50,15 @@ def render_parameters(spec,output,*,vertical=False,capacity=None):
             graph=axes.plot(lambda x:evaluate(spec,x),x_range=[-4,4],color=m.BLUE)
             title=m.Text(spec["function"].capitalize()+" function",font_size=32).next_to(axes,m.UP)
             self.add(axes,title)
-            self.play(m.Create(graph),run_time=spec["seconds"]*.8)
-            self.wait(spec["seconds"]*.2)
+            hold=min(2.0,spec["seconds"]*.2)
+            self.play(m.Create(graph),run_time=spec["seconds"]-hold)
+            self.wait(hold)
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         with m.tempconfig({"media_dir":work,"output_file":"function","pixel_width":width,
                            "pixel_height":height,"frame_width":8 if vertical else 14.222222,
                            "frame_height":14.222222 if vertical else 8,"frame_rate":24,
-                           "disable_caching":True,"write_to_movie":True,"preview":False}):
+                           "disable_caching":True,"write_to_movie":True,"preview":False,
+                           "background_color":"#101827"}):
             scene=FunctionScene()
             scene.render()
             target=Path(scene.renderer.file_writer.movie_file_path)

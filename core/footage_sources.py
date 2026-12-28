@@ -1629,7 +1629,12 @@ def fetch_documentary_clip(keywords, path, used_ids=None, scene_prompt="", *,
     if _local_library_clip(keywords, path, used_ids, scene_prompt, report, label):
         return True
 
-    providers = archive_providers(context) + list(extra_providers or [])
+    # Licensed stock must never substitute for a request for genuine archival footage.
+    vecteezy, local_download = None, None
+    if not archival_request:
+        from core.vecteezy_imports import configured_provider
+        vecteezy, local_download = configured_provider(report)
+    providers = ([vecteezy] if vecteezy else []) + archive_providers(context) + list(extra_providers or [])
 
     def prepare(metadata, _score, _query):
         metadata["date_accessed"] = metadata.get("date_accessed") or date.today().isoformat()
@@ -1641,6 +1646,8 @@ def fetch_documentary_clip(keywords, path, used_ids=None, scene_prompt="", *,
         return _subject_relevance(query, metadata)
 
     def download(url, target, metadata):
+        if vecteezy and metadata.get("provider") == vecteezy.name:
+            return local_download(url, target, metadata)
         return _download(url, target, metadata)
 
     return acquire(
