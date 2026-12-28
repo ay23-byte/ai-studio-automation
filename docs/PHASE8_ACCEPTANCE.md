@@ -474,6 +474,26 @@ produce a publish-ready news run), and a technical `FAIL` stops the case rather 
 a genuine render, and it is now the next blocker — packaging cannot make a frozen opening acceptable, which is
 why the technical QA gate is wired ahead of packaging instead of after it.
 
+#### Ruled out by execution: the news video branch is not the freeze source
+
+The obvious theory was that `core/news_short_production._render_media_timeline` gives the `video` asset branch
+no camera motion (only `scale/crop/setsar/fps/eq/vignette/noise`), while the `image` branch pushes with
+`zoompan` — so a stock clip with a static opening should read as frozen. I tested it against the production
+function rather than arguing from the filter graph: a deliberately flat 1080x1920 colour clip through
+`_render_media_timeline` produced **`longest_static_run = 2` frames (0.0667 s)**, not 40. A moving control clip
+gave 1 frame. So `noise=alls=3:allf=t` is sufficient to keep mean luma moving, the video branch cannot
+generate CI's 1.333333 s head freeze, and adding zoompan to it would have been a speculative change dressed up
+as a fix.
+
+Narrowed lead instead: the CI render log for the failing English news case is full of Chatterbox and
+SpeechBrain ECAPA speaker-verification activity, and `review_short.mp4` on that path comes from
+`core/news_short_avatar.py:45`, not from this timeline function. The freeze therefore belongs to the
+**avatar/presenter composition**, most plausibly a held first frame while narration starts — the next thing to
+measure, by calling that renderer directly with a real asset the way this probe called the timeline.
+
+Probe kept at `build/scratch/probe_static_head.py` (`_render_media_timeline` requires the caller to create
+`workdir`; my first run failed on that, which is a probe bug, not a production one).
+
 ### Preflight reality check (operator sandbox)
 `scripts/production_acceptance.py preflight` on a sandbox on 2026-12-26 reported **all seven provider
 hosts unreachable and all eight credential variables absent**, so the honest count of Stage-1/2 cases
