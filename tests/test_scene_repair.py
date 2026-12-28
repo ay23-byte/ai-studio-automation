@@ -270,6 +270,35 @@ def test_mastering_defect_is_repaired_in_place_and_revalidated(tmp_path: Path) -
         "superseded bytes must be recoverable"
 
 
+@requires_media
+def test_mastering_repairs_delivery_even_with_voice_mix_sidecar(package: Path) -> None:
+    """A repair of the voice stem alone leaves the actual MP4 defective."""
+    from core.audio_quality import inspect_audio
+    from core.ffmpeg_utils import ffmpeg_bin
+
+    video = render(package / "final.mp4", audio_filter="loudnorm=I=-30:TP=-2")
+    stem = package / "voice_mix.wav"
+    subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "sine=frequency=440:duration=4", str(stem)],
+                   check=True, capture_output=True, timeout=60)
+    stem_hash = sr._sha(stem)
+    def picture_digest():
+        return subprocess.check_output([ffmpeg_bin(), "-v", "error", "-i", str(video),
+                                        "-map", "0:v:0", "-c", "copy", "-f", "hash", "-"],
+                                       text=True, timeout=60)
+    before = picture_digest()
+    ctx = context(package, video=video, plan={"target_lufs": -16.0})
+    outcome = STRATEGIES["renorm_mix"](defect_of("audio_mastering"), ctx)
+    assert outcome.applied, outcome.detail
+    assert sr._sha(stem) == stem_hash
+    assert picture_digest() == before
+    metrics = inspect_audio(video, target_lufs=-16.0)["metrics"]
+    assert abs(metrics["integrated_lufs"] + 16) <= 2
+    assert metrics["true_peak_dbfs"] <= -1.0
+    assert metrics["clipped_samples"] == 0
+    assert (package / "repair" / "backup" / "final.mp4.pre-repair").is_file()
+
+
 def _probe(path: Path) -> dict:
     from core.ffmpeg_utils import ffprobe_bin
     out = subprocess.run([ffprobe_bin(), "-v", "error", "-select_streams", "v:0",
@@ -1480,3 +1509,21 @@ def test_an_in_place_repair_does_not_trigger_a_second_rebuild(tmp_path: Path) ->
                            revalidate=revalidate, limit=2)
     assert report["counts"]["repaired"] == 1, report["remaining_blockers"]
     assert not calls, "an artifact the strategy already replaced must not be rebuilt again"
+
+
+@requires_media
+def test_news_master_preserves_encoded_audio_headroom(package: Path) -> None:
+    from core.audio_quality import inspect_audio
+    from core.ffmpeg_utils import ffmpeg_bin
+    from core.news_short_production import news_audio_master_filter
+
+    # A synthetic high-crest-factor test signal, not provider speech or music.
+    path = package / "master.m4a"
+    subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "anoisesrc=color=pink:seed=54:amplitude=0.9:r=48000:d=4",
+                    "-af", news_audio_master_filter(), "-c:a", "aac", "-b:a", "192k", str(path)],
+                   check=True, capture_output=True, timeout=60)
+    metrics = inspect_audio(path)["metrics"]
+    assert metrics["true_peak_dbfs"] <= -1.0, metrics
+    assert metrics["clipped_samples"] == 0, metrics
+    assert abs(metrics["integrated_lufs"] + 14) <= 3, metrics

@@ -464,7 +464,11 @@ def strategy_renorm_mix(defect: Defect, ctx: RepairContext) -> RepairOutcome:
     """Re-normalise the assembled mix to its declared target. Real FFmpeg, geometry untouched."""
     target = float((ctx.plan or {}).get("target_lufs") or defect.measured.get("target_lufs") or -14.0)
     ceiling = -1.0
-    audio = ctx.artifact("narration_mix.wav") or ctx.artifact("voice_mix.wav") or ctx.video
+    # The finding describes the delivered container, not an intermediate voice
+    # stem. Prefer the actual delivery; otherwise a successful WAV repair never
+    # reaches the MP4 (and cannot fix music/SFX clipping in its final mix).
+    audio = (ctx.video if ctx.video is not None and Path(ctx.video).is_file()
+             else ctx.artifact("narration_mix.wav") or ctx.artifact("voice_mix.wav"))
     if audio is None or not Path(audio).is_file():
         return RepairOutcome(UNAVAILABLE, "no mix artifact and no video to derive audio from", requires="a narration mix or video file")
     repair_dir = Path(ctx.package_dir) / "repair"
@@ -481,7 +485,10 @@ def strategy_renorm_mix(defect: Defect, ctx: RepairContext) -> RepairOutcome:
         command += ["-c:v", "copy"]
     else:
         command += ["-vn"]
-    command += ["-af", f"loudnorm=I={target}:TP={ceiling}:LRA=11"]
+    # Leave encoding headroom: AAC can overshoot the PCM true peak. The
+    # independent final-artifact verifier still enforces the original ceiling.
+    processing_ceiling = ceiling - 1.0 if into_container else ceiling
+    command += ["-af", f"loudnorm=I={target}:TP={processing_ceiling}:LRA=11"]
     if into_container:
         command += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
     command.append(str(out))
@@ -491,7 +498,7 @@ def strategy_renorm_mix(defect: Defect, ctx: RepairContext) -> RepairOutcome:
         return RepairOutcome(FAILED, f"ffmpeg could not run: {type(exc).__name__}: {exc}", transient=True)
     if finished.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
         return RepairOutcome(FAILED, f"loudnorm failed: {(finished.stderr or '')[:240]}", transient=True)
-    ok, reason = ctx.install(out, purpose="audio_mix")
+    ok, reason = ctx.install(out, purpose="audio_mix", target=Path(audio))
     if not ok:
         return RepairOutcome(FAILED, f"re-normalised mix built but could not be installed: {reason}")
     ctx.changed.add(str(out))
