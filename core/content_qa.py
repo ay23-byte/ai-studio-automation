@@ -61,6 +61,43 @@ LIMITS = {
 MAX_SPOKEN_NUMBER_WORDS = 7
 
 
+# Ordinal denominators ("one eighty-six thousand four hundredth of a day").
+# Run 52510978759 authored exactly that and neither side could verify it: the
+# QA grammar read the phrase as the cardinal 186,004 while the recognizer heard
+# "1 86,400th", so a correctly spoken line was reported as a wrong number plus a
+# dropped word, and the build was discarded after every bounded re-synthesis.
+# A denominator is not a cardinal; the script has to say it the way it is
+# spoken ("one part in eighty-six thousand four hundred") and keep the exact
+# figure in the caption.
+_ORDINAL_DENOMINATOR = re.compile(
+    r"\b(?:hundred|thousand|million|billion|trillion)th\b", re.IGNORECASE)
+
+
+_NUMBER_WORDS_BEFORE_ORDINAL = frozenset(
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+    "sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety "
+    "hundred thousand million billion trillion".split())
+
+
+def unverifiable_ordinal_phrases(text) -> list:
+    """Return each *numeral* ordinal denominator the narrated QA cannot compare.
+
+    Only an ordinal attached to a numeral is a problem: "a hundredth of a second"
+    is spoken and transcribed as words and verifies normally, while "one
+    eighty-six thousand four hundredth" is a compound ordinal the QA grammar
+    reads as the cardinal 186,004.
+    """
+    value = str(text or "")
+    found = []
+    for match in _ORDINAL_DENOMINATOR.finditer(value):
+        before = value[:match.start()].replace("-", " ").split()
+        if not before or before[-1].lower() not in _NUMBER_WORDS_BEFORE_ORDINAL:
+            continue
+        start = max(0, match.start() - 80)
+        found.append(" ".join(value[start:match.end()].split()[-8:]))
+    return found
+
+
 def over_precise_number_phrases(text) -> list:
     """Return the spoken phrases that carry an unverifiably long number.
 
@@ -92,6 +129,29 @@ def _word_script(word):
     if _LATIN.search(word):
         return "en"
     return None
+
+
+def _isolated_latin_words(text) -> list:
+    """Return the lone Latin-script word(s) sitting outside a Latin phrase.
+
+    Same criterion as :func:`_has_isolated_latin_word`, but it names the tokens
+    so a repair prompt can say *which word* to respell. Run 52409056749 sent
+    six daily news runs to "skipped" behind a message that never named the word.
+    """
+    words = [w for w in str(text or "").split()]
+    runs = []
+    current = []
+    for word in words:
+        script = _word_script(word)
+        if script == "en":
+            current.append(word)
+        else:
+            if current:
+                runs.append(current)
+            current = []
+    if current:
+        runs.append(current)
+    return [run[0] for run in runs if len(run) == 1]
 
 
 def _has_isolated_latin_word(text) -> bool:
@@ -146,6 +206,13 @@ def validate_shorts_script(script, language: str = "english") -> dict:
         elif count > LIMITS["max_scene_words"]:
             issues.append(f"Scene {number} narration is {count} words; a Shorts scene must stay under "
                           f"{LIMITS['max_scene_words']}.")
+        for run in unverifiable_ordinal_phrases(say):
+            issues.append(
+                f"Scene {number} speaks an ordinal denominator ({run[-40:]}); narrated QA compares "
+                "numbers as cardinals, so this can never be verified. Say it the way it is spoken "
+                "(for example \"one part in eighty-six thousand four hundred\") and keep the exact "
+                "figure in the caption, claims and sources."
+            )
         for run in over_precise_number_phrases(say):
             issues.append(
                 f"Scene {number} speaks a {len(run.split())}-word number ({run[:60]}…); "
@@ -180,8 +247,9 @@ def validate_shorts_script(script, language: str = "english") -> dict:
         for number, say in enumerate(spoken, start=1):
             if _has_isolated_latin_word(say):
                 issues.append(
-                    f"Hindi scene {number} drops a single Latin-script word into a Hindi "
-                    "sentence; spell embedded terms and names in Devanagari or use a "
+                    f"Hindi scene {number} drops the single Latin-script word(s) "
+                    f"{', '.join(repr(w) for w in _isolated_latin_words(say)[:4])} into a "
+                    "Hindi sentence; spell embedded terms and names in Devanagari or use a "
                     "complete English phrase or sentence."
                 )
             if re.search(r"[0-9\u0966-\u096F]", say):
@@ -211,8 +279,9 @@ def validate_shorts_script(script, language: str = "english") -> dict:
                 )
             if _has_isolated_latin_word(say):
                 issues.append(
-                    f"Hinglish scene {number} drops a single Latin-script word into a Hindi "
-                    "sentence; spell embedded loanwords and names in Devanagari or use a "
+                    f"Hinglish scene {number} drops the single Latin-script word(s) "
+                    f"{', '.join(repr(w) for w in _isolated_latin_words(say)[:4])} into a "
+                    "Hindi sentence; spell embedded loanwords and names in Devanagari or use a "
                     "complete English phrase or sentence."
                 )
             if any(_DEVANAGARI.search(sentence)
@@ -283,18 +352,20 @@ def shorts_language_diagnostics(script, language: str = "english") -> dict:
         elif selected == "hindi":
             if hindi_words == 0:
                 reason = "narration has no Devanagari Hindi"
-            elif _has_isolated_latin_word(say):
-                reason = ("a single Latin-script word sits inside a Hindi sentence; spell it "
-                          "in Devanagari or use a complete English phrase")
+            elif _isolated_latin_words(say):
+                words = ", ".join(repr(word) for word in _isolated_latin_words(say)[:4])
+                reason = (f"the Latin word(s) {words} sit inside a Hindi sentence; spell them "
+                          "in Devanagari or use a complete English phrase of two or more words")
             elif re.search(r"[0-9\u0966-\u096F]", say):
                 reason = "a Hindi sentence contains digits; write the number in words"
         elif selected == "hinglish":
             if hindi_words < 2 or english_words < 2:
                 reason = ("needs at least two Hindi words in Devanagari and at least two "
                           "English words in Latin script")
-            elif _has_isolated_latin_word(say):
-                reason = ("a single Latin-script word sits inside a Hindi sentence; spell it "
-                          "in Devanagari or use a complete English phrase")
+            elif _isolated_latin_words(say):
+                words = ", ".join(repr(word) for word in _isolated_latin_words(say)[:4])
+                reason = (f"the Latin word(s) {words} sit inside a Hindi sentence; spell them "
+                          "in Devanagari or use a complete English phrase of two or more words")
             elif any(_DEVANAGARI.search(sentence) and re.search(r"[0-9\u0966-\u096F]", sentence)
                      for sentence in re.split(r"(?<=[।.!?])\s+", say)):
                 reason = "a Hindi sentence contains digits; write the number in words"

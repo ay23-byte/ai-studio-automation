@@ -186,6 +186,11 @@ def production_session(language, gender, synth):
         # sides, so the lexical verdict is unchanged; live verification runs
         # in the production-speech (english) job.
         edge_policy["TTS_ENGLISH_SPOKEN_FORMS"] = "1"
+        # The curated letter-spelled acronyms (STS, GPS) are only delivered that
+        # way when this flag is on; without it the voice says "GPS" as a word
+        # and the recognizer writes "GPA's" (run 52519953340 [6]). Only curated
+        # entries are substituted, so no other capitalised token changes.
+        edge_policy["TTS_ACRONYM_LETTER_SPELLING"] = "1"
     with _LOCK, _fresh_speaker(), tempfile.TemporaryDirectory(prefix="studio-speaker-") as directory:
         root = Path(directory)
         decoder, speaker = _models(language, root)

@@ -292,7 +292,23 @@ def generate_reviewed_shorts(review_path, output_path, language=None):
         )
     language_instruction = {
         "english": "Write natural spoken English narration and accurate English captions.",
-        "hinglish": "Write natural spoken Hinglish narration: Hindi words in Devanagari and English words, technical terms and names in Latin script. Blend both naturally like a professional Indian news presenter; never transliterate Hindi words into Roman letters or force English terms into formal Hindi. Captions should be concise and match the spoken meaning.",
+        # Same correction as core/news_auto.py: a lone Latin word inside a Hindi
+        # sentence is rejected by the narration gate, so the instruction must not
+        # ask for it. Embedded single terms are spelled in Devanagari; Latin is
+        # reserved for complete English sentences or two-or-more-word phrases.
+        "hinglish": (
+            "Write natural spoken Hinglish narration: Hindi grammar and connectors in "
+            "Devanagari; English loanwords, technical terms, official names and abbreviations "
+            "that sit inside a Hindi sentence spelled in Devanagari (ओटीपी, यूपीआई, जीडीपी, "
+            "नासा), never as a lone Latin word. Latin script only for a complete English "
+            "sentence or an English phrase of two or more words. Every spoken scene needs at "
+            "least two Hindi words in Devanagari and at least two English words in Latin "
+            "script, and the English words must come from whole phrases, not a single word. "
+            "Rhythm example: 'सरकार ने नया नियम लागू किया है। The new rule applies from next "
+            "month.' Blend both naturally like a professional Indian news presenter; never "
+            "transliterate Hindi words into Roman letters. Captions should be concise and "
+            "match the spoken meaning."
+        ),
         "hindi": "Write natural spoken Devanagari Hindi narration and Roman Hinglish captions."
     }[language]
     prompt = (

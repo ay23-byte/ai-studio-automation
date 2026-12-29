@@ -51,11 +51,14 @@ def parts(text, language):
 
 
 def speak(sentences, language, gender, directory, convert):
+    # Disable 1DS before the runtime initializes, including its startup event.
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     import numpy as np
     import onnxruntime as ort
     from kokoro_onnx import Kokoro
 
     (model, voices), speaker = inputs(language, gender)
+    ort.disable_telemetry_events()
     options = ort.SessionOptions()
     options.intra_op_num_threads = min(4, os.cpu_count() or 1)
     options.inter_op_num_threads = 1

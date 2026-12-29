@@ -90,7 +90,7 @@ class _TextExtractor(HTMLParser):
         return re.sub(r" *\n *", "\n", " ".join(self.parts))
 
 
-def _validate_public_url(url: str) -> str:
+def _validate_source_host(url: str, *, resolve: bool) -> str:
     parsed = urlparse(str(url or "").strip())
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         raise ValueError("Only absolute HTTP(S) source URLs are allowed")
@@ -104,6 +104,8 @@ def _validate_public_url(url: str) -> str:
     try:
         addresses = {ipaddress.ip_address(host)}
     except ValueError:
+        if not resolve:
+            return url
         try:
             addresses = {ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host, None)}
         except OSError as exc:
@@ -114,6 +116,10 @@ def _validate_public_url(url: str) -> str:
         if not address.is_global:
             raise ValueError(f"Source host resolves to a non-public address: {address}")
     return url
+
+
+def _validate_public_url(url: str) -> str:
+    return _validate_source_host(url, resolve=True)
 
 
 class _SafeRedirect(HTTPRedirectHandler):
@@ -217,7 +223,8 @@ def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, An
             continue
         fetched_at = datetime.fromisoformat(payload["fetched_at"])
         text = payload["text"]
-        url = str(payload.get("final_url") or payload.get("url") or "").strip()
+        # Cache keys are hashes of the originally requested URL, even after redirects.
+        url = str(payload.get("requested_url") or payload.get("final_url") or payload.get("url") or "").strip()
         if not url or url in seen:
             continue
         try:
@@ -226,7 +233,7 @@ def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, An
             continue
         if not hostname:
             continue
-        title = str(payload.get("title") or "").strip()
+        title = str(payload.get("title_from_page") or payload.get("title") or "").strip()
         terms = topic_terms
         passages = [part.strip() for part in re.split(r"(?<=[.!?।])\s+|\n+", text)
                     if 75 <= len(part.strip()) <= 1200]
@@ -254,10 +261,16 @@ def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
     Transient HTTP refusals (429/5xx) are retried with a short bounded
     backoff; permanent refusals and SSRF rejections fail immediately.
     """
-    url = _validate_public_url(url)
+    # Local replay must not depend on DNS. Only use the exact URL and
+    # content digest captured by a previous retrieval within the cache TTL.
     cached = _cached_source_page(url)
-    if cached is not None:
+    if (cached is not None and cached.get("requested_url") == url
+            and cached.get("content_sha256") == hashlib.sha256(cached["text"].encode()).hexdigest()
+            and isinstance(cached.get("http_status"), int) and 200 <= cached["http_status"] < 300):
+        _validate_source_host(url, resolve=False)
+        _validate_source_host(cached.get("final_url"), resolve=False)
         return cached
+    url = _validate_public_url(url)
     last: Exception | None = None
     for attempt in range(max(1, attempts)):
         try:

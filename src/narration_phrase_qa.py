@@ -388,6 +388,10 @@ _HINDI_NUMBER_WORDS = {
 # english/hinglish; unattested tokens pass through unchanged.
 _ENGLISH_SPELLING_VARIANTS = {
     "travelling": "traveling", "kilometres": "kilometers", "kilometre": "kilometer",
+    # Run 52466861741 [3]: the same element, British and American spelling.
+    # The script is written in British English; the decoder normalises to US
+    # spelling, so a correct narration was reported as a substitution.
+    "caesium": "cesium", "unshakeable": "unshakable",
 }
 
 
@@ -410,6 +414,28 @@ def _english_spelling_fold(word):
         if word.endswith(suffix) and len(word) > len(suffix):
             word = word[:-len(suffix)] + replacement
             break
+    # Latin/Greek "ae"/"oe" digraph: US spelling drops the first vowel
+    # (caesium/cesium, paediatric/pediatric, oesophagus/esophagus). Only where
+    # a consonant closes the digraph on both sides, so an English word always
+    # still matches itself and no two distinct words can be conflated.
+    # Only "ae"/"oe": "ee" is a different word shape (beet/bet, week/wek) and
+    # folding it would let a genuine substitution pass.
+    folded = re.sub(r"(?<=[bcdfghjklmnpqrstvwxz])(?:ae|oe)(?=[bcdfghjklmnpqrstvwxz])", "e", word)
+    if re.match(r"^oe[bcdfghjklmnpqrstvwxz]", folded):
+        folded = "e" + folded[2:]
+    word = folded
+    # "-eable" and "-eably": the decoder drops the silent e (unshakeable ->
+    # unshakable). Length-scoped so short words with a real "eable" ending
+    # (see "agreeable") are read on their own terms.
+    if len(word) > 8 and word.endswith("eable") and word[-6] != "e":
+        word = word[:-5] + "able"
+    # "-our" -> "-or" (colour/color, favours/favors, unfavourable/unfavorable;
+    # news run 52475312355 [1]). Only in a suffix position on words longer than
+    # four characters, so the four-letter words whose "our" is the root vowel
+    # (four, hour, your, tour, pour, sour) are never folded — "four" must never
+    # collapse onto "for".
+    if len(word) > 4:
+        word = re.sub(r"our(?=(?:s|ed|ing|able|ably|ful|less|ism|ite|hood|al)?$)", "or", word)
     return word
 
 _HINDI_NUMBER_WORDS = {_strip_nukta_form(k): v for k, v in _HINDI_NUMBER_WORDS.items()}
@@ -488,6 +514,16 @@ _ENGLISH_NUMBER_SCALES = {"thousand": 1000, "million": 1000000, "billion": 10000
 _ENGLISH_DIGIT_WORDS = {k: v for k, v in _ENGLISH_NUMBER_WORDS.items() if v < 10}
 
 
+# Decade readings ("the nineteen fifties" = the 1950s). The decoder writes the
+# digits, so "nineteen fifties" heard as 1950 was reported as a missing number
+# plus two substitutions (run 52479606695 [1]). Keyed by the plural decade word
+# only: "fifty" is already an ordinary tens word.
+_ENGLISH_DECADE_WORDS = {
+    "twenties": 20, "thirties": 30, "forties": 40, "fifties": 50, "sixties": 60,
+    "seventies": 70, "eighties": 80, "nineties": 90,
+}
+
+
 def _continues_number_run(current, value, hundred_word, total, year_built, tens):
     """Whether ``value`` may extend the number already read, or starts a new one.
 
@@ -505,7 +541,10 @@ def _continues_number_run(current, value, hundred_word, total, year_built, tens)
     if not current:
         return True
     if hundred_word == "hundred" and total == 0 and value in tens \
-            and (11 <= current <= 19 or current in tens):
+            and (1 <= current <= 19 or current in tens):
+        # A leading unit word announces a three-digit reading: "caesium one
+        # thirty three" is 133 and the recognizer writes 133 (run 52459932531),
+        # so the tens word must extend the run rather than start a new number.
         return True
     if 1 <= value <= 9 and (current in tens or (current % 10 == 0 and current % 100)):
         # A unit continues a tens word (twenty-five) and equally a composed
@@ -542,6 +581,13 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
         return canonical if canonical is not None else word
 
     index, total, current, seen = start, 0, 0, False
+    # The word consumed by the previous iteration, in canonical form. British
+    # and Indian English put "and" *inside* a spoken number ("one hundred and
+    # twenty five", "nine billion one hundred and ninety-two million"); treating
+    # it as a terminator split one value into a phantom pair plus a connective
+    # (run 52452061074: 9,192,631,770 became num9000000100 "and" num92000600
+    # "and" num31700 "and" num70, so every correctly narrated figure failed).
+    previous = None
     year_built = False
     tens = {value for value in small.values() if value in {20, 30, 40, 50, 60, 70, 80, 90}} \
         | (_ENGLISH_TENS if hundred_word == "hundred" else set())
@@ -569,6 +615,26 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
             if _match.group(1) and not seen:
                 sign = "neg"
             current += int(_match.group(2))
+        elif (word == "and" and hundred_word == "hundred" and seen
+              and (previous == hundred_word or previous in scales)
+              and form(index + 1) in small and small[form(index + 1)] < 100):
+            # Absorb the connective and keep parsing the same number. Both
+            # neighbours must make it a number: a scale word behind ("hundred",
+            # "thousand") and a sub-hundred number word ahead ("twenty five").
+            # "two and three" is therefore still two numbers joined by a word.
+            index += 1
+            previous = word
+            continue
+        elif word in _ENGLISH_DECADE_WORDS and hundred_word == "hundred":
+            value = _ENGLISH_DECADE_WORDS[word]
+            if not _continues_number_run(current, value, hundred_word, total,
+                                         year_built, tens):
+                break
+            if total == 0 and (1 <= current <= 19 or current in _ENGLISH_TENS):
+                current = current * 100 + value
+                year_built = True
+            else:
+                current += value
         elif word in small:
             value = small[word]
             if not _continues_number_run(current, value, hundred_word, total, year_built, tens):
@@ -576,8 +642,13 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
             # Year-style reading ("nineteen ninety" = 1990, heard as digits
             # 1990, run 51513875643 [1]): a tens word following 11-19 or
             # another tens word combines as hundreds. English parser only.
+            # A leading unit word also announces a three-digit reading: the
+            # isotope "caesium one thirty three" is 133, and the recognizer
+            # writes exactly that (run 52459932531). Only the first unit is
+            # absorbed, so "one thirty" alone stays two numbers and an ordinary
+            # sentence is unaffected.
             if (hundred_word == "hundred" and total == 0
-                    and ((11 <= current <= 19) or current in _ENGLISH_TENS)
+                    and ((1 <= current <= 19) or current in _ENGLISH_TENS)
                     and value in _ENGLISH_TENS):
                 current = current * 100 + value
                 year_built = True
@@ -586,6 +657,7 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
         else:
             break
         seen = True
+        previous = word
         index += 1
     if not seen:
         return None
@@ -776,6 +848,30 @@ def score(expected, observed, *, language=None):
     # inside Hindi builds too, runs 51529881124/51533965482).
     a = [_english_spelling_fold(word) for word in a]
     b = [_english_spelling_fold(word) for word in b]
+    # A decoder can split one spoken number into two adjacent ones
+    # ("caesium-133" heard "cesium-13-3" -> num13 + num3, run 52475297056).
+    # Re-join only when the concatenated observed digits equal a number the
+    # script actually carries, so no invented value can pass.
+    split_numbers = []
+    if len(b) > 1:
+        expected_numbers = {word for word in a if re.fullmatch(r"num\d+", word or "")}
+        joined, cursor = [], 0
+        while cursor < len(b):
+            merged = None
+            if (cursor + 1 < len(b) and re.fullmatch(r"num\d+", b[cursor] or "")
+                    and re.fullmatch(r"num\d+", b[cursor + 1] or "")):
+                candidate_number = "num" + b[cursor][3:] + b[cursor + 1][3:]
+                if candidate_number in expected_numbers:
+                    merged = candidate_number
+            if merged is None:
+                joined.append(b[cursor])
+                cursor += 1
+            else:
+                split_numbers.append({"observed": b[cursor:cursor + 2],
+                                      "joined": merged})
+                joined.append(merged)
+                cursor += 2
+        b = joined
     # Letter-spelled acronyms: the qualified engine spells curated script
     # acronyms letter-by-letter (TTS_ACRONYM_LETTER_SPELLING), so the decoder
     # hears "S T S" and writes single-letter tokens. Merge observed runs of

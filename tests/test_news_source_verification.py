@@ -28,6 +28,12 @@ class NewsSourceVerificationTests(unittest.TestCase):
                                      now=NOW, trusted=TRUSTED)
         self.assertTrue(result["ok"])
 
+    def test_bbc_domains_are_one_publisher(self):
+        result = verify_fact_sources({"source_ids": ["a", "b"]},
+            [self.source("a", "www.bbc.com"), self.source("b", "bbc.co.uk")],
+            now=NOW, trusted=dict(TRUSTED, tier2_major=["bbc.com", "bbc.co.uk"]))
+        self.assertFalse(result["ok"])
+
     def test_two_independent_tier_two_sources_pass(self):
         result = verify_fact_sources({"source_ids": ["a", "b"]},
             [self.source("a", "reuters.com"), self.source("b", "thehindu.com")],
