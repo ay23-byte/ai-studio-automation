@@ -113,6 +113,63 @@ and the diagnosis was truncated on the run page.
 
 ---
 
+## RC-9 CONFIRMED and FIXED — British-style compound numbers split at "and"
+
+| | |
+|---|---|
+| Pipeline | General Shorts (English) |
+| Run | 52452061074 |
+| Exception | `unresolved=[1] expected='... nine billion one hundred and ninety-two million six hundred ...' observed='... 9,192,631,770 ...' edits=["missing:'num9000000100'", "missing:'and'", "missing:'num92000600'", "missing:'and'"]` |
+| Root cause | The English number grammar treated every "and" as the end of a number, so "nine billion one hundred and ninety-two million six hundred and thirty-one thousand seven hundred and seventy" parsed as `num9000000100`+"and"+`num92000600`+"and"+`num31700`+"and"+`num70`. The narration was correct and the value identical. British/Indian English puts "and" *inside* numbers, which is how every script in this repo is written. |
+| Repair | "and" is absorbed only when the previous consumed word is a scale/hundred word and the next word is a sub-hundred number word; `two and three` still parses as two numbers. |
+| Regression test | `tests/test_narration_phrase_qa.py::EnglishNumberWithAndTests` (3) |
+| Verified | Run 52459932531 no longer fails on this phrase. |
+
+## RC-10 CONFIRMED and FIXED — a leading unit word was not read as a hundreds figure
+
+| | |
+|---|---|
+| Pipeline | General Shorts (English) |
+| Run | 52459932531 |
+| Exception | `unresolved=[2] expected='Enter the caesium one thirty three atom' observed='Enter the caesium-133 atom' edits=["missing:'num133'"]` |
+| Root cause | "one thirty three" parsed as `num1` + `num33` while the recognizer writes 133 — the same isotope. The year-style rule already handled 11–19 ("nineteen ninety" = 1990) but not a leading unit. |
+| Repair | A leading unit word announces a three-digit reading: "one thirty three" = 133, "three forty five" = 345. The trade-off (a clock time "one thirty" now reads as 130) is recorded in `reports/KNOWN_LIMITATIONS.md`. |
+| Regression test | `tests/test_narration_phrase_qa.py::LeadingUnitHundredsReadingTests` (3) |
+| Verified | Run 52466861741: `[2]` no longer appears; the same phrase now verifies. |
+
+## RC-8 CONFIRMED and FIXED — the documentary prompt never stated the section floor
+
+| | |
+|---|---|
+| Pipeline | Documentary |
+| Run | 52452366198 |
+| Exception | `Expected six or more complete narrated chapters. keys=...;sections=5` |
+| Root cause | The gate requires 1 cold_open + 4 required types + 1 outro = 6, but the prompt only said "retain the five-chapter investigative spine where relevant … replace it with a topic-appropriate investigation", inviting the merge that the gate rejects. |
+| Repair | The runtime block states the hard gate, names the required `section_type` values, and takes both numbers from `core.documentary_editorial_engine` so prompt and gate cannot drift. |
+| Regression test | `tests/test_hinglish_generation.py::LongformStructureContractTests` (2) |
+| Verified | Run 52456113660 passed the structure gate. |
+
+## RC-11 OPEN — English narration QA flags standard spelling variants and recognizer repetition
+
+| | |
+|---|---|
+| Pipeline | General Shorts / Documentary (English) |
+| Runs | 52459932531, 52466861741, 52456113660 |
+| Exception | `unresolved=[3] edits=["substitution:'caesium'->'cesium'", "extra:''->'because'"]`, `[5] GPS -> GPA's`, `[15] 'superbubble' -> 'aso'/'aso'` |
+| Assessment | The audio is correct; the *recognizer* writes the American spelling of the same element (`caesium`/`cesium` are both standard), repeats a word, or garbles an acronym. The gate compares tokens literally, so these are reported as defects and the build is refused. Run 52452068537 shows the same class for a proper noun ("Sheikh" heard as "Jake"). |
+| Status | **OPEN, and deliberately not patched at the end of this session.** Accepting a variant means deciding, with evidence, which recognizer disagreements are surface and which are meaning. That is a policy change to a production gate; it needs its own verified run, not a speculative late edit. Recorded in `reports/KNOWN_LIMITATIONS.md`. |
+
+## RC-5 UPDATE — documentary discovery is curated-topic-bound
+
+A documentary on "the physics of how a caesium atomic clock defines the second"
+never gets sources: `gdelt=0` (no 7-day news coverage for an evergreen physics
+topic) and `leads=0` (the curated catalogue only has `japan`, `cargo ships`,
+`hubble`). Run 52452366198 on a curated topic got past research; run 52454701053
+on the arbitrary topic failed at 2 sources. This is a product limitation, not a
+crash: the gate refuses to render an unsupported dossier. Adding a keyless
+academic discovery provider (e.g. Crossref) is the obvious next step and is
+recorded as such rather than half-built.
+
 ## Cross-cutting observations
 
 - **A neutral "skip" hides a dead pipeline.** The news workflow reported success

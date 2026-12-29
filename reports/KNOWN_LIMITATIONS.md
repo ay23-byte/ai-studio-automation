@@ -21,6 +21,22 @@ Honest list. Nothing here is hidden behind a green check.
 
 ## Pipeline limitations
 
+4a. **English narration QA flags recognizer surface noise** (RC-11). Standard
+   spelling variants (`caesium`/`cesium`), a repeated word, a garbled acronym
+   (`GPS` written `GPA's`) and a misheard proper noun (`Sheikh` → `Jake`) all
+   fail the phrase gate on audio that is correct. Every English run reached this
+   gate and stopped there. A variant policy is needed and is not implemented.
+
+4b. **Documentary discovery is bound to a curated catalogue.** GDELT only
+   covers recent news, and `assets/documentary_research_leads.json` covers three
+   subjects (`japan`, `cargo ships`, `hubble`). Any other evergreen topic fails
+   the dossier gate with `gdelt=0, leads=0`. A keyless academic discovery
+   provider is the next step.
+
+4c. **Clock times regress under RC-10's repair.** "one thirty" now canonicalises
+   to 130 where the recognizer writes two numbers. Not observed in production;
+   recorded because it is a real trade-off.
+
 5. **Hinglish compliance is stochastic.** The model returns genuine Hinglish on
    some dispatches and English-only on others (52357415815 vs 52362021132).
    A monolingual answer is refused, not silently shipped.
