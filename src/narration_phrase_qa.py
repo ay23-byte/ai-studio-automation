@@ -505,7 +505,10 @@ def _continues_number_run(current, value, hundred_word, total, year_built, tens)
     if not current:
         return True
     if hundred_word == "hundred" and total == 0 and value in tens \
-            and (11 <= current <= 19 or current in tens):
+            and (1 <= current <= 19 or current in tens):
+        # A leading unit word announces a three-digit reading: "caesium one
+        # thirty three" is 133 and the recognizer writes 133 (run 52459932531),
+        # so the tens word must extend the run rather than start a new number.
         return True
     if 1 <= value <= 9 and (current in tens or (current % 10 == 0 and current % 100)):
         # A unit continues a tens word (twenty-five) and equally a composed
@@ -593,8 +596,13 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
             # Year-style reading ("nineteen ninety" = 1990, heard as digits
             # 1990, run 51513875643 [1]): a tens word following 11-19 or
             # another tens word combines as hundreds. English parser only.
+            # A leading unit word also announces a three-digit reading: the
+            # isotope "caesium one thirty three" is 133, and the recognizer
+            # writes exactly that (run 52459932531). Only the first unit is
+            # absorbed, so "one thirty" alone stays two numbers and an ordinary
+            # sentence is unaffected.
             if (hundred_word == "hundred" and total == 0
-                    and ((11 <= current <= 19) or current in _ENGLISH_TENS)
+                    and ((1 <= current <= 19) or current in _ENGLISH_TENS)
                     and value in _ENGLISH_TENS):
                 current = current * 100 + value
                 year_built = True

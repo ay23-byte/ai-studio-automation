@@ -434,7 +434,7 @@
     "src/narration_delivery.py": "782ab936ed0fb96bb82474d0a5e4448563729663aab3127d0285516712a842e5",
     "src/narration_hindi_pronunciation.py": "70e944d42b38585460ba5ddaf4943bf103d83a82195dea2c00f942d511cdd230",
     "src/narration_mastering.py": "326caac3f6a9cd583f15b2e6de62777f9d5291fae5f438ce62c246badecaa8b1",
-    "src/narration_phrase_qa.py": "666f117aa05e609dfd05f27140ac8b696567eda6f5ec6b89a12d17cbb5da0878",
+    "src/narration_phrase_qa.py": "55312349bb99c01e723ab171279a3a8b92b71b7b61d78671c4eacdf9e4e7841a",
     "src/narration_phrase_repair.py": "8729c94ae8c665b8751333c189aedf979ee56dd70e3934aa7a74638bbc3154e3",
     "src/narration_production_gate.py": "a50bfa484ab24b7b435ad7edbad805084e9789b65d940b131d957b75fb5851d3",
     "src/narration_qwen_asr.py": "1749bce8a8fd65ee06ec33af06d31ea4224ea18fbd0afae5e580c7998e2a8096",

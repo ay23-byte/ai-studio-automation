@@ -1228,3 +1228,32 @@ class EnglishNumberWithAndTests(unittest.TestCase):
         self.assertEqual(self._canon("two and three"), ["num2", "and", "num3"])
         self.assertEqual(self._canon("one hundred and twenty people and five cars"),
                          ["num120", "people", "and", "num5", "cars"])
+
+
+class LeadingUnitHundredsReadingTests(unittest.TestCase):
+    """"one thirty three" is 133, the way the recognizer writes it.
+
+    Run 52459932531: the script said "Enter the caesium one thirty three atom",
+    the recognizer wrote "caesium-133", and the gate reported the number as
+    missing because the parser read "one" and "thirty three" as two numbers.
+    A leading unit word announces a three-digit reading, exactly as 11-19
+    already did for years ("nineteen ninety" = 1990).
+    """
+
+    def _canon(self, text):
+        from src.narration_phrase_qa import _canonical_number_tokens, tokens
+        return _canonical_number_tokens(tokens(text), "english")
+
+    def test_unit_tens_unit_is_one_three_digit_value(self):
+        self.assertEqual(self._canon("one thirty three atom"), ["num133", "atom"])
+        self.assertEqual(self._canon("three forty five"), ["num345"])
+
+    def test_existing_year_reading_still_works(self):
+        self.assertEqual(self._canon("nineteen ninety"), ["num1990"])
+        self.assertEqual(self._canon("fifteen nineteen forty-five"),
+                         ["num15", "num1945"])
+
+    def test_adjacent_numbers_are_not_merged(self):
+        # Two number phrases separated by a clause boundary still stay apart.
+        self.assertEqual(self._canon("nine billion one hundred and ninety-two million"),
+                         ["num9192000000"])
