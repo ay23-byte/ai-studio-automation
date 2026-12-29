@@ -799,3 +799,22 @@ class RecordedFailureTailTests(unittest.TestCase):
         from scripts.build_with_recovery import _failure_tail
         self.assertEqual(_failure_tail(""), "")
         self.assertEqual(_failure_tail(None), "")
+
+
+class NewsSkipIsNotSuccessTests(unittest.TestCase):
+    """Run 52488738582: an English dispatch skipped and concluded SUCCESS.
+
+    "No story was corroborated by eligible independent sources" is a legitimate
+    outcome for the schedule, but a dispatch that asks for a video and produces
+    none must not be green — that is how the Daily News pipeline went days
+    without output while every run looked healthy.
+    """
+
+    def test_dispatch_guard_is_wired(self):
+        workflow = open(".github/workflows/daily-news-auto-short.yml", encoding="utf-8").read()
+        self.assertIn("Refuse to report success when a dispatch produced no video", workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch'", workflow)
+        self.assertIn("steps.result.outcome == 'skipped'", workflow)
+        self.assertIn("::error title=Daily news Short not produced::", workflow)
+        # The guard reads the recorded reason, so the annotation is actionable.
+        self.assertIn("skip_reason", workflow)

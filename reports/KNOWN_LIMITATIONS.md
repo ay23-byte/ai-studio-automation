@@ -21,11 +21,16 @@ Honest list. Nothing here is hidden behind a green check.
 
 ## Pipeline limitations
 
-4a. **English narration QA flags recognizer surface noise** (RC-11). Standard
-   spelling variants (`caesium`/`cesium`), a repeated word, a garbled acronym
-   (`GPS` written `GPA's`) and a misheard proper noun (`Sheikh` → `Jake`) all
-   fail the phrase gate on audio that is correct. Every English run reached this
-   gate and stopped there. A variant policy is needed and is not implemented.
+4a. **English narration QA: decoder conventions folded, mishearings not.**
+   Seven conventions are now folded after being proven on real runs (British/US
+   spelling `-our`, `-re`, `-ll-`, `ae/oe`, `-eable`; `and` inside a number;
+   three-digit readings "one thirty three"; a number the decoder split in two;
+   decade readings "nineteen fifties"). What remains is the recognizer hearing a
+   different value or word: `133` → `1333`, `nineteen sixty-eight` → `1967`,
+   `turned` → `turn`, `GPS` → `GPA's`, `Sheikh` → `Jake`. Those are real
+   disagreements on the audio and are **not** folded — accepting them would let
+   a wrong number or name pass verification. Each English run currently fails on
+   one or two such phrases after all bounded re-syntheses.
 
 4b. **Documentary discovery is bound to a curated catalogue.** GDELT only
    covers recent news, and `assets/documentary_research_leads.json` covers three
@@ -40,9 +45,12 @@ Honest list. Nothing here is hidden behind a green check.
 5. **Hinglish compliance is stochastic.** The model returns genuine Hinglish on
    some dispatches and English-only on others (52357415815 vs 52362021132).
    A monolingual answer is refused, not silently shipped.
-6. **News "success" is not production.** `NoPublishableStory` is a neutral skip;
-   the workflow exits 0 while producing nothing. Acceptance must key on
-   artifacts. A follow-up should make an unattended scheduled skip visible.
+6. **News "success" is not production — now guarded for dispatches.** Run
+   52488738582 skipped ("no story was corroborated") and concluded SUCCESS with
+   no MP4. An explicit `workflow_dispatch` that produces nothing now fails with
+   an actionable annotation naming the recorded `skip_reason`; the schedule may
+   still skip, because some days genuinely have no story that clears the
+   corroboration bar. Acceptance still keys on artifacts, never on exit status.
 7. **The hyphenated-number repair is staged but unwired** (RC-6):
    `expand_number_compounds()` is unit-tested, and
    `tests/test_spoken_numbers.py::NotWiredTests` forbids importing the

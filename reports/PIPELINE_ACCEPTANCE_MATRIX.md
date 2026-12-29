@@ -20,6 +20,16 @@ playable artifact that independent QA accepted, and the run id is recorded here.
 | 15 | NOT RUN | NOT RUN | NOT RUN |
 | 30 | NOT RUN | NOT RUN | NOT RUN |
 
+## Where the English path now stands
+
+Every English run reaches narration and fails on at most two phrases. The
+systematic decoder conventions are folded (British/US spelling, `and` inside
+numbers, three-digit readings, split numbers, decade readings). What remains is
+the recognizer mishearing a number or a verb ending (`133` heard as `1333`,
+`nineteen sixty-eight` heard as `1967`, `turned` heard as `turn`). Those are
+deliberately **not** folded: folding them would let a wrong value pass, which is
+the one thing this pipeline must never do.
+
 ## Stability (three consecutive rounds on unchanged code)
 
 NOT RUN. No pipeline has one successful end-to-end artifact yet, so a
@@ -42,6 +52,12 @@ three-round repeat would measure nothing.
 | [52452366198](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52452366198) | Documentary | English | research passed for a curated topic; structure gate rejected 5 sections (RC-8) |
 | [52454701053](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52454701053) | Documentary | English | arbitrary evergreen topic: `gdelt=0, leads=0`, dossier too thin (RC-5) |
 | [52456113660](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52456113660) | Documentary | English | research + structure passed; reached audio; phrase QA defects |
+| [52475297056](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52475297056) | General Shorts | English | **1 phrase** from a video: `133` heard `13-3` (decoder split, now folded) |
+| [52475312355](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52475312355) | Daily News | English | **1 phrase** from a video: `unfavourable`→`unfavorable` (now folded) |
+| [52479606695](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52479606695) | General Shorts | English | **1 phrase**: `nineteen fifties` vs `1950s` (decade reading, now parsed) |
+| [52479622110](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52479622110) | Daily News | English | build failed with no recorded reason; recovery classified its own gaps (diagnostics fixed) |
+| [52488719864](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52488719864) | General Shorts | English | 2 phrases: ASR heard `1333` for `133` and `1967` for nineteen sixty-eight — **not folded** (a wrong number must fail) |
+| [52488738582](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52488738582) | Daily News | English | **skipped**: no story cleared the corroboration bar; the run still concluded SUCCESS — guard now fails a dispatch that builds nothing |
 
 ## How to fill a cell
 

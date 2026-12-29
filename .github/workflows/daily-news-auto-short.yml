@@ -192,6 +192,26 @@ jobs:
               print(f"outcome={outcome}", file=output)
           PYTHON
 
+      - name: Refuse to report success when a dispatch produced no video
+        # Run 52488738582 asked for an English News Short, skipped because no
+        # story met the corroboration bar, and concluded SUCCESS with no MP4.
+        # A scheduled run may legitimately skip; an explicit dispatch may not.
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && steps.result.outcome == 'skipped' }}
+        run: |
+          python - <<'PYTHON'
+          import json, pathlib
+          report = json.loads(pathlib.Path("output/run_report.json").read_text(encoding="utf-8"))
+          reason = str(report.get("skip_reason") or "no reason recorded").strip()
+          print("::error title=Daily news Short not produced::"
+                "workflow_dispatch asked for a News Short and the pipeline skipped: "
+                + reason
+                + ". A scheduled run may skip when no story clears the corroboration bar; "
+                  "an explicit dispatch may not report success without a video. Resolve the "
+                  "reason above and re-dispatch, or wait for the schedule and inspect the "
+                  "candidate list in the run summary.")
+          raise SystemExit(1)
+          PYTHON
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
