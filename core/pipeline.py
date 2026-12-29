@@ -521,6 +521,7 @@ def split_long_beat(shot, acquire, limit_seconds, max_parts=4):
         if extra.get("title"):
             extra["title"] = ""            # the chapter heading belongs to the first picture only
         shots.append(extra)
+    shot["_beat_seconds"] = duration
     shot["beat_part"] = 1
     for index, item in enumerate(shots):
         item["_start"] = start + index * part_seconds
@@ -559,6 +560,7 @@ def _resume_documentary_beat(checkpoint, stage, signature, shot, result):
             item = dict(shot)
             item.update({"_media": dict(media), "_start": base_start + offset, "_dur": duration})
             if part.get("beat_part") is not None:
+                item["_beat_seconds"] = total
                 item["beat_part"] = part["beat_part"]
                 item["beat_parts"] = part["beat_parts"]
                 if index:
@@ -1086,6 +1088,7 @@ def _visual_beats_for_section(section, category="general"):
             "on_screen_text": item.get("on_screen_text", ""),
             "sound_design": item.get("sound_design", ""),
             "sfx": item.get("sfx", ""),
+            **{k: item[k] for k in ("transition", "tracking", "role") if k in item},
             "map_spec": item.get("map_spec"),
         }
         from core.documentary_visual_production import route_visual_beat
@@ -1303,7 +1306,7 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
 
 def _plan_short_edit(script, texts, starts, lens, media, timings, total):
     """Cuts, sound cues and word times of a Short, from its measured narration."""
-    from core.sound_effects import sound_for, spaced
+    from core.sound_effects import cues_for, spaced
     kind = edit_rhythm.SHORT
     words = " ".join(texts).split()
     clock = edit_rhythm.WordClock.measured(timings, total).fit(len(words))
@@ -1322,8 +1325,7 @@ def _plan_short_edit(script, texts, starts, lens, media, timings, total):
         first += count
         scene = script["scenes"][index]
         asked = scene.get("sfx")
-        named = [sound_for(value) for value in (asked if isinstance(asked, list) else [asked]) if value]
-        wanted += [(start, name) for name in named if name] or ([(start, "whoosh")] if index and not asked else [])
+        wanted += cues_for(asked, start, length) or ([(start, "whoosh")] if index and not asked else [])
     # One depth move per Short, on the first suitable still. It is the most
     # expensive framing to render, so it stays a chosen moment, not a habit.
     for index, picture in enumerate(pictures):
@@ -1492,7 +1494,8 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         for media_item, planned_shot in zip(media, planned_short_shots):
             media_item["cinema_settings"] = planned_shot["cinema_settings"]
             media_item["cinematic_prompt"] = planned_shot["cinematic_prompt"]
-        for media_item, cues in zip(media, edit_plan["sfx"]):
+        for media_item, cues, scene in zip(media, edit_plan["sfx"], script["scenes"]):
+            media_item.update({k: scene[k] for k in ("transition", "tracking", "role") if k in scene})
             media_item["sfx"] = cues
         write_cinematic_shot_plan(short_shots, bd / "cinematic_shot_plan.json", defaults={"aspect_ratio": "9:16"})
 
@@ -1702,7 +1705,7 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
     before the cinema plan. Rights repair runs later; when it substitutes a
     card it drops the shot's edit list (see ``replace_rights_picture``).
     """
-    from core.sound_effects import sound_for, spaced
+    from core.sound_effects import cues_for, spaced
     kind = edit_rhythm.DOCUMENTARY
     texts = edit_rhythm.unit_texts(script, kind)
     words = " ".join(texts).split()
@@ -1731,10 +1734,15 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
             shot["cinema_settings"] = settings
             changes.extend(round(start + float(row["offset"]), 3) for row in edit[1:])
         # Sound: what the beat asked for, else what its kind of picture calls for.
-        asked = sound_for(shot.get("sfx") or shot.get("sound_design"))
+        if (shot.get("beat_part") or 1) > 1:
+            # A different B-roll source cannot inherit the original target box.
+            shot.pop("tracking", None)
+            shot.pop("transition", None)
+            continue
+        asked = cues_for(shot.get("sfx") or shot.get("sound_design"), start, shot.get("_beat_seconds", duration))
         vtype = str(shot.get("visual_type") or "").strip().lower()
         if asked:
-            wanted.append((start, asked))
+            wanted.extend(asked)
         elif vtype == "map":
             wanted.append((start, "tick"))
         elif vtype in {"document", "evidence", "source_evidence_screenshot"}:
@@ -1753,11 +1761,19 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
             first_in_chapter[chapter] = float(shot.get("_start") or 0.0)
     wanted.extend((start, "impact") for start in first_in_chapter.values() if start > 0.5)
     kept = spaced(wanted)
-    by_start = {}
-    for time, name in kept:
-        by_start.setdefault(time, []).append({"at": time, "sound": name})
+    from bisect import bisect_right
+    active = {}
     for shot in shot_timeline:
-        shot["sfx"] = by_start.pop(round(float(shot.get("_start") or 0.0), 3), []) if shot.get("_media") else []
+        shot["sfx"] = []
+        if (shot.get("_media") or {}).get("path") and float(shot.get("_dur") or 0) > 0:
+            active.setdefault(round(float(shot.get("_start") or 0), 3), shot)
+    starts = sorted(active)
+    for time, name in kept:
+        index = bisect_right(starts, time) - 1
+        if index >= 0:
+            owner = active[starts[index]]
+            if time < starts[index] + float(owner["_dur"]) + .001:
+                owner["sfx"].append({"at": time, "sound": name})
     return {"changes": sorted(set(changes)), "sfx": kept}
 
 
@@ -2265,6 +2281,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 "on_screen_text": _clamp_beat_text(beat.get("on_screen_text", "")),
                 "sound_design": beat.get("sound_design", ""),
                 "sfx": beat.get("sfx", ""),
+                **{k: beat[k] for k in ("transition", "tracking", "role") if k in beat},
                 "map_spec": beat.get("map_spec"),
             })
             # For data, timeline and document beats, briefly show a genuine
@@ -2730,6 +2747,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 settings = dict(shot.get("cinema_settings") or {})
                 settings.pop("edit", None)
                 shot["cinema_settings"] = settings
+                shot.pop("tracking", None)
                 shot["sfx"] = []
                 shot["visual_disclosure"] = (
                     "Original explainer graphic; no footage with verified rights "

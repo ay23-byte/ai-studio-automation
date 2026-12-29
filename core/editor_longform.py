@@ -373,10 +373,12 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
                           sec.get("_dur",10.0), sec))
     if not valid: raise RuntimeError("No visual segments")
     transitions = [_transition_for(valid[k][3], valid[k+1][3], k) for k in range(len(valid)-1)]
+    from core.tracked_edit import prepare
+    transitions, overlay = prepare([v[1] for v in valid], [v[2] for v in valid], [v[3] for v in valid], transitions, bd, W, H)
     parts, joined_durations, transitions = reduce_segments(
         [item[1] for item in valid], [item[2] for item in valid], transitions, FADE, bd)
     filt = video_chain(joined_durations, transitions, FADE, "vjoin") \
-        + f";[vjoin]{ffmpeg_utils.subtitles_filter(ass)}[vout];"
+        + f";[vjoin]{overlay}{ffmpeg_utils.subtitles_filter(ass)}[vout];"
     inputs = []
     for p2 in parts: inputs += ["-i",str(p2)]
     inputs += ["-i",str(voice)]
