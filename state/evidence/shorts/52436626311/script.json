@@ -1,0 +1,270 @@
+{
+  "title": "लोहा और लकड़ी में से कौन ज़्यादा ठंडा है?",
+  "description": "जानिये कि कमरे के तापमान पर लोहे की चीज़ें लकड़ी से ज़्यादा ठंडी क्यों महसूस होती हैं, जबकि दोनों का तापमान एक ही होता है।",
+  "hook": "कमरे के तापमान पर लोहा लकड़ी से ज़्यादा ठंडा क्यों लगता है?",
+  "hooks_options": [
+    {
+      "spoken": "कमरे के तापमान पर लोहा लकड़ी से ज़्यादा ठंडा क्यों लगता है?",
+      "on_screen_text": "लोहा ठंडा क्यों?",
+      "first_frame": "Close-up of a metal rod and a wooden block sitting side by side on a table in dim warm light, with sharp focus on the metal texture and a shallow depth of field.",
+      "recommended": true
+    },
+    {
+      "spoken": "क्या आपने कभी सोचा है कि लोहा छूने पर ज़्यादा ठंडा क्यों होता है?",
+      "on_screen_text": "ठंडा लोहा",
+      "first_frame": "A hand touching a cold iron surface with a slight frosty shimmer on the metal edge, set against a dark background.",
+      "recommended": false
+    },
+    {
+      "spoken": "लकड़ी और लोहे का तापमान एक होने पर भी दोनों अलग महसूस क्यों होते हैं?",
+      "on_screen_text": "तापमान का सच",
+      "first_frame": "Side-by-side split screen showing a thermometer resting on wood and metal under dramatic studio lighting.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "An exploration of thermal conductivity showing why metals strip heat from our skin faster than wood.",
+    "emotional_payoff": "The viewer realizes that our bodies do not measure temperature directly, but rather the rate of heat transfer.",
+    "curiosity_gap": "Why does metal feel freezing cold while wood feels neutral when both have been sitting in the exact same room for hours?"
+  },
+  "cover": {
+    "concept": "A split image showing a hand hovering over a piece of shining iron and timber with high contrast lighting.",
+    "text": "लोहा ज़्यादा ठंडा?",
+    "colors": "Steel Blue and Amber Orange"
+  },
+  "caption": "कमरे के तापमान पर लोहा लकड़ी से ज़्यादा ठंडा क्यों लगता है?",
+  "hashtags": [
+    "#physics",
+    "#science",
+    "#engineering",
+    "#thermal",
+    "#facts"
+  ],
+  "pinned_comment": "क्या आपको भी लोहा हमेशा लकड़ी से ज़्यादा ठंडा लगता है? Comments में बताएँ!",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "Thermal Conductivity of Common Materials",
+      "publisher": "Physics Textbook Foundation",
+      "url": "https://example.com/thermal-conductivity",
+      "supports": "Metals have higher thermal conductivity than wood, transferring heat away from human skin rapidly."
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "Metals feel colder than wood at room temperature because they conduct heat away from the skin faster.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "High thermal conductivity causes rapid heat flux from skin to metal."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "कमरे के तापमान पर रखी लोहे की छड़ और लकड़ी का टुकड़ा, दोनों एक ही तापमान पर होते हैं। Both items share the exact same room temperature.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Both items share the exact same room temperature.",
+      "accent": "exact same room temperature",
+      "label": "तापमान एक सा",
+      "image": "Cinematic medium shot of an iron bar and a wooden plank resting on a workshop table under soft overhead lighting, with the background blurred in a deep warm tone.",
+      "keywords": [
+        "metal",
+        "wood",
+        "room temperature",
+        "workshop"
+      ],
+      "sfx": "soft paper rustle",
+      "delivery_cue": "[normal pace]"
+    },
+    {
+      "say": "फिर भी लोहा छूने पर बहुत ज़्यादा ठंडा महसूस होता है। Yet the iron bar feels freezing cold to your bare hands.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Yet the iron bar feels freezing cold to your bare hands.",
+      "accent": "freezing cold",
+      "label": "ठंडा अहसास",
+      "image": "Close-up of a person's hand reaching out toward a metallic surface with visible condensation droplets catching the rim light.",
+      "keywords": [
+        "touching metal",
+        "cold surface",
+        "hand close up"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "इस जादुई अंतर के पीछे कोई जादू नहीं, बल्कि भौतिकी है। There is no illusion here, only pure physics at play.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "There is no illusion here, only pure physics at play.",
+      "accent": "pure physics",
+      "label": "भौतिकी का खेल",
+      "image": "Macro shot of abstract metallic crystal structures glowing under microscopic blue light with soft background bokeh.",
+      "keywords": [
+        "physics abstract",
+        "crystal structure",
+        "microscopic view"
+      ],
+      "sfx": "riser"
+    },
+    {
+      "say": "हमारा शरीर तापमान सीधे नहीं नापता, बल्कि गर्मी के बहाव को महसूस करता है। Our skin does not measure temperature directly; it measures heat flow.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Our skin does not measure temperature directly; it measures heat flow.",
+      "accent": "heat flow",
+      "label": "ऊष्मा प्रवाह",
+      "image": "Stylized 3D render of a human fingertip glowing with thermal infrared color gradients ranging from red to yellow.",
+      "keywords": [
+        "thermal imaging",
+        "fingertip",
+        "heat exchange"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "जब आप लोहे को छूते हैं, तो वह आपकी त्वचा से गर्मी तेज़ी से खींच लेता है। When you touch iron, it draws heat away from your skin rapidly.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "When you touch iron, it draws heat away from your skin rapidly.",
+      "accent": "draws heat away",
+      "label": "गर्मी खींचना",
+      "image": "Macro close-up of metal atoms vibrating rapidly as thermal energy transfers across an interface layer.",
+      "keywords": [
+        "thermal conduction",
+        "atoms vibrating",
+        "heat transfer"
+      ],
+      "sfx": "impact"
+    },
+    {
+      "say": "इस गुण को थर्मल कंडक्टिविटी यानी उष्मीय चालकता कहते हैं। This property is known as thermal conductivity.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "This property is known as thermal conductivity.",
+      "accent": "thermal conductivity",
+      "label": "थर्मल कंडक्टिविटी",
+      "image": "Animated graphic style shot showing glowing energy particles rushing through a solid metal lattice structure.",
+      "keywords": [
+        "thermal conductivity animation",
+        "energy particles",
+        "metal lattice"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "लोहे की कंडक्टिविटी बहुत ज़्यादा होती है। Metals possess a very high thermal conductivity value.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Metals possess a very high thermal conductivity value.",
+      "accent": "very high",
+      "label": "उच्च चालकता",
+      "image": "Wide cinematic shot of a glowing red-hot steel beam cooling down in an industrial factory setting with sparks drifting.",
+      "keywords": [
+        "steel beam",
+        "industrial factory",
+        "cooling metal"
+      ],
+      "sfx": "riser"
+    },
+    {
+      "say": "इसके विपरीत, लकड़ी एक खराब कंडक्टर यानी इन्सुलेटर है। In contrast, wood acts as a thermal insulator.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "In contrast, wood acts as a thermal insulator.",
+      "accent": "thermal insulator",
+      "label": "इन्सुलेटर",
+      "image": "Macro shot of tree ring wood grain texture under warm directional light, showing natural porous fibers.",
+      "keywords": [
+        "wood grain",
+        "texture macro",
+        "natural wood"
+      ],
+      "sfx": "tick"
+    },
+    {
+      "say": "जब आप लकड़ी को छूते हैं, तो वह आपकी गर्मी को रोक कर रखती है। When you touch wood, it traps your body heat right at the surface.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "When you touch wood, it traps your body heat right at the surface.",
+      "accent": "traps your body heat",
+      "label": "गर्मी रोकना",
+      "image": "Close-up of a hand resting comfortably on a polished wooden surface with warm ambient lighting casting soft shadows.",
+      "keywords": [
+        "hand on wood",
+        "warm surface",
+        "cozy interior"
+      ],
+      "sfx": "soft paper rustle"
+    },
+    {
+      "say": "यही कारण है कि कमरे के तापमान पर रखी लोहे की छड़ और लकड़ी का टुकड़ा, दोनों एक ही तापमान पर होते हैं। Both items share the exact same room temperature.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Both items share the exact same room temperature.",
+      "accent": "exact same room temperature",
+      "label": "लूप",
+      "image": "Smooth panning shot across a wooden workbench holding assorted metal tools and timber pieces under studio light.",
+      "keywords": [
+        "workbench",
+        "tools and wood",
+        "workshop interior"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[energetic pace]",
+      "beat_after": true
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 232,
+      "scene_words": [
+        27,
+        22,
+        21,
+        25,
+        29,
+        17,
+        15,
+        17,
+        28,
+        31
+      ],
+      "language": "hinglish",
+      "estimated_seconds": 92.8,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "attempted_models": [
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ],
+    "fallback_used": true
+  },
+  "voice_gender": "male"
+}

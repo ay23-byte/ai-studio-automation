@@ -1,0 +1,235 @@
+{
+  "requested_engine": "edge",
+  "actual_engine": "edge",
+  "fallback_reason": null,
+  "voice": "hi-IN-MadhurNeural",
+  "configured_voice": "hi-IN-MadhurNeural",
+  "voice_identity_mode": "provider_voice",
+  "gender_request_applied": true,
+  "delivery_profile": "general_shorts",
+  "voice_gender_requested": "male",
+  "voice_failures": [],
+  "voice_changed": false,
+  "providers_available": {
+    "edge": true,
+    "nvidia_magpie": true,
+    "chatterbox": true,
+    "espeak-ng": true
+  },
+  "language": "hinglish",
+  "voice_licensing": {
+    "schema": "voice_identity_v1",
+    "engine": "edge",
+    "display_name": "Microsoft Edge neural voices",
+    "package": "edge-tts",
+    "pinned_version": null,
+    "installed_version": "7.4.3",
+    "version_drift": false,
+    "catalogue_voice": "hi-IN-MadhurNeural",
+    "authorization": "authorized",
+    "cost_class": "free",
+    "clone_risk": "none: fixed catalogue voices only",
+    "identity_verified": false,
+    "reference_kind": "none",
+    "reference_sha256": null,
+    "reference_bytes": null,
+    "reported_speaker": "hi-IN-MadhurNeural",
+    "status": "AUTHORIZED",
+    "blocking": false,
+    "reasons": []
+  },
+  "delivery_intents": [
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "explanation",
+      "intent": "serious_explanation",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    }
+  ],
+  "pronunciation_map_entries": 7,
+  "pronunciation_applied": {},
+  "pronunciation_lexicon": {
+    "schema": "pronunciation_lexicon_v1",
+    "version": "1.0.0",
+    "digest": "522bc1b7ef2c40a11e82e3ce9f1d3600406681e1a0257ce90a984553f25bbca1",
+    "language": "hinglish",
+    "entries": 8,
+    "substitutions": 7,
+    "exclusions": 1,
+    "per_category": {
+      "scientific_terms": 2,
+      "historical_names": 1,
+      "geographical_locations": 1,
+      "technical_vocabulary": 1,
+      "acronyms": 2,
+      "numbers_dates": 1
+    }
+  },
+  "pronunciation_lexicon_state": "shipped",
+  "hindi_pronunciation_policy": "nasal-mark",
+  "hinglish_edge_policy": "madhur-mixed-v3",
+  "chatterbox_phrase_languages": [],
+  "chatterbox_pronunciation_version": null,
+  "hinglish_language_policy": "Fixed Hindi Edge voice across both scripts.",
+  "gender": "male",
+  "chunk_count": 20,
+  "characters": 985,
+  "words": 232,
+  "characters_per_second": 10.76,
+  "speech_words_per_minute": 152.0,
+  "speech_seconds": 91.585,
+  "inserted_pause_seconds": 4.267,
+  "authored_pauses": [],
+  "assembled_duration_seconds": 95.702,
+  "audio_sha256": "4bf779ddb9e4e987787ebb3f0f0ef4fdf414eb0806659bdc54c5b973470f1235",
+  "text_sha256": "87e8728ac40c745aa3cc938ec84b054d521db01d96b83e9ac765becd39aa709c",
+  "signal_screen": {
+    "version": 1,
+    "phrase_count": 20,
+    "silence_threshold_dbfs": -55.0,
+    "minimum_phrase_non_silent_seconds": 2.955,
+    "assembled_non_silent_seconds": 89.646,
+    "notice": "Signal screening does not recognise words or prove that audio is speech."
+  },
+  "playback_speed": 1.0,
+  "target_delivery": "general_shorts",
+  "speech_rate_metric_note": "Whitespace-token WPM is approximate for Hindi/Hinglish; use it as a trend, not a naturalness score.",
+  "strict_narration_qa": {
+    "status": "TECHNICAL_PASS",
+    "production_certified": false,
+    "engine": "edge",
+    "reference_voice": "hi-IN-MadhurNeural",
+    "lexical_asr_engine": "local_qwen3_asr",
+    "hindi_pronunciation_policy": "nasal-mark",
+    "hinglish_edge_policy": "madhur-mixed-v3",
+    "scope": "lexical_speaker_similarity_and_technical_mastering",
+    "lexical_asr_model": "Qwen/Qwen3-ASR-1.7B@7278e1e70fe206f11671096ffdd38061171dd6e5",
+    "repair_policy": "whole_then_sentences_then_clauses",
+    "repair_max_attempts": 3,
+    "stop_on_unresolved": false,
+    "repair_status": "PASS",
+    "unresolved_phrase_indices": [],
+    "uninspected_phrase_count": 0,
+    "speaker_status": "MATCH",
+    "mastering_status": "TECHNICAL_PASS",
+    "audio_sha256": "4bf779ddb9e4e987787ebb3f0f0ef4fdf414eb0806659bdc54c5b973470f1235"
+  },
+  "human_voice_review": "pending",
+  "notice": "Technical metadata does not certify naturalness, emotion, pronunciation or professional performance; listen to the complete narration.",
+  "production_narration_profile": "verified-v1",
+  "speaker_reference_sha256": "aca85f6d7c61f52ff4e0f6e6d1ae1904f237a3d8149e482788a94e363ddd9142"
+}

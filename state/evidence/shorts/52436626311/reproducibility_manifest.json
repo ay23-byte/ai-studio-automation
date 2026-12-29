@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "format": "standard_short",
+  "title": "लोहा और लकड़ी में से कौन ज़्यादा ठंडा है?",
+  "git_head": "39175e3d7e1794f021fc61d641be66b0e3d63a61",
+  "python_version": "3.11.18",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "00df50114e3400b8cde09f8292f7ed62ed6e7340d28fa656764c7eba92d07d63",
+  "artifact_sha256": {
+    "script.json": "401ac5dfec9706ec48de0bb9e989e6a88eab765f6e652247b2672f13dacc8ad0",
+    "visual_style_bible.json": "8228f8f012009027758a8ca764fd685b828f7a3625f4cc0619552e6c03331bc7",
+    "asset_manifest.json": "accf3bf08f7d240161b7e24d1aba97c58812a9feff94b3951368427b3cedba8b",
+    "licenses.csv": "023fd9099920276cc8e916b789c259d4bea348ace651a3ce70185eb2a35095f0",
+    "quality_report.json": "927dde916ed6fe0d531d9eac01f205072d86e3f6d2ea6fe85eb6a03a4ff01993",
+    "audio_quality_report.json": "b058d51a83ea6e7c31fcbd43a6d66cf15117dc81ce85df53435ecf1a8504e13a",
+    "production_package.json": "f399f3cbf2518954b17bcd33ce35af07f22dc4e166ea2f58e4970e946d291b89",
+    "release_metadata.json": "50093b1ea85582b380d10542984c409af61bf8bb41d50ebae428f9ffc0e0b765",
+    "production_scorecard.json": "343ebcb80a984b80e286da2e40b3e71f41f8a41522018f5ba94ec86404d8e4f5",
+    "package_audit.json": "0dcfaef59f334ce614efd887de9339638a98461c8a213d335eb2f228274aa575"
+  }
+}

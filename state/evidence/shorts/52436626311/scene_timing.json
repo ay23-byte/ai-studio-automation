@@ -1,0 +1,62 @@
+[
+  {
+    "scene": 1,
+    "start": 0.0,
+    "duration": 10.532,
+    "say": "कमरे के तापमान पर रखी लोहे की छड़ और लकड़ी का टुकड़ा, दोनों एक ही तापमान पर होते हैं। Both items share the exact same room temperature."
+  },
+  {
+    "scene": 2,
+    "start": 10.532,
+    "duration": 8.654,
+    "say": "फिर भी लोहा छूने पर बहुत ज़्यादा ठंडा महसूस होता है। Yet the iron bar feels freezing cold to your bare hands."
+  },
+  {
+    "scene": 3,
+    "start": 19.185,
+    "duration": 8.978,
+    "say": "इस जादुई अंतर के पीछे कोई जादू नहीं, बल्कि भौतिकी है। There is no illusion here, only pure physics at play."
+  },
+  {
+    "scene": 4,
+    "start": 28.164,
+    "duration": 11.111,
+    "say": "हमारा शरीर तापमान सीधे नहीं नापता, बल्कि गर्मी के बहाव को महसूस करता है। Our skin does not measure temperature directly; it measures heat flow."
+  },
+  {
+    "scene": 5,
+    "start": 39.274,
+    "duration": 10.499,
+    "say": "जब आप लोहे को छूते हैं, तो वह आपकी त्वचा से गर्मी तेज़ी से खींच लेता है। When you touch iron, it draws heat away from your skin rapidly."
+  },
+  {
+    "scene": 6,
+    "start": 49.773,
+    "duration": 8.231,
+    "say": "इस गुण को थर्मल कंडक्टिविटी यानी उष्मीय चालकता कहते हैं। This property is known as thermal conductivity."
+  },
+  {
+    "scene": 7,
+    "start": 58.004,
+    "duration": 7.19,
+    "say": "लोहे की कंडक्टिविटी बहुत ज़्यादा होती है। Metals possess a very high thermal conductivity value."
+  },
+  {
+    "scene": 8,
+    "start": 65.194,
+    "duration": 9.019,
+    "say": "इसके विपरीत, लकड़ी एक खराब कंडक्टर यानी इन्सुलेटर है। In contrast, wood acts as a thermal insulator."
+  },
+  {
+    "scene": 9,
+    "start": 74.213,
+    "duration": 9.516,
+    "say": "जब आप लकड़ी को छूते हैं, तो वह आपकी गर्मी को रोक कर रखती है। When you touch wood, it traps your body heat right at the surface."
+  },
+  {
+    "scene": 10,
+    "start": 83.729,
+    "duration": 12.573,
+    "say": "यही कारण है कि कमरे के तापमान पर रखी लोहे की छड़ और लकड़ी का टुकड़ा, दोनों एक ही तापमान पर होते हैं। Both items share the exact same room temperature."
+  }
+]
