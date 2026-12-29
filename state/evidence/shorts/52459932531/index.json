@@ -1,0 +1,62 @@
+{
+  "pipeline": "shorts",
+  "run_id": "52459932531",
+  "job_dir": "job_1",
+  "generated_at": "2026-12-29T06:25:51Z",
+  "persisted": [
+    {
+      "path": "script.json",
+      "bytes": 9329,
+      "sha256": "57ee624eca44beb13e43823f1e2860de0f1c5eea61955e38e4197ac9c0e30311"
+    },
+    {
+      "path": "visual_style_bible.json",
+      "bytes": 2530,
+      "sha256": "8228f8f012009027758a8ca764fd685b828f7a3625f4cc0619552e6c03331bc7"
+    }
+  ],
+  "skipped": [
+    {
+      "path": "voice_timings.json",
+      "reason": "missing"
+    },
+    {
+      "path": "scene_timing.json",
+      "reason": "missing"
+    },
+    {
+      "path": "gate.json",
+      "reason": "missing"
+    },
+    {
+      "path": "narration_synthesis_report.json",
+      "reason": "missing"
+    },
+    {
+      "path": "package_audit.json",
+      "reason": "missing"
+    },
+    {
+      "path": "reproducibility_manifest.json",
+      "reason": "missing"
+    },
+    {
+      "path": "production_scorecard.json",
+      "reason": "missing"
+    },
+    {
+      "path": "repair/repair_report.json",
+      "reason": "missing"
+    },
+    {
+      "path": "audio_production_report.json",
+      "reason": "missing"
+    },
+    {
+      "path": "production_manifest.json",
+      "reason": "missing"
+    }
+  ],
+  "persisted_bytes": 11859,
+  "sha256": "89211286f3c2e8b5fb52ffdf6859a400d685d574c8c49238a566d36a218d3442"
+}

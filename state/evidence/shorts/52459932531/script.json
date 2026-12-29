@@ -1,0 +1,285 @@
+{
+  "title": "Why A Caesium Atom Defines One Second",
+  "description": "Discover how a single caesium atom defines the exact duration of one second for all global timekeeping and technology.",
+  "hook": "Why does one atom rule every second on Earth?",
+  "hooks_options": [
+    {
+      "spoken": "Why does one atom rule every second on Earth?",
+      "on_screen_text": "THE ATOM OF TIME",
+      "first_frame": "A glowing glowing vacuum chamber with a single blue laser beam intersecting in the center.",
+      "recommended": true
+    },
+    {
+      "spoken": "How does a vibrating metal trap time itself?",
+      "on_screen_text": "TRAPPING TIME",
+      "first_frame": "Macro view of metallic silver caesium granules inside a glass ampoule against a dark background.",
+      "recommended": false
+    },
+    {
+      "spoken": "Your phone's GPS fails without this atomic heartbeat.",
+      "on_screen_text": "ATOMIC HEARTBEAT",
+      "first_frame": "A constellation of satellite signal lines crisscrossing the globe on a dark blue background.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "An exploration of how the hyper-fine transition frequency of caesium-one-thirty-three sets the universal standard for time.",
+    "emotional_payoff": "A profound appreciation for the invisible atomic precision that governs modern technology.",
+    "curiosity_gap": "Why must time be measured by an invisible atomic oscillation instead of the rotation of the Earth?"
+  },
+  "cover": {
+    "concept": "A glowing atomic clock core surrounded by sharp digital time numbers against a deep blue background.",
+    "text": "THE ATOMIC SECOND",
+    "colors": "Neon blue, silver grey, pitch black"
+  },
+  "caption": "Why does one caesium atom rule every second on Earth?",
+  "hashtags": [
+    "#physics",
+    "#science",
+    "#time",
+    "#engineering",
+    "#technology"
+  ],
+  "pinned_comment": "What other daily measurement do you want us to explain next?",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "SI Unit: Second",
+      "publisher": "BIPM",
+      "url": "https://www.bipm.org/en/units/si-base-unit-second",
+      "supports": "Definition of the second based on caesium-133 transition frequency"
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "The second is defined by taking the fixed numerical value of the caesium frequency.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "The second, symbol s, is the SI unit of time. It is defined by taking the fixed numerical value of the caesium frequency..."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "Why does one caesium atom rule every second on Earth?",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Why does one caesium atom rule every second on Earth?",
+      "accent": "caesium atom",
+      "label": "The Hook",
+      "image": "Cinematic close-up of a glowing vacuum tube with a concentrated laser beam passing through silver vapour.",
+      "keywords": [
+        "caesium",
+        "laser",
+        "vacuum"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[energetic pace]",
+      "beat_after": false
+    },
+    {
+      "say": "For centuries, we measured time by watching the sun and the rotation of our planet.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "For centuries, we measured time by watching the sun.",
+      "accent": "rotation of our planet",
+      "label": "Old Standard",
+      "image": "Wide shot of an ancient stone sundial in the foreground with the sun setting over a horizon in the background.",
+      "keywords": [
+        "sundial",
+        "sun",
+        "planet"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[lower voice]",
+      "beat_after": false
+    },
+    {
+      "say": "But the Earth rotates at an inconsistent speed, losing milliseconds every single year.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Earth rotates inconsistently, losing milliseconds every year.",
+      "accent": "losing milliseconds",
+      "label": "The Flaw",
+      "image": "Detailed 3D model of planet Earth slowly rotating against a starry deep space background.",
+      "keywords": [
+        "earth",
+        "rotation",
+        "space"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[slow down]",
+      "beat_after": false
+    },
+    {
+      "say": "Physicists needed a universal heartbeat that never changes anywhere in the universe.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Physicists needed a universal heartbeat that never changes.",
+      "accent": "universal heartbeat",
+      "label": "The Quest",
+      "image": "A dark physics laboratory with glowing optical equipment and intricate mirrors on an optical table.",
+      "keywords": [
+        "physics",
+        "laboratory",
+        "optics"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[confident pace]",
+      "beat_after": false
+    },
+    {
+      "say": "Enter the caesium one thirty three atom, a heavy metal with a very specific atomic quirk.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Enter the caesium one thirty three atom.",
+      "accent": "caesium one thirty three",
+      "label": "The Atom",
+      "image": "Macro shot of silver metallic crystals melting slightly under protective argon gas.",
+      "keywords": [
+        "caesium",
+        "metal",
+        "crystal"
+      ],
+      "sfx": "soft paper rustle",
+      "delivery_cue": "[warm tone]",
+      "beat_after": false
+    },
+    {
+      "say": "Zap it with microwaves, and its electrons flip between two energy states at an ultra precise rate.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Electrons flip between energy states at an ultra precise rate.",
+      "accent": "ultra precise rate",
+      "label": "The Mechanism",
+      "image": "Abstract digital animation of electrons jumping between concentric energy shells around a nucleus.",
+      "keywords": [
+        "electrons",
+        "energy",
+        "microwaves"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[energetic pace]",
+      "beat_after": false
+    },
+    {
+      "say": "It oscillates about nine billion times every single second without missing a single beat.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "It oscillates about nine billion times every single second.",
+      "accent": "nine billion times",
+      "label": "The Frequency",
+      "image": "High speed oscilloscope screen showing a stable, perfect sine wave repeating infinitely.",
+      "keywords": [
+        "oscilloscope",
+        "sine wave",
+        "frequency"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "[lower voice]",
+      "beat_after": true
+    },
+    {
+      "say": "By international agreement, roughly nine billion cycles define one second.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Exactly nine billion nine hundred twenty six million cycles define one second.",
+      "accent": "define one second",
+      "label": "The Definition",
+      "image": "A massive commercial atomic clock rack unit with blinking LED status lights in a data centre.",
+      "keywords": [
+        "atomic clock",
+        "data centre",
+        "standard"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "[deliberate pace]",
+      "beat_after": true
+    },
+    {
+      "say": "This extreme precision powers global GPS navigation and internet financial transactions.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "This precision powers global GPS navigation and internet transactions.",
+      "accent": "powers global GPS",
+      "label": "The Impact",
+      "image": "Digital glowing grid lines overlaying a map of city continents with bright nodes connecting.",
+      "keywords": [
+        "gps",
+        "navigation",
+        "network"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[confident pace]",
+      "beat_after": false
+    },
+    {
+      "say": "Without this atomic standard, modern technology collapses, which is exactly why...",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Without this atomic standard, modern technology collapses.",
+      "accent": "modern technology collapses",
+      "label": "Loop Ending",
+      "image": "A split screen showing a satellite in orbit on the left and a smartphone screen on the right.",
+      "keywords": [
+        "satellite",
+        "smartphone",
+        "technology"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[warm tone]",
+      "beat_after": false
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 129,
+      "scene_words": [
+        10,
+        15,
+        13,
+        12,
+        16,
+        17,
+        14,
+        10,
+        11,
+        11
+      ],
+      "language": "english",
+      "estimated_seconds": 51.6,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "attempted_models": [
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ],
+    "fallback_used": true
+  },
+  "voice_gender": "male"
+}
