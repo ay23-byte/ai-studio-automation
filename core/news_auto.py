@@ -501,47 +501,41 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
                                 evidence=_evidence_text(story))
     request, last = prompt, "no attempt made"
     script = None
-    last_candidate = None
     try:
-        from core.script_engine import _ask_gemini, _parse
-        for _ in range(attempts):
+        from core.script_engine import _ask_gemini, _parse, _repair_shorts_scene_language
+        from core.content_qa import shorts_language_diagnostics
+        best_draft, best_remaining = None, None
+        for attempt in range(attempts):
             try:
-                candidate = _parse(_ask_gemini(request))
+                candidate = _parse(_ask_gemini(request, model_offset=attempt) if attempt else _ask_gemini(request))
             except ValueError as exc:
                 last = f"invalid JSON: {exc}"
                 request = prompt + "\n\nYour previous answer was not valid JSON. Return ONLY the JSON object."
                 continue
-            last_candidate = candidate
             problems = validate_news_script(candidate, story, language)
             if not problems:
                 script = candidate
                 break
+            diagnostics = shorts_language_diagnostics(candidate, language)
+            remaining = len(diagnostics["invalid_scenes"])
+            if remaining and (best_remaining is None or remaining <= best_remaining):
+                best_draft, best_remaining = candidate, remaining
             last = "; ".join(problems)
             print(f"News script rejected: {last}")
             request = (prompt + "\n\nYour previous answer was rejected: " + last
                        + ". Fix every problem using ONLY the sources and return ONLY the corrected JSON.")
+        if script is None and best_draft is not None:
+            repaired = _repair_shorts_scene_language(best_draft, language, story["headline"], "news")
+            if repaired is not None:
+                candidate, _ = repaired
+                # Language repair is not a grounding exemption: validate again against the original sources.
+                problems = validate_news_script(candidate, story, language)
+                if not problems:
+                    script = candidate
+                else:
+                    last = "; ".join(problems)
     except Exception as exc:  # no model configured / every provider down
         last = f"{type(exc).__name__}: {str(exc)[:200]}"
-    if script is None and last_candidate is not None and language in {"hindi", "hinglish"}:
-        # Whole-script retries re-ask for the whole bulletin, so a model that
-        # keeps writing one Latin word inside a Hindi sentence never gets told
-        # WHICH scene to fix. Repair only the failing scenes and revalidate with
-        # the news gate (not just the shorts gate) before accepting.
-        try:
-            from core.script_engine import _repair_shorts_scene_language
-            repaired = _repair_shorts_scene_language(
-                last_candidate, language, str(story.get("title") or "news story"), "news")
-        except Exception as exc:
-            print(f"News targeted scene repair unavailable: {type(exc).__name__}: {exc}")
-            repaired = None
-        if repaired is not None:
-            candidate = repaired[0]
-            problems = validate_news_script(candidate, story, language)
-            if not problems:
-                script = candidate
-                print("News script: repaired the failing scenes without regenerating the bulletin.")
-            else:
-                last = "; ".join(problems)
     if script is None:
         # Last-resort deterministic fallback; it must pass the same grounding and safety checks.
         # Explicit false disables it, while an unset/blank setting enables safe recovery.

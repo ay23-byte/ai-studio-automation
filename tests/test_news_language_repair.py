@@ -98,7 +98,13 @@ class NewsTargetedRepairTests(unittest.TestCase):
     def test_a_repair_that_still_fails_the_news_gate_is_not_accepted(self):
         # Grounding rules stay fail-closed: repairing the language must not
         # smuggle past attribution, word-count or sourcing checks.
-        repair = {"scenes": [{"scene": 3, "say": "अगली समीक्षा में नए यूपीआई आंकड़ों पर विचार होगा।"}]}
+        #
+        # The replaced scene carries a quantity the sources do not contain, so
+        # the merged script fails the real gate twice: digits inside a Hindi
+        # sentence, and "numbers or units that are not in the sources: 4200".
+        # (A bare language repair would otherwise be accepted — the language
+        # gate is the only thing wrong with the unrepaired draft.)
+        repair = {"scenes": [{"scene": 3, "say": "अगली समीक्षा में 4,200 नए यूपीआई आंकड़ों पर विचार होगा।"}]}
         with patch.object(news_auto, "_evidence_text", return_value="evidence"), \
              patch.dict("os.environ", {"NEWS_TEMPLATE_FALLBACK": "0"}), \
              patch("core.script_engine._ask_gemini",

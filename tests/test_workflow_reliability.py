@@ -66,6 +66,12 @@ class ActionVersionTests(unittest.TestCase):
         # The existing live provider search remains a separate, later check.
         live = next(block for block in steps if "python -m scripts.check_footage_sources_live" in block)
         self.assertLess(steps.index(suite), steps.index(live))
+        # The 20-minute job timed out after the suite passed (2937 tests);
+        # reserve explicit time for both checks rather than silently cancelling
+        # the live search. The install and adapter tests have remaining headroom.
+        self.assertIn("timeout-minutes: 45", job)
+        self.assertIn("timeout-minutes: 22", suite)
+        self.assertIn("timeout-minutes: 15", live)
 
     def test_v2_real_fallback_installs_and_preflights_ledger_lock_dependency(self):
         job = _job_block(_text("v2-animation-integration.yml"), "pipeline-fallback-smoke")

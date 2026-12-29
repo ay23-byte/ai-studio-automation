@@ -177,7 +177,7 @@
     ".github/workflows/first-documentary-production-trial.yml": "636070b7465c4dea43c5ffa8d3e5da7767ee6177cd4422ac282403fb871fa520",
     ".github/workflows/footage-live-verification.yml": "6435f55cd32595888c01068d78cfce6e63d58f4512cef7e490101599511d95c1",
     ".github/workflows/footage-provider-api-health.yml": "754234a197b7adee0d278adea9240c4344a106d7360a78b52f6e6cffaac65c09",
-    ".github/workflows/footage-source-validation.yml": "0aa559c6052b7df8971dc3d0357255ee43e576c1a065051ca62b8c3b799817bf",
+    ".github/workflows/footage-source-validation.yml": "e872bfece8d0a62cb558f05c8151e1a9b89ae3ad5ed103b007f3c2e4218de0b4",
     ".github/workflows/kaggle-wan-video-worker.yml": "47ba1d1aba10392de7d3a124615b926ef4f8d2b67378a96622af1071fdf93215",
     ".github/workflows/live-documentary-production-validation.yml": "d406844413a466028d8801fc3edc0f0fdacb0cbb2c960a92a57df2ec3d63d616",
     ".github/workflows/longform-acceptance.yml": "e56885b3d224357301cced0fde1e2d544122b67cad83b527fca6f44b43b5dd51",
@@ -285,7 +285,7 @@
     "core/monitoring.py": "6a2e8854e763a30367ffa44e69e7c6f497f878f657f07e51ff0a6f38f657a6a4",
     "core/muapi_video.py": "b02ab5d936d5541d3eff88fa440e042a883eae9da0bc3f91d7e1b0bc7504af5d",
     "core/narration_integrity.py": "5aee38f7bfe6ee30fde793d1f09f08d502a99f564d604657387ce143a83e4cb6",
-    "core/news_auto.py": "a238643e613149b508831f53ab7a9849cae104865b517caeaea35fd722aec2ea",
+    "core/news_auto.py": "e513fa7d4c4bc29c7aba79156a82045b2c6be6ff92d87e9a8db91ef59d9b738f",
     "core/news_editorial.py": "dc45a218e77624a756a41869bd0c5e01f0bccc954b0fce268afccdefd6ee02e1",
     "core/news_private_release.py": "4b7c4723dca30665f9ace71a3f29450bc1d2a501c2d2265322ea2af44a8f1b43",
     "core/news_research.py": "3f445bbf71deba0d41ebf12f25984b25721a8dc07796b1d0308d4e8f73e1f106",
@@ -295,7 +295,7 @@
     "core/news_short_caption_qa.py": "3598465a023cbcd0baaf8d45ccdad322f67d3519b4374640a2479e01a150d8eb",
     "core/news_short_evidence.py": "1ea8e586094048f608b64bbb8ffd82bb257fa874791abc81ffb78123e427dfad",
     "core/news_short_presenter_qa.py": "9c2c1aa0a9fe855014b7739deba6d51dc1ead6c936f59a0fa370923fb19e3119",
-    "core/news_short_production.py": "a8b07c44711ad7213a46ec0a3b34bd040f0354b9002c85280ca2384a3552ba29",
+    "core/news_short_production.py": "9728c5b947057d2ff9e226507f7ab647ea30ede856b255a85b8f2ad1e861efe7",
     "core/news_short_scene_qa.py": "e4084c03ceb24a1482d387ae1bcc705e3caf498dbc9c8283a69c3225f1a03b41",
     "core/news_shorts_writer.py": "4f4ac9be06d9ad48a0a712166cb6af28826637b22ea44932eaab26aded5b9fd7",
     "core/news_source_verification.py": "40f678ee8c9eb95dae7b294823154f6f6001e6932116536a767fcf174883cc74",
@@ -332,7 +332,7 @@
     "core/run_report.py": "2b5f4cfae0b83138f6149ac6e9a61640eade4762b8da04c9e109a669b7ac6203",
     "core/scheduler.py": "e89d4573732cc0cfa5521d3be250b30dff74457edf04cd82a33921a68002010e",
     "core/scientific_verification.py": "4e35cc5509f7a65de25102fe3e53322045863f41453eaadb8850a28dc6d0b2a2",
-    "core/script_engine.py": "8571b15c62268e6c7ee7b4f4596b0715cc9e2aa551f7e29b62d5c3d8c000f569",
+    "core/script_engine.py": "cbc92da66e41d905811ae612821f9258e46d96964c1e8ff0c5043bc9f933b20d",
     "core/script_studio.py": "e549dce56f47602ca9149aedc4caaea46bcce64dff33fea0e5770a830037fef9",
     "core/seo.py": "b6eb4380865119416bac1d5f29401d2dcc0debdd79753d584fbe679f479b102b",
     "core/seo_signals.py": "e86eab1d1ea365d0fd807d20fec16912b55c0350db27da044255f61a2e906d7c",
@@ -378,7 +378,7 @@
     "scripts/build_with_recovery.py": "9eee1764836a0720cafb1a71ac1de5f5e386f6e68ba3fb525d16b2eedba9e606",
     "scripts/certify_release.py": "94d0ea06e3f66b2c6180eb1682a121645c2a181cdad7d18388ae8e9e04496b7a",
     "scripts/certify_studio_release.py": "ad6a00c67c579b6eac3caadca10274bcbb6edfb512b76add112573082d65f5bc",
-    "scripts/check_footage_sources_live.py": "5b34892304804ac5bdb9c6aa8f251d6679a88c0ebdfe1d8209a23d7929737010",
+    "scripts/check_footage_sources_live.py": "e85a49aae20ca0cfb5fac4bb9ed43ff4252449194a0574107d956b4c435f6c9c",
     "scripts/check_licence_access.py": "5ff2e21fff8a7dcc604ed18d5db7c20368311f43177b28ab3864f39a9a505242",
     "scripts/check_presenter_clips.py": "92add93c4ce0a76c874d9649f2d286292e3799a03c0eb1786785ad66b91a2a52",
     "scripts/collect_daily_news.py": "6a3b16a7b414b388cb9d58bd686ed86587deeb1fd29b171751844b60b8721589",
@@ -1316,7 +1316,7 @@
       "upload_lines": []
     },
     "footage-source-validation.yml": {
-      "sha256": "0aa559c6052b7df8971dc3d0357255ee43e576c1a065051ca62b8c3b799817bf",
+      "sha256": "e872bfece8d0a62cb558f05c8151e1a9b89ae3ad5ed103b007f3c2e4218de0b4",
       "display_name": "⚙ Internal — Documentary footage source validation",
       "on_sha256": "a8310ac82851c391f71d0157de615b4f269b1d247a11db6ed148cb16ac40cf20",
       "triggers": [
@@ -1344,7 +1344,9 @@
         "ubuntu-latest"
       ],
       "timeout_minutes": [
-        "20"
+        "15",
+        "22",
+        "45"
       ],
       "privacy_lines": [],
       "upload_lines": []

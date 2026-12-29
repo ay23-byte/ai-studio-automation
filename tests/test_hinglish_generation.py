@@ -387,6 +387,9 @@ class LongformHinglishQualityTests(unittest.TestCase):
                 "Prompt", "hinglish", caught.exception, draft)
         self.assertIsNotNone(result)
         self.assertEqual(complete.call_count, 2)
+        for call in complete.call_args_list:
+            self.assertEqual(call.kwargs["attempts"], 1)
+            self.assertLessEqual(call.kwargs["timeout"], 120)
         sleep.assert_called_once()
         self.assertLessEqual(sleep.call_args.args[0], 30.0)
 
@@ -820,6 +823,36 @@ class ShortsTargetedLanguageRepairTests(unittest.TestCase):
         self.assertEqual(result["scenes"][3]["say"], self.HINGLISH["scenes"][3]["say"])
         self.assertEqual(result["content_qa"]["status"], "PASS")
 
+    def test_empty_repair_response_uses_remaining_retry_budget(self):
+        repair = {"scenes": [{"scene": index + 1, "say": scene["say"]}
+                             for index, scene in enumerate(self.HINGLISH["scenes"])]}
+        result, ask = self._generate([
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps({"scenes": []}),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(ask.call_count, 4)
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+        self.assertEqual(ask.call_args_list[3].kwargs.get("model_offset"), 2)
+
+    def test_best_draft_survives_later_monolingual_generation(self):
+        draft = json.loads(json.dumps(self.HINGLISH, ensure_ascii=False))
+        # A complete English scene is intentionally REVIEW, not FAIL. Use the
+        # actual hard-gate defect (an isolated Latin loanword inside Hindi).
+        draft["scenes"][0]["say"] = "यह धातु की surface बहुत ठंडी लगती है। It feels colder."
+        self.assertEqual(validate_shorts_script(draft, "hinglish")["status"], "FAIL")
+        repair = {"scenes": [{"scene": 1, "say": self.HINGLISH["scenes"][0]["say"]}]}
+        result, ask = self._generate([
+            json.dumps(draft, ensure_ascii=False),
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+        self.assertIn('"scene": 1', ask.call_args_list[2].args[0])
+        self.assertNotIn('"scene": 2', ask.call_args_list[2].args[0])
+        self.assertEqual(result["scenes"][1], draft["scenes"][1])
+
     def test_exhausted_repair_reports_the_invalid_scenes(self):
         with self.assertRaisesRegex(ValueError, "invalid scenes: 1, 2, 3, 4, 5"):
             self._generate([
@@ -847,6 +880,37 @@ class ShortsTargetedLanguageRepairTests(unittest.TestCase):
                     language="hinglish")
         self.assertNotIn("model_offset", ask.call_args_list[0].kwargs)
         self.assertEqual(ask.call_args_list[1].kwargs.get("model_offset"), 1)
+
+
+class NewsTargetedLanguageRepairTests(unittest.TestCase):
+    def test_news_rechecks_grounding_after_targeted_language_repair(self):
+        from core import news_auto
+        story = {"headline": "A new science report",
+                 "sources": [{"publisher": "Example", "title": "Report",
+                              "url": "https://example.org/report"}]}
+        draft = {"title": "Report", "scenes": [{"say": "English only."}]}
+        repaired = {"title": "Report", "scenes": [{"say": "यह रिपोर्ट है। New findings."}]}
+        for remaining_problems in ([], ["Script contains numbers not in the sources"]):
+            with self.subTest(remaining_problems=remaining_problems), \
+                 patch.dict("os.environ", {"NEWS_SCRIPT_ATTEMPTS": "2", "NEWS_TEMPLATE_FALLBACK": "false"}), \
+                 patch.object(news_auto, "_evidence_text", return_value="Verified report"), \
+                 patch.object(news_auto, "_build_news_description", return_value="Report"), \
+                 patch.object(script_engine, "_ask_gemini", return_value=json.dumps(draft)) as ask, \
+                 patch.object(script_engine, "_repair_shorts_scene_language", return_value=(dict(repaired), {})) as repair, \
+                 patch("core.content_qa.shorts_language_diagnostics", return_value={"invalid_scenes": [0]}), \
+                 patch.object(news_auto, "validate_news_script", side_effect=[
+                     ["Hinglish language issue"], ["Hinglish language issue"], remaining_problems]) as validate:
+                if remaining_problems:
+                    with self.assertRaises(news_auto.NoPublishableStory):
+                        news_auto.build_script(story, "hinglish")
+                else:
+                    result = news_auto.build_script(story, "hinglish")
+                    self.assertEqual(result["language"], "hinglish")
+                    self.assertEqual(result["scenes"], repaired["scenes"])
+                self.assertEqual(ask.call_args_list[1].kwargs["model_offset"], 1)
+                repair.assert_called_once()
+                self.assertEqual(validate.call_count, 3)
+                self.assertIs(validate.call_args.args[1], story)
 
 
 class SpokenNumberCompoundTests(unittest.TestCase):
