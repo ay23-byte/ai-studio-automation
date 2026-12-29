@@ -897,6 +897,11 @@ def _english_spoken_forms(text):
 # noise on the letter-spelled audio.
 _ACRONYM_LETTER_SPELLINGS = {
     "STS": "S T S",
+    # Run 52519953340 [6]: "your GPS map would miscalculate your physical
+    # location" was spoken as the word "gips" and the recognizer wrote
+    # "GPA's". GPS is said letter by letter in English, and the QA side already
+    # compares the letter tokens exactly.
+    "GPS": "G P S",
 }
 
 

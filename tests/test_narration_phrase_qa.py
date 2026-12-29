@@ -1355,3 +1355,33 @@ class DecoderSplitNumberTests(unittest.TestCase):
         self.assertEqual(self._score(
             "There were 120 and 5 of them.", "There were 125 of them.")["status"],
             "REVIEW")
+
+
+class AcronymLetterSpellingTests(unittest.TestCase):
+    """Run 52519953340 [6]: "GPS" said as a word, heard as "GPA's".
+
+      expected="... your GPS map would miscalculate your physical location ..."
+      observed="... your GPA's map would miscalculate your physical location ..."
+      edits=["extra:''->'gpa'", "substitution:'gps'->'s'"]
+
+    GPS is spoken letter by letter; the curated letter-spelling set (STS) is the
+    mechanism, and the QA side compares the letter tokens exactly.
+    """
+
+    def test_curated_acronyms_are_spelled_and_others_are_not(self):
+        import os
+        from unittest.mock import patch
+        from core.voice import _expand_script_acronyms
+        with patch.dict(os.environ, {"TTS_ACRONYM_LETTER_SPELLING": "1"}):
+            self.assertEqual(_expand_script_acronyms("your GPS map"), "your G P S map")
+            self.assertEqual(_expand_script_acronyms("NASA and USA"), "NASA and USA")
+        with patch.dict(os.environ, {"TTS_ACRONYM_LETTER_SPELLING": ""}):
+            self.assertEqual(_expand_script_acronyms("your GPS map"), "your GPS map")
+
+    def test_letter_spelled_acronym_verifies_exactly(self):
+        # The spoken text is what the gate compares against, so the letter form
+        # must match a decoder that writes the letters.
+        from src.narration_phrase_qa import score
+        self.assertEqual(score("your G P S map would miscalculate",
+                               "your G P S map would miscalculate",
+                               language="english")["status"], "PASS")
