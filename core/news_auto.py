@@ -292,7 +292,23 @@ Return ONLY valid JSON:
 
 _LANGUAGE_RULES = {
     "english": "Natural spoken English for narration and captions.",
-    "hinglish": "Natural Indian newsroom Hinglish: write Hindi words in Devanagari and familiar English news, policy, business and technology terms, names and official terms in Latin script. Use at least two Hindi words in Devanagari and two English words in Latin script in each spoken scene. Blend both naturally in the same sentence like a confident professional Indian news anchor. Avoid forced slang, meme language, stiff translations and excessive English.",
+    # The previous wording ("familiar English ... terms, names and official terms
+    # in Latin script") instructed exactly the shape the narration gate rejects:
+    # a lone Latin word inside a Hindi sentence. Every scheduled Hinglish news
+    # run from 52409056749 back was skipped on that rule and never produced a
+    # video, so the instruction now states the gate's actual contract.
+    "hinglish": (
+        "Natural Indian newsroom Hinglish. Hindi grammar and connectors in Devanagari. "
+        "English loanwords, technical terms, official names and abbreviations that sit "
+        "INSIDE a Hindi sentence are spelled in Devanagari (ओटीपी, यूपीआई, जीडीपी, नासा) and "
+        "never left as a single Latin word. Latin script is used only for a complete English "
+        "sentence or an English phrase of two or more words. Every spoken scene needs at "
+        "least two Hindi words in Devanagari and at least two English words in Latin script "
+        "(those English words come from whole phrases or sentences, never from a lone word). "
+        "Rhythm example: 'सरकार ने नया नियम लागू किया है। The new rule applies from next "
+        "month.' Blend both naturally like a confident professional Indian news anchor. "
+        "Avoid forced slang, meme language, stiff translations and excessive English."
+    ),
     "hindi": "Natural Devanagari Hindi narration; captions in the same language.",
 }
 
@@ -485,6 +501,7 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
                                 evidence=_evidence_text(story))
     request, last = prompt, "no attempt made"
     script = None
+    last_candidate = None
     try:
         from core.script_engine import _ask_gemini, _parse
         for _ in range(attempts):
@@ -494,6 +511,7 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
                 last = f"invalid JSON: {exc}"
                 request = prompt + "\n\nYour previous answer was not valid JSON. Return ONLY the JSON object."
                 continue
+            last_candidate = candidate
             problems = validate_news_script(candidate, story, language)
             if not problems:
                 script = candidate
@@ -504,6 +522,26 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
                        + ". Fix every problem using ONLY the sources and return ONLY the corrected JSON.")
     except Exception as exc:  # no model configured / every provider down
         last = f"{type(exc).__name__}: {str(exc)[:200]}"
+    if script is None and last_candidate is not None and language in {"hindi", "hinglish"}:
+        # Whole-script retries re-ask for the whole bulletin, so a model that
+        # keeps writing one Latin word inside a Hindi sentence never gets told
+        # WHICH scene to fix. Repair only the failing scenes and revalidate with
+        # the news gate (not just the shorts gate) before accepting.
+        try:
+            from core.script_engine import _repair_shorts_scene_language
+            repaired = _repair_shorts_scene_language(
+                last_candidate, language, str(story.get("title") or "news story"), "news")
+        except Exception as exc:
+            print(f"News targeted scene repair unavailable: {type(exc).__name__}: {exc}")
+            repaired = None
+        if repaired is not None:
+            candidate = repaired[0]
+            problems = validate_news_script(candidate, story, language)
+            if not problems:
+                script = candidate
+                print("News script: repaired the failing scenes without regenerating the bulletin.")
+            else:
+                last = "; ".join(problems)
     if script is None:
         # Last-resort deterministic fallback; it must pass the same grounding and safety checks.
         # Explicit false disables it, while an unset/blank setting enables safe recovery.

@@ -94,6 +94,29 @@ def _word_script(word):
     return None
 
 
+def _isolated_latin_words(text) -> list:
+    """Return the lone Latin-script word(s) sitting outside a Latin phrase.
+
+    Same criterion as :func:`_has_isolated_latin_word`, but it names the tokens
+    so a repair prompt can say *which word* to respell. Run 52409056749 sent
+    six daily news runs to "skipped" behind a message that never named the word.
+    """
+    words = [w for w in str(text or "").split()]
+    runs = []
+    current = []
+    for word in words:
+        script = _word_script(word)
+        if script == "en":
+            current.append(word)
+        else:
+            if current:
+                runs.append(current)
+            current = []
+    if current:
+        runs.append(current)
+    return [run[0] for run in runs if len(run) == 1]
+
+
 def _has_isolated_latin_word(text) -> bool:
     """True when a lone Latin-script word sits outside a Latin phrase.
 
@@ -180,8 +203,9 @@ def validate_shorts_script(script, language: str = "english") -> dict:
         for number, say in enumerate(spoken, start=1):
             if _has_isolated_latin_word(say):
                 issues.append(
-                    f"Hindi scene {number} drops a single Latin-script word into a Hindi "
-                    "sentence; spell embedded terms and names in Devanagari or use a "
+                    f"Hindi scene {number} drops the single Latin-script word(s) "
+                    f"{', '.join(repr(w) for w in _isolated_latin_words(say)[:4])} into a "
+                    "Hindi sentence; spell embedded terms and names in Devanagari or use a "
                     "complete English phrase or sentence."
                 )
             if re.search(r"[0-9\u0966-\u096F]", say):
@@ -211,8 +235,9 @@ def validate_shorts_script(script, language: str = "english") -> dict:
                 )
             if _has_isolated_latin_word(say):
                 issues.append(
-                    f"Hinglish scene {number} drops a single Latin-script word into a Hindi "
-                    "sentence; spell embedded loanwords and names in Devanagari or use a "
+                    f"Hinglish scene {number} drops the single Latin-script word(s) "
+                    f"{', '.join(repr(w) for w in _isolated_latin_words(say)[:4])} into a "
+                    "Hindi sentence; spell embedded loanwords and names in Devanagari or use a "
                     "complete English phrase or sentence."
                 )
             if any(_DEVANAGARI.search(sentence)
@@ -283,18 +308,20 @@ def shorts_language_diagnostics(script, language: str = "english") -> dict:
         elif selected == "hindi":
             if hindi_words == 0:
                 reason = "narration has no Devanagari Hindi"
-            elif _has_isolated_latin_word(say):
-                reason = ("a single Latin-script word sits inside a Hindi sentence; spell it "
-                          "in Devanagari or use a complete English phrase")
+            elif _isolated_latin_words(say):
+                words = ", ".join(repr(word) for word in _isolated_latin_words(say)[:4])
+                reason = (f"the Latin word(s) {words} sit inside a Hindi sentence; spell them "
+                          "in Devanagari or use a complete English phrase of two or more words")
             elif re.search(r"[0-9\u0966-\u096F]", say):
                 reason = "a Hindi sentence contains digits; write the number in words"
         elif selected == "hinglish":
             if hindi_words < 2 or english_words < 2:
                 reason = ("needs at least two Hindi words in Devanagari and at least two "
                           "English words in Latin script")
-            elif _has_isolated_latin_word(say):
-                reason = ("a single Latin-script word sits inside a Hindi sentence; spell it "
-                          "in Devanagari or use a complete English phrase")
+            elif _isolated_latin_words(say):
+                words = ", ".join(repr(word) for word in _isolated_latin_words(say)[:4])
+                reason = (f"the Latin word(s) {words} sit inside a Hindi sentence; spell them "
+                          "in Devanagari or use a complete English phrase of two or more words")
             elif any(_DEVANAGARI.search(sentence) and re.search(r"[0-9\u0966-\u096F]", sentence)
                      for sentence in re.split(r"(?<=[।.!?])\s+", say)):
                 reason = "a Hindi sentence contains digits; write the number in words"
