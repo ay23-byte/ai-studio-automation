@@ -1137,3 +1137,56 @@ class SpokenNumberBoundaryTests(unittest.TestCase):
                                language="hindi")["status"], "PASS")
         self.assertEqual(score("Counts 1945 1947 only.", "Counts 1945 and 1947 only.",
                                language="english")["status"], "REVIEW")
+
+
+class HindiNumberLexiconSpellingTests(unittest.TestCase):
+    """Run 52292959111: one Decoder nasal convention must not split a number.
+
+    The authored phrase spoke एक हजार तीन सौ तैंतीस as "तेरह सौ तैंतीस" (1333).
+    The independent recognizer wrote the anusvara of तैंतीस as a bare homorganic
+    nasal (तैनतीस). The number lexicon did not recognise that spelling, so the
+    spoken number split into num1300 plus an unrecognised word — reported as a
+    phantom `extra` token plus a value substitution against its own correct
+    narration, which failed the build twice and blocked the whole Short.
+    """
+
+    def test_run52292959111_nasal_variant_of_a_compound_number(self):
+        expected = "यहाँ इस्तेमाल होता है सीज़ियम तेरह सौ तैंतीस एटम का।"
+        observed = "यहाँ इस्तेमाल होता है सीसियम तेरह सौ तैनतीस एटम का"
+        row = score(expected, observed, language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+        self.assertEqual(score(expected, observed, language="hinglish")["status"], "PASS")
+
+    def test_nasal_variant_never_equates_two_different_values(self):
+        expected = "यहाँ इस्तेमाल होता है सीज़ियम तेरह सौ तैंतीस एटम का।"
+        for wrong in ("चौंतीस", "पैंतीस", "उनतीस", "तैनतीस नहीं"):
+            with self.subTest(wrong=wrong):
+                observed = "यहाँ इस्तेमाल होता है सीसियम तेरह सौ " + wrong + " एटम का"
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("नौ लोग आए।", "नब्बे लोग आए।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("उन्नीस गाड़ियाँ।", "उनतीस गाड़ियाँ।", language="hindi")["status"],
+                         "REVIEW")
+
+    def test_lexicon_keys_are_collision_free(self):
+        # Two distinct number words sharing one key would silently equate two
+        # spoken values, so the module asserts uniqueness at import time. This
+        # pins that guarantee for the nasal fold.
+        from src.narration_phrase_qa import (  # noqa: PLC0415 - asserted here only
+            _HINDI_NUMBER_KEYS, _HINDI_NUMBER_WORDS, _HINDI_NUMBER_SCALES,
+            _number_word_key,
+        )
+        seen = {}
+        for word in list(_HINDI_NUMBER_WORDS) + list(_HINDI_NUMBER_SCALES) + ["सौ"]:
+            key = _number_word_key(word)
+            seen.setdefault(key, set()).add(word)
+            self.assertEqual(_HINDI_NUMBER_KEYS[key], word)
+        self.assertTrue(all(len(words) == 1 for words in seen.values()))
+
+    def test_compound_hundred_plus_unit_composes_in_english_too(self):
+        # Same class of bug on the English side: "one hundred twenty-five" was
+        # read as num120 + five, so a correctly spoken 125 never matched "125".
+        self.assertEqual(score("It is one hundred twenty five apples.",
+                               "It is 125 apples.", language="english")["status"], "PASS")
+        self.assertEqual(score("It is one hundred twenty five apples.",
+                               "It is 135 apples.", language="english")["status"], "REVIEW")
