@@ -838,7 +838,10 @@ class ShortsTargetedLanguageRepairTests(unittest.TestCase):
 
     def test_best_draft_survives_later_monolingual_generation(self):
         draft = json.loads(json.dumps(self.HINGLISH, ensure_ascii=False))
-        draft["scenes"][0]["say"] = self.ENGLISH_ONLY["scenes"][0]["say"]
+        # A complete English scene is intentionally REVIEW, not FAIL. Use the
+        # actual hard-gate defect (an isolated Latin loanword inside Hindi).
+        draft["scenes"][0]["say"] = "यह धातु की surface बहुत ठंडी लगती है। It feels colder."
+        self.assertEqual(validate_shorts_script(draft, "hinglish")["status"], "FAIL")
         repair = {"scenes": [{"scene": 1, "say": self.HINGLISH["scenes"][0]["say"]}]}
         result, ask = self._generate([
             json.dumps(draft, ensure_ascii=False),
