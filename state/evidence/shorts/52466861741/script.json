@@ -34,11 +34,11 @@
   },
   "caption": "Your clock is lying to you. Here is the atom that tells the truth.",
   "hashtags": [
-    "#Physics",
     "#Caesium",
-    "#Time",
     "#EngineeringPhysics",
-    "#ScienceFacts"
+    "#Physics",
+    "#ScienceFacts",
+    "#Time"
   ],
   "pinned_comment": "If you could freeze time for one second, where would you be?",
   "ending": "loop",
