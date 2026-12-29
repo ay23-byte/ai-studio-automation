@@ -95,7 +95,13 @@ def _clip_seg(src, idx, dur, bd, settings=None, *, graphic=False):
     out = bd / f"seg{idx}.mp4"
     from core.cinematic_motion import edited_clip_filter, video_crop_expressions
     if graphic:
-        framing = f"scale={W}:{H},fps=30,setsar=1"
+        # A gentle track through the 6.8% safe margins keeps the layout
+        # moving after a chart reveal without punching into its labels.
+        travel = f"min(1,t/{max(0.1, float(dur)):.4f})"
+        if idx % 2:
+            travel = f"(1-{travel})"
+        framing = (f"fps=30,scale={W+54}:{H+96},"
+                   f"crop={W}:{H}:x='54*{travel}':y='28+40*{travel}':exact=1,setsar=1")
     elif (settings or {}).get("edit"):
         framing = edited_clip_filter(settings["edit"], W, H)
     else:

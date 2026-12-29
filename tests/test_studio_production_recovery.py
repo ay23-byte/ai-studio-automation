@@ -123,3 +123,46 @@ class ProductionRecovery(unittest.TestCase):
                 else:
                     result = _clip_seg(src, idx, 1, root, graphic=True)
                     self.assertTrue(content_segments(result)[1])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_editor_tracks_held_graphic_after_reveal(self):
+        from core.editor_shorts import _clip_seg
+        from core.editing_defect_qa import freeze_intervals
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frame = graphic_scenes._evidence("A clap travels outward and back", 1, "The echo",
+                                             size=(1080, 1920))
+            frame.save(root / "hold.png")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-loop", "1", "-i", str(root / "hold.png"),
+                            "-t", "2", "-pix_fmt", "yuv420p", str(root / "hold.mp4")], check=True)
+            segment = _clip_seg(root / "hold.mp4", 1, 2, root, graphic=True)
+            self.assertEqual(freeze_intervals(segment), [])
+
+    def test_throttled_image_host_does_not_block_alternative(self):
+        import requests
+        from core import downloads, openverse_images
+        records = [dict(id=str(i), url=f"https://{host}/{i}", title="Hubble telescope",
+                        foreign_landing_url="https://example.org/source", license="cc0")
+                   for i, host in enumerate(["first.org", "first.org", "second.org"])]
+
+        def download(url, dest, **kwargs):
+            if "first.org" in url:
+                response = requests.Response()
+                response.status_code = 429
+                raise downloads.DownloadError("throttled") from requests.HTTPError(response=response)
+            Image.new("RGB", (1280, 720)).save(dest, format="JPEG")
+
+        with tempfile.TemporaryDirectory() as root, patch.object(
+                openverse_images, "_search", return_value=records), patch.object(
+                downloads, "fetch", side_effect=download) as fetch:
+            self.assertTrue(openverse_images.fetch_openverse_image("Hubble telescope", Path(root)/"cover.jpg"))
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_local_thumbnails_make_no_remote_image_request(self):
+        from core import thumbnail
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+                os.environ, {"STUDIO_LOCAL_THUMBNAILS": "1"}), patch("core.images.generate_image") as remote:
+            paths = thumbnail.generate_topic_variants("A mountain echo", {}, root)
+            remote.assert_not_called()
+            self.assertEqual(len(paths), 3)
+            self.assertTrue(all(Path(path).is_file() for path in paths))
