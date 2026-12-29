@@ -1190,3 +1190,41 @@ class HindiNumberLexiconSpellingTests(unittest.TestCase):
                                "It is 125 apples.", language="english")["status"], "PASS")
         self.assertEqual(score("It is one hundred twenty five apples.",
                                "It is 135 apples.", language="english")["status"], "REVIEW")
+
+
+class EnglishNumberWithAndTests(unittest.TestCase):
+    """"and" inside a spoken number is a connective, not a terminator.
+
+    Run 52452061074: the script said "nine billion one hundred and ninety-two
+    million six hundred and thirty-one thousand seven hundred and seventy",
+    the recognizer heard the digits and wrote 9,192,631,770 — the same value.
+    The parser stopped at each "and", producing num9000000100 "and" num92000600
+    "and" num31700 "and" num70, so a correctly narrated figure was reported as
+    three missing numbers and two dropped words. British and Indian English put
+    "and" inside numbers, which is precisely how this narration is written.
+    """
+
+    def _canon(self, text):
+        from src.narration_phrase_qa import (_canonical_digit_tokens,
+                                             _canonical_number_tokens, tokens)
+        return _canonical_number_tokens(tokens(_canonical_digit_tokens(text)), "english")
+
+    def test_british_style_compound_number_is_one_value(self):
+        self.assertEqual(
+            self._canon("nine billion one hundred and ninety-two million six "
+                        "hundred and thirty-one thousand seven hundred and "
+                        "seventy vibrations"),
+            ["num9192631770", "vibrations"])
+
+    def test_simple_hundreds_with_and(self):
+        self.assertEqual(self._canon("one hundred and twenty five atoms"),
+                         ["num125", "atoms"])
+        self.assertEqual(self._canon("two thousand and twenty four"), ["num2024"])
+        self.assertEqual(self._canon("a hundred and five"), ["a", "num105"])
+
+    def test_and_between_two_numbers_is_still_a_word(self):
+        # No scale word before the connective: these are two numbers joined by
+        # an ordinary "and", and merging them would invent a value.
+        self.assertEqual(self._canon("two and three"), ["num2", "and", "num3"])
+        self.assertEqual(self._canon("one hundred and twenty people and five cars"),
+                         ["num120", "people", "and", "num5", "cars"])

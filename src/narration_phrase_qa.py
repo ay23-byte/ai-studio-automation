@@ -542,6 +542,13 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
         return canonical if canonical is not None else word
 
     index, total, current, seen = start, 0, 0, False
+    # The word consumed by the previous iteration, in canonical form. British
+    # and Indian English put "and" *inside* a spoken number ("one hundred and
+    # twenty five", "nine billion one hundred and ninety-two million"); treating
+    # it as a terminator split one value into a phantom pair plus a connective
+    # (run 52452061074: 9,192,631,770 became num9000000100 "and" num92000600
+    # "and" num31700 "and" num70, so every correctly narrated figure failed).
+    previous = None
     year_built = False
     tens = {value for value in small.values() if value in {20, 30, 40, 50, 60, 70, 80, 90}} \
         | (_ENGLISH_TENS if hundred_word == "hundred" else set())
@@ -569,6 +576,16 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
             if _match.group(1) and not seen:
                 sign = "neg"
             current += int(_match.group(2))
+        elif (word == "and" and hundred_word == "hundred" and seen
+              and (previous == hundred_word or previous in scales)
+              and form(index + 1) in small and small[form(index + 1)] < 100):
+            # Absorb the connective and keep parsing the same number. Both
+            # neighbours must make it a number: a scale word behind ("hundred",
+            # "thousand") and a sub-hundred number word ahead ("twenty five").
+            # "two and three" is therefore still two numbers joined by a word.
+            index += 1
+            previous = word
+            continue
         elif word in small:
             value = small[word]
             if not _continues_number_run(current, value, hundred_word, total, year_built, tens):
@@ -586,6 +603,7 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
         else:
             break
         seen = True
+        previous = word
         index += 1
     if not seen:
         return None

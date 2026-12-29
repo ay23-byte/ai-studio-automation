@@ -81,6 +81,9 @@ class GeminiFailoverTests(unittest.TestCase):
             target_words=1050,
             target_wpm=150,
             maximum_words=1071,
+            minimum_sections=script_engine._longform_minimum_sections(),
+            required_section_types=", ".join(
+                script_engine._longform_required_section_types()),
         )
         self.assertIn('"title"', prompt)
         self.assertIn('"sections"', prompt)
