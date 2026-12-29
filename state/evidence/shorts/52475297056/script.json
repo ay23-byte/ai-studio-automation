@@ -1,0 +1,295 @@
+{
+  "title": "Why A Caesium Atom Defines One Second",
+  "description": "Discover how the exact vibrations of a caesium atom define a second and power our global technology infrastructure.",
+  "hook": "What makes one second official?",
+  "hooks_options": [
+    {
+      "spoken": "What makes one second official?",
+      "on_screen_text": "What defines a second?",
+      "first_frame": "A macro view of a metallic caesium ampoule glowing softly in a dark laboratory, with foreground vapor and a background of complex atomic clock wiring.",
+      "recommended": true
+    },
+    {
+      "spoken": "Why does time depend on tiny atoms?",
+      "on_screen_text": "Time & Atoms",
+      "first_frame": "A glowing atomic beam tube interior with blue laser light reflecting off metallic surfaces, foreground dust motes, background lab equipment.",
+      "recommended": false
+    },
+    {
+      "spoken": "How do we measure an exact second?",
+      "on_screen_text": "Measuring Time",
+      "first_frame": "A high precision quartz crystal and digital frequency counter display in the foreground, with blurred electronics in the background.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "An exploration of how the quantum vibrations of caesium atoms establish the exact universal definition of one second.",
+    "emotional_payoff": "A sense of awe at how invisible quantum mechanics anchors our entire global timekeeping infrastructure.",
+    "curiosity_gap": "How can atomic vibrations be steady enough to define a standard second for the entire planet?"
+  },
+  "cover": {
+    "concept": "Glowing atomic beam tube with a crisp digital second display overlay",
+    "text": "Defining One Second",
+    "colors": "deep blue and amber"
+  },
+  "caption": "How a caesium atom defines time",
+  "hashtags": [
+    "#Physics",
+    "#Science",
+    "#Time",
+    "#Quantum",
+    "#Engineering"
+  ],
+  "pinned_comment": "What everyday technology do you think relies the most on atomic precision? Let us know below!",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "The International System of Units (SI) Brochure",
+      "publisher": "BIPM",
+      "url": "https://www.bipm.org/en/publications/si-brochure",
+      "supports": "Definition of the second based on caesium-133 transition."
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "One second is defined by the hyper-fine transition frequency of the caesium-133 atom.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "The second is the duration of periods of the radiation corresponding to the transition between the two hyperfine levels of the ground state of the caesium-133 atom."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "We all trust our clocks to keep time. But how was that second actually decided?",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "We all trust our clocks",
+      "accent": "trust our clocks",
+      "label": "The Question",
+      "image": "A weathered mechanical clock face in the foreground, with soft morning sunlight catching dust motes and a blurred engineering workshop in the background.",
+      "keywords": [
+        "clock",
+        "time",
+        "workshop",
+        "sunlight"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[normal pace]",
+      "beat_after": false
+    },
+    {
+      "say": "Pendulums swing too slowly and Earth rotation wobbles.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Pendulums and Earth wobble",
+      "accent": "Earth wobble",
+      "label": "The Flaw",
+      "image": "A heavy brass pendulum swinging past a dark wooden cabinet in the foreground, with an out of focus globe in the background.",
+      "keywords": [
+        "pendulum",
+        "globe",
+        "rotation",
+        "brass"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "",
+      "beat_after": false
+    },
+    {
+      "say": "Physics needed something unchanging hidden inside matter itself.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Something unchanging",
+      "accent": "unchanging",
+      "label": "The Quest",
+      "image": "A glowing crystal lattice model floating in midair, foreground bokeh light spots, dark slate background.",
+      "keywords": [
+        "crystal",
+        "lattice",
+        "matter",
+        "physics"
+      ],
+      "sfx": "riser",
+      "delivery_cue": "",
+      "beat_after": false
+    },
+    {
+      "say": "Enter the caesium-133 atom, a silver metal that behaves like a precise quantum metronome.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Enter caesium-133",
+      "accent": "caesium-133",
+      "label": "The Element",
+      "image": "A sealed glass ampoule holding shiny silver caesium metal in the foreground, with a sharp laboratory bench in the midground and soft blue scientific instruments behind.",
+      "keywords": [
+        "caesium",
+        "metal",
+        "ampoule",
+        "laboratory"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "",
+      "beat_after": false
+    },
+    {
+      "say": "When microwave energy hits this atom, its electrons flip their spin state.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Microwave energy flips electrons",
+      "accent": "flip their spin",
+      "label": "The Trigger",
+      "image": "A high-tech microwave horn antenna pointing toward a glowing atomic beam in the foreground, with dark metallic shielding in the background.",
+      "keywords": [
+        "microwave",
+        "antenna",
+        "electrons",
+        "beam"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "",
+      "beat_after": false
+    },
+    {
+      "say": "It absorbs and emits radiation at an exact, unvarying frequency.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Exact unvarying frequency",
+      "accent": "unvarying frequency",
+      "label": "The Frequency",
+      "image": "An oscilloscope screen showing a steady bright green sine wave in the foreground, with a dark lab bench and oscilloscope buttons in the background.",
+      "keywords": [
+        "oscilloscope",
+        "sine wave",
+        "frequency",
+        "screen"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "",
+      "beat_after": false
+    },
+    {
+      "say": "Scientists count about nine point four billion cycles of this radiation.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "About nine point four billion cycles",
+      "accent": "nine point four billion",
+      "label": "The Count",
+      "image": "A digital frequency counter glowing with bright amber numbers in the foreground, with copper circuit boards in the background.",
+      "keywords": [
+        "counter",
+        "digital",
+        "frequency",
+        "amber"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "",
+      "beat_after": true
+    },
+    {
+      "say": "That exact duration is officially defined as one single second.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Defined as one second",
+      "accent": "one single second",
+      "label": "The Definition",
+      "image": "A pristine atomic clock unit with golden laser optics and coaxial cables in the foreground, gleaming clean room background.",
+      "keywords": [
+        "atomic clock",
+        "optics",
+        "cables",
+        "cleanroom"
+      ],
+      "sfx": "impact",
+      "delivery_cue": "",
+      "beat_after": false
+    },
+    {
+      "say": "This quantum heartbeat powers our GPS navigation and global internet.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Powers GPS and internet",
+      "accent": "quantum heartbeat",
+      "label": "The Impact",
+      "image": "A glowing blue globe wireframe floating above a dark server rack in the foreground, fiber optic cables in the background.",
+      "keywords": [
+        "globe",
+        "server",
+        "fiber optic",
+        "gps"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "",
+      "beat_after": false
+    },
+    {
+      "say": "We all trust our clocks to keep time.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "We all trust our clocks",
+      "accent": "trust our clocks",
+      "label": "The Loop",
+      "image": "A close-up of a smooth metallic gear rotating beside a glowing fibre optic connector in the foreground, with blurred laboratory lights behind.",
+      "keywords": [
+        "gear",
+        "optic",
+        "rotating",
+        "loop"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "",
+      "beat_after": false
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 106,
+      "scene_words": [
+        15,
+        8,
+        8,
+        14,
+        12,
+        10,
+        11,
+        10,
+        10,
+        8
+      ],
+      "language": "english",
+      "estimated_seconds": 42.4,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "attempted_models": [
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ],
+    "fallback_used": true
+  },
+  "voice_gender": "male"
+}
