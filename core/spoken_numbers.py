@@ -100,16 +100,43 @@ def _spoken_match(match: re.Match) -> str:
     return words
 
 
+# A number hyphenated onto a name is still spoken in full, but ``_NUMBER``
+# deliberately skips it (its lookbehind excludes a hyphen), so the voice was fed
+# the literal token "Caesium-133". Batch B2 run 52488719864 [2] narrated that
+# line correctly and the recognizer still wrote "cesium, 1333" — the raw
+# hyphen-plus-digits shape is what both the voice and the decoder mangle.
+# Expanding it changes nothing about what is said, and the QA expectation
+# ("Caesium-133" -> caesium + num133) is untouched because the authored script
+# is never rewritten.
+#   Caesium-133 -> Caesium one hundred and thirty-three
+#   COVID-19    -> COVID nineteen
+#   AM-1990     -> AM nineteen ninety
+# Left alone on purpose: digit-digit ranges ("1945-1947"), letter-suffixed
+# identifiers ("H-1B"), dimension pairs ("3-4"), and decimals ("v2.1").
+_ATTACHED_NUMBER = re.compile(r"(?<=[A-Za-z])-(\d{1,7})(?![A-Za-z0-9])")
+
+
+def _spoken_attached(match: re.Match) -> str:
+    digits = match.group(1)
+    if _looks_like_year(digits):
+        return " " + year(int(digits))
+    if int(digits) > MAX_VALUE:
+        return match.group(0)
+    return " " + cardinal(int(digits))
+
+
 def normalise_numbers(text: str) -> str:
     """Replace standalone numbers, years, decimals and percentages with English words.
 
     Anything ambiguous is left alone: numbers attached to letters or digits (``5G``, ``CO2``, ``v2.1``),
     ranges (``2024-2025``), and digit grouping that is not thousands grouping (``1,00,000``).
+    A number hyphenated onto a name is expanded (``Caesium-133``), because it is
+    spoken in full and the raw shape is what the voice and decoder mangle.
     Text without numbers is returned unchanged.
     """
     if not isinstance(text, str):
         raise TypeError("normalise_numbers() takes a str")
-    return _NUMBER.sub(_spoken_match, text)
+    return _ATTACHED_NUMBER.sub(_spoken_attached, _NUMBER.sub(_spoken_match, text))
 
 
 # ---------------------------------------------------------------------------

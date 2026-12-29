@@ -133,3 +133,35 @@ class NotWiredTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HyphenatedAttachedNumberTests(unittest.TestCase):
+    """`Caesium-133` must be spoken in full (run 52488719864 [2]).
+
+    The number regex deliberately skips a number hyphenated onto a name, so the
+    voice received the literal token "Caesium-133", said it in a shape the
+    decoder wrote as "1333", and the phrase gate (correctly) refused the audio.
+    Authored scripts are still never rewritten: this is the synthesis-side
+    spoken form only.
+    """
+
+    def test_attached_numbers_are_spoken(self):
+        self.assertEqual(sn.normalise_numbers("Caesium-133 atoms"),
+                         "Caesium one hundred and thirty-three atoms")
+        self.assertEqual(sn.normalise_numbers("COVID-19 changed everything"),
+                         "COVID nineteen changed everything")
+        self.assertEqual(sn.normalise_numbers("AM-1990 broadcast"),
+                         "AM nineteen ninety broadcast")
+
+    def test_ranges_identifiers_decimals_and_letter_runs_are_untouched(self):
+        for text in ("the 1945-1947 period", "H-1B visa", "a 3-4 split",
+                     "v2.1 release", "5G network", "CO2 levels"):
+            self.assertEqual(sn.normalise_numbers(text), text)
+
+    def test_authored_text_is_never_the_input(self):
+        # The QA expectation for the same line still canonicalises the authored
+        # form to one number, so the two sides agree after the fix.
+        from src.narration_phrase_qa import _canonical_digit_tokens, _canonical_number_tokens, tokens
+        self.assertEqual(
+            _canonical_number_tokens(tokens(_canonical_digit_tokens("Caesium-133 atoms")), "english"),
+            ["caesium", "num133", "atoms"])
