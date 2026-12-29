@@ -1,0 +1,62 @@
+[
+  {
+    "scene": 1,
+    "start": 0.0,
+    "duration": 3.859,
+    "say": "Have you ever wondered who decided how long a single second actually lasts?"
+  },
+  {
+    "scene": 2,
+    "start": 3.859,
+    "duration": 5.946,
+    "say": "For centuries, humans divided Earth's rotation into hours and minutes. But our planet is actually a clumsy clock."
+  },
+  {
+    "scene": 3,
+    "start": 9.805,
+    "duration": 6.835,
+    "say": "Ocean tides and tectonic shifts subtly change Earth's spin, meaning astronomical days continuously drift."
+  },
+  {
+    "scene": 4,
+    "start": 16.639,
+    "duration": 8.561,
+    "say": "By 1967, global communications and emerging satellite systems required timing precision no spinning planet could deliver."
+  },
+  {
+    "scene": 5,
+    "start": 25.2,
+    "duration": 7.692,
+    "say": "Physicists turned to Caesium-133. Its single outer valence electron creates an extraordinarily clean, stable quantum signal."
+  },
+  {
+    "scene": 6,
+    "start": 32.892,
+    "duration": 7.011,
+    "say": "When hit with microwaves, this lone electron flips between two hyperfine energy levels at an unshakeable, fixed frequency."
+  },
+  {
+    "scene": 7,
+    "start": 39.904,
+    "duration": 4.715,
+    "say": "The international standard defines one second as over nine billion cycles."
+  },
+  {
+    "scene": 8,
+    "start": 44.618,
+    "duration": 6.184,
+    "say": "That quantum pendulum never slows down, never rusts, and ticks identically anywhere in the universe."
+  },
+  {
+    "scene": 9,
+    "start": 50.802,
+    "duration": 6.211,
+    "say": "Without this atomic accuracy, modern GPS navigation would drift by over ten kilometers every single day."
+  },
+  {
+    "scene": 10,
+    "start": 57.013,
+    "duration": 5.977,
+    "say": "Every global network relies on this microscopic beat, which leads right back to the real question..."
+  }
+]

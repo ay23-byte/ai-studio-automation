@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "format": "standard_short",
+  "title": "Why a Caesium Atom Defines One Second",
+  "git_head": "8877571f7652fae01ecc87d1b044707fcd1c9c7d",
+  "python_version": "3.11.18",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "script_sha256": "1766d8af80dea277959b63621028ed2370872b7c555795092422b85a81a2c939",
+  "artifact_sha256": {
+    "script.json": "41caffef4218a4b543e5c9a830d239a13975a310aa6f2f233f71076f1ee06338",
+    "visual_style_bible.json": "8228f8f012009027758a8ca764fd685b828f7a3625f4cc0619552e6c03331bc7",
+    "asset_manifest.json": "dc46a2c586a1d2d365c716f87e1b36b79f1f094469f8426fc8123cbde5ec77b5",
+    "licenses.csv": "7470821299cc9cc467860d07f54b9928b5c9b67dad8a2f07f588b280eb8fe597",
+    "quality_report.json": "98efdb5b2ee16d38e63b3802a6ac990ae02a5f1425e485844fa7a8d37c4c05af",
+    "audio_quality_report.json": "ad4b911edca59738a5b6b732ef79427bd928933ed8b8f28ae39f9bafadbca225",
+    "production_package.json": "6b94ba98743d895021c3f73d4dba0356f037b26e9847ee8e38aa2b356e839d86",
+    "release_metadata.json": "55346f41ef24669364ba9a2ad4cb473d1ed9b5f34f3054ba9ebacd0ed2b814dd",
+    "production_scorecard.json": "87501903b2507fb4b31bc91288824068dd0b9d4f70fc5db93fc90689beba1058",
+    "package_audit.json": "0dcfaef59f334ce614efd887de9339638a98461c8a213d335eb2f228274aa575"
+  }
+}
