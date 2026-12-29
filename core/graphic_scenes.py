@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -792,7 +793,7 @@ def _lower_third(spec, p, style=None, size=None):
     return im
 
 
-def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=None, style_id="", *, rendered_title=""):
+def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=None, style_id="", *, rendered_title="", engine=""):
     """Record project ownership and font terms for every locally rendered graphic."""
     media = Path(path)
     payload = {
@@ -810,6 +811,8 @@ def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=No
         "source_refs": list(source_refs or []),
         "human_fact_check_required": True,
     }
+    if engine:
+        payload["motion_engine"] = engine
     if rendered_title:
         # Only titles supplied to the drawing routine are asset metadata.
         # The search prompt in source_text is not evidence of a visual match.
@@ -839,6 +842,19 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
         return out
     if kind not in _SUPPORTED_KINDS:
         return None
+    if os.getenv("STUDIO_MOTION_ENGINE", "native") != "native":
+        from core.browser_motion import render
+        try:
+            motion = render(shot, float(duration), build_dir, scene_id, vertical)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+            print(f"WARNING: browser motion failed for {scene_id}. Trying native graphics. {exc}")
+            motion = None
+        if motion:
+            out, engine = motion
+            title = (shot.get("comparison_spec") if kind == "comparison" else shot).get("title")
+            _write_graphic_provenance(out, kind, title, shot.get("source_refs") or [],
+                                      style_id=resolved_style["theme_id"], rendered_title=title, engine=engine)
+            return out
     chart = shot.get("chart_spec")
     events = shot.get("timeline_events") or []
     text = shot.get("on_screen_text") or ""

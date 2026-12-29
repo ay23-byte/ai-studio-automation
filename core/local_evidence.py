@@ -75,6 +75,12 @@ def _speech(wav, root, enabled):
         words = whisperx.align(segments, model, meta, audio, "cpu")["word_segments"]
         if not words or any("start" not in word or "end" not in word for word in words):
             raise ValueError("Incomplete WhisperX word alignment")
+        previous = 0.0
+        for word in words:
+            start, end = float(word["start"]), float(word["end"])
+            if not previous <= start < end <= len(audio) / 16000 + 0.001:
+                raise ValueError("Invalid WhisperX timestamps for decoded audio")
+            previous = start
         result["forced_alignment"] = words
     return result
 
@@ -96,6 +102,7 @@ def _frames(video, samples, scratch, enabled):
         model.eval()
         tokenizer = open_clip.get_tokenizer("ViT-B-32")
     if "ocr" in enabled:
+        os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
         from paddleocr import PaddleOCR
 
         paths = [Path(os.environ[key]) for key in ("STUDIO_OCR_DET", "STUDIO_OCR_REC")]
@@ -104,6 +111,10 @@ def _frames(video, samples, scratch, enabled):
                 "PaddleOCR requires local detection and recognition directories"
             )
         ocr = PaddleOCR(
+            text_detection_model_name=os.getenv("STUDIO_OCR_DET_NAME"),
+            text_recognition_model_name=os.getenv("STUDIO_OCR_REC_NAME"),
+            cpu_threads=min(4, os.cpu_count() or 1),
+            enable_mkldnn=False,
             device="cpu",
             text_detection_model_dir=str(paths[0]),
             text_recognition_model_dir=str(paths[1]),

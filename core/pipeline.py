@@ -1416,9 +1416,12 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                  "image_failure_limit": max(1, int(os.getenv("IMAGE_PROVIDER_FAILURE_LIMIT", "2")))}
         for i, sc in enumerate(scenes):
             visual_policy = {name: os.getenv(name, "") for name in
-                             ("PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
+                             ("STUDIO_MOTION_ENGINE", "PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
                               "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR",
                               "SHORTS_IMAGE_GENERATION_RETRIES", "IMAGE_PROVIDER_FAILURE_LIMIT")}
+            if visual_policy["STUDIO_MOTION_ENGINE"]:
+                from core.browser_motion import template_digest
+                visual_policy["template_digest"] = template_digest()
             signature = stable_hash("short-visual-v5", sc, i, len(scenes), cat, visual_policy,
                                     style_bible, lens[i] + short_fade)
             record = checkpoint.get(f"visual_{i}") or {}
