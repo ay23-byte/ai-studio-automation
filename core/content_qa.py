@@ -61,6 +61,43 @@ LIMITS = {
 MAX_SPOKEN_NUMBER_WORDS = 7
 
 
+# Ordinal denominators ("one eighty-six thousand four hundredth of a day").
+# Run 52510978759 authored exactly that and neither side could verify it: the
+# QA grammar read the phrase as the cardinal 186,004 while the recognizer heard
+# "1 86,400th", so a correctly spoken line was reported as a wrong number plus a
+# dropped word, and the build was discarded after every bounded re-synthesis.
+# A denominator is not a cardinal; the script has to say it the way it is
+# spoken ("one part in eighty-six thousand four hundred") and keep the exact
+# figure in the caption.
+_ORDINAL_DENOMINATOR = re.compile(
+    r"\b(?:hundred|thousand|million|billion|trillion)th\b", re.IGNORECASE)
+
+
+_NUMBER_WORDS_BEFORE_ORDINAL = frozenset(
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+    "sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety "
+    "hundred thousand million billion trillion".split())
+
+
+def unverifiable_ordinal_phrases(text) -> list:
+    """Return each *numeral* ordinal denominator the narrated QA cannot compare.
+
+    Only an ordinal attached to a numeral is a problem: "a hundredth of a second"
+    is spoken and transcribed as words and verifies normally, while "one
+    eighty-six thousand four hundredth" is a compound ordinal the QA grammar
+    reads as the cardinal 186,004.
+    """
+    value = str(text or "")
+    found = []
+    for match in _ORDINAL_DENOMINATOR.finditer(value):
+        before = value[:match.start()].replace("-", " ").split()
+        if not before or before[-1].lower() not in _NUMBER_WORDS_BEFORE_ORDINAL:
+            continue
+        start = max(0, match.start() - 80)
+        found.append(" ".join(value[start:match.end()].split()[-8:]))
+    return found
+
+
 def over_precise_number_phrases(text) -> list:
     """Return the spoken phrases that carry an unverifiably long number.
 
@@ -169,6 +206,13 @@ def validate_shorts_script(script, language: str = "english") -> dict:
         elif count > LIMITS["max_scene_words"]:
             issues.append(f"Scene {number} narration is {count} words; a Shorts scene must stay under "
                           f"{LIMITS['max_scene_words']}.")
+        for run in unverifiable_ordinal_phrases(say):
+            issues.append(
+                f"Scene {number} speaks an ordinal denominator ({run[-40:]}); narrated QA compares "
+                "numbers as cardinals, so this can never be verified. Say it the way it is spoken "
+                "(for example \"one part in eighty-six thousand four hundred\") and keep the exact "
+                "figure in the caption, claims and sources."
+            )
         for run in over_precise_number_phrases(say):
             issues.append(
                 f"Scene {number} speaks a {len(run.split())}-word number ({run[:60]}…); "
