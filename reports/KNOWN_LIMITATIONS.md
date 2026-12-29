@@ -21,7 +21,17 @@ Honest list. Nothing here is hidden behind a green check.
 
 ## Pipeline limitations
 
-4a. **English narration QA: decoder conventions folded, mishearings not.**
+4a. **English narration is repaired; the blocker moved to footage.**
+   Spoken-form and gate repairs landed: hyphenated numbers are spoken
+   ("Caesium-133" -> "one hundred and thirty-three"), an ordinal denominator is
+   refused at script time instead of failing forever, GPS is delivered as
+   letters, and British/US spellings, "and" inside numbers, three-digit and
+   decade readings and decoder-split numbers are folded. Run 52524973404 passed
+   the entire narration stage and reached rendering, where the video QA refused
+   the render: 5.6% black (16.1-19.3 s) and a frozen segment at 17.17 s. The next
+   work is stock/clip selection and the black-frame repair path, not narration.
+
+4a-bis. **Residual recognizer mishearings are not folded.**
    Seven conventions are now folded after being proven on real runs (British/US
    spelling `-our`, `-re`, `-ll-`, `ae/oe`, `-eable`; `and` inside a number;
    three-digit readings "one thirty three"; a number the decoder split in two;
