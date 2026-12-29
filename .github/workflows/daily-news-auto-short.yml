@@ -196,7 +196,7 @@ jobs:
         # Run 52488738582 asked for an English News Short, skipped because no
         # story met the corroboration bar, and concluded SUCCESS with no MP4.
         # A scheduled run may legitimately skip; an explicit dispatch may not.
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && steps.result.outcome == 'skipped' }}
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && steps.result.outputs.outcome == 'skipped' }}
         run: |
           python - <<'PYTHON'
           import json, pathlib

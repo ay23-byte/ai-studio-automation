@@ -814,7 +814,7 @@ class NewsSkipIsNotSuccessTests(unittest.TestCase):
         workflow = open(".github/workflows/daily-news-auto-short.yml", encoding="utf-8").read()
         self.assertIn("Refuse to report success when a dispatch produced no video", workflow)
         self.assertIn("github.event_name == 'workflow_dispatch'", workflow)
-        self.assertIn("steps.result.outcome == 'skipped'", workflow)
+        self.assertIn("steps.result.outputs.outcome == 'skipped'", workflow)
         self.assertIn("::error title=Daily news Short not produced::", workflow)
         # The guard reads the recorded reason, so the annotation is actionable.
         self.assertIn("skip_reason", workflow)
