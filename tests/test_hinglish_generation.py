@@ -941,3 +941,37 @@ class OverPreciseSpokenNumberTests(unittest.TestCase):
         diagnostics = shorts_language_diagnostics(script, "hinglish")
         self.assertEqual(diagnostics["invalid_scenes"], [0])
         self.assertIn("rounded value", diagnostics["reasons"][0])
+
+
+class LongformStructureContractTests(unittest.TestCase):
+    """Run 52452366198: five sections discarded a five-minute documentary.
+
+    The structure gate requires one cold_open, one section per required type and
+    an outro (six minimum). The prompt only ever said "retain the five-chapter
+    investigative spine where relevant", so a model that merged or dropped a
+    chapter produced a draft the gate rejected after three attempts with no
+    indication of what the count had to be.
+    """
+
+    def test_prompt_states_the_gate_section_floor(self):
+        from core import script_engine
+        from core.documentary_editorial_engine import MINIMUM_SECTIONS, _REQUIRED
+        prompt = script_engine.LONGFORM_PROMPT
+        self.assertIn("{minimum_sections}", prompt)
+        self.assertIn("{required_section_types}", prompt)
+        self.assertEqual(script_engine._longform_minimum_sections(), MINIMUM_SECTIONS)
+        self.assertEqual(set(script_engine._longform_required_section_types()), set(_REQUIRED))
+        self.assertEqual(MINIMUM_SECTIONS, 6)
+
+    def test_a_short_section_array_is_still_rejected(self):
+        # The contract is stated in the prompt; the gate is unchanged, so a
+        # draft that ignores it (5 sections) still fails closed.
+        from core.documentary_editorial_engine import validate_documentary_script
+        script = {"title": "T", "sources": [], "claims": [], "sections": [
+            {"section_id": f"sec-{i}", "section_type": t, "title": "C",
+             "narration": "Text.", "claim_refs": []}
+            for i, t in enumerate(["cold_open", "context", "case_study",
+                                   "mechanism", "outro"], start=1)]}
+        with self.assertRaises(Exception) as caught:
+            validate_documentary_script(script)
+        self.assertIn("6", str(caught.exception))
