@@ -1190,3 +1190,198 @@ class HindiNumberLexiconSpellingTests(unittest.TestCase):
                                "It is 125 apples.", language="english")["status"], "PASS")
         self.assertEqual(score("It is one hundred twenty five apples.",
                                "It is 135 apples.", language="english")["status"], "REVIEW")
+
+
+class EnglishNumberWithAndTests(unittest.TestCase):
+    """"and" inside a spoken number is a connective, not a terminator.
+
+    Run 52452061074: the script said "nine billion one hundred and ninety-two
+    million six hundred and thirty-one thousand seven hundred and seventy",
+    the recognizer heard the digits and wrote 9,192,631,770 — the same value.
+    The parser stopped at each "and", producing num9000000100 "and" num92000600
+    "and" num31700 "and" num70, so a correctly narrated figure was reported as
+    three missing numbers and two dropped words. British and Indian English put
+    "and" inside numbers, which is precisely how this narration is written.
+    """
+
+    def _canon(self, text):
+        from src.narration_phrase_qa import (_canonical_digit_tokens,
+                                             _canonical_number_tokens, tokens)
+        return _canonical_number_tokens(tokens(_canonical_digit_tokens(text)), "english")
+
+    def test_british_style_compound_number_is_one_value(self):
+        self.assertEqual(
+            self._canon("nine billion one hundred and ninety-two million six "
+                        "hundred and thirty-one thousand seven hundred and "
+                        "seventy vibrations"),
+            ["num9192631770", "vibrations"])
+
+    def test_simple_hundreds_with_and(self):
+        self.assertEqual(self._canon("one hundred and twenty five atoms"),
+                         ["num125", "atoms"])
+        self.assertEqual(self._canon("two thousand and twenty four"), ["num2024"])
+        self.assertEqual(self._canon("a hundred and five"), ["a", "num105"])
+
+    def test_and_between_two_numbers_is_still_a_word(self):
+        # No scale word before the connective: these are two numbers joined by
+        # an ordinary "and", and merging them would invent a value.
+        self.assertEqual(self._canon("two and three"), ["num2", "and", "num3"])
+        self.assertEqual(self._canon("one hundred and twenty people and five cars"),
+                         ["num120", "people", "and", "num5", "cars"])
+
+
+class LeadingUnitHundredsReadingTests(unittest.TestCase):
+    """"one thirty three" is 133, the way the recognizer writes it.
+
+    Run 52459932531: the script said "Enter the caesium one thirty three atom",
+    the recognizer wrote "caesium-133", and the gate reported the number as
+    missing because the parser read "one" and "thirty three" as two numbers.
+    A leading unit word announces a three-digit reading, exactly as 11-19
+    already did for years ("nineteen ninety" = 1990).
+    """
+
+    def _canon(self, text):
+        from src.narration_phrase_qa import _canonical_number_tokens, tokens
+        return _canonical_number_tokens(tokens(text), "english")
+
+    def test_unit_tens_unit_is_one_three_digit_value(self):
+        self.assertEqual(self._canon("one thirty three atom"), ["num133", "atom"])
+        self.assertEqual(self._canon("three forty five"), ["num345"])
+
+    def test_existing_year_reading_still_works(self):
+        self.assertEqual(self._canon("nineteen ninety"), ["num1990"])
+        self.assertEqual(self._canon("fifteen nineteen forty-five"),
+                         ["num15", "num1945"])
+
+    def test_adjacent_numbers_are_not_merged(self):
+        # Two number phrases separated by a clause boundary still stay apart.
+        self.assertEqual(self._canon("nine billion one hundred and ninety-two million"),
+                         ["num9192000000"])
+
+
+class EnglishSameLexemeSpellingTests(unittest.TestCase):
+    """British spellings the decoder normalises to US spelling (run 52466861741).
+
+    The script is written in British English and `faster-whisper-large-v3`
+    writes US spelling, so "caesium" was reported as a substitution of
+    "cesium" and "unshakeable" of "unshakable" — the same word twice, on audio
+    that was correct. Folding is symmetric, so a word always still matches
+    itself; the fold must not merge two genuinely different words.
+    """
+
+    def _score(self, expected, observed):
+        from src.narration_phrase_qa import score
+        return score(expected, observed, language="english")
+
+    def test_element_and_suffix_pairs_are_the_same_word(self):
+        self.assertEqual(self._score(
+            "Why caesium? Because it is everywhere.",
+            "Why cesium? Because it is everywhere.")["status"], "PASS")
+        self.assertEqual(self._score(
+            "We need something unshakeable.",
+            "We need something unshakable.")["status"], "PASS")
+        self.assertEqual(self._score(
+            "The paediatric ward was quiet.",
+            "The pediatric ward was quiet.")["status"], "PASS")
+
+    def test_short_vowel_words_are_not_folded(self):
+        # "ee" is a different word shape: folding it would let a real
+        # substitution pass (beet/bet, need/ned, week/wek).
+        self.assertEqual(self._score("We could bet on it.",
+                                     "We could beet on it.")["status"], "REVIEW")
+        self.assertEqual(self._score("The need is clear.",
+                                     "The ned is clear.")["status"], "REVIEW")
+        from src.narration_phrase_qa import _english_spelling_fold
+        self.assertEqual(_english_spelling_fold("agreeable"), "agreeable")
+        self.assertEqual(_english_spelling_fold("need"), "need")
+
+    def test_a_real_substitution_still_fails(self):
+        self.assertEqual(self._score("The caesium atom is heavy.",
+                                     "The sodium atom is heavy.")["status"], "REVIEW")
+
+
+class BritishOurSpellingTests(unittest.TestCase):
+    """-our -> -or, without ever merging "four" onto "for".
+
+    News run 52475312355 was one phrase from a video:
+      expected="... attributed in part to an unfavourable base effect."
+      observed="... attributed in part to an unfavorable  base effect."
+      edits=["substitution:'unfavourable'->'unfavorable'"]
+    Same lexeme, British and American spelling — the recognizer writes US.
+    """
+
+    def test_our_suffixes_fold(self):
+        from src.narration_phrase_qa import _english_spelling_fold
+        for british, american in (("unfavourable", "unfavorable"), ("colour", "color"),
+                                  ("favour", "favor"), ("favourite", "favorite"),
+                                  ("neighbourhood", "neighborhood")):
+            self.assertEqual(_english_spelling_fold(british), american)
+
+    def test_four_never_collapses_onto_for(self):
+        from src.narration_phrase_qa import _english_spelling_fold, score
+        for word in ("four", "hour", "your", "tour", "pour", "sour", "yourself"):
+            self.assertEqual(_english_spelling_fold(word), word)
+        # The value matters: "four hours" may never be satisfied by "for hours".
+        self.assertEqual(score("We waited for four hours.", "We waited for 4 hours.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("We waited four hours.", "We waited for hours.",
+                               language="english")["status"], "REVIEW")
+
+
+class DecoderSplitNumberTests(unittest.TestCase):
+    """One spoken number heard as two adjacent numbers.
+
+    Run 52475297056:
+      expected="Enter the caesium-133 atom, a silver metal ..."
+      observed="Enter the cesium-13-3 atom, a silver metal ..."
+      edits=["extra:''->'num13'", "substitution:'num133'->'num3'"]
+    """
+
+    def _score(self, expected, observed):
+        from src.narration_phrase_qa import score
+        return score(expected, observed, language="english")
+
+    def test_a_split_number_rejoins_only_to_the_scripted_value(self):
+        self.assertEqual(self._score(
+            "Enter the caesium-133 atom, a silver metal.",
+            "Enter the cesium-13-3 atom, a silver metal.")["status"], "PASS")
+
+    def test_an_invented_value_still_fails(self):
+        # 13 + 4 does not concatenate to 133, so nothing is merged.
+        self.assertEqual(self._score(
+            "Enter the caesium-133 atom.", "Enter the cesium-13-4 atom.")["status"],
+            "REVIEW")
+        # Two genuinely separate numbers are never merged into a third.
+        self.assertEqual(self._score(
+            "There were 120 and 5 of them.", "There were 125 of them.")["status"],
+            "REVIEW")
+
+
+class AcronymLetterSpellingTests(unittest.TestCase):
+    """Run 52519953340 [6]: "GPS" said as a word, heard as "GPA's".
+
+      expected="... your GPS map would miscalculate your physical location ..."
+      observed="... your GPA's map would miscalculate your physical location ..."
+      edits=["extra:''->'gpa'", "substitution:'gps'->'s'"]
+
+    GPS is spoken letter by letter; the curated letter-spelling set (STS) is the
+    mechanism, and the QA side compares the letter tokens exactly.
+    """
+
+    def test_curated_acronyms_are_spelled_and_others_are_not(self):
+        import os
+        from unittest.mock import patch
+        from core.voice import _expand_script_acronyms
+        with patch.dict(os.environ, {"TTS_ACRONYM_LETTER_SPELLING": "1"}):
+            self.assertEqual(_expand_script_acronyms("your GPS map"), "your G P S map")
+            self.assertEqual(_expand_script_acronyms("NASA and USA"), "NASA and USA")
+        with patch.dict(os.environ, {"TTS_ACRONYM_LETTER_SPELLING": ""}):
+            self.assertEqual(_expand_script_acronyms("your GPS map"), "your GPS map")
+
+    def test_letter_spelled_acronym_verifies_exactly(self):
+        # The spoken text is what the gate compares against, so the letter form
+        # must match a decoder that writes the letters.
+        from src.narration_phrase_qa import score
+        self.assertEqual(score("your G P S map would miscalculate",
+                               "your G P S map would miscalculate",
+                               language="english")["status"], "PASS")

@@ -42,7 +42,7 @@ KIND = "news_short"
 SENSITIVE_TERMS = (
     "dead", "death", "deaths", "dies", "died", "killed", "kills", "murder", "murdered", "suicide",
     "rape", "raped", "assault", "molest", "abuse", "kidnap", "kidnapped", "stabbed", "shot", "shooting",
-    "blast", "bomb", "terror", "terrorist", "militant", "attack", "attacks", "war", "airstrike", "missile",
+    "blast", "bomb", "terror", "terrorist", "militant", "attack", "attacks", "war", "airstrike", "airstrikes", "air strike", "air strikes", "bombs", "bombing", "missile", "missiles",
     "riot", "riots", "communal", "lynch", "lynching", "mob", "hindu", "muslim", "christian", "sikh",
     "caste", "dalit", "mosque", "temple", "church", "blasphemy",
     "arrest", "arrested", "accused", "alleged", "allegedly", "fir", "chargesheet", "court", "verdict",
@@ -292,7 +292,23 @@ Return ONLY valid JSON:
 
 _LANGUAGE_RULES = {
     "english": "Natural spoken English for narration and captions.",
-    "hinglish": "Natural Indian newsroom Hinglish: write Hindi words in Devanagari and familiar English news, policy, business and technology terms, names and official terms in Latin script. Use at least two Hindi words in Devanagari and two English words in Latin script in each spoken scene. Blend both naturally in the same sentence like a confident professional Indian news anchor. Avoid forced slang, meme language, stiff translations and excessive English.",
+    # The previous wording ("familiar English ... terms, names and official terms
+    # in Latin script") instructed exactly the shape the narration gate rejects:
+    # a lone Latin word inside a Hindi sentence. Every scheduled Hinglish news
+    # run from 52409056749 back was skipped on that rule and never produced a
+    # video, so the instruction now states the gate's actual contract.
+    "hinglish": (
+        "Natural Indian newsroom Hinglish. Hindi grammar and connectors in Devanagari. "
+        "English loanwords, technical terms, official names and abbreviations that sit "
+        "INSIDE a Hindi sentence are spelled in Devanagari (ओटीपी, यूपीआई, जीडीपी, नासा) and "
+        "never left as a single Latin word. Latin script is used only for a complete English "
+        "sentence or an English phrase of two or more words. Every spoken scene needs at "
+        "least two Hindi words in Devanagari and at least two English words in Latin script "
+        "(those English words come from whole phrases or sentences, never from a lone word). "
+        "Rhythm example: 'सरकार ने नया नियम लागू किया है। The new rule applies from next "
+        "month.' Blend both naturally like a confident professional Indian news anchor. "
+        "Avoid forced slang, meme language, stiff translations and excessive English."
+    ),
     "hindi": "Natural Devanagari Hindi narration; captions in the same language.",
 }
 
@@ -415,9 +431,9 @@ def template_script(story: dict) -> dict:
         raise NoPublishableStory("Template fallback has no complete headline within the narration budget.")
     detail = ""
     for source in sources:
-        candidate = _concise_evidence_sentence(source.get("text_snippet", ""), 19)
+        candidate = _concise_evidence_sentence(source.get("text_snippet", ""), 26)
         if candidate and candidate.rstrip(".").casefold() != headline.casefold():
-            detail = candidate
+            detail = candidate.rstrip(".") + "."
             break
     scenes = [
         {"say": f"According to corroborating reports, {headline}.",
@@ -442,8 +458,31 @@ def template_script(story: dict) -> dict:
          "image": "A minimal, professional newsroom closing shot without logos or fabricated event footage",
          "keywords": ["news bulletin close", "newsroom"]},
     ]
+    # A short headline can leave the bulletin below the narration floor.
+    # Prefer a distinct secondary report over padding or clipped sentences.
+    second = next((line for row in sources[1:]
+                   if (line := _concise_evidence_sentence(row.get("title", ""), 22))
+                   and line.rstrip(".").casefold() != headline.casefold()), "")
+    if second:
+        scenes[2]["say"] = "A separate report puts it this way. " + second.rstrip(".") + "."
     for scene in scenes:
         scene["caption"] = scene["say"]
+    if len(sources) >= 2 and second and detail:
+        # Use the credited reports directly, without implying that stock
+        # footage depicts the event. Sort the chronology by publication date.
+        first, other = sources[0], next(row for row in sources[1:] if
+            _concise_evidence_sentence(row.get("title", ""), 22) == second)
+        for scene, text, report in zip(scenes, (headline, detail, second), (first, source, other)):
+            scene.update(visual_type="evidence", title=scene["label"], on_screen_text=text,
+                         source_label=report.get("publisher", ""), image=text)
+        reports = sorted((first, other), key=lambda item: item.get("published") or "")
+        if all(row.get("published") for row in reports):
+            events = [{"date": row["published"][:10], "label": row.get("publisher", "")}
+                      for row in reports]
+            scenes[3].update(visual_type="timeline", title="Reporting timeline", timeline_events=events)
+        scenes[4].update(visual_type="evidence", title="Source notes",
+                         on_screen_text=" • ".join(row.get("publisher", "") for row in reports),
+                         source_label="Links in description")
     return {"title": headline, "hook": headline, "category": "news", "scenes": scenes}
 
 def _build_news_description(title: str, sources: list[dict]) -> str:

@@ -96,6 +96,42 @@ class ProductionRecovery(unittest.TestCase):
         self.assertEqual(propose.call_args.args[0], rows)
         self.assertIn("source0.example", ask.call_args.args[0])
 
+    def test_empty_discovery_rotates_through_empty_round(self):
+        from core import documentary_research_engine as engine, documentary_claim_ledger as ledger
+        rows = [{"url": f"https://source{i}.example/page", "passages": ["A telescope in orbit."]}
+                for i in range(script_engine.DOCUMENTARY_MIN_SOURCES)]
+        with (patch.object(script_engine, "research_topic", return_value=[]),
+              patch.object(engine, "documentary_reference_leads", return_value=[]),
+              patch.object(ledger, "collect_documentary_leads", side_effect=[[], [], rows]) as collect,
+              patch.object(engine, "load_cached_source_rows", return_value=[]),
+              patch.object(engine, "documentary_source_packet", return_value=rows),
+              patch.object(ledger, "propose_claim_ledger", return_value=None) as propose,
+              patch.object(script_engine, "_ask_gemini", side_effect=RuntimeError("no model")),
+              self.assertRaisesRegex(RuntimeError, "no model")):
+            script_engine.generate_longform_script("Telescope in orbit", language="english")
+        self.assertEqual(collect.call_count, 3)
+        self.assertEqual(propose.call_args.args[0], rows)
+
+    def test_redirected_cache_replay_requires_exact_bytes_and_no_dns(self):
+        import hashlib
+        from core import documentary_research_engine as engine
+        url = "https://example.org/original"
+        text = "A telescope in orbit captures light from distant galaxies above the atmosphere. " * 5
+        row = dict(status="retrieved", requested_url=url, http_status=200,
+                   final_url="https://example.org/destination", title_from_page="Telescope in orbit",
+                   text=text, content_sha256=hashlib.sha256(text.encode()).hexdigest())
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"AI_STUDIO_SOURCE_CACHE_DIR": root}), \
+                patch.object(engine.socket, "getaddrinfo", side_effect=OSError("offline")) as dns:
+            engine._store_source_page(url, row)
+            lead, = engine.load_cached_source_rows("Telescope in orbit")
+            self.assertEqual(lead["url"], url)
+            self.assertEqual(engine.fetch_source_page(lead["url"])["text"], text)
+            dns.assert_not_called()
+            engine._store_source_page(url, dict(row, text=text + "edited"))
+            with self.assertRaisesRegex(ValueError, "DNS"):
+                engine.fetch_source_page(url)
+            dns.assert_called_once()
+
     def test_cache_rejects_unrelated_titles_and_invalid_dates(self):
         from datetime import datetime, timezone
         from core.documentary_research_engine import load_cached_source_rows

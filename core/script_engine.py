@@ -163,6 +163,7 @@ RESEARCH & EVIDENCE RULES:
 RUNTIME & NARRATION:
 - Aim for approximately {target_wpm} spoken words per minute; total narration should fit the selected runtime, not include visual directions.
 - The requested upper runtime is {duration_max} minutes. Write at least {minimum_words} spoken words across all section narration (excluding titles, visual directions, captions and metadata), target approximately {target_words} words, and do not exceed {maximum_words} words.
+- The "sections" array is a HARD GATE: it must contain at least {minimum_sections} sections — exactly one section_type "cold_open" first, one section for EVERY required type ({required_section_types}), and exactly one section_type "outro" last. A shorter array is rejected before any audio is synthesised (run 52452366198 returned 5 sections for a 5-minute documentary and the whole build was discarded), so never merge two required types into one section and never drop the outro. Short chapters are not the answer either: distribute the word minimum across all of them.
 - Distribute narration meaningfully across the cold open, five chapters and outro. Do not make chapters into short summaries.
 - Do not pad or repeat. Expand with sourced context, mechanisms, examples, evidence limitations and consequences. Never invent facts to reach a word count.
 - Write natural spoken narration in the requested language. For English, write entirely in Latin script — never Devanagari, not even for names or technical terms (transliterate names into Latin letters). For Hindi, use conversational Devanagari Hindi, with embedded technical terms and proper names also spelled in Devanagari. For Hinglish, every chapter MUST be genuinely bilingual throughout: most word-groups in Devanagari, and at least about a fifth of word-groups in Latin script (the automated minimum is 12% of either script, but do not aim at that minimum). Script rule, without exception: Hindi grammar/connectors in Devanagari; English loanwords, technical terms and names inside Hindi sentences spelled in Devanagari; Latin script only for complete English sentences and multi-word English phrases — never a single Latin word inside a Hindi sentence. Interweave English phrases/sentences with Hindi sentences in every paragraph; do not place all Hindi in one chapter or all English in another, and do not write an English paragraph followed by a Hindi paragraph. Use a natural professional Indian presenter rhythm, e.g. "जब मिशन लॉन्च हुआ, तो इंजीनियरों ने टेलीमेट्री और प्रोपल्शन डेटा को लगातार मॉनिटर किया। The rocket followed the flight plan exactly as predicted." In Hindi and Hinglish narration, write every number in words (\u0926\u094b \u0926\u0936\u092e\u0932\u0935 \u091a\u093e\u0930 \u092a\u093e\u0901\u091a), never as digits. Never transliterate Hindi words into Roman letters.
@@ -2076,6 +2077,18 @@ def validate_longform_language(script: dict, language: str = "hinglish") -> dict
     return report
 
 
+def _longform_minimum_sections() -> int:
+    """The structure gate's own floor, so the prompt cannot disagree with it."""
+    from core.documentary_editorial_engine import MINIMUM_SECTIONS
+    return MINIMUM_SECTIONS
+
+
+def _longform_required_section_types():
+    """The section_type values the structure gate requires (sorted, stable)."""
+    from core.documentary_editorial_engine import _REQUIRED
+    return sorted(_REQUIRED)
+
+
 def _longform_language_repair_prompt(prompt: str, language: str, error: Exception, *, focused=False) -> str:
     """Build a focused repair request after a documentary fails narration-language QA."""
     selected = str(language or "hinglish").strip().lower()
@@ -2386,7 +2399,9 @@ def generate_longform_script(topic: str, category: str = "finance",
         topic=topic, category=("auto" if auto_category else requested_category),
         duration_min=duration_min, duration_max=duration_max, language=language_labels[requested_language],
         minimum_words=minimum_words, target_words=target_words, target_wpm=target_wpm,
-        maximum_words=maximum_words)
+        maximum_words=maximum_words,
+        minimum_sections=_longform_minimum_sections(),
+        required_section_types=", ".join(_longform_required_section_types()))
     prompt += (
         "\n\nBuild the source and claim ledger before drafting chapters. "
         f"Supply at least {DOCUMENTARY_MIN_SOURCES} complete source records across "
@@ -2429,7 +2444,7 @@ def generate_longform_script(topic: str, category: str = "finance",
     # Zero live leads is precisely when a previous verified retrieval can help.
     # The cache only supplies candidates. The claim and passage gates still run.
     cached_rows = source_research.load_cached_source_rows(topic) if verify_sources else []
-    if curated_leads or cached_rows:
+    if verify_sources or curated_leads or cached_rows:
         packet = (source_research.documentary_source_packet(curated_leads, fetch_source, topic=topic)
                   if verify_sources and curated_leads else [])
         def packet_domains():
@@ -2489,7 +2504,12 @@ def generate_longform_script(topic: str, category: str = "finance",
                 fresh = [row for row in replacements
                          if str(row.get("url") or "") and row["url"] not in excluded_urls]
                 if not fresh:
-                    break
+                    # Rotate on an empty start. If known URLs were already
+                    # excluded, repeating the same exhausted search wastes
+                    # the remaining budget for the audited draft.
+                    if excluded_urls:
+                        break
+                    continue
                 excluded_urls.update(row["url"] for row in fresh)
                 attempted_domains.update(domain for domain in
                                          (_lead_domain(str(row.get("url") or ""))

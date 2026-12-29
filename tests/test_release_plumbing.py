@@ -231,16 +231,32 @@ class BuildStepTests(unittest.TestCase):
 
     def test_packages_the_single_build_and_explains_the_next_step(self):
         build = self._short_build()
-        with fake_media("shortform"):
-            code, _ = self.call()
-        self.assertEqual(code, 0)
         package = build / "shared_review_package"
+        # This fixture uses zero-filled placeholder bytes. The real-media
+        # cases in test_review_release_e2e exercise the decoder.
+        with fake_media("shortform"), patch("src.scene_repair.run_final_qa", return_value={
+                "status": "WARN", "publish_allowed": True, "blocking_failures": [],
+                "publish_blocking_unverified": []}) as qa:
+            code, log = self.call()
+        self.assertEqual(code, 0)
+        self.assertIn("Advisory findings", log)
+        self.assertEqual(Path(qa.call_args.args[0]["video"]), package / "video.mp4")
         self.assertEqual(contract.find_packages(self.root), [package])
         text = self.summary_file.read_text()
         self.assertIn("Awaiting human review. Nothing was uploaded.", text)
         self.assertIn("`source_run_id` = `555`", text)
         self.assertIn("Release approved Short (Private)", text)
         self.assertIn(json.loads((package / "production_manifest.json").read_text())["video"]["sha256"], text)
+
+    def test_independent_qa_cannot_approve_unverified_gates(self):
+        self._short_build()
+        with fake_media("shortform"), patch("src.scene_repair.run_final_qa", return_value={
+                "status": "WARN", "publish_allowed": True,
+                "publish_blocking_unverified": [{"gate": "artifact_binding"}]}):
+            code, log = self.call()
+        self.assertEqual(code, 2)
+        self.assertIn("artifact_binding", log)
+        self.assertNotIn("How to review and release", self.summary_file.read_text())
 
     def test_failed_qa_fails_the_step_but_keeps_the_package(self):
         build = self._short_build(quality="FAIL")

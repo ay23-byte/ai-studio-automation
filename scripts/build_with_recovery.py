@@ -60,6 +60,42 @@ def _command_timeout() -> float | None:
     return value if value > 0 else None
 
 
+def _awaiting_package(report: dict | None, artifact) -> bool:
+    """True when the only unverifiable gate is binding that the packager has not written yet.
+
+    Run 52501938797 produced a complete MP4 — the package audit lists final_mp4,
+    captions, QA reports and scorecard, and narration QA measured WER 0.000 —
+    and the run was failed by the recovery layer because `artifact_binding`
+    could not be evaluated. The binding lives in production_manifest.json, which
+    the *packaging* step writes after this one, so the measurement was
+    impossible here.
+
+    Certification is deferred to that step (it now runs the same independent
+    final QA on the packaged bytes) and never dropped. Any other blocker, or a
+    package that exists but still cannot be bound, keeps this step failing.
+    """
+    if not report or artifact is None:
+        return False
+    blockers = report.get("remaining_blockers") or []
+    if not blockers:
+        return False
+    for row in blockers:
+        if str(row.get("class")) != "verification_gap":
+            return False
+        if "artifact_binding" not in str(row.get("detail") or ""):
+            return False
+    # Renders normally live in output/, while manifests live in build/job_N/.
+    job_dir = Path(report.get("package_dir") or Path(str(artifact)).parent)
+    return (not (job_dir / "production_manifest.json").is_file()
+            and not (job_dir / "shared_review_package").is_dir())
+
+
+def _failure_tail(tail: str, lines: int = 6) -> str:
+    """The last meaningful lines of the build output, as one annotation line."""
+    rows = [line.strip() for line in str(tail or "").splitlines() if line.strip()]
+    return " | ".join(rows[-lines:])[:900]
+
+
 def _note(message: str, level: str = "notice") -> None:
     print(f"::{level} title=Build recovery::{message}" if os.getenv("GITHUB_ACTIONS") else f"[recovery] {message}",
           flush=True)
@@ -273,6 +309,10 @@ def _finished(code: int, started_at: float, before: set[int]) -> int:
         return _guard_success(code, started_at)
     job_id, artifact = _latest_artifact(before)
     report = _scene_recovery(job_id, artifact)
+    if _awaiting_package(report, artifact):
+        _note("Artifact binding awaits the packaging step. Independent QA must verify the "
+              "packaged bytes before release.", "warning")
+        return _guard_success(code, started_at)
     if not _annotate_recovery(report):
         _note(f"Job #{job_id}: unresolved critical defects after targeted repair; not reporting success.",
               "error")
@@ -309,8 +349,9 @@ def main(argv=None) -> int:
             ok, reason = recovery.can_resume(failed)
             # Targeted repair before any rebuild: if the interrupted run left a usable artifact and the
             # defect is confined to known scenes, re-encoding those scenes is the cheaper, correct fix.
+            recorded_error = str(failed.get("error") or "").strip()
             report = _scene_recovery(job_id, failed.get("video_path"),
-                                     build_error=str(failed.get("error") or ""),
+                                     build_error=recorded_error or _failure_tail(tail),
                                      rebuild=lambda: recovery.resume(failed))
             if report is not None and report.get("revalidated") and not (report.get("remaining_blockers") or []):
                 _note(f"Job #{job_id} recovered by targeted scene repair ({report['counts']['repaired']} "
@@ -320,6 +361,12 @@ def main(argv=None) -> int:
                 return _guard_success(0, started_at)
             if not ok:
                 _note(f"Job #{job_id} failed and will not be retried ({reason}).", "error")
+                if not recorded_error:
+                    # Run 52479622110 reported "[Unclassified] No failure detail was
+                    # recorded" while the actual build output held the reason. Surface
+                    # it: a build that fails without saying why cannot be repaired.
+                    _note(f"Job #{job_id} recorded no failure text; last build output: "
+                          f"{_failure_tail(tail)}", "error")
                 return code
             _note(f"Job #{failed['id']} failed ({reason}); resuming from its checkpoint "
                   f"(attempt {attempt}/{attempts}) in {_delay():.0f}s.", "warning")
