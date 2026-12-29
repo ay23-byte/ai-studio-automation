@@ -829,18 +829,32 @@ def generate_shorts_script(topic: str, category: str = "finance",
     )
     # Content QA with one corrective regeneration: a truncated, off-language or
     # over-length script must never reach narration and rendering.
-    from core.content_qa import validate_shorts_script
+    from core.content_qa import (validate_shorts_script, shorts_language_diagnostics,
+                                 describe_shorts_language_failure)
     attempts = max(1, int(os.getenv("SHORTS_SCRIPT_ATTEMPTS", "2") or 2))
-    request, last_error = prompt, None
+    request, last_error, last_script, last_diagnostics = prompt, None, None, None
     for attempt in range(attempts):
         try:
-            script = _parse(_ask_gemini(request))
+            # Repeated whole-script generation failures are not repaired by
+            # repeating the identical request against the identical model: a
+            # deterministic answer keeps failing deterministically. Rotate the
+            # configured model/provider chain on each attempt instead.
+            script = _parse(_ask_gemini(request, model_offset=attempt) if attempt else _ask_gemini(request))
         except ValueError as exc:
             last_error = str(exc)
             request = prompt + "\n\nYour previous answer was not valid JSON. Return ONLY the JSON object."
             continue
         script["format"] = "shorts"
         script["category"] = category
+        # Run 52354412207 authored "Caesium-one-thirty-three", the voice
+        # dropped the number and bounded re-synthesis reproduced the defect.
+        # expand_number_compounds() in the spoken-numbers library is the
+        # prepared repair, but rewriting authored narration changes the ASR
+        # comparison target, so tests/test_spoken_numbers.py::NotWiredTests
+        # forbids importing that library here without live narration
+        # verification. That gate is honoured
+        # here rather than bypassed: the defect is recorded as OPEN in
+        # docs/PRODUCTION_FAILURE_LEDGER_2026-12.md, not silently worked around.
         report = validate_shorts_script(script, selected_language)
         if report["status"] != "FAIL":
             # Phase 7 (factual accuracy): the claim contract is structural and
@@ -868,7 +882,11 @@ def generate_shorts_script(topic: str, category: str = "finance",
             _stamp_generation(script)
             return script
         last_error = "; ".join(report["issues"])
+        last_script = script
+        last_diagnostics = shorts_language_diagnostics(script, selected_language)
         print(f"Shorts script failed content QA (attempt {attempt + 1}/{attempts}): {last_error}")
+        if last_diagnostics["invalid_scenes"]:
+            print("Shorts language diagnosis: " + describe_shorts_language_failure(last_diagnostics))
         correction = ""
         if selected_language == "hindi" and "Devanagari" in last_error:
             # Run 51519042409: two attempts returned English narration for a
@@ -897,7 +915,117 @@ def generate_shorts_script(topic: str, category: str = "finance",
             )
         request = (prompt + "\n\nYour previous answer was rejected for these reasons: " + last_error
                    + ". Fix every one of them and return ONLY the corrected JSON object." + correction)
-    raise ValueError(f"Shorts script failed content QA after {attempts} attempts: {last_error}")
+
+    # Bounded, targeted repair: rewrite ONLY the scenes that violate the
+    # language rule and keep every scene that already passed. This costs one
+    # small request instead of another full script, and it cannot silently
+    # change narration that already satisfied the gate.
+    repaired = _repair_shorts_scene_language(
+        last_script, selected_language, topic, category)
+    if repaired is not None:
+        script, report = repaired
+        try:
+            from core.shorts_claims import validate_shorts_claims
+            validate_shorts_claims(script)
+        except Exception as exc:
+            last_error = f"{last_error}; targeted scene repair produced an invalid claim contract: {exc}"
+        else:
+            script["content_qa"] = report
+            if _clean_project_details(project_details):
+                script["project_details"] = _clean_project_details(project_details)
+            _stamp_generation(script)
+            return script
+    diagnostics = last_diagnostics or (
+        shorts_language_diagnostics(last_script, selected_language) if last_script else None)
+    detail = (f" | diagnosis: {describe_shorts_language_failure(diagnostics)}"
+              if diagnostics and diagnostics.get("invalid_scenes") else "")
+    raise ValueError(f"Shorts script failed content QA after {attempts} attempts: {last_error}{detail}")
+
+
+def _repair_shorts_scene_language(script, language: str, topic: str, category: str):
+    """Rewrite only the scenes that violate the narration-language rule.
+
+    Returns ``(script, report)`` when the merged script passes content QA, else
+    ``None``. Every other scene, and every non-narration field (hooks, cover,
+    claims, sources, captions, visuals), is preserved byte-for-byte. Attempts
+    are bounded and each retry only re-sends the scenes that are still invalid.
+    """
+    import os, json as _json
+    from core.content_qa import validate_shorts_script, shorts_language_diagnostics
+    if not isinstance(script, dict):
+        return None
+    scenes = script.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        return None
+    label = {"hinglish": "Hinglish (Hindi in Devanagari mixed with English in Latin script)",
+             "hindi": "Hindi in Devanagari", "english": "English in Latin script"}.get(language)
+    if label is None:
+        return None
+    try:
+        max_rounds = max(0, min(3, int(os.getenv("SHORTS_SCENE_REPAIR_ATTEMPTS", "2"))))
+    except (TypeError, ValueError):
+        max_rounds = 2
+    working = _json.loads(_json.dumps(script, ensure_ascii=False))
+    for round_index in range(max_rounds):
+        diagnostics = shorts_language_diagnostics(working, language)
+        invalid = diagnostics["invalid_scenes"]
+        if not invalid:
+            report = validate_shorts_script(working, language)
+            if report["status"] != "FAIL":
+                print(f"Shorts language repaired by targeted scene rewrite (round {round_index})")
+                return working, report
+            return None
+        payload = [{"scene": index + 1, "say": working["scenes"][index].get("say", ""),
+                    "problem": diagnostics["reasons"][index]} for index in invalid]
+        request = (
+            f"You are repairing the narration language of an existing YouTube Shorts script "
+            f"about \"{topic}\" (category: {category}).\n\n"
+            f"Rewrite ONLY the narration (\"say\") of the scenes listed below so each one is "
+            f"written in {label}. Keep the same meaning, facts and approximate length as the "
+            f"original line, and keep any number spoken as words. Do not add scenes, do not "
+            f"remove scenes, and do not return any scene that is not listed.\n\n"
+            "Language rules: Hindi words and Hindi grammar in Devanagari; English phrases of "
+            "two or more words (or complete English sentences) in Latin script; a single Latin "
+            "word must never sit inside a Hindi sentence (spell embedded loanwords and names in "
+            "Devanagari instead); every number written in words, never as digits.\n\n"
+            "SCENES TO REWRITE:\n" + _json.dumps(payload, ensure_ascii=False, indent=2)
+            + "\n\nReturn ONLY valid JSON: "
+              '{"scenes":[{"scene":<number from the list>,"say":"<rewritten narration>"}]}'
+        )
+        try:
+            # Round 0 already had two whole-script attempts on the primary
+            # model, so start the repair on the next model/provider in the
+            # chain instead of asking the same one a third time (run
+            # 52362021132: Gemini answered English twice, then the repair
+            # round asked Gemini again).
+            answer = _parse(_ask_gemini(request, model_offset=round_index + 1))
+        except Exception as exc:
+            print(f"Shorts targeted scene repair unavailable: {type(exc).__name__}: {exc}")
+            return None
+        rows = answer.get("scenes") if isinstance(answer, dict) else None
+        if not isinstance(rows, list) or not rows:
+            print("Shorts targeted scene repair returned no scenes")
+            return None
+        changed = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                index = int(row.get("scene")) - 1
+            except (TypeError, ValueError):
+                continue
+            say = row.get("say")
+            if index not in invalid or not isinstance(say, str) or not say.strip():
+                continue  # never let a repair touch a scene that already passed
+            working["scenes"][index]["say"] = say.strip()
+            changed += 1
+        print(f"Shorts targeted scene repair round {round_index + 1}: rewrote {changed} scene(s)")
+        if not changed:
+            return None
+    report = validate_shorts_script(working, language)
+    if report["status"] != "FAIL":
+        return working, report
+    return None
 
 
 def count_longform_narration_words(script: dict) -> int:
@@ -2057,9 +2185,18 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
             ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing. "
                        f"Original validation failure: {error}"),
             focused=True)
+        # Run 52151873146: groq answered "Invalid language repair for
+        # chapter 2" for chapter 3, because the prose asked for "chapter 3"
+        # (1-based) while the JSON contract showed a 0-based index. The model
+        # copied the number it had just been told. State the contract in the
+        # same request that supplies the index, and echo it in the payload.
         prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
-                               + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
-                               + json.dumps([chapter], ensure_ascii=False))
+                               + str(index) + ',"narration":"..."}]}. The "index" value MUST be '
+                               + 'copied exactly as supplied above (it is zero-based: chapter '
+                               + str(index + 1) + ' is index ' + str(index) + '), and exactly one '
+                               + 'chapter must be returned. Chapters to edit:\n'
+                               + json.dumps([{**chapter, "chapter_number": index + 1}],
+                                            ensure_ascii=False))
         def _retry_after(exc: Exception) -> float | None:
             # Groq-style 429s say "try again in 14.94s"; honoring the hint
             # once lets the same provider serve the chapter after its
@@ -2100,7 +2237,16 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     if (not isinstance(rewrite, dict) or rewrite.get("index") != index
                             or not isinstance(rewrite.get("narration"), str)
                             or not rewrite["narration"].strip()):
-                        raise ValueError(f"Invalid language repair for chapter {index}.")
+                        # 1-based in the message (the same convention as
+                        # every neighbour here) with the supplied index kept
+                        # for diagnosis: the old text printed the 0-based
+                        # index, so a failure on chapter 3 was reported as
+                        # "chapter 2" and sent the reader to the wrong
+                        # chapter (run 52151873146).
+                        supplied = rewrite.get("index") if isinstance(rewrite, dict) else None
+                        raise ValueError(
+                            f"Invalid language repair for chapter {index + 1} "
+                            f"(supplied index {index}, provider returned {supplied!r}).")
                     if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
                         raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
                     before = len(sections[index]["narration"].split())

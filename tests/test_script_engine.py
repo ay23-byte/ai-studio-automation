@@ -495,7 +495,9 @@ class ShortsPackageCompletenessTests(unittest.TestCase):
             return [{"title": "Japan GDP", "url": "https://example.com/j",
                      "source": "example", "publisher": "Example", "date": "2026-12-25"}]
 
-        def fake_ask(request):
+        def fake_ask(request, **kwargs):
+            # The generator rotates the provider chain on each retry, so the
+            # double accepts the model_offset keyword it may be called with.
             captured["request"] = request
             raise ValueError("stop before network QA path")
 
