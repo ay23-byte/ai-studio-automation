@@ -398,24 +398,11 @@ def _publisher_mentioned(name: str, text: str) -> bool:
 
 def _concise_evidence_sentence(value: str, max_words: int = 16) -> str:
     """Keep fallback narration short without inventing or paraphrasing source facts."""
-    value = re.sub(r"\\s+", " ", str(value or "")).strip()
-    if not value:
-        return ""
-    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\\s+", value) if part.strip()]
-    candidate = next((part for part in sentences if len(part.split()) <= max_words), "")
-    if not candidate:
-        candidate = (sentences[0] if sentences else value)
-        words = candidate.split()
-        candidate = " ".join(words[:max_words]).rstrip(" ,;:") + "…"
-    return candidate
-
-
-def _bounded_narration(value: str, max_words: int = 22) -> str:
-    """Hard cap a generated fallback scene before it reaches content QA."""
-    words = str(value or "").split()
-    if len(words) <= max_words:
-        return " ".join(words)
-    return " ".join(words[:max_words]).rstrip(" ,;:") + "…"
+    value = re.sub(r"\s+", " ", str(value or "")).strip()
+    for part in re.split(r"(?<=[.!?])\s+", value):
+        if part and len(part.split()) <= max_words and not part.endswith(("…", "...")):
+            return part
+    return ""
 
 
 def template_script(story: dict) -> dict:
@@ -423,18 +410,22 @@ def template_script(story: dict) -> dict:
     sources = story["sources"]
     if not sources:
         raise NoPublishableStory("Template fallback has no corroborating sources.")
-    headline = _concise_evidence_sentence(story.get("headline", ""), max_words=18).rstrip(".…")
+    headline = _concise_evidence_sentence(story.get("headline", ""), max_words=20).rstrip(".")
     if not headline:
-        raise NoPublishableStory("Template fallback has no usable corroborated headline.")
-    detail = next((_concise_evidence_sentence(s.get("text_snippet", ""), 16) for s in sources
-                   if _concise_evidence_sentence(s.get("text_snippet", ""), 16)), "")
+        raise NoPublishableStory("Template fallback has no complete headline within the narration budget.")
+    detail = ""
+    for source in sources:
+        candidate = _concise_evidence_sentence(source.get("text_snippet", ""), 19)
+        if candidate and candidate.rstrip(".").casefold() != headline.casefold():
+            detail = candidate
+            break
     scenes = [
-        {"say": _bounded_narration(f"{headline}. According to corroborating reports, this is the latest reported development.", 24),
+        {"say": f"According to corroborating reports, {headline}.",
          "label": "The lead",
          "image": "A restrained editorial visual directly illustrating the subject described in the verified headline",
          "keywords": ["editorial B-roll", "verified news subject"]},
-        {"say": _bounded_narration(f"One report adds this detail: {detail}" if detail else
-                                   "The available reports confirm the headline but provide no further detail.", 24),
+        {"say": (f"One report adds this detail. {detail}" if detail else
+                 "The headline is corroborated. The surrounding details still need separate confirmation."),
          "label": "The details",
          "image": "A close, factual illustrative visual related to the specific detail in the report",
          "keywords": ["news detail", "relevant subject B-roll"]},
@@ -453,7 +444,7 @@ def template_script(story: dict) -> dict:
     ]
     for scene in scenes:
         scene["caption"] = scene["say"]
-    return {"title": headline[:80], "hook": headline[:50], "category": "news", "scenes": scenes}
+    return {"title": headline, "hook": headline, "category": "news", "scenes": scenes}
 
 def _build_news_description(title: str, sources: list[dict]) -> str:
     """Build a YouTube description with all used sources listed at the very end."""

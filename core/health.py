@@ -94,6 +94,13 @@ def run_health_check() -> dict:
             else ("edge-tts not installed; only the offline fallback voice is available" if usable
                   else "no narration provider installed (edge-tts, espeak-ng)"),
             "pip install edge-tts (included in requirements.txt and requirements-ci.txt).")
+        requested = os.getenv("TTS_ENGINE", "chatterbox").strip().lower()
+        if requested == "chatterbox" and not narration["chatterbox"]:
+            add("selected narration engine", "WARN",
+                "Chatterbox is required by the current TTS_ENGINE but is missing. "
+                "An installed Edge package cannot satisfy this selection.",
+                "Install Chatterbox and its matching torch/torchaudio dependencies, "
+                "or select TTS_ENGINE=edge for a local review where allowed.")
     except Exception as exc:
         add("narration provider", "FAIL", f"{type(exc).__name__}: {exc}", "pip install edge-tts.")
     try:

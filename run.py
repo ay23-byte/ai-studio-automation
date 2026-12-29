@@ -510,6 +510,16 @@ def main():
     pd.add_argument("--format", choices=["shorts","long"], default="shorts")
 
     args = p.parse_args()
+    if args.cmd in {"long", "shorts", "both"} and not getattr(args, "demo", False):
+        # Fail before expensive research. Resume, saved scripts and news with
+        # an attributed template can work without a text provider.
+        from core import script_engine, llm
+        if not script_engine.GEMINI_API_KEY and not llm.configured_providers():
+            reason = ("GEMINI_API_KEY is not set and no script provider is configured. "
+                      "For local generation set OLLAMA_BASE_URL and OLLAMA_MODEL, "
+                      "or configure an existing text provider. No research or rendering started.")
+            send(f"❌ {args.cmd} script failed, nothing was built: {reason}")
+            p.error(reason)
     if args.cmd == "shorts": cmd_shorts(args)
     elif args.cmd == "long": cmd_long(args)
     elif args.cmd == "both": cmd_both(args)
