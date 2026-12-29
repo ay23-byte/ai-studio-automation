@@ -22,6 +22,24 @@ from scripts.verify_rendered_media import verify
 from tests.review_package_fixture import fake_media
 
 
+
+def _write_moving_colour_fixture(asset: Path, colour: str) -> None:
+    """Distinct colour plus real motion; a short loop must not become a freeze.
+
+    A moving white rectangle leaves the dominant scene colour intact for
+    boundary assertions. Unlike temporal grain, its movement is visible in
+    the actual encoded video. Keep the original 0.8 s source length to
+    exercise looping over the narration and its final tail.
+    """
+    subprocess.run([
+        ffmpeg_bin(), "-y", "-loglevel", "error",
+        "-f", "lavfi", "-i", f"color=c={colour}:s=180x320:r=30:d=0.8",
+        "-f", "lavfi", "-i", "color=c=white:s=64x100:r=30:d=0.8",
+        "-filter_complex", "[0:v][1:v]overlay=x=10+120*t:y=100:shortest=1",
+        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(asset),
+    ], check=True, timeout=90)
+
+
 @unittest.skipUnless(all(tools_available().values()), "FFmpeg and FFprobe are required")
 class ReviewedNewsRealMediaTests(unittest.TestCase):
     def test_real_render_records_and_packages_the_exact_diagnostic_tone_inputs(self):
@@ -33,10 +51,7 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
             # renderer's reported timeline. These are local diagnostic media.
             for index, colour in enumerate(("red", "green", "blue", "yellow")):
                 asset = root / f"source-{index}.mp4"
-                subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
-                                f"color=c={colour}:s=180x320:r=30:d=0.8", "-c:v", "libx264",
-                                "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(asset)],
-                               check=True, timeout=90)
+                _write_moving_colour_fixture(asset, colour)
                 Path(str(asset) + ".source.json").write_text(json.dumps({
                     "provider": "Local test archive", "asset_type": "video", "title": f"Fixture {index}",
                     "page_url": f"https://example.org/fixture/{index}", "creator": "Test author",
@@ -190,10 +205,7 @@ class ReviewedNewsRealMediaTests(unittest.TestCase):
             # within 90 seconds"), so every scene needs its own local media.
             for index, colour in enumerate(("red", "green", "blue", "yellow")):
                 asset = root / f"source-{index}.mp4"
-                subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
-                                f"color=c={colour}:s=180x320:r=30:d=0.8", "-c:v", "libx264",
-                                "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(asset)],
-                               check=True, timeout=90)
+                _write_moving_colour_fixture(asset, colour)
                 Path(str(asset) + ".source.json").write_text(json.dumps({
                     "provider": "Local test archive", "asset_type": "video",
                     "title": f"Fixture {index}",

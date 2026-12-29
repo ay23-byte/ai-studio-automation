@@ -137,6 +137,58 @@ def _assert_video_frames(path: Path, expected: int) -> None:
         raise RuntimeError(f"News video {path.name} does not contain the expected {expected} frames at {NEWS_FPS} fps.") from exc
 
 
+def _moving_news_source(source: Path, workdir: Path, index: int) -> tuple[Path, dict | None]:
+    """Keep a contiguous moving window of the approved, black-trimmed asset.
+
+    Freeze intervals are measured using the production gate, not mean-luma
+    variation (which can be caused by grain). Never substitute another asset.
+    """
+    from core.editing_defect_qa import DEFAULT_FREEZE_MIN_SECONDS, freeze_intervals
+
+    freezes = freeze_intervals(source)
+    if not freezes:
+        return source, None
+    probe = subprocess.check_output([
+        ffprobe_bin(), "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=duration:format=duration", "-of", "json",
+        str(source),
+    ], text=True, timeout=PROBE_TIMEOUT)
+    info = json.loads(probe)
+    stream = (info.get("streams") or [{}])[0]
+    duration = float(stream.get("duration") if stream.get("duration") not in (None, "N/A")
+                     else (info.get("format") or {}).get("duration", 0))
+    if not math.isfinite(duration) or duration <= 0:
+        raise RuntimeError(f"News scene {index}: cannot measure video duration for freeze repair")
+    windows = []
+    cursor = 0.0
+    for event in freezes:
+        start = min(duration, max(cursor, event["start"]))
+        if start > cursor:
+            windows.append((cursor, start))
+        cursor = min(duration, max(start, event["end"] if event["end"] is not None else duration))
+    if cursor < duration:
+        windows.append((cursor, duration))
+    start, end = max(windows, key=lambda pair: pair[1] - pair[0], default=(0.0, 0.0))
+    if end - start < DEFAULT_FREEZE_MIN_SECONDS:
+        raise RuntimeError(
+            f"News scene {index}: approved video has no usable moving window; "
+            "replace the asset at the review stage")
+    target = workdir / f"news{index:02d}_moving.mp4"
+    subprocess.run([
+        ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(source),
+        "-map", "0:v:0", "-vf", f"trim=start={start:.6f}:end={end:.6f},setpts=PTS-STARTPTS",
+        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+        "-pix_fmt", "yuv420p", str(target),
+    ], check=True, timeout=render_timeout())
+    if freeze_intervals(target):
+        raise RuntimeError(f"News scene {index}: trimmed video still freezes; replace the approved asset")
+    return target, {
+        "method": "longest_contiguous_moving_window",
+        "time_reference": "black_sanitized_source",
+        "start_seconds": start, "end_seconds": end, "removed_freeze_intervals": freezes,
+    }
+
+
 def _render_media_timeline(scenes: list[dict], durations: list[float], output: Path, workdir: Path,
                            identities: list[dict] | None = None) -> dict:
     """Assemble the approved media, checking its bytes before and after encoding."""
@@ -163,6 +215,7 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
         common = [
             ffmpeg_bin(), "-y", "-loglevel", "error",
         ]
+        motion_repair = None
         if kind == "video":
             # Loop only when a source clip is shorter than the narration beat;
             # no audio from stock footage is carried into the final mix.
@@ -174,6 +227,7 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
             # original asset (its sidecar lives beside the original, and
             # the identity hashes describe the original bytes).
             render_source = sanitize_clip(source, workdir, name=f"news{index:02d}_clean", grade=0.0)
+            render_source, motion_repair = _moving_news_source(render_source, workdir, index)
             args = common + [
                 "-stream_loop", "-1", "-i", str(render_source),
                 "-t", f"{visual_duration:.9f}",
@@ -207,6 +261,12 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
         subprocess.run(args, check=True, timeout=render_timeout())
         verify_visual(source, identity, label=f"News scene {index}", require_sidecar=True)
         _assert_video_frames(segment, frame_count)
+        if kind == "video":
+            from core.editing_defect_qa import freeze_intervals
+            if freeze_intervals(segment):
+                raise RuntimeError(
+                    f"News scene {index}: portrait render still contains a frozen interval; "
+                    "replace the approved video with moving footage")
         segments.append(segment)
         report.append({
             "shot": index, "asset_type": kind, "asset_path": str(source.resolve()),
@@ -214,6 +274,7 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
             "duration_seconds": duration,
             "start_frame": start_frame, "frame_count": frame_count,
             "renderer": "ffmpeg_media_asset",
+            **({"motion_repair": motion_repair} if motion_repair else {}),
         })
 
     concat_list = workdir / "visual_concat.txt"
