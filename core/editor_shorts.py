@@ -85,21 +85,32 @@ def _img_seg(src, idx, dur, bd, settings=None):
         _run(base + ["-filter_complex",fc,"-map","[v]","-an",*_enc(),str(out)])
     return out
 
-def _clip_seg(src, idx, dur, bd, settings=None):
+def _clip_seg(src, idx, dur, bd, settings=None, *, graphic=False):
     from core.source_sanitizer import sanitize_clip
     # (§9.2/§9.7) Strip black leaders/tails before looping; a fully black
     # source fails here instead of wasting a full render for QA to reject.
-    src = sanitize_clip(src, bd, name=f"seg{idx}_clean", grade=0.10)
+    # Editorial graphics are already graded and laid out at final resolution.
+    # Inspect the actual grade, including zero for graphics, before composition.
+    src = sanitize_clip(src, bd, name=f"seg{idx}_clean", grade=0.0 if graphic else 0.10)
     out = bd / f"seg{idx}.mp4"
     from core.cinematic_motion import edited_clip_filter, video_crop_expressions
-    if (settings or {}).get("edit"):
+    if graphic:
+        # A gentle track through the 6.8% safe margins keeps the layout
+        # moving after a chart reveal without punching into its labels.
+        travel = f"min(1,t/{max(0.1, float(dur)):.4f})"
+        if idx % 2:
+            travel = f"(1-{travel})"
+        framing = (f"fps=30,scale={W+54}:{H+96},"
+                   f"crop={W}:{H}:x='54*{travel}':y='28+40*{travel}':exact=1,setsar=1")
+    elif (settings or {}).get("edit"):
         framing = edited_clip_filter(settings["edit"], W, H)
     else:
         sw = int(W*1.12)//2*2; sh = int(H*1.12)//2*2
         x, y = video_crop_expressions(settings, idx, dur, sw-W, sh-H)
         framing = (f"scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=lanczos,crop={sw}:{sh},fps=30,"
                    f"crop={W}:{H}:x='{x}':y='{y}',setsar=1")
-    vf = f"{RANGE}{framing},eq=brightness=-0.08:saturation=0.85,vignette=PI/6,format=yuv420p"
+    grade = "" if graphic else "eq=brightness=-0.08:saturation=0.85,vignette=PI/6,"
+    vf = f"{RANGE}{framing},{grade}format=yuv420p"
     _run([ffmpeg_bin(),"-y","-loglevel","error","-stream_loop","-1",
           "-i",str(src),"-t",f"{dur:.3f}","-vf",vf,"-an",*_enc(),str(out)])
     return out
@@ -152,7 +163,8 @@ def _render(media, lens, cuts, voice, ass, total, out, bd, music, music_vol, sfx
     for i, m in enumerate(media):
         d = lens[i] + FADE
         parts.append(_img_seg(Path(m["path"]), i, d, bd, m.get("cinema_settings")) if m["type"]=="image"
-                     else _clip_seg(Path(m["path"]), i, d, bd, m.get("cinema_settings")))
+                     else _clip_seg(Path(m["path"]), i, d, bd, m.get("cinema_settings"),
+                                    graphic=m.get("provider") == "graphic_scene"))
     transitions = [TRANSITIONS[(k-1)%len(TRANSITIONS)] for k in range(1, len(parts))]
     parts, joined_lens, transitions = reduce_segments(parts, list(lens[:len(parts)]), transitions, FADE, bd)
     filt = video_chain(joined_lens, transitions, FADE, "vjoin") \

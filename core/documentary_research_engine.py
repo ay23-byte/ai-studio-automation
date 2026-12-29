@@ -154,17 +154,22 @@ def _cached_source_page(url: str) -> dict[str, Any] | None:
     path = _source_cache_path(url)
     if path is None:
         return None
+    return _read_source_cache(path)
+
+
+def _read_source_cache(path: Path) -> dict[str, Any] | None:
+    """Apply the same expiry and shape checks to both lookup paths."""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or payload.get("status") != "retrieved":
+            return None
         fetched_at = datetime.fromisoformat(str(payload.get("fetched_at")))
-    except (OSError, UnicodeError, ValueError, TypeError):
+        age = (datetime.now(timezone.utc) - fetched_at).total_seconds()
+    except (OSError, UnicodeError, ValueError, TypeError, OverflowError):
         return None
-    age = datetime.now(timezone.utc) - fetched_at
-    if age.total_seconds() > _SOURCE_CACHE_TTL_SECONDS:
+    if not 0 <= age <= _SOURCE_CACHE_TTL_SECONDS:
         return None
-    if not isinstance(payload, dict) or payload.get("status") != "retrieved":
-        return None
-    if not isinstance(payload.get("text"), str) or len(payload.get("text")) < 180:
+    if not isinstance(payload.get("text"), str) or len(payload["text"]) < 180:
         return None
     cached = dict(payload)
     cached["from_cache"] = True
@@ -207,18 +212,11 @@ def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, An
     except OSError:
         return []
     for path in paths:
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            fetched_at = datetime.fromisoformat(str(payload.get("fetched_at")))
-        except (OSError, UnicodeError, ValueError, TypeError):
+        payload = _read_source_cache(path)
+        if payload is None:
             continue
-        if not isinstance(payload, dict) or payload.get("status") != "retrieved":
-            continue
-        if (datetime.now(timezone.utc) - fetched_at).total_seconds() > _SOURCE_CACHE_TTL_SECONDS:
-            continue
-        text = payload.get("text")
-        if not isinstance(text, str) or len(text) < 180:
-            continue
+        fetched_at = datetime.fromisoformat(payload["fetched_at"])
+        text = payload["text"]
         url = str(payload.get("final_url") or payload.get("url") or "").strip()
         if not url or url in seen:
             continue
@@ -229,8 +227,8 @@ def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, An
         if not hostname:
             continue
         title = str(payload.get("title") or "").strip()
-        terms = set(_tokens(title)) | topic_terms
-        passages = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text)
+        terms = topic_terms
+        passages = [part.strip() for part in re.split(r"(?<=[.!?।])\s+|\n+", text)
                     if 75 <= len(part.strip()) <= 1200]
         ranked = sorted(dict.fromkeys(passages),
                         key=lambda part: len(terms.intersection(_tokens(part))), reverse=True)

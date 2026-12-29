@@ -948,7 +948,7 @@ Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackC
 Style: Hook,Noto Sans,88,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,8,3,8,90,90,300,1
 Style: Label,Noto Sans,52,&H0000D7FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,3,0,1,6,2,8,80,80,175,1
 Style: End,Noto Sans,68,&H0000A5FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,7,3,2,80,80,1000,1
-Style: Mark,Noto Sans,38,&H66FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,2,0,7,50,50,90,1
+Style: Mark,Noto Sans,38,&H66FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,2,0,7,50,50,48,1
 Style: Disc,Noto Sans,32,&H99FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,1,0,1,3,0,2,130,130,400,1
 
 [Events]
@@ -1416,7 +1416,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                              ("PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
                               "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR",
                               "SHORTS_IMAGE_GENERATION_RETRIES", "IMAGE_PROVIDER_FAILURE_LIMIT")}
-            signature = stable_hash("short-visual-v4", sc, i, len(scenes), cat, visual_policy,
+            signature = stable_hash("short-visual-v5", sc, i, len(scenes), cat, visual_policy,
                                     style_bible, lens[i] + short_fade)
             record = checkpoint.get(f"visual_{i}") or {}
             stored = record.get("result") or {}
@@ -1521,7 +1521,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             cap = sc.get("caption", sc.get("say",""))
             caption_items.append((st, en, cap))
 
-        labels = [(starts[i], starts[i]+lens[i], sc.get("label","")) for i, sc in enumerate(scenes)]
+        # The graphic already has its own display headline at the label position.
+        labels = [(starts[i], starts[i]+lens[i],
+                   "" if media[i].get("provider") == "graphic_scene" else sc.get("label", ""))
+                  for i, sc in enumerate(scenes)]
         hook = script.get("hook","")
         cta = str(script.get("cta") or os.getenv("SHORTS_CTA", "").strip()
                   or "Follow for more engineering and science videos")
@@ -2396,7 +2399,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             visual_policy = {name: os.getenv(name, "") for name in
                              ("LONGFORM_VISUAL_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
                               "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR")}
-            prompt_signature = stable_hash("documentary-visual-v2", prompt, beat, kws, shot_dur, shot_limit,
+            prompt_signature = stable_hash("documentary-visual-v3", prompt, beat, kws, shot_dur, shot_limit,
                                            script.get("category"), visual_policy)
             visual_stage = f"visual_{i}_{j}"
             previous = (checkpoint.get(visual_stage) or {})

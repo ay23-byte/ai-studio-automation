@@ -481,6 +481,11 @@ def _ask_gemini(prompt: str, *, model_offset: int = 0) -> str:
         print("Gemini could not provide valid JSON; switching to fallback text providers: "
               + llm.redact(str(gemini_error).splitlines()[0]))
 
+    # Content retries should also rotate local/OpenAI-compatible providers
+    # when Gemini is unconfigured or unavailable. Preserve every fallback.
+    if model_offset:
+        start = model_offset % len(providers)
+        providers = providers[start:] + providers[:start]
     failures = []
     for config in providers:
         provider = config.get("name", "fallback")
@@ -2436,9 +2441,12 @@ def generate_longform_script(topic: str, category: str = "finance",
         )
     discovery_stats["leads"] = len(curated_leads)
     discovery_stats["gdelt"] = len(research_sources)
-    if curated_leads:
+    # Zero live leads is precisely when a previous verified retrieval can help.
+    # The cache only supplies candidates. The claim and passage gates still run.
+    cached_rows = source_research.load_cached_source_rows(topic) if verify_sources else []
+    if curated_leads or cached_rows:
         packet = (source_research.documentary_source_packet(curated_leads, fetch_source, topic=topic)
-                  if verify_sources else [])
+                  if verify_sources and curated_leads else [])
         def packet_domains():
             return {urlparse(row["url"]).hostname.lower().removeprefix("www.") for row in packet}
         discovery_stats["pages"] = len(packet)
@@ -2451,8 +2459,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             # saved every page they fetched. Seeded rows keep the dossier
             # buildable, and the source audit passes them offline (cache hits).
             _live_urls = {str(row.get("url") or "") for row in packet}
-            _seeds = [row for row in source_research.load_cached_source_rows(topic)
-                      if row["url"] not in _live_urls]
+            _seeds = [row for row in cached_rows if row["url"] not in _live_urls]
             if _seeds:
                 packet.extend(_seeds)
                 discovery_stats["seeds"] = len(_seeds)
@@ -2490,7 +2497,7 @@ def generate_longform_script(topic: str, category: str = "finance",
                 replacement_round += 1
                 replacements = collect_documentary_leads(
                     topic, [], [], DOCUMENTARY_MIN_SOURCES,
-                    lambda request: _parse(_ask_gemini(request, model_offset=1)),
+                    lambda request: _parse(_ask_gemini(request, model_offset=replacement_round)),
                     exclude=sorted(excluded_urls),
                     exclude_domains=sorted(attempted_domains),
                 )
