@@ -388,6 +388,10 @@ _HINDI_NUMBER_WORDS = {
 # english/hinglish; unattested tokens pass through unchanged.
 _ENGLISH_SPELLING_VARIANTS = {
     "travelling": "traveling", "kilometres": "kilometers", "kilometre": "kilometer",
+    # Run 52466861741 [3]: the same element, British and American spelling.
+    # The script is written in British English; the decoder normalises to US
+    # spelling, so a correct narration was reported as a substitution.
+    "caesium": "cesium", "unshakeable": "unshakable",
 }
 
 
@@ -410,6 +414,21 @@ def _english_spelling_fold(word):
         if word.endswith(suffix) and len(word) > len(suffix):
             word = word[:-len(suffix)] + replacement
             break
+    # Latin/Greek "ae"/"oe" digraph: US spelling drops the first vowel
+    # (caesium/cesium, paediatric/pediatric, oesophagus/esophagus). Only where
+    # a consonant closes the digraph on both sides, so an English word always
+    # still matches itself and no two distinct words can be conflated.
+    # Only "ae"/"oe": "ee" is a different word shape (beet/bet, week/wek) and
+    # folding it would let a genuine substitution pass.
+    folded = re.sub(r"(?<=[bcdfghjklmnpqrstvwxz])(?:ae|oe)(?=[bcdfghjklmnpqrstvwxz])", "e", word)
+    if re.match(r"^oe[bcdfghjklmnpqrstvwxz]", folded):
+        folded = "e" + folded[2:]
+    word = folded
+    # "-eable" and "-eably": the decoder drops the silent e (unshakeable ->
+    # unshakable). Length-scoped so short words with a real "eable" ending
+    # (see "agreeable") are read on their own terms.
+    if len(word) > 8 and word.endswith("eable") and word[-6] != "e":
+        word = word[:-5] + "able"
     return word
 
 _HINDI_NUMBER_WORDS = {_strip_nukta_form(k): v for k, v in _HINDI_NUMBER_WORDS.items()}

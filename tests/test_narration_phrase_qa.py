@@ -1257,3 +1257,44 @@ class LeadingUnitHundredsReadingTests(unittest.TestCase):
         # Two number phrases separated by a clause boundary still stay apart.
         self.assertEqual(self._canon("nine billion one hundred and ninety-two million"),
                          ["num9192000000"])
+
+
+class EnglishSameLexemeSpellingTests(unittest.TestCase):
+    """British spellings the decoder normalises to US spelling (run 52466861741).
+
+    The script is written in British English and `faster-whisper-large-v3`
+    writes US spelling, so "caesium" was reported as a substitution of
+    "cesium" and "unshakeable" of "unshakable" — the same word twice, on audio
+    that was correct. Folding is symmetric, so a word always still matches
+    itself; the fold must not merge two genuinely different words.
+    """
+
+    def _score(self, expected, observed):
+        from src.narration_phrase_qa import score
+        return score(expected, observed, language="english")
+
+    def test_element_and_suffix_pairs_are_the_same_word(self):
+        self.assertEqual(self._score(
+            "Why caesium? Because it is everywhere.",
+            "Why cesium? Because it is everywhere.")["status"], "PASS")
+        self.assertEqual(self._score(
+            "We need something unshakeable.",
+            "We need something unshakable.")["status"], "PASS")
+        self.assertEqual(self._score(
+            "The paediatric ward was quiet.",
+            "The pediatric ward was quiet.")["status"], "PASS")
+
+    def test_short_vowel_words_are_not_folded(self):
+        # "ee" is a different word shape: folding it would let a real
+        # substitution pass (beet/bet, need/ned, week/wek).
+        self.assertEqual(self._score("We could bet on it.",
+                                     "We could beet on it.")["status"], "REVIEW")
+        self.assertEqual(self._score("The need is clear.",
+                                     "The ned is clear.")["status"], "REVIEW")
+        from src.narration_phrase_qa import _english_spelling_fold
+        self.assertEqual(_english_spelling_fold("agreeable"), "agreeable")
+        self.assertEqual(_english_spelling_fold("need"), "need")
+
+    def test_a_real_substitution_still_fails(self):
+        self.assertEqual(self._score("The caesium atom is heavy.",
+                                     "The sodium atom is heavy.")["status"], "REVIEW")
