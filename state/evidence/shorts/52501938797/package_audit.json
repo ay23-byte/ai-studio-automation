@@ -4,20 +4,20 @@
   "present_count": 14,
   "missing_count": 1,
   "present": [
+    "asset_licensing_manifest",
+    "chapter_timestamps",
+    "description",
     "final_mp4",
+    "hashtags",
+    "narration_qa_report",
+    "production_scorecard",
+    "reproducibility_manifest",
+    "source_citations",
     "srt_subtitles",
-    "vtt_subtitles",
     "thumbnail",
     "title",
-    "description",
-    "hashtags",
-    "source_citations",
-    "chapter_timestamps",
-    "asset_licensing_manifest",
-    "narration_qa_report",
     "visual_qa_report",
-    "production_scorecard",
-    "reproducibility_manifest"
+    "vtt_subtitles"
   ],
   "missing": [
     "research_dossier"
