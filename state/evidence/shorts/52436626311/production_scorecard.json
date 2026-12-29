@@ -6,8 +6,8 @@
   "measured_possible": 80,
   "unmeasured_categories": [
     "animation_synchronization",
-    "visual_consistency",
-    "production_reliability"
+    "production_reliability",
+    "visual_consistency"
   ],
   "categories": {
     "motion_graphics": {
