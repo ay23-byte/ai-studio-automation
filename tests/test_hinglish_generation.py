@@ -879,6 +879,37 @@ class ShortsTargetedLanguageRepairTests(unittest.TestCase):
         self.assertEqual(ask.call_args_list[1].kwargs.get("model_offset"), 1)
 
 
+class NewsTargetedLanguageRepairTests(unittest.TestCase):
+    def test_news_rechecks_grounding_after_targeted_language_repair(self):
+        from core import news_auto
+        story = {"headline": "A new science report",
+                 "sources": [{"publisher": "Example", "title": "Report",
+                              "url": "https://example.org/report"}]}
+        draft = {"title": "Report", "scenes": [{"say": "English only."}]}
+        repaired = {"title": "Report", "scenes": [{"say": "यह रिपोर्ट है। New findings."}]}
+        for remaining_problems in ([], ["Script contains numbers not in the sources"]):
+            with self.subTest(remaining_problems=remaining_problems), \
+                 patch.dict("os.environ", {"NEWS_SCRIPT_ATTEMPTS": "2", "NEWS_TEMPLATE_FALLBACK": "false"}), \
+                 patch.object(news_auto, "_evidence_text", return_value="Verified report"), \
+                 patch.object(news_auto, "_build_news_description", return_value="Report"), \
+                 patch.object(script_engine, "_ask_gemini", return_value=json.dumps(draft)) as ask, \
+                 patch.object(script_engine, "_repair_shorts_scene_language", return_value=(dict(repaired), {})) as repair, \
+                 patch("core.content_qa.shorts_language_diagnostics", return_value={"invalid_scenes": [0]}), \
+                 patch.object(news_auto, "validate_news_script", side_effect=[
+                     ["Hinglish language issue"], ["Hinglish language issue"], remaining_problems]) as validate:
+                if remaining_problems:
+                    with self.assertRaises(news_auto.NoPublishableStory):
+                        news_auto.build_script(story, "hinglish")
+                else:
+                    result = news_auto.build_script(story, "hinglish")
+                    self.assertEqual(result["language"], "hinglish")
+                    self.assertEqual(result["scenes"], repaired["scenes"])
+                self.assertEqual(ask.call_args_list[1].kwargs["model_offset"], 1)
+                repair.assert_called_once()
+                self.assertEqual(validate.call_count, 3)
+                self.assertIs(validate.call_args.args[1], story)
+
+
 class SpokenNumberCompoundTests(unittest.TestCase):
     """Run 52354412207: a hyphenated number must not cost the whole build."""
 
