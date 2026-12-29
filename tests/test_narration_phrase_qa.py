@@ -1298,3 +1298,60 @@ class EnglishSameLexemeSpellingTests(unittest.TestCase):
     def test_a_real_substitution_still_fails(self):
         self.assertEqual(self._score("The caesium atom is heavy.",
                                      "The sodium atom is heavy.")["status"], "REVIEW")
+
+
+class BritishOurSpellingTests(unittest.TestCase):
+    """-our -> -or, without ever merging "four" onto "for".
+
+    News run 52475312355 was one phrase from a video:
+      expected="... attributed in part to an unfavourable base effect."
+      observed="... attributed in part to an unfavorable  base effect."
+      edits=["substitution:'unfavourable'->'unfavorable'"]
+    Same lexeme, British and American spelling — the recognizer writes US.
+    """
+
+    def test_our_suffixes_fold(self):
+        from src.narration_phrase_qa import _english_spelling_fold
+        for british, american in (("unfavourable", "unfavorable"), ("colour", "color"),
+                                  ("favour", "favor"), ("favourite", "favorite"),
+                                  ("neighbourhood", "neighborhood")):
+            self.assertEqual(_english_spelling_fold(british), american)
+
+    def test_four_never_collapses_onto_for(self):
+        from src.narration_phrase_qa import _english_spelling_fold, score
+        for word in ("four", "hour", "your", "tour", "pour", "sour", "yourself"):
+            self.assertEqual(_english_spelling_fold(word), word)
+        # The value matters: "four hours" may never be satisfied by "for hours".
+        self.assertEqual(score("We waited for four hours.", "We waited for 4 hours.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("We waited four hours.", "We waited for hours.",
+                               language="english")["status"], "REVIEW")
+
+
+class DecoderSplitNumberTests(unittest.TestCase):
+    """One spoken number heard as two adjacent numbers.
+
+    Run 52475297056:
+      expected="Enter the caesium-133 atom, a silver metal ..."
+      observed="Enter the cesium-13-3 atom, a silver metal ..."
+      edits=["extra:''->'num13'", "substitution:'num133'->'num3'"]
+    """
+
+    def _score(self, expected, observed):
+        from src.narration_phrase_qa import score
+        return score(expected, observed, language="english")
+
+    def test_a_split_number_rejoins_only_to_the_scripted_value(self):
+        self.assertEqual(self._score(
+            "Enter the caesium-133 atom, a silver metal.",
+            "Enter the cesium-13-3 atom, a silver metal.")["status"], "PASS")
+
+    def test_an_invented_value_still_fails(self):
+        # 13 + 4 does not concatenate to 133, so nothing is merged.
+        self.assertEqual(self._score(
+            "Enter the caesium-133 atom.", "Enter the cesium-13-4 atom.")["status"],
+            "REVIEW")
+        # Two genuinely separate numbers are never merged into a third.
+        self.assertEqual(self._score(
+            "There were 120 and 5 of them.", "There were 125 of them.")["status"],
+            "REVIEW")

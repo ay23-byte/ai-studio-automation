@@ -429,6 +429,13 @@ def _english_spelling_fold(word):
     # (see "agreeable") are read on their own terms.
     if len(word) > 8 and word.endswith("eable") and word[-6] != "e":
         word = word[:-5] + "able"
+    # "-our" -> "-or" (colour/color, favours/favors, unfavourable/unfavorable;
+    # news run 52475312355 [1]). Only in a suffix position on words longer than
+    # four characters, so the four-letter words whose "our" is the root vowel
+    # (four, hour, your, tour, pour, sour) are never folded — "four" must never
+    # collapse onto "for".
+    if len(word) > 4:
+        word = re.sub(r"our(?=(?:s|ed|ing|able|ably|ful|less|ism|ite|hood|al)?$)", "or", word)
     return word
 
 _HINDI_NUMBER_WORDS = {_strip_nukta_form(k): v for k, v in _HINDI_NUMBER_WORDS.items()}
@@ -821,6 +828,30 @@ def score(expected, observed, *, language=None):
     # inside Hindi builds too, runs 51529881124/51533965482).
     a = [_english_spelling_fold(word) for word in a]
     b = [_english_spelling_fold(word) for word in b]
+    # A decoder can split one spoken number into two adjacent ones
+    # ("caesium-133" heard "cesium-13-3" -> num13 + num3, run 52475297056).
+    # Re-join only when the concatenated observed digits equal a number the
+    # script actually carries, so no invented value can pass.
+    split_numbers = []
+    if len(b) > 1:
+        expected_numbers = {word for word in a if re.fullmatch(r"num\d+", word or "")}
+        joined, cursor = [], 0
+        while cursor < len(b):
+            merged = None
+            if (cursor + 1 < len(b) and re.fullmatch(r"num\d+", b[cursor] or "")
+                    and re.fullmatch(r"num\d+", b[cursor + 1] or "")):
+                candidate_number = "num" + b[cursor][3:] + b[cursor + 1][3:]
+                if candidate_number in expected_numbers:
+                    merged = candidate_number
+            if merged is None:
+                joined.append(b[cursor])
+                cursor += 1
+            else:
+                split_numbers.append({"observed": b[cursor:cursor + 2],
+                                      "joined": merged})
+                joined.append(merged)
+                cursor += 2
+        b = joined
     # Letter-spelled acronyms: the qualified engine spells curated script
     # acronyms letter-by-letter (TTS_ACRONYM_LETTER_SPELLING), so the decoder
     # hears "S T S" and writes single-letter tokens. Merge observed runs of
