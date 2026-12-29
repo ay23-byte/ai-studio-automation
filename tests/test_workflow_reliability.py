@@ -878,6 +878,20 @@ class PackageCertificationHandoffTests(unittest.TestCase):
             report = self._report([{"class": "verification_gap", "detail": "artifact_binding"}])
             self.assertFalse(_awaiting_package(report, artifact))
 
+    def test_output_render_cannot_hide_existing_package_in_job_directory(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "build" / "job_5"
+            (job / "shared_review_package").mkdir(parents=True)
+            video = Path(tmp) / "output" / "shorts_5.mp4"
+            video.parent.mkdir()
+            video.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap", "detail": "artifact_binding"}])
+            report["package_dir"] = str(job)
+            self.assertFalse(_awaiting_package(report, video))
+
     def test_packaging_enforces_the_gates_it_can_measure(self):
         import tempfile
         from pathlib import Path

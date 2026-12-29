@@ -84,7 +84,8 @@ def _awaiting_package(report: dict | None, artifact) -> bool:
             return False
         if "artifact_binding" not in str(row.get("detail") or ""):
             return False
-    job_dir = Path(str(artifact)).parent
+    # Renders normally live in output/, while manifests live in build/job_N/.
+    job_dir = Path(report.get("package_dir") or Path(str(artifact)).parent)
     return (not (job_dir / "production_manifest.json").is_file()
             and not (job_dir / "shared_review_package").is_dir())
 
@@ -308,13 +309,11 @@ def _finished(code: int, started_at: float, before: set[int]) -> int:
         return _guard_success(code, started_at)
     job_id, artifact = _latest_artifact(before)
     report = _scene_recovery(job_id, artifact)
+    if _awaiting_package(report, artifact):
+        _note("Artifact binding awaits the packaging step. Independent QA must verify the "
+              "packaged bytes before release.", "warning")
+        return _guard_success(code, started_at)
     if not _annotate_recovery(report):
-        if _awaiting_package(report, artifact):
-            _note("certification deferred to the packaging step: the review package (and the manifest "
-                  "that binds these bytes) is written after this step, so artifact binding cannot be "
-                  "measured here. The packaging step runs the same independent final QA and fails the "
-                  "run when a mandatory gate is unverified.", "warning")
-            return _guard_success(code, started_at)
         _note(f"Job #{job_id}: unresolved critical defects after targeted repair; not reporting success.",
               "error")
         return 1
