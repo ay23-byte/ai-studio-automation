@@ -818,3 +818,84 @@ class NewsSkipIsNotSuccessTests(unittest.TestCase):
         self.assertIn("::error title=Daily news Short not produced::", workflow)
         # The guard reads the recorded reason, so the annotation is actionable.
         self.assertIn("skip_reason", workflow)
+
+
+class PackageCertificationHandoffTests(unittest.TestCase):
+    """Run 52501938797: a complete MP4 failed certification it could not measure.
+
+    The package audit listed final_mp4, captions, QA report and scorecard, and
+    narration QA measured WER 0.000, yet the run failed with
+
+      unresolved verification_gap: independent QA could not evaluate the
+      mandatory gate 'artifact_binding'
+
+    The manifest that binds the bytes is written by the packaging step, which
+    runs after the build step. Certification therefore moves to that step — and
+    is never dropped.
+    """
+
+    def _report(self, rows):
+        return {"remaining_blockers": rows}
+
+    def test_binding_gap_without_a_package_is_deferred(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            job.mkdir()
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap",
+                                    "detail": "independent QA could not evaluate the mandatory gate "
+                                              "'artifact_binding'"}])
+            self.assertTrue(_awaiting_package(report, artifact))
+
+    def test_any_other_blocker_still_fails_here(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            job.mkdir()
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            mixed = self._report([{"class": "verification_gap", "detail": "artifact_binding"},
+                                  {"class": "sync_defect", "detail": "no scene list"}])
+            self.assertFalse(_awaiting_package(mixed, artifact))
+            only_sync = self._report([{"class": "sync_defect", "detail": "no scene list"}])
+            self.assertFalse(_awaiting_package(only_sync, artifact))
+
+    def test_an_existing_package_is_never_deferred(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            (job / "shared_review_package").mkdir(parents=True)
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap", "detail": "artifact_binding"}])
+            self.assertFalse(_awaiting_package(report, artifact))
+
+    def test_packaging_enforces_the_gates_it_can_measure(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from scripts import package_build_for_review as packager
+        with tempfile.TemporaryDirectory() as tmp:
+            build, video = Path(tmp) / "job_1", Path(tmp) / "shorts_1.mp4"
+            build.mkdir()
+            video.write_bytes(b"video")
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa",
+                       return_value={"status": "FAIL",
+                                     "blocking_failures": ["artifact_binding: no SHA-256 recorded"]}):
+                self.assertEqual(packager._certify_package(build, video), 2)
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa",
+                       return_value={"status": "UNAVAILABLE", "error": "no renderable artifact"}):
+                self.assertEqual(packager._certify_package(build, video), 1)
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa", return_value={"status": "PASS"}):
+                self.assertEqual(packager._certify_package(build, video), 0)

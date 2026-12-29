@@ -75,6 +75,32 @@ def write_summary(text: str) -> None:
             pass
 
 
+def _certify_package(build: Path, video: Path) -> int:
+    """Independent final QA over the packaged bytes — the gates only the package can answer.
+
+    `artifact_binding` compares the SHA-256 the package records for the final
+    video with the bytes on disk. That manifest is written by this packaging
+    step, so the build step cannot measure it (see
+    scripts/build_with_recovery._awaiting_package). It is enforced here, on
+    exactly the file that would ship, and an UNAVAILABLE mean measurement — never
+    a pass.
+    """
+    from src.scene_repair import load_build_inputs, run_final_qa
+    qa = run_final_qa(load_build_inputs(build, video=video))
+    status = str(qa.get("status") or "UNAVAILABLE")
+    if status == "PASS":
+        print("::notice title=Independent final QA::the packaged artifact passed every mandatory gate")
+        return 0
+    if status == "UNAVAILABLE":
+        print("::error title=Independent final QA unavailable::"
+              + str(qa.get("error") or "no reason recorded")[:400])
+        return 1
+    blockers = [str(item)[:400] for item in (qa.get("blocking_failures") or [])][:10]
+    for text in blockers or ["no blocking failure recorded"]:
+        print(f"::error title=Final QA ({status})::{text}")
+    return 2
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", required=True, choices=sorted(RELEASE_WORKFLOW))
@@ -118,6 +144,11 @@ def main(argv=None) -> int:
     except (OSError, ValueError):
         summary = None
     write_summary(summary_markdown(args.mode, package, summary))
+    if code == 0:
+        code = _certify_package(build, video)
+        if code:
+            write_summary(summary_markdown(args.mode, package, summary,
+                                           "The packaged artifact did not pass independent final QA."))
     if code == 2:
         print("::error::The review package fails automated QA and cannot be approved. See the run summary.")
         # One annotation per blocking problem, so the reason is readable without the log.

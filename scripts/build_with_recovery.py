@@ -60,6 +60,35 @@ def _command_timeout() -> float | None:
     return value if value > 0 else None
 
 
+def _awaiting_package(report: dict | None, artifact) -> bool:
+    """True when the only unverifiable gate is binding that the packager has not written yet.
+
+    Run 52501938797 produced a complete MP4 — the package audit lists final_mp4,
+    captions, QA reports and scorecard, and narration QA measured WER 0.000 —
+    and the run was failed by the recovery layer because `artifact_binding`
+    could not be evaluated. The binding lives in production_manifest.json, which
+    the *packaging* step writes after this one, so the measurement was
+    impossible here.
+
+    Certification is deferred to that step (it now runs the same independent
+    final QA on the packaged bytes) and never dropped. Any other blocker, or a
+    package that exists but still cannot be bound, keeps this step failing.
+    """
+    if not report or artifact is None:
+        return False
+    blockers = report.get("remaining_blockers") or []
+    if not blockers:
+        return False
+    for row in blockers:
+        if str(row.get("class")) != "verification_gap":
+            return False
+        if "artifact_binding" not in str(row.get("detail") or ""):
+            return False
+    job_dir = Path(str(artifact)).parent
+    return (not (job_dir / "production_manifest.json").is_file()
+            and not (job_dir / "shared_review_package").is_dir())
+
+
 def _failure_tail(tail: str, lines: int = 6) -> str:
     """The last meaningful lines of the build output, as one annotation line."""
     rows = [line.strip() for line in str(tail or "").splitlines() if line.strip()]
@@ -280,6 +309,12 @@ def _finished(code: int, started_at: float, before: set[int]) -> int:
     job_id, artifact = _latest_artifact(before)
     report = _scene_recovery(job_id, artifact)
     if not _annotate_recovery(report):
+        if _awaiting_package(report, artifact):
+            _note("certification deferred to the packaging step: the review package (and the manifest "
+                  "that binds these bytes) is written after this step, so artifact binding cannot be "
+                  "measured here. The packaging step runs the same independent final QA and fails the "
+                  "run when a mandatory gate is unverified.", "warning")
+            return _guard_success(code, started_at)
         _note(f"Job #{job_id}: unresolved critical defects after targeted repair; not reporting success.",
               "error")
         return 1
