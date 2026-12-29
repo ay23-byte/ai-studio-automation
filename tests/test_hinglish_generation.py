@@ -387,6 +387,9 @@ class LongformHinglishQualityTests(unittest.TestCase):
                 "Prompt", "hinglish", caught.exception, draft)
         self.assertIsNotNone(result)
         self.assertEqual(complete.call_count, 2)
+        for call in complete.call_args_list:
+            self.assertEqual(call.kwargs["attempts"], 1)
+            self.assertLessEqual(call.kwargs["timeout"], 120)
         sleep.assert_called_once()
         self.assertLessEqual(sleep.call_args.args[0], 30.0)
 

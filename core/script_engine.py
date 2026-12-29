@@ -2178,6 +2178,12 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
     # 49739253126: one provider's org-level token limit abandoned every
     # remaining chapter and escalated the whole build).
     max_tokens = int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768"))
+    # The chapter-level loop owns transient retries. Avoid nesting the generic
+    # provider retry budget (180s per read) inside this loop.
+    try:
+        repair_timeout = max(30, min(120, int(os.getenv("LONGFORM_LANGUAGE_REPAIR_TIMEOUT", "90"))))
+    except (TypeError, ValueError):
+        repair_timeout = 90
     providers = llm.configured_providers()
     rewrites: dict[int, dict] = {}
     serving: dict[str, str | None] = {}
@@ -2233,7 +2239,8 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     )
                     response = _parse(llm.complete(config, prompt_for_provider, json_mode=True,
                                                    temperature=repair_temperature,
-                                                   max_tokens=max_tokens)).get("sections")
+                                                   max_tokens=max_tokens, attempts=1,
+                                                   timeout=repair_timeout)).get("sections")
                     if not isinstance(response, list) or len(response) != 1:
                         raise ValueError("Language repair must return every supplied chapter.")
                     rewrite = response[0]
