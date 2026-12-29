@@ -49,26 +49,8 @@
       "declared_profile_acoustic": false
     },
     {
-      "cue": "explanation",
-      "intent": "serious_explanation",
-      "declared_profile": "general_shorts",
-      "declared_profile_acoustic": false
-    },
-    {
       "cue": "narration",
       "intent": "narration",
-      "declared_profile": "general_shorts",
-      "declared_profile_acoustic": false
-    },
-    {
-      "cue": "explanation",
-      "intent": "serious_explanation",
-      "declared_profile": "general_shorts",
-      "declared_profile_acoustic": false
-    },
-    {
-      "cue": "explanation",
-      "intent": "serious_explanation",
       "declared_profile": "general_shorts",
       "declared_profile_acoustic": false
     },
@@ -98,11 +80,6 @@
   "hindi_pronunciation_policy": null,
   "hinglish_edge_policy": null,
   "chatterbox_phrase_languages": [
-    "en",
-    "en",
-    "en",
-    "en",
-    "en",
     "en"
   ],
   "chatterbox_pronunciation_version": "4",
