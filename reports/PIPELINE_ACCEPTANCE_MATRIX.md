@@ -20,6 +20,15 @@ playable artifact that independent QA accepted, and the run id is recorded here.
 | 15 | NOT RUN | NOT RUN | NOT RUN |
 | 30 | NOT RUN | NOT RUN | NOT RUN |
 
+## Latest English runs (narration repaired end to end)
+
+| Run | Result |
+|---|---|
+| [52501938797](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52501938797) | **complete MP4 built**: package audit lists final_mp4, captions, thumbnail, citations, narration QA (WER 0.000), visual QA, scorecard, reproducibility manifest. Failed only on `artifact_binding`, which the packaging step — running later — had not yet written. Fixed. |
+| [52510978759](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52510978759) | failed narration on `one eighty-six thousand four hundredth` (ordinal denominator). Fixed. |
+| [52519953340](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52519953340) | failed narration on `GPS` heard as `GPA's`. Fixed. |
+| [52524973404](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52524973404) | **narration passed in full**; reached rendering and failed the video QA: 5.6% black (16.1–19.3 s) and a frozen segment at 17.17 s (2.07 s). Asset defect, correctly refused. |
+
 ## Where the English path now stands
 
 Every English run reaches narration and fails on at most two phrases. The
