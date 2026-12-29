@@ -882,8 +882,11 @@ def generate_shorts_script(topic: str, category: str = "finance",
             _stamp_generation(script)
             return script
         last_error = "; ".join(report["issues"])
-        last_script = script
-        last_diagnostics = shorts_language_diagnostics(script, selected_language)
+        diagnostics = shorts_language_diagnostics(script, selected_language)
+        # Keep the most nearly valid draft, not an unrelated later monolingual draft.
+        if (last_diagnostics is None or
+                len(diagnostics["invalid_scenes"]) <= len(last_diagnostics["invalid_scenes"])):
+            last_script, last_diagnostics = script, diagnostics
         print(f"Shorts script failed content QA (attempt {attempt + 1}/{attempts}): {last_error}")
         if last_diagnostics["invalid_scenes"]:
             print("Shorts language diagnosis: " + describe_shorts_language_failure(last_diagnostics))
@@ -1001,11 +1004,11 @@ def _repair_shorts_scene_language(script, language: str, topic: str, category: s
             answer = _parse(_ask_gemini(request, model_offset=round_index + 1))
         except Exception as exc:
             print(f"Shorts targeted scene repair unavailable: {type(exc).__name__}: {exc}")
-            return None
+            continue
         rows = answer.get("scenes") if isinstance(answer, dict) else None
         if not isinstance(rows, list) or not rows:
             print("Shorts targeted scene repair returned no scenes")
-            return None
+            continue
         changed = 0
         for row in rows:
             if not isinstance(row, dict):
@@ -1021,7 +1024,7 @@ def _repair_shorts_scene_language(script, language: str, topic: str, category: s
             changed += 1
         print(f"Shorts targeted scene repair round {round_index + 1}: rewrote {changed} scene(s)")
         if not changed:
-            return None
+            continue
     report = validate_shorts_script(working, language)
     if report["status"] != "FAIL":
         return working, report
@@ -2175,6 +2178,12 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
     # 49739253126: one provider's org-level token limit abandoned every
     # remaining chapter and escalated the whole build).
     max_tokens = int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768"))
+    # The chapter-level loop owns transient retries. Avoid nesting the generic
+    # provider retry budget (180s per read) inside this loop.
+    try:
+        repair_timeout = max(30, min(120, int(os.getenv("LONGFORM_LANGUAGE_REPAIR_TIMEOUT", "90"))))
+    except (TypeError, ValueError):
+        repair_timeout = 90
     providers = llm.configured_providers()
     rewrites: dict[int, dict] = {}
     serving: dict[str, str | None] = {}
@@ -2230,7 +2239,8 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     )
                     response = _parse(llm.complete(config, prompt_for_provider, json_mode=True,
                                                    temperature=repair_temperature,
-                                                   max_tokens=max_tokens)).get("sections")
+                                                   max_tokens=max_tokens, attempts=1,
+                                                   timeout=repair_timeout)).get("sections")
                     if not isinstance(response, list) or len(response) != 1:
                         raise ValueError("Language repair must return every supplied chapter.")
                     rewrite = response[0]
