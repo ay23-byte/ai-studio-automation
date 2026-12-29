@@ -779,3 +779,23 @@ class DailyNewsAutomaticPrivateReleaseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordedFailureTailTests(unittest.TestCase):
+    """Run 52479622110: "[Unclassified] No failure detail was recorded".
+
+    The build output held the reason; the job row did not. Recovery classified
+    the recovering job's own missing inputs (verification_gap, sync_defect)
+    instead of the real cause. The log tail is now handed to the classifier and
+    annotated when the job carries no error text.
+    """
+
+    def test_tail_is_compact_and_keeps_the_last_lines(self):
+        from scripts.build_with_recovery import _failure_tail
+        text = "\n".join(f"line{i}" for i in range(12))
+        self.assertEqual(_failure_tail(text, lines=3), "line9 | line10 | line11")
+
+    def test_empty_output_degrades_to_an_empty_string(self):
+        from scripts.build_with_recovery import _failure_tail
+        self.assertEqual(_failure_tail(""), "")
+        self.assertEqual(_failure_tail(None), "")

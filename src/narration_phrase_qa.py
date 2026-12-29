@@ -514,6 +514,16 @@ _ENGLISH_NUMBER_SCALES = {"thousand": 1000, "million": 1000000, "billion": 10000
 _ENGLISH_DIGIT_WORDS = {k: v for k, v in _ENGLISH_NUMBER_WORDS.items() if v < 10}
 
 
+# Decade readings ("the nineteen fifties" = the 1950s). The decoder writes the
+# digits, so "nineteen fifties" heard as 1950 was reported as a missing number
+# plus two substitutions (run 52479606695 [1]). Keyed by the plural decade word
+# only: "fifty" is already an ordinary tens word.
+_ENGLISH_DECADE_WORDS = {
+    "twenties": 20, "thirties": 30, "forties": 40, "fifties": 50, "sixties": 60,
+    "seventies": 70, "eighties": 80, "nineties": 90,
+}
+
+
 def _continues_number_run(current, value, hundred_word, total, year_built, tens):
     """Whether ``value`` may extend the number already read, or starts a new one.
 
@@ -615,6 +625,16 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
             index += 1
             previous = word
             continue
+        elif word in _ENGLISH_DECADE_WORDS and hundred_word == "hundred":
+            value = _ENGLISH_DECADE_WORDS[word]
+            if not _continues_number_run(current, value, hundred_word, total,
+                                         year_built, tens):
+                break
+            if total == 0 and (1 <= current <= 19 or current in _ENGLISH_TENS):
+                current = current * 100 + value
+                year_built = True
+            else:
+                current += value
         elif word in small:
             value = small[word]
             if not _continues_number_run(current, value, hundred_word, total, year_built, tens):

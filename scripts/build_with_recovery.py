@@ -60,6 +60,12 @@ def _command_timeout() -> float | None:
     return value if value > 0 else None
 
 
+def _failure_tail(tail: str, lines: int = 6) -> str:
+    """The last meaningful lines of the build output, as one annotation line."""
+    rows = [line.strip() for line in str(tail or "").splitlines() if line.strip()]
+    return " | ".join(rows[-lines:])[:900]
+
+
 def _note(message: str, level: str = "notice") -> None:
     print(f"::{level} title=Build recovery::{message}" if os.getenv("GITHUB_ACTIONS") else f"[recovery] {message}",
           flush=True)
@@ -309,8 +315,9 @@ def main(argv=None) -> int:
             ok, reason = recovery.can_resume(failed)
             # Targeted repair before any rebuild: if the interrupted run left a usable artifact and the
             # defect is confined to known scenes, re-encoding those scenes is the cheaper, correct fix.
+            recorded_error = str(failed.get("error") or "").strip()
             report = _scene_recovery(job_id, failed.get("video_path"),
-                                     build_error=str(failed.get("error") or ""),
+                                     build_error=recorded_error or _failure_tail(tail),
                                      rebuild=lambda: recovery.resume(failed))
             if report is not None and report.get("revalidated") and not (report.get("remaining_blockers") or []):
                 _note(f"Job #{job_id} recovered by targeted scene repair ({report['counts']['repaired']} "
@@ -320,6 +327,12 @@ def main(argv=None) -> int:
                 return _guard_success(0, started_at)
             if not ok:
                 _note(f"Job #{job_id} failed and will not be retried ({reason}).", "error")
+                if not recorded_error:
+                    # Run 52479622110 reported "[Unclassified] No failure detail was
+                    # recorded" while the actual build output held the reason. Surface
+                    # it: a build that fails without saying why cannot be repaired.
+                    _note(f"Job #{job_id} recorded no failure text; last build output: "
+                          f"{_failure_tail(tail)}", "error")
                 return code
             _note(f"Job #{failed['id']} failed ({reason}); resuming from its checkpoint "
                   f"(attempt {attempt}/{attempts}) in {_delay():.0f}s.", "warning")
