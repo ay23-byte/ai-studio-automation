@@ -1,0 +1,62 @@
+[
+  {
+    "scene": 1,
+    "start": 0.0,
+    "duration": 4.372,
+    "say": "Have you ever wondered how your phone clock stays accurate down to the microsecond?"
+  },
+  {
+    "scene": 2,
+    "start": 4.372,
+    "duration": 5.131,
+    "say": "For thousands of years, humans defined one second by dividing the daily rotation of planet Earth."
+  },
+  {
+    "scene": 3,
+    "start": 9.503,
+    "duration": 6.291,
+    "say": "But Earth is a terrible clock. Ocean tides, earthquakes, and atmospheric winds constantly alter its spin speed."
+  },
+  {
+    "scene": 4,
+    "start": 15.794,
+    "duration": 5.48,
+    "say": "To build global networks like GPS, scientists needed a tick that never shifts by even a fraction."
+  },
+  {
+    "scene": 5,
+    "start": 21.273,
+    "duration": 6.115,
+    "say": "So in nineteen sixty-seven, the world officially abandoned astronomy and turned to quantum atomic physics instead."
+  },
+  {
+    "scene": 6,
+    "start": 27.389,
+    "duration": 5.606,
+    "say": "They focused on an isotope called caesium-one hundred thirty-three, suspended inside an atomic clock chamber."
+  },
+  {
+    "scene": 7,
+    "start": 32.994,
+    "duration": 5.589,
+    "say": "When hit with precise microwave radiation, its outer electron vibrates back and forth at an exact frequency."
+  },
+  {
+    "scene": 8,
+    "start": 38.584,
+    "duration": 4.405,
+    "say": "That electron flips over nine point one billion times every single second."
+  },
+  {
+    "scene": 9,
+    "start": 42.988,
+    "duration": 7.47,
+    "say": "This quantum vibration is so perfectly stable, a caesium clock loses less than one second every three hundred million years."
+  },
+  {
+    "scene": 10,
+    "start": 50.458,
+    "duration": 7.036,
+    "say": "Modern technology, financial trades, and satellite navigation all rely on this quantum beat, which makes you wonder..."
+  }
+]

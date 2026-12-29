@@ -1,0 +1,161 @@
+{
+  "requested_engine": "chatterbox",
+  "actual_engine": "chatterbox",
+  "fallback_reason": null,
+  "voice": "Chatterbox multilingual reference speaker",
+  "configured_voice": "Chatterbox multilingual reference speaker",
+  "voice_identity_mode": "reference_conditioned",
+  "gender_request_applied": false,
+  "delivery_profile": "general_shorts",
+  "voice_gender_requested": "male",
+  "voice_failures": [],
+  "voice_changed": false,
+  "providers_available": {
+    "edge": true,
+    "nvidia_magpie": true,
+    "chatterbox": true,
+    "espeak-ng": true
+  },
+  "language": "english",
+  "voice_licensing": {
+    "schema": "voice_identity_v1",
+    "engine": "chatterbox",
+    "display_name": "Chatterbox (Resemble AI) local multilingual TTS",
+    "package": "chatterbox-tts",
+    "pinned_version": "0.1.7",
+    "installed_version": "0.1.7",
+    "version_drift": false,
+    "catalogue_voice": "Chatterbox multilingual default speaker",
+    "authorization": "unreviewed",
+    "cost_class": "local",
+    "clone_risk": "Voice-conditioned generation always imitates a reference speaker. Using the bundled speaker is a clone of an unattributed person; supplying a channel-owned recording is the authorized path.",
+    "identity_verified": true,
+    "reference_kind": "configured",
+    "reference_sha256": "5de0cac1037c891f69bd6233bb6edf6c7f37600216c1e1e45659af33dd87581a",
+    "reference_bytes": 828870,
+    "reference_path": "/tmp/studio-speaker-2hpqmj1c/calibration-0/voice.wav",
+    "reported_speaker": "5de0cac1037c891f69bd6233bb6edf6c7f37600216c1e1e45659af33dd87581a",
+    "status": "UNVERIFIED",
+    "blocking": false,
+    "reasons": [
+      "licence for engine 'chatterbox' has not been reviewed in this repository; required evidence: reference audio sha256, speaker consent record, model weights licence terms reviewed on a date"
+    ]
+  },
+  "delivery_intents": [
+    {
+      "cue": "explanation",
+      "intent": "serious_explanation",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "explanation",
+      "intent": "serious_explanation",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "narration",
+      "intent": "narration",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "explanation",
+      "intent": "serious_explanation",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "explanation",
+      "intent": "serious_explanation",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    },
+    {
+      "cue": "suspense",
+      "intent": "suspense",
+      "declared_profile": "general_shorts",
+      "declared_profile_acoustic": false
+    }
+  ],
+  "pronunciation_map_entries": 2,
+  "pronunciation_applied": {},
+  "pronunciation_lexicon": {
+    "schema": "pronunciation_lexicon_v1",
+    "version": "1.0.0",
+    "digest": "522bc1b7ef2c40a11e82e3ce9f1d3600406681e1a0257ce90a984553f25bbca1",
+    "language": "english",
+    "entries": 4,
+    "substitutions": 2,
+    "exclusions": 2,
+    "per_category": {
+      "acronyms": 3,
+      "numbers_dates": 1
+    }
+  },
+  "pronunciation_lexicon_state": "shipped",
+  "hindi_pronunciation_policy": null,
+  "hinglish_edge_policy": null,
+  "chatterbox_phrase_languages": [
+    "en",
+    "en",
+    "en",
+    "en",
+    "en",
+    "en"
+  ],
+  "chatterbox_pronunciation_version": "4",
+  "hinglish_language_policy": null,
+  "gender": "male",
+  "chunk_count": 6,
+  "characters": 884,
+  "words": 161,
+  "characters_per_second": 16.03,
+  "speech_words_per_minute": 175.1,
+  "speech_seconds": 55.16,
+  "inserted_pause_seconds": 1.788,
+  "authored_pauses": [
+    {
+      "after_phrase": 5,
+      "seconds": 0.7
+    }
+  ],
+  "assembled_duration_seconds": 56.894,
+  "audio_sha256": "1b9314ff16916804a80192cdb20224c7374fcd6e814634c0c8b935bfd325829a",
+  "text_sha256": "3d09d4bcb9cdf0b5fc6ead6740073a883ef9e6a2881a47037c4ad6ec8a509cf2",
+  "signal_screen": {
+    "version": 1,
+    "phrase_count": 6,
+    "silence_threshold_dbfs": -55.0,
+    "minimum_phrase_non_silent_seconds": 5.678,
+    "assembled_non_silent_seconds": 53.778,
+    "notice": "Signal screening does not recognise words or prove that audio is speech."
+  },
+  "playback_speed": 1.0,
+  "target_delivery": "general_shorts",
+  "speech_rate_metric_note": "Whitespace-token WPM is approximate for Hindi/Hinglish; use it as a trend, not a naturalness score.",
+  "strict_narration_qa": {
+    "status": "TECHNICAL_PASS",
+    "production_certified": false,
+    "engine": "chatterbox",
+    "reference_voice": null,
+    "lexical_asr_engine": "local_faster_whisper",
+    "hindi_pronunciation_policy": null,
+    "hinglish_edge_policy": null,
+    "scope": "lexical_speaker_similarity_and_technical_mastering",
+    "repair_policy": "whole_then_sentences_then_clauses",
+    "repair_max_attempts": 3,
+    "stop_on_unresolved": false,
+    "repair_status": "PASS",
+    "unresolved_phrase_indices": [],
+    "uninspected_phrase_count": 0,
+    "speaker_status": "MATCH",
+    "mastering_status": "TECHNICAL_PASS",
+    "audio_sha256": "1b9314ff16916804a80192cdb20224c7374fcd6e814634c0c8b935bfd325829a"
+  },
+  "human_voice_review": "pending",
+  "notice": "Technical metadata does not certify naturalness, emotion, pronunciation or professional performance; listen to the complete narration.",
+  "production_narration_profile": "verified-v1",
+  "speaker_reference_sha256": "5de0cac1037c891f69bd6233bb6edf6c7f37600216c1e1e45659af33dd87581a"
+}

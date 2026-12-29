@@ -1,0 +1,32 @@
+[
+  [
+    0.0,
+    11.1,
+    "Have you ever wondered how your phone clock stays accurate down to the microsecond? For thousands of years, humans defined one second by dividing the daily rotation of planet Earth. But Earth is a terrible clock."
+  ],
+  [
+    11.389,
+    21.128999999999998,
+    "Ocean tides, earthquakes, and atmospheric winds constantly alter its spin speed. To build global networks like GPS, scientists needed a tick that never shifts by even a fraction."
+  ],
+  [
+    21.418,
+    27.278,
+    "So in nineteen sixty-seven, the world officially abandoned astronomy and turned to quantum atomic physics instead."
+  ],
+  [
+    27.499,
+    38.439,
+    "They focused on an isotope called caesium-one hundred thirty-three, suspended inside an atomic clock chamber. When hit with precise microwave radiation, its outer electron vibrates back and forth at an exact frequency."
+  ],
+  [
+    38.727999999999994,
+    50.108,
+    "That electron flips over nine point one billion times every single second. This quantum vibration is so perfectly stable, a caesium clock loses less than one second every three hundred million years."
+  ],
+  [
+    50.80799999999999,
+    56.94799999999999,
+    "Modern technology, financial trades, and satellite navigation all rely on this quantum beat, which makes you wonder..."
+  ]
+]
