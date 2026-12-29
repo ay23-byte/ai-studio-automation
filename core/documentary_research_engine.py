@@ -340,6 +340,12 @@ def _fetch_source_page_once(url: str, *, timeout: int,
                     parser.feed(decoded)
                     title = " ".join(" ".join(parser.title_parts).split())
                     text = parser.readable_text()
+                    if os.getenv("STUDIO_ARTICLE_EXTRACTOR") == "trafilatura":
+                        # Use only the existing URL-checked, size-bounded response.
+                        from trafilatura import extract
+                        body_text = extract(decoded, include_comments=False, include_links=False)
+                        if body_text and len(body_text.strip()) >= 180:
+                            text = body_text
             text = html.unescape(text)
             text = re.sub(r"[ \t]+", " ", text)
             text = re.sub(r"\n{3,}", "\n\n", text).strip()[:MAX_EXTRACTED_CHARS]
@@ -575,4 +581,6 @@ def documentary_source_packet(leads: list[dict[str, str]],
                 "license": str(page.get("license") or "").strip()}
 
     with ThreadPoolExecutor(max_workers=4) as executor:
-        return [entry for entry in executor.map(retrieve, leads[:12]) if entry is not None]
+        packet = [entry for entry in executor.map(retrieve, leads[:12]) if entry is not None]
+    from core.local_evidence import rank_packet
+    return rank_packet(packet, topic)

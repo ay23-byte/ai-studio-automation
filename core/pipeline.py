@@ -316,6 +316,9 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
     report_path = Path(bd) / "narration_synthesis_report.json"
     engine = os.getenv("TTS_ENGINE", "chatterbox").strip().lower()
     reference = chatterbox_reference_fingerprint() if engine == "chatterbox" else None
+    if engine == "kokoro":
+        from core.kokoro_local import fingerprint
+        reference = fingerprint(language, gender)
     policy_names = ("STUDIO_PRODUCTION_NARRATION", "STUDIO_STRICT_NARRATION_QA", "TTS_PROSODY_PROFILE",
                     "STUDIO_SPEAKER_REFERENCE_SHA256", "TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
@@ -1580,6 +1583,9 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             voice_binding, prepared_inputs)
         checkpoint.mark("render", "done", files=[str(out), str(short_identity_path)])
         _quality_check(job_id, out, ass, bd)
+        if os.getenv("STUDIO_REVIEW_MODELS"):
+            from core.local_evidence import inspect as review_models
+            review_models(out, bd, zip(starts, lens, scene_texts))
         # Machine-measured audio evidence is required by the autonomous private-release gate.
         # This does not claim a human listening review; it measures loudness, true peak,
         # clipping and long silences independently of the video-level QA report.
@@ -2859,6 +2865,11 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                                               (out, *render_inputs, render_identity_path)])
     _quality_check(job_id, out, ass, bd, documentary=True,
                    body_seconds=total if credits_file.is_file() else None)
+    if os.getenv("STUDIO_REVIEW_MODELS"):
+        from core.local_evidence import inspect as review_models
+        review_models(out, bd, ((shot["_start"], shot["_dur"],
+                                 shot.get("narration") or shot.get("visual_prompt") or shot.get("title") or "")
+                                for shot in shot_timeline))
     # Stage 5 binds the actual encoded file to its narration master, EDL and English captions.
     from core.documentary_finishing import audit_finished_documentary
     finishing_report = audit_finished_documentary(out, bd, total, ffprobe=ffprobe_bin())

@@ -51,7 +51,14 @@ def provider_status() -> dict:
         chatterbox = importlib.util.find_spec("chatterbox") is not None
     except (ImportError, ValueError):
         chatterbox = False
+    try:
+        kokoro = (importlib.util.find_spec("kokoro_onnx") is not None
+                  and all(Path(os.getenv(k, "")).is_file()
+                          for k in ("KOKORO_MODEL_PATH", "KOKORO_VOICES_PATH")))
+    except (ImportError, ValueError, OSError):
+        kokoro = False
     return {
+        "kokoro": kokoro,
         "edge": edge_tts is not None,
         "nvidia_magpie": bool(os.getenv("NVIDIA_API_KEY", "").strip()),
         "chatterbox": chatterbox,
@@ -1457,6 +1464,9 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
         if selected_tts_model != "magpie-tts-multilingual":
             raise VoiceProviderUnavailable(f"Unsupported NVIDIA_TTS_MODEL: {selected_tts_model}")
         requested_engine = "nvidia_magpie"
+    required = os.getenv("TTS_REQUIRE_ENGINE", "").strip().lower()
+    if "kokoro" in {required, requested_engine} and required and required != requested_engine:
+        raise VoiceProviderUnavailable(f"Required engine {required} conflicts with {requested_engine}")
     engine = requested_engine
     fallback_reason = None
     require_requested_engine = (os.getenv("TTS_REQUIRE_ENGINE", "").strip().lower() == requested_engine
@@ -1474,7 +1484,13 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     # Provider cascade: requested engine -> multiple Edge voices -> offline espeak-ng.
     # A transient network outage must not abort a documentary after script generation.
     magpie_voice = None
-    if engine == "nvidia_magpie":
+    if engine == "kokoro":
+        from core.kokoro_local import speak
+        try:
+            wavs, kokoro_voice = speak(sentences, language, gender, build_dir, _to_wav)
+        except Exception as exc:
+            raise VoiceProviderUnavailable(f"Local Kokoro synthesis failed: {exc}") from exc
+    elif engine == "nvidia_magpie":
         try:
             wavs, magpie_voice = _synth_all_magpie(sentences, language, gender, build_dir)
         except Exception as magpie_exc:
@@ -1585,6 +1601,7 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     # this adapter; the gender argument does not select or clone a male/female voice.
     # Report that honestly instead of showing the unrelated legacy Edge voice name.
     reported_voice = (
+        kokoro_voice if engine == "kokoro" else
         (_LAST_EDGE_VOICE or pick_voice(language, gender)) if engine == "edge"
         else (magpie_voice if engine == "nvidia_magpie"
               else ("Chatterbox multilingual default speaker" if engine == "chatterbox"
