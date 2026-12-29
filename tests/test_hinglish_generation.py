@@ -820,6 +820,33 @@ class ShortsTargetedLanguageRepairTests(unittest.TestCase):
         self.assertEqual(result["scenes"][3]["say"], self.HINGLISH["scenes"][3]["say"])
         self.assertEqual(result["content_qa"]["status"], "PASS")
 
+    def test_empty_repair_response_uses_remaining_retry_budget(self):
+        repair = {"scenes": [{"scene": index + 1, "say": scene["say"]}
+                             for index, scene in enumerate(self.HINGLISH["scenes"])]}
+        result, ask = self._generate([
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps({"scenes": []}),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(ask.call_count, 4)
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+        self.assertEqual(ask.call_args_list[3].kwargs.get("model_offset"), 2)
+
+    def test_best_draft_survives_later_monolingual_generation(self):
+        draft = json.loads(json.dumps(self.HINGLISH, ensure_ascii=False))
+        draft["scenes"][0]["say"] = self.ENGLISH_ONLY["scenes"][0]["say"]
+        repair = {"scenes": [{"scene": 1, "say": self.HINGLISH["scenes"][0]["say"]}]}
+        result, ask = self._generate([
+            json.dumps(draft, ensure_ascii=False),
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+        self.assertIn('"scene": 1', ask.call_args_list[2].args[0])
+        self.assertNotIn('"scene": 2', ask.call_args_list[2].args[0])
+        self.assertEqual(result["scenes"][1], draft["scenes"][1])
+
     def test_exhausted_repair_reports_the_invalid_scenes(self):
         with self.assertRaisesRegex(ValueError, "invalid scenes: 1, 2, 3, 4, 5"):
             self._generate([
