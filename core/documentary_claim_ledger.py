@@ -5,7 +5,7 @@ import json
 
 
 def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=(),
-                              exclude_domains=()):
+                              exclude_domains=(), discover=None, min_domains=0):
     """Use a short research-only request for topics outside the curated catalogue.
 
     `exclude_domains` diverts replacement discovery away from publishers whose
@@ -15,6 +15,7 @@ def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=(
     same throttled hosts).
     """
     from urllib.parse import urlsplit
+    from core.script_engine import registrable_host
     excluded = set(exclude)
     excluded_domains = {str(domain).strip().casefold().removeprefix("www.")
                         for domain in exclude_domains if str(domain).strip()}
@@ -36,11 +37,18 @@ def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=(
                 continue
             hostname = (parsed.hostname or "").casefold().removeprefix("www.")
             if (all(fields.values()) and parsed.scheme in {"http", "https"} and parsed.hostname
-                    and fields["url"] not in excluded and not domain_blocked(hostname)):
+                    and fields["url"] not in excluded and not domain_blocked(hostname)
+                    and not domain_blocked(registrable_host(fields["url"]))):
                 leads.setdefault(fields["url"], fields)
     add(curated)
     add(recent or [])
-    if len(leads) < minimum:
+    def needs_discovery():
+        domains = {registrable_host(url) for url in leads} - {""}
+        return len(leads) < minimum or len(domains) < min_domains
+
+    if discover is not None and needs_discovery():
+        add(discover(topic))
+    if needs_discovery():
         try:
             domain_note = (" Domains already attempted whose pages did not load: "
                            + json.dumps(sorted(excluded_domains))
@@ -58,7 +66,18 @@ def collect_documentary_leads(topic, curated, recent, minimum, ask, *, exclude=(
                 add(result["sources"])
         except (ValueError, RuntimeError):
             pass  # Source discovery is optional; the ordinary audited draft path still runs.
-    return list(leads.values())[:12]
+    # Keep known leads first within each domain, but reserve the first slots
+    # for distinct publishers. Otherwise a single index or news host can fill
+    # the entire bounded fetch budget before other providers are tried.
+    distinct, remainder, seen = [], [], set()
+    for url, lead in leads.items():
+        domain = registrable_host(url)
+        if domain not in seen:
+            distinct.append(lead)
+            seen.add(domain)
+        else:
+            remainder.append(lead)
+    return (distinct + remainder)[:12]
 
 
 def propose_claim_ledger(packet, topic, ask, audit, *, min_sources, min_claims,
