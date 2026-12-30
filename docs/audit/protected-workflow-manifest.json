@@ -429,7 +429,7 @@
     "scripts/review_local_models.py": "6c7267731b8e956a68cdb55e17f7d081256ca85e5a4d466f822482747af49455",
     "scripts/run_daily_news_short.py": "4befb1a386eb7fa0aa2b542e7c468590440b0bbd0f9d43f9e73f8c48751ba2bb",
     "scripts/scene_repair.py": "0a985c07103150e1d8c00441feb8e41f52b085b47f8cac6ce002275edb6c5a87",
-    "scripts/source_assets.py": "850bc1a943679703baf3cfffc5834c96549ee84367d2fc6f8e00f543332a6d4a",
+    "scripts/source_assets.py": "16a127203dfc367ac8beb9259308e4b2892f28acd170894d2b3fc66eb2d7b508",
     "scripts/studio.py": "d1e38d165963719dda64fbf7ccd8cba4637b449a8ae742f2c88d0f6fd8d26bc8",
     "scripts/studio_backup.py": "e6f4b3a1cd897f6601e949fdf962efc48273e4d328b950661fca2ce3250d16b6",
     "scripts/studio_renderer_acceptance.py": "5ddd9c62ca9ff725f0dc77bf1a891496702d1f1e891f35664419ca5c54ee5d22",
