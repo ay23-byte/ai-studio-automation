@@ -172,7 +172,7 @@ RUNTIME & NARRATION:
 - Vary sentence length, use transitions and resolve open loops.\n- Make narration sound unmistakably spoken: contractions where natural, short emphatic lines mixed with fuller explanatory sentences, human curiosity and restrained emotion.\n- Avoid robotic cadence, repeated sentence openings, generic AI phrases, overexplaining and unnatural lists. Read every paragraph aloud mentally; rewrite anything that feels stiff or difficult to say.\n- Keep the delivery brisk and engaging, but leave room for important facts, names and technical explanations to land.
 
 CINEMATIC VISUAL STORYBOARD:
-- Each chapter should contain 4-5 structured visual beats in chronological order (use 6-8 only for genuinely short chapters). Each beat needs an exact short narration_anchor copied verbatim from that chapter's narration, a distinct visual_prompt, and 2-4 precise stock keywords.
+- Each chapter should contain 4-5 structured visual beats in chronological order (use 6-8 only for genuinely short chapters). Each beat needs an exact short narration_anchor copied verbatim from that chapter's narration, a distinct visual_prompt, and 2-4 precise stock keywords. For each beat supply narration_passage, a contiguous verbatim block of complete sentences beginning with that anchor. Divide the chapter across these passages in order without gaps or overlaps.
 - Spread anchors evenly from the beginning to the end of the chapter. They must be exact substrings in order. Do not reuse the same subject, framing or stock-search idea for adjacent beats.
 - Aim for a purposeful new visual idea at meaningful narration transitions. Mix establishing wides, medium action, close-up details, environmental cutaways, process shots, maps, diagrams and evidence graphics. Avoid filler, repetitive stock and arbitrary fast cuts.
 - Include visual_type from: stock, archival, ai_reconstruction, diagram, map, chart, timeline, document, person, location, interview, presenter.
@@ -212,7 +212,7 @@ SOUND & EDITORIAL:
 
 OUTPUT:
 Return ONLY valid JSON with this structure:
-{{"title":"Accurate compelling title","description":"Natural SEO description","tags":["..."],"hook":"Cold-open line","category":"{category}","format":"longform","estimated_minutes":{duration_max},"editorial_style":"first_person_investigative","fact_check_notes":["..."],"sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","published_at":"date or unknown","url":"https://...","supports":["specific claim"]}}],"claims":[{{"claim_id":"C1","text":"One concise checkable factual claim","claim_type":"fact|estimate|allegation|analysis","source_ids":["S1"],"evidence":"Relevant source passage, table, dataset or section; paraphrase only","status":"narrated"}}],"direction":{{"purpose":"What this section establishes","temperature":"calm|rising|tense|release","reveals":["Exact sentence copied verbatim from this narration"],"rehook":"Exact sentence copied verbatim"}},"open_loops":[{{"question":"Unresolved question","opens_in":"sec-1","pays_off_in":"sec-6"}}],"packaging":{{"titles":[{{"text":"Under 60 characters","trigger":"curiosity"}}],"thumbnails":[{{"subject":"...","expression":"...","framing":"...","background":"...","text":"2-4 bold words","text_color":"named high-contrast colour","one_glance_story":"..."}}],"recommended":0,"ab_test":{{"a":"...","b":"...","metric":"click-through rate"}}}},"brief":{{"logline":"...","emotional_promise":"...","curiosity_gap":"...","angle_advantage":"why this angle beats the obvious one"}},"pinned_comment":"...","end_screen_teaser":"...","sections":[{{"section_id":"sec-1","title":"Chapter title","section_type":"cold_open|context|case_study|mechanism|expert_perspective|consequences|outro","narration":"Complete spoken narration in natural paragraphs","music_cue":"music mood for this section and how it shifts","claim_refs":["C1","C2"],"visuals":[{{"narration_anchor":"Exact short phrase copied verbatim from this narration","visual_prompt":"Specific cinematic 16:9 shot depicting this exact narration moment","visual_type":"stock","subject":"Specific subject","location":"Named location or unknown","time_period":"Supported period or unknown","shot_size":"close-up, medium, wide or macro","camera_movement":"subtle push-in, tracking, locked-off, etc.","keywords":["precise stock term one","precise stock term two"],"search_queries":["specific search phrase one","specific search phrase two"],"source_refs":["S1"],"chart_spec":null,"timeline_events":[],"on_screen_text":"Short sourced text or empty string","sound_design":"Subtle scene-specific sound cue","delivery_cue":"[lower voice] or empty","sfx":"One named sound (whoosh, riser, impact, tick, shutter, paper) or empty","map_spec":null,"visual_guardrail":"Evidence and authenticity constraints"}}],"image":"Fallback key visual prompt","keywords":["chapter backup term one","chapter backup term two"]}}]}}
+{{"title":"Accurate compelling title","description":"Natural SEO description","tags":["..."],"hook":"Cold-open line","category":"{category}","format":"longform","estimated_minutes":{duration_max},"editorial_style":"first_person_investigative","fact_check_notes":["..."],"sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","published_at":"date or unknown","url":"https://...","supports":["specific claim"]}}],"claims":[{{"claim_id":"C1","text":"One concise checkable factual claim","claim_type":"fact|estimate|allegation|analysis","source_ids":["S1"],"evidence":"Relevant source passage, table, dataset or section; paraphrase only","status":"narrated"}}],"direction":{{"purpose":"What this section establishes","temperature":"calm|rising|tense|release","reveals":["Exact sentence copied verbatim from this narration"],"rehook":"Exact sentence copied verbatim"}},"open_loops":[{{"question":"Unresolved question","opens_in":"sec-1","pays_off_in":"sec-6"}}],"packaging":{{"titles":[{{"text":"Under 60 characters","trigger":"curiosity"}}],"thumbnails":[{{"subject":"...","expression":"...","framing":"...","background":"...","text":"2-4 bold words","text_color":"named high-contrast colour","one_glance_story":"..."}}],"recommended":0,"ab_test":{{"a":"...","b":"...","metric":"click-through rate"}}}},"brief":{{"logline":"...","emotional_promise":"...","curiosity_gap":"...","angle_advantage":"why this angle beats the obvious one"}},"pinned_comment":"...","end_screen_teaser":"...","sections":[{{"section_id":"sec-1","title":"Chapter title","section_type":"cold_open|context|case_study|mechanism|expert_perspective|consequences|outro","narration":"Complete spoken narration in natural paragraphs","music_cue":"music mood for this section and how it shifts","claim_refs":["C1","C2"],"visuals":[{{"narration_anchor":"First words of this passage","narration_passage":"Exact passage illustrated by this beat","visual_prompt":"Specific cinematic 16:9 shot depicting this exact narration moment","visual_type":"stock","subject":"Specific subject","location":"Named location or unknown","time_period":"Supported period or unknown","shot_size":"close-up, medium, wide or macro","camera_movement":"subtle push-in, tracking, locked-off, etc.","keywords":["precise stock term one","precise stock term two"],"search_queries":["specific search phrase one","specific search phrase two"],"source_refs":["S1"],"chart_spec":null,"timeline_events":[],"on_screen_text":"Short sourced text or empty string","sound_design":"Subtle scene-specific sound cue","delivery_cue":"[lower voice] or empty","sfx":"One named sound (whoosh, riser, impact, tick, shutter, paper) or empty","map_spec":null,"visual_guardrail":"Evidence and authenticity constraints"}}],"image":"Fallback key visual prompt","keywords":["chapter backup term one","chapter backup term two"]}}]}}
 
 Return raw JSON only. No markdown fences or commentary. Ensure valid JSON and complete narration. Do not invent missing evidence to satisfy the requested structure."""
 
@@ -722,6 +722,7 @@ def _repair_longform_visual_anchors(script: dict) -> dict:
             # exact original punctuation and whitespace from the narration.
             anchor_start = lo + max(0, (hi - lo - phrase_words) // 2)
             anchor_end = anchor_start + phrase_words
+            beat.pop("narration_passage", None)  # reassigned anchors invalidate prior bindings
             beat["narration_anchor"] = narration[
                 words[anchor_start].start():words[anchor_end - 1].end()
             ]
@@ -1103,9 +1104,15 @@ def _narration_beats(narration: str, topic: str, count: int) -> list[dict]:
     words = list(re.finditer(r"\S+", narration))
     count = max(1, min(count, len(words) // 3 or 1))
     subject = _subject_phrase(topic) or "documentary subject"
+    # Prefer complete sentences when distributing locally authored shots.
+    boundaries = [0] + [i for i in range(1, len(words))
+                        if narration[words[i-1].end()-1] in ".!?।"] + [len(words)]
     beats = []
     for index in range(count):
         lo, hi = (index * len(words)) // count, ((index + 1) * len(words)) // count
+        if len(boundaries) > count:
+            n = len(boundaries) - 1
+            lo, hi = boundaries[index*n//count], boundaries[(index+1)*n//count]
         hi = max(lo + 1, hi)
         anchor = narration[words[lo].start():words[min(hi, lo + 8) - 1].end()]
         passage = narration[words[lo].start():words[hi - 1].end()]
@@ -1118,6 +1125,7 @@ def _narration_beats(narration: str, topic: str, count: int) -> list[dict]:
         queries = [f"{subject} {name}" for name in names[:2]] + [subject]
         beats.append({
             "narration_anchor": anchor,
+            **({"narration_passage": passage} if narration.count(passage) == 1 else {}),
             "visual_prompt": (f"Documentary footage of {subject} that illustrates this narration: "
                               f"{' '.join(passage.split())[:260]}"),
             "visual_type": "stock", "subject": subject, "location": "", "time_period": "",
@@ -1136,14 +1144,14 @@ def _model_beats(section: dict, topic: str, category: str, count: int) -> list[d
     narration = str(section.get("narration") or "").strip()
     prompt = (
         "You are the visual researcher of a factual documentary. Return ONLY valid JSON in this exact shape: "
-        '{"visuals":[{"narration_anchor":"...","visual_prompt":"...","visual_type":"stock","subject":"...",'
+        '{"visuals":[{"narration_anchor":"...","narration_passage":"...","visual_prompt":"...","visual_type":"stock","subject":"...",'
         '"location":"...","time_period":"...","shot_size":"...","camera_movement":"...",'
         '"keywords":["..."],"search_queries":["..."]}]}. '
         f"Documentary topic: {topic}. Category: {category}. Chapter title: {section.get('title') or ''}. "
         f"Write exactly {count} visual beats for the chapter narration below, in the order it is spoken, "
         "spread evenly from its first sentence to its last. Rules: "
         "narration_anchor is 4-8 consecutive words copied exactly from the narration, each from a later place "
-        "than the one before. visual_prompt describes, in English, one concrete filmable picture of what is "
+        "than the one before. narration_passage gives the exact complete sentences beginning with that anchor. Cover the narration in order with no gaps or overlaps. visual_prompt describes, in English, one concrete filmable picture of what is "
         "being said at that moment. visual_type is one of: " + ", ".join(_STORYBOARD_TYPES) + ". "
         "Use archival only for real historical film or photographs that an archive would hold; "
         "use stock for everything else that is filmed, including hardware, laboratories and animations. "
@@ -1168,6 +1176,7 @@ def _model_beats(section: dict, topic: str, category: str, count: int) -> list[d
         if kind not in _STORYBOARD_TYPES:
             kind = "stock"
         beats.append({
+            **({"narration_passage": raw["narration_passage"]} if raw.get("narration_passage") else {}),
             "narration_anchor": anchor, "visual_prompt": picture, "visual_type": kind,
             "subject": str(raw.get("subject") or "").strip(), "location": str(raw.get("location") or "").strip(),
             "time_period": str(raw.get("time_period") or "").strip(),

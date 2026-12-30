@@ -1139,7 +1139,7 @@ def _visual_beats_for_section(section, category="general"):
             "on_screen_text": item.get("on_screen_text", ""),
             "sound_design": item.get("sound_design", ""),
             "sfx": item.get("sfx", ""),
-            **{k: item[k] for k in ("transition", "tracking", "role", "diagram_type", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in item},
+            **{k: item[k] for k in ("transition", "tracking", "role", "narration_passage", "diagram_type", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in item},
             "map_spec": item.get("map_spec"),
         }
         from core.documentary_visual_production import route_visual_beat
@@ -2342,7 +2342,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 "on_screen_text": _clamp_beat_text(beat.get("on_screen_text", "")),
                 "sound_design": beat.get("sound_design", ""),
                 "sfx": beat.get("sfx", ""),
-                **{k: beat[k] for k in ("transition", "tracking", "role", "diagram_type", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in beat},
+                **{k: beat[k] for k in ("transition", "tracking", "role", "narration_passage", "diagram_type", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in beat},
                 "map_spec": beat.get("map_spec"),
             })
             # For data, timeline and document beats, briefly show a genuine
@@ -2935,6 +2935,15 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         raise RuntimeError(
             "The review package would reject the licence register; refusing to "
             "render a film the rights QA would reject: " + detail)
+    # The finishing audit rejects uncovered sentences. Report them before
+    # encoding a long film, while retaining the EDL for targeted repairs.
+    uncovered = edl["qa_report"].get("unmatched_narration_sentences")
+    if uncovered:
+        raise RuntimeError(
+            f"Documentary EDL: {len(uncovered)} sentences lack visual anchors. "
+            "Check edit_decision_list.json and supply the exact narration_passage "
+            "on each multi-sentence visual before rendering."
+        )
     checkpoint.mark("render", "running")
     # Persistent segments are content-checked; the final output is replaced
     # only after its visual inputs, dossier and rights records remain unchanged.
