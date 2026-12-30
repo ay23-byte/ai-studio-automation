@@ -824,8 +824,28 @@ def score(expected, observed, *, language=None):
         raise ValueError("Expected strings")
     if len(expected) > 16000 or len(observed) > 16000:
         raise ValueError("Text budget exceeded")
-    expected_text = _canonical_digit_tokens(expected)
-    observed_text = _canonical_digit_tokens(observed)
+    reference, heard = expected, observed
+    compacted = []
+    if language == "english":
+        # A spaced initialism's final S is part of the identifier, not a
+        # possessive. Resolve exact letter boundaries before clitic removal.
+        run = r"\b[A-Z](?:[ \t]+[A-Z]){2,7}\b"
+        def compact(match):
+            letters = match[0].split()
+            word = "".join(letters)
+            compacted.append({"acronym": word.lower(), "letters": letters, "side": "expected"})
+            return word
+        reference = re.sub(run, compact, expected)
+        if re.search(r"\bESO\b", reference):
+            # Preserve every letter and digit, including a wrong suffix.
+            heard = re.sub(r"(?i)\b(ESO)[ -]?(\d{1,3})[ -]?([a-z])[ -]?(\d{1,4})\b",
+                           r"\1 \2 \3 \4", heard)
+        # Only the common noun following the definite article. Keep proper
+        # names (including astronaut surnames) distinct.
+        if re.search(r"\bthe shepherd\b", expected):
+            heard = re.sub(r"\bthe [Ss]hepard\b", "the shepherd", heard)
+    expected_text = _canonical_digit_tokens(reference)
+    observed_text = _canonical_digit_tokens(heard)
     raw_a = _canonical_number_tokens(tokens(expected_text), language)
     raw_b = _canonical_number_tokens(tokens(observed_text), language)
     a, b = (_canonical_number_tokens(_hindi_tokens(expected_text), language),
@@ -878,8 +898,8 @@ def score(expected, observed, *, language=None):
     # single-letter tokens that concatenate to an expected acronym token;
     # scoped to acronyms the script itself spells in capitals, never to
     # ordinary single-letter words (runs of length 1 are not folded).
-    acronym_letter_runs = []
-    expected_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", expected)}
+    acronym_letter_runs = compacted.copy()
+    expected_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", reference)}
     if expected_acronyms and len(b) > 1:
         merged_b, run_start = [], None
         for idx, tok in enumerate(b):
@@ -1124,7 +1144,7 @@ def score(expected, observed, *, language=None):
             "lexical_script_equivalences": script_equivalences,
             "lexical_boundary_equivalences": boundary_equivalences,
             "acronym_letter_runs": acronym_letter_runs,
-            "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
+            "orthographic_normalization_applied": reference != expected or heard != observed or a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
             "expected_words":n,"observed_words":observed_word_count,
             "lexically_aligned_observed_words":m-len(boundary_equivalences),"edits":edits,
