@@ -55,3 +55,34 @@ python scripts/review_local_models.py output/shorts_3.mp4 build/job_3 --model oc
 ```
 
 Use the Python interpreter of each model's environment. The English alignment run used CPU torch and torchaudio 2.8.0, transformers 4.57.3 and preinstalled NLTK punkt_tab data. The OCR model names must match Global.model_name inside their local inference.yml files. The English recognition model has no Hindi acceptance evidence. For animation configuration see [Browser motion](BROWSER_MOTION.md).
+
+## Speech-timed edits on CPU
+
+Set `STUDIO_ALIGN_SPEECH=1` and `STUDIO_ASR_MODEL` to an absolute directory
+containing local Faster Whisper weights, vocabulary and tokenizer. The optional
+runtime requires faster-whisper and jiwer. No download is requested. A missing
+model or invalid clock fails the requested alignment. Leave the flag unset to
+use the existing narration clock without the ASR pass.
+
+All three editors can adjust shared boundaries of burned captions on the
+original narration track. At least 80% of tokens must match in order. Only
+adjacent matched words can move a boundary and neither caption can become
+shorter than 160 ms. Low-confidence matches leave the original text and
+timings intact. Sidecar translations remain phrase-timed. The build records
+`speech_alignment.json` and `caption_refinement.json`.
+
+For a documentary, each visual can specify a complete `narration_passage`
+starting at its exact `narration_anchor`. Supply disjoint passages that
+reconstruct the chapter in order. With at least 85% matched words and all
+internal cue starts present, picture changes follow the narration while
+respecting the presenter, title, minimum shot length and chapter end.
+Evidence readability rules still apply. For lunar diagrams the optional
+`lunar_view` values are `orbit`, `sequence`, `light` and `rotation`.
+The phase range is a fraction of the cycle starting at new moon.
+
+Run `python scripts/review_local_models.py VIDEO JOB_DIR --model asr`
+after encoding. The final-mix review compares ordered words to ASS intervals,
+reports unmatched coverage and lists speech midpoints over 250 ms outside
+their captions. This uses a separate recognition pass on the mix. The same
+model can share errors with the alignment pass. Inspect the video and listen
+before any public release. These diagnostics grant no release approval.

@@ -104,7 +104,7 @@ def _documentary_graphic(checkpoint, shot, duration, folder, scene, style):
     if shot.get("diagram_type") == "lunar_phase":
         sources += ("lunar_motion.py",)
     code = [hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest() for name in sources]
-    fields = ("visual_type", "title", "subject", "visual_prompt", "diagram_type", "phase_range",
+    fields = ("visual_type", "title", "subject", "visual_prompt", "diagram_type", "lunar_view", "phase_range",
               "source_refs", "source_label", "chart_spec", "timeline_events", "on_screen_text",
               "kpi_spec", "comparison_spec", "lower_third_spec")
     signature = stable_hash("native-graphic-v1", {key: shot.get(key) for key in fields}, duration,
@@ -1139,7 +1139,7 @@ def _visual_beats_for_section(section, category="general"):
             "on_screen_text": item.get("on_screen_text", ""),
             "sound_design": item.get("sound_design", ""),
             "sfx": item.get("sfx", ""),
-            **{k: item[k] for k in ("transition", "tracking", "role", "narration_passage", "diagram_type", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in item},
+            **{k: item[k] for k in ("transition", "tracking", "role", "narration_passage", "diagram_type", "lunar_view", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in item},
             "map_spec": item.get("map_spec"),
         }
         from core.documentary_visual_production import route_visual_beat
@@ -1613,6 +1613,8 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                                             and media[i].get("provider") == "graphic_scene"
                                             and not _sidecar(Path(media[i]["path"])).get("motion_engine")},
                          accent_color=(script.get("design") or {}).get("accent"))
+        from core import speech_cues
+        speech_cues.refine(ass, speech_cues.measure(bd, voice_path, language, total), _ts)
         try:
             from core.subtitles_export import write_sidecars
             sidecar_language = "en" if subtitle_target == "english" else str(language).lower()
@@ -1990,6 +1992,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     os.environ.setdefault("FOOTAGE_MIN_WIDTH", str(visual_consistency.MIN_SOURCE_WIDTH))
     os.environ.setdefault("FOOTAGE_MIN_HEIGHT", str(visual_consistency.MIN_SOURCE_HEIGHT))
     footage_run = footage_report.begin_run(f"long-form job {job_id}")
+    from core import speech_cues
+    speech_words = speech_cues.measure(bd, voice_path, language, total)
     section_spans = align_units([str(sec.get("narration", "")) for sec in sections], timings, total,
                                 min_duration=3.0)
     for sec, (span_start, span_end) in zip(sections, section_spans):
@@ -2313,6 +2317,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         # within this chapter instead of silently skipping a cited source when
         # its anchor happened to receive a very short beat allocation.
         from core.source_evidence import allocate_evidence_beat_durations
+        durations = speech_cues.beat_lengths(sec, beats, speech_words, shot_cursor) or durations
         durations = allocate_evidence_beat_durations(beats, durations)
         for j, (beat, shot_dur) in enumerate(zip(beats, durations)):
             shot = dict(sec)
@@ -2342,7 +2347,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 "on_screen_text": _clamp_beat_text(beat.get("on_screen_text", "")),
                 "sound_design": beat.get("sound_design", ""),
                 "sfx": beat.get("sfx", ""),
-                **{k: beat[k] for k in ("transition", "tracking", "role", "narration_passage", "diagram_type", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in beat},
+                **{k: beat[k] for k in ("transition", "tracking", "role", "narration_passage", "diagram_type", "lunar_view", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in beat},
                 "map_spec": beat.get("map_spec"),
             })
             # For data, timeline and document beats, briefly show a genuine
@@ -2904,6 +2909,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     slate_windows = [(float(shot.get("_start", 0.0)), float(shot.get("_start", 0.0)) + float(shot.get("_dur", 0.0)))
                      for shot in shot_timeline if shot.get("visual_type") == "chapter_title"]
     _make_ass_longform(timings, subtitle_sections, total, ass, disclaimer, quiet_windows=slate_windows)
+    speech_cues.refine(ass, speech_words, _ts)
     try:
         from core.subtitles_export import write_sidecars
         from core.fonts import contains_devanagari

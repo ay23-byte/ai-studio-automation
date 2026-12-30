@@ -899,7 +899,7 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
                 frame = _lower_third(lt, p, style=resolved_style, size=size)
             elif kind == "diagram" and shot.get("diagram_type") == "lunar_phase":
                 from core.lunar_motion import frame as lunar_frame
-                frame = lunar_frame(size, text, shot["phase_range"], p)
+                frame = lunar_frame(size, text, shot["phase_range"], p, shot.get("lunar_view", "orbit"))
             elif kind in {"document", "evidence", "callout", "infographic", "diagram"} and text:
                 if vertical and shot.get("bulletin_layout"):
                     from core.news_motion import portrait

@@ -42,7 +42,7 @@ def disk(radius, cycle):
 
 
 @lru_cache(maxsize=4)
-def _base(size, title):
+def _base(size, title, orbit=True):
     w, h = size
     # Maintain contrast through the documentary grade, even at new moon.
     from PIL import ImageOps
@@ -60,6 +60,8 @@ def _base(size, title):
     if d.textlength(title, font=font) > .85*w:
         font = load_font(max(10, int(font.size*.85*w / d.textlength(title, font=font))), True, title)
     d.text((.075*w, .16*h), title, fill="#f8f6ef", font=font)
+    if not orbit:
+        return im
     for i in range(8):
         angle = math.tau*i/8
         x = .267*w + .146*unit*math.cos(angle)
@@ -68,12 +70,14 @@ def _base(size, title):
     return im
 
 
-def frame(size, title, phase_range, progress):
+def frame(size, title, phase_range, progress, view="orbit"):
     start, stop = map(float, phase_range)
     if not 0 <= start < stop <= 1:
         raise ValueError("phase_range must increase within one lunation")
     phase = start + progress*(stop-start)
     w, h = size
+    if view in {"light", "sequence", "rotation"} and w >= 1.5*h:
+        return _detail(size, title, phase, progress, view)
     im = _base(size, title).copy()
     d = ImageDraw.Draw(im)
     radius = round(min(.225*h, .19*w))
@@ -111,4 +115,71 @@ def frame(size, title, phase_range, progress):
                 d.line([(x+.017*h,y-.013*h),(x,y),(x+.017*h,y+.013*h)],
                        fill=tint, width=max(2,round(.007*h)), joint="curve")
                 d.line([(x,y),(x+.045*h,y)], fill=tint, width=max(1,round(.004*h)))
+    return im
+
+
+def _detail(size, title, phase, progress, view):
+    """Show illuminated fraction, a phase sequence or synchronous rotation."""
+    w,h = size
+    im = _base(size, title, False).copy()
+    draw = ImageDraw.Draw(im)
+    teal, gold, white = '#75e4cc', '#ffdb94', '#f8f6ef'
+
+    def label(x,y,text,scale,colour=white,anchor='lm'):
+        draw.text((x,y),text,font=load_font(max(10,round(h*scale)),True,text),
+                  anchor=anchor,fill=colour)
+
+    def sphere(x,y,r,cycle):
+        r = round(r)
+        moon,mask = disk(r,cycle)
+        im.paste(moon,(round(x)-r,round(y)-r),mask)
+        draw.ellipse((x-r,y-r,x+r,y+r),outline='#7997ae',width=2)
+
+    if view == 'sequence':
+        # The observer follows the phase around a cyclic strip.
+        names = ('NEW','WAXING CRESCENT','FIRST QUARTER','WAXING GIBBOUS',
+                 'FULL','WANING GIBBOUS','LAST QUARTER','WANING CRESCENT')
+        for i in range(-3,12):
+            distance = i - phase*8
+            x = w*(.5 + distance*.236)
+            if not -.14*w <= x <= 1.14*w:
+                continue
+            focus = math.exp(-distance**2*2)
+            sphere(x,.493*h,(.113+.079*focus)*h,i/8)
+            if .09*w <= x <= .91*w:
+                label(x,.733*h,names[i%8],.024,gold if focus>.6 else white,'mm')
+        draw.polygon([(.49*w,.262*h),(.51*w,.262*h),(.5*w,.285*h)],fill=teal)
+    elif view == 'light':
+        fraction = (1-math.cos(phase*math.tau))/2
+
+        sphere(w*(.735-.07*progress),.49*h,h*(.225+.077*progress),phase)
+        label(.09*w,.35*h,'SUNLIT FRACTION',.032,teal)
+        label(.085*w,.48*h,f'{100*fraction:.1f}%',.115)
+        label(.09*w,.59*h,'of the visible disk',.035)
+        for i in range(101):
+            x = (.09+.325*i/100)*w
+            draw.line((x,.66*h,x,(.71 if i%10==0 else .69)*h),
+                     fill=gold if i<=100*fraction else '#547894',width=max(1,round(.002*w)))
+    else:
+        x,y,r = .32*w,.514*h,.20*h
+        theta = phase*math.tau
+        dx,dy = math.cos(theta),-math.sin(theta)
+        mx,my = x+r*dx,y+r*dy
+        draw.ellipse((x-r,y-r,x+r,y+r),outline='#688fab',width=3)
+        draw.arc((x-r,y-r,x+r,y+r),-phase*360,0,fill=teal,width=7)
+        draw.line((x,y,mx,my),fill=gold,width=3)
+        for xx,yy,rad,colour in [(x,y,.056*h,'#36a2d5'),(mx,my,.082*h,'#c3cdd6'),
+                                  (mx-.053*h*dx,my-.053*h*dy,.019*h,'#963b1b')]:
+            draw.ellipse((xx-rad,yy-rad,xx+rad,yy+rad),fill=colour)
+        # A fixed surface landmark stays on the Earth-facing hemisphere.
+        for offset, depth, radius in ((.041,.018,.017),(-.047,-.01,.012),(.008,.053,.01)):
+            px = mx+h*(depth*dx-offset*dy)
+            py = my+h*(depth*dy+offset*dx)
+            rr = h*radius
+            draw.ellipse((px-rr,py-rr,px+rr,py+rr), fill='#8d9dab')
+        label(x,y,'EARTH',.021,white,'mm')
+        label(.59*w,.36*h,'THE NEAR SIDE',.032,teal)
+        label(.59*w,.475*h,'One rotation',.055)
+        label(.59*w,.55*h,'per orbit',.055)
+        label(.59*w,.67*h,'Follow the dot',.033,gold)
     return im

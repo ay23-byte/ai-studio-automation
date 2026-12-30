@@ -30,7 +30,8 @@ def main():
         os.environ["STUDIO_ASR_LANGUAGE"] = report["language"]
     if args.model in ("whisperx", "asr"):
         (root / "voice_timings.json").write_bytes((args.job / "voice_timings.json").read_bytes())
-    inspect(args.video, root, ((row["start"], row["duration"], row["say"]) for row in rows))
+    inspect(args.video, root, ((row["start"], row["duration"], row["say"]) for row in rows),
+            captions=args.job / "subs.ass")
     print(f"Uncertified evidence written to {target}")
 
 

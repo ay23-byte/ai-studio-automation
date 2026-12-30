@@ -162,7 +162,7 @@ def _frames(video, samples, scratch, enabled):
     return rows
 
 
-def transcribe_mix(video, root):
+def transcribe_mix(video, root, *, language=None):
     """Unprompted ASR of the actual mix. A mismatch must remain visible."""
     from faster_whisper import WhisperModel
     import jiwer
@@ -177,7 +177,7 @@ def transcribe_mix(video, root):
     if not (model_path/"model.bin").is_file():
         raise ValueError("A local Faster Whisper model is required")
     reference = json.loads((root/"voice_timings.json").read_text(encoding="utf8"))
-    language = os.environ["STUDIO_ASR_LANGUAGE"]
+    language = language or os.environ["STUDIO_ASR_LANGUAGE"]
     model = WhisperModel(str(model_path.resolve()), device="cpu", compute_type="int8",
                          cpu_threads=3, local_files_only=True)
     import numpy as np
@@ -223,7 +223,7 @@ def transcribe_mix(video, root):
     return review
 
 
-def inspect(video, build_dir, samples):
+def inspect(video, build_dir, samples, *, captions=None):
     enabled = set(
         os.getenv("STUDIO_REVIEW_MODELS", "").lower().replace(" ", "").split(",")
     ) - {""}
@@ -245,6 +245,10 @@ def inspect(video, build_dir, samples):
     with tempfile.TemporaryDirectory(dir=root) as temp:
         if "asr" in enabled:
             report["transcription"] = transcribe_mix(video, root)
+            track = Path(captions) if captions is not None else root / "subs.ass"
+            if track.is_file():
+                from core.speech_cues import review
+                report["caption_timing"] = review(track, report["transcription"]["words"])
         if enabled & {"silero", "whisperx"}:
             wav = Path(temp) / "audio.wav"
             subprocess.run(
