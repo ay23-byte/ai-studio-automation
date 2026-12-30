@@ -475,13 +475,20 @@ def template_script(story: dict) -> dict:
         for scene, text, report in zip(scenes, (headline, detail, second), (first, source, other)):
             scene.update(visual_type="evidence", title=scene["label"], on_screen_text=text,
                          source_label=report.get("publisher", ""), image=text)
+        for scene, layout, transition, sound in zip(
+                scenes, ("lead", "detail", "report", "", "credits"),
+                ("", "wipe", "whip_pan", "lens_blur", "dissolve"),
+                ("", "paper", "fast tracker", "tick", "deep hush")):
+            scene.update(bulletin_layout=layout, transition=transition, sfx=sound)
         reports = sorted((first, other), key=lambda item: item.get("published") or "")
         if all(row.get("published") for row in reports):
             events = [{"date": row["published"][:10], "label": row.get("publisher", "")}
                       for row in reports]
             scenes[3].update(visual_type="timeline", title="Reporting timeline", timeline_events=events)
+        publishers = " • ".join(row.get("publisher", "") for row in reports)
         scenes[4].update(visual_type="evidence", title="Source notes",
-                         on_screen_text=" • ".join(row.get("publisher", "") for row in reports),
+                         image=f"Source notes listing the two reporting outlets {publishers}",
+                         on_screen_text=publishers,
                          source_label="Links in description")
     return {"title": headline, "hook": headline, "category": "news", "scenes": scenes}
 

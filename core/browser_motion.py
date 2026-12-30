@@ -13,8 +13,27 @@ ROOT = Path(__file__).resolve().parents[1] / "browser_motion"
 ENGINES = ("motion-canvas", "hyperframes")
 
 
+def browser_environment():
+    """Use an explicit executable or an already installed HyperFrames shell."""
+    env = os.environ.copy()
+    if env.get("HYPERFRAMES_BROWSER_PATH"):
+        return env
+    folder = Path.home() / ".cache" / "hyperframes" / "chrome"
+    name = "chrome-headless-shell.exe" if os.name == "nt" else "chrome-headless-shell"
+    for path in sorted(folder.glob(f"chrome-headless-shell/*/*/{name}"), reverse=True):
+        if path.is_file() and not path.is_symlink() and os.access(path, os.X_OK):
+            env["HYPERFRAMES_BROWSER_PATH"] = str(path)
+            break
+    return env
+
+
 def template_digest():
     digest = hashlib.sha256()
+    binary = browser_environment().get("HYPERFRAMES_BROWSER_PATH", "")
+    digest.update(binary.encode("utf8"))
+    if binary and Path(binary).is_file():
+        stat = Path(binary).stat()
+        digest.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode())
     for path in (Path(__file__), ROOT / "render.mjs", ROOT / "layout.html", ROOT / "package-lock.json"):
         digest.update(path.read_bytes())
     return digest.hexdigest()
@@ -93,7 +112,7 @@ def render(shot, seconds, build_dir, scene_id, vertical):
         clip = root / "graphic.mp4"
         subprocess.run(["node", str(ROOT / "render.mjs"), str(project), driver, str(clip),
                         ffmpeg_bin()], check=True, timeout=90 + int(seconds * 10),
-                       stdout=subprocess.DEVNULL)
+                       stdout=subprocess.DEVNULL, env=browser_environment())
         result = subprocess.check_output([ffprobe_bin(), "-v", "error", "-show_streams",
                                           "-of", "json", str(clip)], timeout=15)
         stream, = json.loads(result)["streams"]

@@ -86,6 +86,48 @@ def _checkpoint_visual_files(path, build_dir=None):
     return files
 
 
+def _documentary_graphic(checkpoint, shot, duration, folder, scene, style):
+    """Re-use a native shot only if the exact clip and its sidecar are intact."""
+    import hashlib
+
+    from core import graphic_scenes
+    from core.jobs import resume_enabled
+
+    def render(directory):
+        return graphic_scenes.render_graphic_scene(shot, duration, directory, scene, style=style)
+
+    kind = str(shot.get("visual_type") or "").lower()
+    if (kind not in graphic_scenes._SUPPORTED_KINDS or kind == "map"
+            or os.getenv("STUDIO_MOTION_ENGINE", "native") != "native"):
+        return render(folder)
+    sources = ("graphic_scenes.py", "fonts.py", "visual_style_bible.py")
+    if shot.get("diagram_type") == "lunar_phase":
+        sources += ("lunar_motion.py",)
+    code = [hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest() for name in sources]
+    fields = ("visual_type", "title", "subject", "visual_prompt", "diagram_type", "phase_range",
+              "source_refs", "source_label", "chart_spec", "timeline_events", "on_screen_text",
+              "kpi_spec", "comparison_spec", "lower_third_spec")
+    signature = stable_hash("native-graphic-v1", {key: shot.get(key) for key in fields}, duration,
+                            style, code, ffmpeg_utils.ffmpeg_bin())
+    stage = f"native_{scene}"
+    record = checkpoint.get(stage)
+    root = (Path(folder)/"visual_attempts").resolve()
+    if resume_enabled() and isinstance(record, dict) and isinstance(record.get("result"), str):
+        path = Path(record["result"])
+        if (path.name == scene+".mp4" and not path.is_symlink() and path.is_file()
+                and path.resolve().is_relative_to(root)
+                and not path.with_suffix(".mp4.source.json").is_symlink()):
+            files = _checkpoint_visual_files(path, folder)
+            if len(files) == 2 and checkpoint.is_done(stage, signature, files=files):
+                return path
+    clip = render(_new_visual_attempt_dir(folder, scene+"-"))
+    if clip:
+        files = _checkpoint_visual_files(clip, folder)
+        if len(files) == 2:
+            checkpoint.mark(stage, "done", input_hash=signature, result=str(Path(clip).resolve()), files=files)
+    return clip
+
+
 def _new_visual_attempt_dir(build_dir, prefix):
     """Preserve prior output/sidecars instead of reusing stale provenance on retry."""
     root = Path(build_dir) / "visual_attempts"
@@ -938,7 +980,7 @@ def _ass_color(value, default="#FFD400"):
     return f"&H{text[5:7]}{text[3:5]}{text[1:3]}&".upper()
 
 
-def _make_ass_shorts(items, hook, cta, total, labels, path, disclaimer, accents=None, word_times=None, accent_color=None):
+def _make_ass_shorts(items, hook, cta, total, labels, path, disclaimer, accents=None, word_times=None, accent_color=None, comparison_scenes=()):
     """Write the burned-in Shorts captions.
 
     ``accents`` names the word to colour in each caption. ``word_times`` holds the measured
@@ -994,6 +1036,8 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
             begins = [st + speech * sum(weights[:number]) / sum(weights) for number in range(len(groups))]
         for group, begin, finish in zip(groups, begins, [*begins[1:], max(en, st+0.2)]):
             part = " ".join(shown[number] for number in group)
+            if index in comparison_scenes:
+                part = r"{\an2\pos(540,1480)}" + part
             lines.append(f"Dialogue: 0,{_ts(begin)},{_ts(finish)},Cap,,0,0,0,,{{\\fscx85\\fscy85\\t(0,110,\\fscx100\\fscy100)}}{part}")
     if cta:
         lines.append(f"Dialogue: 1,{_ts(max(total-1.4,0))},{_ts(T)},End,,0,0,0,,{{\\fad(300,200)}}{_clean(cta)}")
@@ -1508,7 +1552,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
 
         # The review package needs the exact render inputs and their provenance;
         # never continue with an old or missing manifest after a failed write.
-        from core.asset_manifest import write_shorts_asset_manifest
+        from core.asset_manifest import _sidecar, write_shorts_asset_manifest
         write_shorts_asset_manifest(bd, scenes, media)
         _verify_short_visuals(bd, media)
         # Phase 7 (visual relevance): deterministic per-scene relevance
@@ -1542,6 +1586,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                    "" if media[i].get("provider") == "graphic_scene" else sc.get("label", ""))
                   for i, sc in enumerate(scenes)]
         hook = script.get("hook","")
+        if (scenes and scenes[0].get("bulletin_layout") == "lead"
+                and media[0].get("provider") == "graphic_scene"
+                and hook == scenes[0].get("on_screen_text")):
+            hook = ""  # The headline is already the opening graphic.
         cta = str(script.get("cta") or os.getenv("SHORTS_CTA", "").strip()
                   or "Follow for more engineering and science videos")
         if str(script.get("ending") or "").strip().lower() == "loop":
@@ -1560,6 +1608,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         _make_ass_shorts(caption_items, hook, cta, total, labels, ass, disclaimer,
                          accents={i: str(sc.get("accent") or "") for i, sc in enumerate(scenes)},
                          word_times=edit_plan["word_times"],
+                         comparison_scenes={i for i, scene in enumerate(scenes)
+                                            if scene.get("visual_type") == "comparison"
+                                            and media[i].get("provider") == "graphic_scene"
+                                            and not _sidecar(Path(media[i]["path"])).get("motion_engine")},
                          accent_color=(script.get("design") or {}).get("accent"))
         try:
             from core.subtitles_export import write_sidecars
@@ -2411,9 +2463,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             # The renderer consumes only supplied values; unsupported specs fall through.
             graphic_path = None
             try:
-                from core.graphic_scenes import render_graphic_scene
-                graphic_path = render_graphic_scene(shot, shot_dur, bd, f"graphic_{i}_{j}",
-                                                    style=style_bible)
+                graphic_path = _documentary_graphic(checkpoint, shot, shot_dur, bd,
+                                                    f"graphic_{i}_{j}", style_bible)
             except Exception as exc:
                 print(f"WARNING: graphic scene {i+1}.{j+1} failed; trying B-roll: {exc}")
             if graphic_path:

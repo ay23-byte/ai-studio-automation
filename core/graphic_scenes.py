@@ -550,6 +550,7 @@ def _comparison_chart(spec, p, style=None, size=None):
     vertical = h > w
     gap = int(34 * sc)
     if vertical:
+        # Keep verified numbers fixed while the bars animate.
         half_h = (y1 - y0 - gap) // 2
         boxes = [(x0, y0, x1, y0 + half_h), (x0, y0 + half_h + gap, x1, y1)]
     else:
@@ -578,7 +579,7 @@ def _comparison_chart(spec, p, style=None, size=None):
 
         val_raw = item.get("value", "")
         if num_val is not None:
-            disp_val = float(val_raw) if eased > 0.97 else float(val_raw) * eased
+            disp_val = float(val_raw)
             val_txt = _format_num(disp_val, str(item.get("prefix") or ""), str(item.get("suffix") or ""))
         else:
             val_txt = str(val_raw)[:28]
@@ -900,8 +901,12 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
                 from core.lunar_motion import frame as lunar_frame
                 frame = lunar_frame(size, text, shot["phase_range"], p)
             elif kind in {"document", "evidence", "callout", "infographic", "diagram"} and text:
-                frame = _evidence(text, p, shot.get("title", ""), style=resolved_style,
-                                  size=size, source_line=source_line)
+                if vertical and shot.get("bulletin_layout"):
+                    from core.news_motion import portrait
+                    frame = portrait(shot, p)
+                if frame is None:
+                    frame = _evidence(text, p, shot.get("title", ""), style=resolved_style,
+                                      size=size, source_line=source_line)
             if frame is None:
                 return None
             frame.save(root / f"frame_{i:04d}.png", compress_level=1)

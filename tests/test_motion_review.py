@@ -134,3 +134,34 @@ def test_transcribe_final_mix_no_prompts(tmp_path, monkeypatch):
     result = le.transcribe_mix("final.mp4", tmp_path)
     assert calls == [None, "en", "hi"]
     assert result["wer"] == 1 and result["language_routed"]["wer"] == 0
+
+
+def test_doc_clip_reuse_requires_identical_sidecar_and_phase(tmp_path, monkeypatch):
+    from core.jobs import Checkpoint
+    from core.pipeline import _documentary_graphic
+
+    def render(shot, duration, folder, scene, style):
+        dest = folder / (scene + ".mp4")
+        dest.write_bytes(b"video")
+        dest.with_suffix(".mp4.source.json").write_text('{"title":"Moon"}')
+        return dest
+
+    monkeypatch.setenv("STUDIO_MOTION_ENGINE", "native")
+    monkeypatch.setenv("AI_STUDIO_RESUME", "1")
+    monkeypatch.setattr("core.graphic_scenes.render_graphic_scene", render)
+    cp = Checkpoint(123, tmp_path, mirror_to_db=False)
+    shot = dict(visual_type="diagram", diagram_type="lunar_phase", phase_range=[0, .25])
+
+    def build():
+        return _documentary_graphic(cp, shot, 8., tmp_path, "graphic_0_1", {})
+
+    first = build()
+    assert build() == first
+    first.with_suffix(".mp4.source.json").write_text("{}")
+    second = build()
+    assert second != first
+    shot["phase_range"] = [.25, .5]
+    third = build()
+    assert third != second
+    third.write_bytes(b"changed")
+    assert build() != third
