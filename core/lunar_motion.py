@@ -93,4 +93,22 @@ def frame(size, title, phase_range, progress):
     font = load_font(round(min(size)*.024), True)
     for pos, label in [(x,"ORBIT"),(cx,"VIEW FROM EARTH")]:
         d.text((pos, .775*h), label, font=font, anchor="mm", fill="#a2b9cf")
+    # Parallel rays travelling toward the orbit from the Sun on the right.
+    # Keep the polar diagram distinct from the Earth-facing disk.
+    if w >= 1.5*h:
+        left, right = .38*w, .53*w
+        step = (right-left)/3
+        d.text(((left+right)/2, .315*h), "SUNLIGHT", font=font, anchor="mm", fill="#ffdb94")
+        for row in range(7):
+            y = (.355 + .045*row)*h
+            for k in range(4):
+                u = k-(progress*6 % 1)
+                strength = max(0., min(1., u*2, (3-u)*2))
+                if strength == 0:
+                    continue
+                x = left+u*step
+                tint = tuple(round(a+(b-a)*strength) for a,b in zip((33,57,79),(255,218,145)))
+                d.line([(x+.017*h,y-.013*h),(x,y),(x+.017*h,y+.013*h)],
+                       fill=tint, width=max(2,round(.007*h)), joint="curve")
+                d.line([(x,y),(x+.045*h,y)], fill=tint, width=max(1,round(.004*h)))
     return im

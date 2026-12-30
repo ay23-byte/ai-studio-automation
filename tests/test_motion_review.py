@@ -165,3 +165,26 @@ def test_doc_clip_reuse_requires_identical_sidecar_and_phase(tmp_path, monkeypat
     assert third != second
     third.write_bytes(b"changed")
     assert build() != third
+
+
+def test_sunlight_moves_toward_orbit_at_new_moon():
+    import numpy as np
+    from core.lunar_motion import frame
+
+    def rays(t):
+        image = np.asarray(frame((960, 540), "New moon", [0, .07], t))
+        band = image[181:350, 362:510].astype(float)
+        return np.where((band[:, :, 0] - band[:, :, 2]) > 40)
+
+    # A quarter of one ray spacing advances left while the disk is mostly dark.
+    _, before = rays(0)
+    _, after = rays(1 / 24)
+    assert len(before) > 100 and len(after) > 100
+    assert 8 < before.min() - after.min() < 16
+
+
+def test_documentary_aac_headroom(monkeypatch):
+    from core.editor_longform import _audio_master_filter
+
+    monkeypatch.delenv("DOCUMENTARY_TRUE_PEAK_DBFS", raising=False)
+    assert "TP=-1.6:" in _audio_master_filter()

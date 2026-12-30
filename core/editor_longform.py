@@ -67,7 +67,7 @@ def _audio_master_filter():
         return max(low, min(high, value))
 
     target = setting("DOCUMENTARY_TARGET_LUFS", -14.0, -24.0, -8.0)
-    peak = setting("DOCUMENTARY_TRUE_PEAK_DBFS", -1.0, -9.0, -0.1)
+    peak = setting("DOCUMENTARY_TRUE_PEAK_DBFS", -1.6, -9.0, -0.1)
     lra = setting("DOCUMENTARY_TARGET_LRA", 9.0, 1.0, 20.0)
     return f"loudnorm=I={target}:TP={peak}:LRA={lra}"
 
@@ -207,10 +207,10 @@ def _append_credits_card(video_path, credits_path):
     temp_out = Path(video_path).with_name(Path(video_path).stem + "_with_credits.mp4")
     args = [
         ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(video_path),
-        "-f", "lavfi", "-i", f"color=c=0x10151d:s=1920x1080:r=30:d={duration:.2f}",
+        "-f", "lavfi", "-i", f"gradients=s=480x270:r=30:c0=0x0b1421:c1=0x25516a:x0=60:y0=135:x1=420:y1=135:speed=0.025:seed=7:d={duration:.2f}",
         "-f", "lavfi", "-i", f"anullsrc=channel_layout=stereo:sample_rate=48000:d={duration:.2f}",
         "-filter_complex",
-        f"[1:v]{ffmpeg_utils.subtitles_filter(ass_path)},format=yuv420p,setpts=PTS-STARTPTS[cv];"
+        f"[1:v]scale=1920:1080,setsar=1,{ffmpeg_utils.subtitles_filter(ass_path)},format=yuv420p,setpts=PTS-STARTPTS[cv];"
         "[0:v]setpts=PTS-STARTPTS[v0];[0:a]aresample=48000,asetpts=PTS-STARTPTS[a0];"
         "[2:a]asetpts=PTS-STARTPTS[ca];[v0][a0][cv][ca]concat=n=2:v=1:a=1[v][a]",
         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium",
@@ -377,8 +377,11 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
     transitions, overlay = prepare([v[1] for v in valid], [v[2] for v in valid], [v[3] for v in valid], transitions, bd, W, H)
     parts, joined_durations, transitions = reduce_segments(
         [item[1] for item in valid], [item[2] for item in valid], transitions, FADE, bd)
+    # Match the post-narration audio tail with a visual fade before the credits.
+    exit_fade = (f",tpad=stop_mode=clone:stop_duration=1.5,fade=t=out:st={total:.3f}:d=1.5"
+                 if credits_path and Path(credits_path).is_file() else "")
     filt = video_chain(joined_durations, transitions, FADE, "vjoin") \
-        + f";[vjoin]{overlay}{ffmpeg_utils.subtitles_filter(ass)}[vout];"
+        + f";[vjoin]{overlay}{ffmpeg_utils.subtitles_filter(ass)}{exit_fade}[vout];"
     inputs = []
     for p2 in parts: inputs += ["-i",str(p2)]
     inputs += ["-i",str(voice)]
