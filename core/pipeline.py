@@ -232,6 +232,13 @@ def robotic_narration_problem(build_dir):
     from core.review_packaging import PRODUCTION_NARRATOR_ENGINES, ROBOTIC_ENGINES, narration_metadata
     narration = narration_metadata(build_dir)
     engine = str(narration.get("provider") or "").strip().lower()
+    if engine == "kokoro":
+        import json
+        from core.kokoro_local import verified_review
+        report = json.loads((Path(build_dir) / "narration_synthesis_report.json").read_text(encoding="utf8"))
+        if verified_review(report):
+            return None
+        return "Kokoro private review needs pinned model, voice bank, package and signal evidence."
     if engine in PRODUCTION_NARRATOR_ENGINES:
         return None
     if engine not in ROBOTIC_ENGINES:
@@ -317,8 +324,8 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
     engine = os.getenv("TTS_ENGINE", "chatterbox").strip().lower()
     reference = chatterbox_reference_fingerprint() if engine == "chatterbox" else None
     if engine == "kokoro":
-        from core.kokoro_local import fingerprint
-        reference = fingerprint(language, gender)
+        from core.kokoro_local import review_identity
+        reference = review_identity(language, gender)
     policy_names = ("STUDIO_PRODUCTION_NARRATION", "STUDIO_STRICT_NARRATION_QA", "TTS_PROSODY_PROFILE",
                     "STUDIO_SPEAKER_REFERENCE_SHA256", "TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
@@ -1088,7 +1095,7 @@ def _visual_beats_for_section(section, category="general"):
             "on_screen_text": item.get("on_screen_text", ""),
             "sound_design": item.get("sound_design", ""),
             "sfx": item.get("sfx", ""),
-            **{k: item[k] for k in ("transition", "tracking", "role") if k in item},
+            **{k: item[k] for k in ("transition", "tracking", "role", "diagram_type", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in item},
             "map_spec": item.get("map_spec"),
         }
         from core.documentary_visual_production import route_visual_beat
@@ -1424,7 +1431,7 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             if visual_policy["STUDIO_MOTION_ENGINE"]:
                 from core.browser_motion import template_digest
                 visual_policy["template_digest"] = template_digest()
-            signature = stable_hash("short-visual-v5", sc, i, len(scenes), cat, visual_policy,
+            signature = stable_hash("short-visual-v6", sc, i, len(scenes), cat, visual_policy,
                                     style_bible, lens[i] + short_fade)
             record = checkpoint.get(f"visual_{i}") or {}
             stored = record.get("result") or {}
@@ -1657,7 +1664,9 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         except Exception as exc:
             print(f"Post-render scorecard/repro manifest refresh skipped: {exc}")
         checkpoint.mark("quality", "done")
-        update_video(job_id, video_path=str(out), status="done")
+        update_video(job_id, video_path=str(out), status="done", error=None)
+        from core.recovery import archive_recovered_failure
+        archive_recovered_failure(bd, job_id)
         return out
     except BaseException as exc:
         try:
@@ -2281,7 +2290,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 "on_screen_text": _clamp_beat_text(beat.get("on_screen_text", "")),
                 "sound_design": beat.get("sound_design", ""),
                 "sfx": beat.get("sfx", ""),
-                **{k: beat[k] for k in ("transition", "tracking", "role") if k in beat},
+                **{k: beat[k] for k in ("transition", "tracking", "role", "diagram_type", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in beat},
                 "map_spec": beat.get("map_spec"),
             })
             # For data, timeline and document beats, briefly show a genuine
@@ -2932,7 +2941,9 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         update_video(job_id, thumb_path=str(thumbs[0]))
     except Exception as exc:
         print(f"Thumbnail generation skipped: {exc}")
-    update_video(job_id, video_path=str(out), status="done")
+    update_video(job_id, video_path=str(out), status="done", error=None)
+    from core.recovery import archive_recovered_failure
+    archive_recovered_failure(bd, job_id)
     return out
 
 

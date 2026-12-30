@@ -1490,8 +1490,9 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     # A transient network outage must not abort a documentary after script generation.
     magpie_voice = None
     if engine == "kokoro":
-        from core.kokoro_local import speak
+        from core.kokoro_local import review_identity, speak
         try:
+            identity = review_identity(language, gender)
             wavs, kokoro_voice = speak(sentences, language, gender, build_dir, _to_wav)
         except Exception as exc:
             raise VoiceProviderUnavailable(f"Local Kokoro synthesis failed: {exc}") from exc
@@ -1628,6 +1629,7 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
         "providers_available": provider_status(),
         "language": language,
         "voice_licensing": _voice_licensing_record(engine, reported_voice),
+        **({"kokoro_identity": identity} if engine == "kokoro" else {}),
         "delivery_intents": _delivery_intent_rows(original_chunks, language),
         "pronunciation_map_entries": len(pronunciation_map),
         "pronunciation_applied": pronunciation_applied,

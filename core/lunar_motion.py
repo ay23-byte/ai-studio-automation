@@ -1,0 +1,96 @@
+"""Analytic lunar phase schematic. Phase zero is new, 0.5 is full."""
+import math
+import random
+from functools import lru_cache
+
+from PIL import Image, ImageDraw
+
+from core.fonts import load_font
+
+
+@lru_cache(maxsize=2)
+def _sphere(radius):
+    import numpy as np
+
+    y, x = np.mgrid[-radius:radius, -radius:radius].astype("float32") / radius
+    z2 = 1 - x*x - y*y
+    z = np.sqrt(np.maximum(0, z2))
+    rng = np.random.default_rng(37)
+    texture = np.full(x.shape, 210, dtype="float32")
+    for n, strength in [(9, 24), (32, 10), (110, 8)]:
+        field = Image.fromarray(rng.standard_normal((n, n)).astype("float32"))
+        texture += strength * np.asarray(field.resize(x.shape, Image.Resampling.BICUBIC))
+    surface = Image.fromarray(texture.clip(90, 240).astype("uint8"))
+    draw = ImageDraw.Draw(surface)
+    for _ in range(130):
+        cx, cy = rng.integers(0, 2*radius, 2)
+        r = int(rng.uniform(.004, .05)*radius)
+        box = (cx-r, cy-r, cx+r, cy+r)
+        draw.arc(box, 20, 160, 125, 2)
+        draw.arc(box, 200, 340, 244, 2)
+    return x, z, np.asarray(surface), Image.fromarray((z2 >= 0).astype("uint8")*255)
+
+
+def disk(radius, cycle):
+    import numpy as np
+
+    x, z, surface, mask = _sphere(radius)
+    angle = math.tau * cycle
+    light = (x*math.sin(angle) - z*math.cos(angle)).clip(0, 1)
+    level = surface*(.09 + .9*np.sqrt(light))
+    return Image.fromarray(level.astype("uint8")).convert("RGB"), mask
+
+
+@lru_cache(maxsize=4)
+def _base(size, title):
+    w, h = size
+    # Maintain contrast through the documentary grade, even at new moon.
+    from PIL import ImageOps
+    gradient = Image.radial_gradient("L").resize(size)
+    im = ImageOps.colorize(gradient, "#294862", "#17283f")
+    d = ImageDraw.Draw(im)
+    rng = random.Random(11)
+    for _ in range(650):
+        x, y = rng.randrange(w), rng.randrange(h)
+        d.point((x, y), fill=rng.choice(("#436080", "#b8d9ee")))
+    unit = min(size)
+    d.text((.075*w, .11*h), "LUNAR PHASES    /    SCHEMATIC", fill="#68e0ce",
+           font=load_font(round(unit*.025), True))
+    font = load_font(round(unit*.054), True, title)
+    if d.textlength(title, font=font) > .85*w:
+        font = load_font(max(10, int(font.size*.85*w / d.textlength(title, font=font))), True, title)
+    d.text((.075*w, .16*h), title, fill="#f8f6ef", font=font)
+    for i in range(8):
+        angle = math.tau*i/8
+        x = .267*w + .146*unit*math.cos(angle)
+        y = .49*h - .146*unit*math.sin(angle)
+        d.ellipse((x-4, y-4, x+4, y+4), fill="#7c98af")
+    return im
+
+
+def frame(size, title, phase_range, progress):
+    start, stop = map(float, phase_range)
+    if not 0 <= start < stop <= 1:
+        raise ValueError("phase_range must increase within one lunation")
+    phase = start + progress*(stop-start)
+    w, h = size
+    im = _base(size, title).copy()
+    d = ImageDraw.Draw(im)
+    radius = round(min(.225*h, .19*w))
+    cx, cy = round(w*.69), round(h*.49)
+    moon, mask = disk(radius, phase)
+    im.paste(moon, (cx-radius, cy-radius), mask)
+    d.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), outline="#51708e", width=2)
+    # Polar view with incident light from the right. The sunlit half stays fixed.
+    x, y, orbit = round(.267*w), cy, round(.146*min(w,h))
+    d.ellipse((x-orbit,y-orbit,x+orbit,y+orbit), outline="#53708b", width=2)
+    d.arc((x-orbit,y-orbit,x+orbit,y+orbit), -phase*360, 0, fill="#75e4cc", width=4)
+    d.ellipse((x-21,y-21,x+21,y+21), fill="#36a2d5")
+    mx, my = x+orbit*math.cos(phase*math.tau), y-orbit*math.sin(phase*math.tau)
+    box = (mx-14,my-14,mx+14,my+14)
+    d.ellipse(box, fill="#334058")
+    d.pieslice(box, -90, 90, fill="#ffdb94")
+    font = load_font(round(min(size)*.024), True)
+    for pos, label in [(x,"ORBIT"),(cx,"VIEW FROM EARTH")]:
+        d.text((pos, .775*h), label, font=font, anchor="mm", fill="#a2b9cf")
+    return im

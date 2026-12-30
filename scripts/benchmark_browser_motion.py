@@ -33,13 +33,13 @@ def run_case(directory, driver):
         raise RuntimeError(f"{driver} did not run. Fallback excluded from benchmark")
     probe = json.loads(subprocess.check_output([
         ffprobe_bin(), "-v", "error", "-show_streams", "-of", "json", str(clip)
-    ]))["streams"][0]
+    ], timeout=30))["streams"][0]
     if (probe["width"], probe["height"], probe["nb_frames"], probe["avg_frame_rate"]) != (1080, 1920, "90", "30/1"):
         raise RuntimeError("Unexpected frame count, size or rate")
     result = subprocess.check_output([
         ffmpeg_bin(), "-v", "error", "-xerror", "-i", str(clip), "-vf", "scale=96:160",
         "-f", "framemd5", "-"
-    ])
+    ], timeout=90)
     hashes = {line.split(b",")[-1] for line in result.splitlines() if not line.startswith(b"#")}
     if len(hashes) < 10:
         raise RuntimeError("Too few distinct decoded frames")

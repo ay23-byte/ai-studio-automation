@@ -757,6 +757,8 @@ def _evidence(text, p, title, style=None, size=None, *, source_line=""):
         alpha = int(255 * clamp01(line_p * 1.6))
         d.text((x0 + int(56 * sc), yy), line, font=ef, fill=(*s["ink"][:3], alpha))
         yy += int(font_size * 1.55)
+    if p == 1:
+        im.info["rendered_copy"] = " ".join(lines[:shown_count])
     return im
 
 
@@ -793,7 +795,7 @@ def _lower_third(spec, p, style=None, size=None):
     return im
 
 
-def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=None, style_id="", *, rendered_title="", engine=""):
+def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=None, style_id="", *, rendered_title="", engine="", rendered_copy=""):
     """Record project ownership and font terms for every locally rendered graphic."""
     media = Path(path)
     payload = {
@@ -813,6 +815,8 @@ def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=No
     }
     if engine:
         payload["motion_engine"] = engine
+    if rendered_copy:
+        payload["description"] = rendered_copy[:1200]
     if rendered_title:
         # Only titles supplied to the drawing routine are asset metadata.
         # The search prompt in source_text is not evidence of a visual match.
@@ -892,6 +896,9 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
                 frame = _comparison_chart(comp, p, style=resolved_style, size=size)
             elif kind == "lower_third" and isinstance(lt, dict):
                 frame = _lower_third(lt, p, style=resolved_style, size=size)
+            elif kind == "diagram" and shot.get("diagram_type") == "lunar_phase":
+                from core.lunar_motion import frame as lunar_frame
+                frame = lunar_frame(size, text, shot["phase_range"], p)
             elif kind in {"document", "evidence", "callout", "infographic", "diagram"} and text:
                 frame = _evidence(text, p, shot.get("title", ""), style=resolved_style,
                                   size=size, source_line=source_line)
@@ -919,6 +926,7 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
         shot.get("source_refs") or [], style_id=resolved_style["theme_id"],
         rendered_title=(title_spec.get("name") or title_spec.get("title"))
         if kind == "lower_third" else title_spec.get("title"),
+        rendered_copy=frame.info.get("rendered_copy", ""),
     )
     return out
 

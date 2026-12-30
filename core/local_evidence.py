@@ -162,6 +162,67 @@ def _frames(video, samples, scratch, enabled):
     return rows
 
 
+def transcribe_mix(video, root):
+    """Unprompted ASR of the actual mix. A mismatch must remain visible."""
+    from faster_whisper import WhisperModel
+    import jiwer
+    import unicodedata
+
+    def normalize(text):
+        return " ".join("".join(
+            ch if unicodedata.category(ch)[0] in "LMN" else " "
+            for ch in unicodedata.normalize("NFC", text.casefold())).split())
+
+    model_path = Path(os.environ["STUDIO_ASR_MODEL"])
+    if not (model_path/"model.bin").is_file():
+        raise ValueError("A local Faster Whisper model is required")
+    reference = json.loads((root/"voice_timings.json").read_text(encoding="utf8"))
+    language = os.environ["STUDIO_ASR_LANGUAGE"]
+    model = WhisperModel(str(model_path.resolve()), device="cpu", compute_type="int8",
+                         cpu_threads=3, local_files_only=True)
+    import numpy as np
+
+    pcm = subprocess.check_output([ffmpeg_bin(), "-v", "error", "-xerror", "-i", str(video),
+                                   "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                                  timeout=180)
+    segments, _ = model.transcribe(np.frombuffer(pcm, dtype="<f4").copy(), word_timestamps=True,
+                                   language={"english": "en", "hindi": "hi", "hinglish": None}[language],
+                                   condition_on_previous_text=False)
+    words = [{"start": w.start, "end": w.end, "text": w.word.strip()}
+             for segment in segments for w in segment.words or []]
+    expected = normalize(" ".join(row[2] for row in reference))
+    heard = normalize(" ".join(row["text"] for row in words))
+    if not expected or not heard:
+        raise ValueError("Missing speech reference or no speech recognised")
+    with (model_path/"model.bin").open("rb") as handle:
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    review = dict(language=language, model_sha256=digest, words=words, expected=expected,
+                heard=heard, wer=jiwer.wer(expected, heard), cer=jiwer.cer(expected, heard))
+    if language == "hinglish":
+        # Keep the independent full pass above. This extra diagnostic only
+        # supplies the phrase language, never any prompt words, to the decoder.
+        import re
+
+        audio = np.frombuffer(pcm, dtype="<f4")
+        phrases = []
+        for start, end, text in reference:
+            indic = bool(re.search(r"[\u0900-\u097f]", text))
+            latin = bool(re.search("[a-zA-Z]", text))
+            locale = None if indic == latin else ("hi" if indic else "en")
+            if not 0 <= start < end <= len(audio)/16000:
+                raise ValueError("Phrase falls outside the decoded mix")
+            section = audio[round(start*16000):round(end*16000)].copy()
+            spans, _ = model.transcribe(section, language=locale, condition_on_previous_text=False,
+                                        beam_size=2, temperature=0)
+            phrase = normalize(" ".join(span.text for span in spans))
+            phrases.append(dict(start=start, end=end, language=locale, heard=phrase,
+                                expected=normalize(text)))
+        combined = " ".join(row["heard"] for row in phrases)
+        review["language_routed"] = dict(phrases=phrases, wer=jiwer.wer(expected, combined),
+                                         cer=jiwer.cer(expected, combined))
+    return review
+
+
 def inspect(video, build_dir, samples):
     enabled = set(
         os.getenv("STUDIO_REVIEW_MODELS", "").lower().replace(" ", "").split(",")
@@ -171,7 +232,7 @@ def inspect(video, build_dir, samples):
     root = Path(build_dir)
     path = root / "local_model_review.json"
     path.unlink(missing_ok=True)
-    if enabled - {"silero", "whisperx", "clip", "ocr"}:
+    if enabled - {"silero", "whisperx", "clip", "ocr", "asr"}:
         raise ValueError("Unknown STUDIO_REVIEW_MODELS entry")
     with open(video, "rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
@@ -182,6 +243,8 @@ def inspect(video, build_dir, samples):
         "certified": False,
     }
     with tempfile.TemporaryDirectory(dir=root) as temp:
+        if "asr" in enabled:
+            report["transcription"] = transcribe_mix(video, root)
         if enabled & {"silero", "whisperx"}:
             wav = Path(temp) / "audio.wav"
             subprocess.run(
