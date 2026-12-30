@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager
 import unittest
 from unittest.mock import patch
 
@@ -19,6 +20,18 @@ def _script(lines):
     }
 
 
+@contextmanager
+def _offline_documentary_research():
+    """Keep prompt-order tests independent of live catalogues and cached pages."""
+    with (patch.object(script_engine, "research_topic", return_value=[]),
+          patch("core.source_catalog.discover", return_value=[]),
+          patch("core.documentary_discovery.independent_documentary_leads", return_value=[]),
+          patch("core.documentary_research_engine.documentary_reference_leads", return_value=[]),
+          patch("core.documentary_research_engine.load_cached_source_rows", return_value=[]),
+          patch("core.documentary_research_engine.documentary_source_packet", return_value=[])):
+        yield
+
+
 class LongformHinglishQualityTests(unittest.TestCase):
     def test_documentary_retries_thin_evidence_before_repairing_language(self):
         thin = {
@@ -27,7 +40,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
             "claims": [{"claim_id": "C1", "text": "A claim", "source_ids": ["S1"], "evidence": "Page 4"}],
             "sections": [{"narration": "An English-only chapter."} for _ in range(7)],
         }
-        with (patch.object(script_engine, "research_topic", return_value=[]),
+        with (_offline_documentary_research(),
               patch.object(script_engine, "_ask_gemini", return_value=json.dumps(thin)) as ask,
               patch.object(script_engine, "_try_longform_language_fallback") as language):
             with self.assertRaisesRegex(ValueError, "only 1 complete source records"):
@@ -55,7 +68,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
                          {"narration": ""},
                          {"narration": "Chapter text."}],
         }
-        with (patch.object(script_engine, "research_topic", return_value=[]),
+        with (_offline_documentary_research(),
               patch.object(script_engine, "_ask_gemini", return_value=json.dumps(stub)) as ask):
             with self.assertRaisesRegex(
                     ValueError, r"alias:chapters.*sections=3.*empty_narration_at=1"):
@@ -247,7 +260,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
             "claims": [{"claim_id": "C1", "text": "A claim", "source_ids": ["S1"], "evidence": "Page 4"}],
             "sections": [{"narration": "An English-only chapter."} for _ in range(7)],
         }
-        with (patch.object(script_engine, "research_topic", return_value=[]),
+        with (_offline_documentary_research(),
               patch.object(script_engine, "_ask_gemini", return_value=json.dumps(thin)) as ask,
               patch.object(script_engine, "_try_longform_language_fallback")):
             with self.assertRaisesRegex(ValueError, "only 1 complete source records"):
