@@ -19,6 +19,10 @@ jobs:
     # The pytest step now runs the real-ffmpeg e2e renders (shorts + news) of
     # the editing-defect chain; 20 minutes cancelled the job mid-suite.
     timeout-minutes: 35
+    env:
+      # Unit tests never depend on discovery network access. Adapter tests mock
+      # HTTP and explicitly enable discovery; live production remains enabled.
+      DOCUMENTARY_INDEPENDENT_DISCOVERY: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
