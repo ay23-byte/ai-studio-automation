@@ -32,8 +32,8 @@ EXPECTED_SECRETS = {
     "DISCORD_WEBHOOK_URL", "DVIDS_API_KEY", "DVIDS_API_REFERER", "EUROPEANA_API_KEY",
     "GEMINI_API_KEY", "GITHUB_MODELS_TOKEN", "GITHUB_TOKEN", "GROQ_API_KEY", "KAGGLE_API_TOKEN", "KAGGLE_KEY",
     "KAGGLE_USERNAME", "MISTRAL_API_KEY", "NARA_API_KEY", "NASA_API_KEY", "NVIDIA_API_KEY",
-    "OPENROUTER_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET", "PIXABAY_API_KEY",
-    "REPLICATE_API_TOKEN", "SLACK_WEBHOOK_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
+    "OPENALEX_API_KEY", "OPENROUTER_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET", "PIXABAY_API_KEY",
+    "REPLICATE_API_TOKEN", "SLACK_WEBHOOK_URL", "SMITHSONIAN_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
     "YOUTUBE_API_KEY", "YOUTUBE_DATA_API_KEY", "YT_API_KEY", "YT_CLIENT_ID",
     "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN",
 }
@@ -294,6 +294,14 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(set(self.manifest["variables"]), EXPECTED_VARIABLES)
         self.assertEqual(self.manifest["secrets"], sorted(self.manifest["secrets"]))
         self.assertEqual(self.manifest["variables"], sorted(self.manifest["variables"]))
+
+    def test_documentary_discovery_secrets_are_scoped_to_longform(self):
+        # PR #612 adds two optional discovery credentials; no publishing or
+        # other production workflow may receive them.
+        for secret in ("OPENALEX_API_KEY", "SMITHSONIAN_API_KEY"):
+            actual = {name for name, workflow in self.manifest["workflows"].items()
+                      if secret in workflow["secrets"]}
+            self.assertEqual(actual, {"make_longform.yml"})
 
     def test_critical_workflow_triggers_are_unchanged(self):
         for name, triggers in EXPECTED_TRIGGERS.items():
