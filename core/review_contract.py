@@ -555,12 +555,13 @@ def rights_evidence_problems(asset: dict) -> list[str]:
             from core.asset_licensing import licence_is_usable
             usable, reason = licence_is_usable({**rights, "licence": licence,
                                                 "provider": provenance.get("provider")})
-            if provenance.get("provider") == "Vecteezy":
+            from core.project_media import BY_NAME
+            if str(provenance.get("provider")).casefold() in {*BY_NAME, "vecteezy"}:
                 if (rights.get("media_sha256") != asset.get("sha256")
                         or rights.get("page_url") != provenance.get("source_url")
                         or rights.get("licence_url") != rights.get("license_url")
                         or rights.get("attribution_text") != rights.get("attribution")):
-                    problems.append(f"{label}: Vecteezy receipt is not bound to these exact bytes, source and credit.")
+                    problems.append(f"{label}: {provenance.get('provider')} receipt is not bound to these exact bytes, source and credit.")
             if not usable:
                 problems.append(f"{label}: licence {licence!r} is unclear or not accepted ({reason}); "
                                 "the asset stays blocked.")

@@ -1,11 +1,10 @@
 """Animated location & trade-route maps drawn from bundled Natural Earth data.
 
 A map beat is drawn, never photographed or generated: the coastline comes from
-``assets/maps/land-50m.json`` and every pin uses coordinates from the bundled
+``assets/maps/land-50m.json`` and pins prefer the bundled
 gazetteers (``places-50m.json``, topped up by ``places-supplement-10m.json`` for
 places the 50m list omits, such as Chernobyl). Coordinates a script happens to
-carry are ignored — the pin is only ever placed where the bundled data puts the
-place. There are deliberately no political borders: a coastline makes no border
+carry are ignored — the pin is only ever placed from bundled data or a staged OpenStreetMap node. There are deliberately no political borders: a coastline makes no border
 claim, and this repository's visual rules allow none without support.
 
 Visual upgrades integrated with ``core.visual_style_bible``:
@@ -21,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import subprocess
 import unicodedata
@@ -98,6 +98,15 @@ def resolve_place(name) -> dict | None:
         if key in by_name:
             row = by_name[key][0]
             return {"name": row[0], "country": row[1], "lat": row[2], "lon": row[3], "population": row[4]}
+    staged = os.environ.get("STUDIO_OSM_NODE")
+    if staged:
+        from core.source_assets import osm_place
+        path = Path(staged)
+        if path.stat().st_size > 500000:
+            raise ValueError("Oversized OSM file")
+        place = osm_place(json.loads(path.read_text(encoding="utf8")))
+        if _norm(place["name"]) == wanted:
+            return place
     tokens = set(wanted.split())
     matches = [rows[0] for key, rows in by_name.items()
                if set(key.split()) == tokens or key in wanted or wanted in key]
@@ -422,6 +431,8 @@ def _frame(plotted, route_names, title, period, missing, progress, zoom,
 
     # Honest Natural Earth attribution & unplotted notice
     footer = "Coastlines: Natural Earth (public domain) · no political borders shown"
+    if any(p.get("osm_id") for p in plotted):
+        footer = "Natural Earth · © OpenStreetMap contributors · openstreetmap.org/copyright"
     if period:
         footer += f" · geography as today; events: {period}"[:110]
     if missing:
@@ -459,7 +470,7 @@ def render_map_scene(shot, duration, build_dir, scene_id, *, style=None, vertica
     out = Path(build_dir) / (scene_id + ".mp4")
     from core.ffmpeg_utils import video_encoder_args
     command = [
-        ffmpeg_bin(), "-y", "-loglevel", "error", "-framerate", str(fps),
+        ffmpeg_bin(), "-y", "-loglevel", "error", "-framerate", str(count / float(duration)),
         "-i", str(root / "frame_%04d.png"), "-t", f"{float(duration):.3f}",
         "-vf", "fps=30,format=yuv420p",
         *video_encoder_args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"], quality=20, fps=30),

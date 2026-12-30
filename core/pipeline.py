@@ -1472,6 +1472,13 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                              ("STUDIO_MOTION_ENGINE", "PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
                               "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR",
                               "SHORTS_IMAGE_GENERATION_RETRIES", "IMAGE_PROVIDER_FAILURE_LIMIT")}
+            for key in ("STUDIO_OSM_NODE", "STUDIO_MEDIA_MANIFEST", "STUDIO_POLYHAVEN_HDRI"):
+                filename = os.getenv(key)
+                if filename:
+                    from core.review_contract import sha256_file
+                    visual_policy[key] = sha256_file(Path(filename)) if Path(filename).is_file() else "missing"
+            if os.getenv("STUDIO_MEDIA_PROJECT"):
+                visual_policy["media_project"] = os.environ["STUDIO_MEDIA_PROJECT"]
             if visual_policy["STUDIO_MOTION_ENGINE"]:
                 from core.browser_motion import template_digest
                 visual_policy["template_digest"] = template_digest()

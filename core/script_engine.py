@@ -2444,8 +2444,11 @@ def generate_longform_script(topic: str, category: str = "finance",
     discovery_stats: dict = {}
     if verify_sources:
         from core.documentary_claim_ledger import collect_documentary_leads
+        from core.source_catalog import discover
+        extra = discover(topic, os.getenv("STUDIO_RESEARCH_CATALOGS", "").split(","))
+        discovery_stats["catalog_leads"] = len(extra)
         curated_leads = collect_documentary_leads(
-            topic, curated_leads, research_sources, DOCUMENTARY_MIN_SOURCES,
+            topic, [*curated_leads, *extra], research_sources, DOCUMENTARY_MIN_SOURCES,
             lambda request: _parse(_ask_gemini(request)),
         )
     discovery_stats["leads"] = len(curated_leads)
