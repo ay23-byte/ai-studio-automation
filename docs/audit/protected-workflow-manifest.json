@@ -208,7 +208,7 @@
     ".github/workflows/standard-shorts-review.yml": "9faeea32bb83e53232a852c0f3532e7c757234164195aa6a3ba010793fe1aef1",
     ".github/workflows/unified-studio.yml": "71688d478c92277c2a024529e449b4b2f4bca001e4c635f26adec3438b393959",
     ".github/workflows/v2-animation-integration.yml": "8604f8549514240520a029347a2ffa2426aaea00f22f5548ceda7c02438b9aff",
-    ".github/workflows/v3-reliability-acceptance.yml": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
+    ".github/workflows/v3-reliability-acceptance.yml": "3cbdf82c874a50a6dc206845e7f994d1162b36bce2a52671e33a0e2aa619f6f9",
     ".github/workflows/validate.yml": "1605f0e1b0ebacb6209ba1294028bf934eea95bedd5a72f0c5c0bec1fbd89f6f",
     ".github/workflows/wan21-documentary-rerender.yml": "6cc20db36e97bf0c7057742883aca207f6c6253d25c73a0ee95600353cdcd5d6",
     ".github/documentary-production-request.json": "ad67a3e8d885272f57db2908b25e302cd9c6de5e6a91ecc7863d137a19130d5f",
@@ -2860,7 +2860,7 @@
       "upload_lines": []
     },
     "v3-reliability-acceptance.yml": {
-      "sha256": "bc20970af4ecdbee707ad155f4b1be11ab88f2aca0da470db86acefba0617444",
+      "sha256": "3cbdf82c874a50a6dc206845e7f994d1162b36bce2a52671e33a0e2aa619f6f9",
       "display_name": "V3 consecutive reliability acceptance",
       "on_sha256": "0d7d22afd6d89e3259741056a9007bf1941d412e89077ca613fb3193a329b435",
       "triggers": [
@@ -2896,7 +2896,8 @@
         "ubuntu-24.04"
       ],
       "timeout_minutes": [
-        "120"
+        "120",
+        "5"
       ],
       "privacy_lines": [],
       "upload_lines": []
