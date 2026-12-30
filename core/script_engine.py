@@ -2435,9 +2435,12 @@ def generate_longform_script(topic: str, category: str = "finance",
     discovery_stats: dict = {}
     if verify_sources:
         from core.documentary_claim_ledger import collect_documentary_leads
+        from core.documentary_discovery import independent_documentary_leads
+        discover_leads = lru_cache(maxsize=1)(independent_documentary_leads)
         curated_leads = collect_documentary_leads(
             topic, curated_leads, research_sources, DOCUMENTARY_MIN_SOURCES,
             lambda request: _parse(_ask_gemini(request)),
+            discover=discover_leads, min_domains=DOCUMENTARY_MIN_DOMAINS,
         )
     discovery_stats["leads"] = len(curated_leads)
     discovery_stats["gdelt"] = len(research_sources)
@@ -2448,7 +2451,7 @@ def generate_longform_script(topic: str, category: str = "finance",
         packet = (source_research.documentary_source_packet(curated_leads, fetch_source, topic=topic)
                   if verify_sources and curated_leads else [])
         def packet_domains():
-            return {urlparse(row["url"]).hostname.lower().removeprefix("www.") for row in packet}
+            return {registrable_host(row["url"]) for row in packet} - {""}
         discovery_stats["pages"] = len(packet)
         discovery_stats["domains"] = len(packet_domains())
 
@@ -2476,7 +2479,7 @@ def generate_longform_script(topic: str, category: str = "finance",
 
             def _lead_domain(url: str) -> str:
                 try:
-                    return (urlparse(url).hostname or "").lower().removeprefix("www.")
+                    return registrable_host(url)
                 except ValueError:
                     return ""
 
@@ -2500,6 +2503,7 @@ def generate_longform_script(topic: str, category: str = "finance",
                     lambda request: _parse(_ask_gemini(request, model_offset=replacement_round)),
                     exclude=sorted(excluded_urls),
                     exclude_domains=sorted(attempted_domains),
+                    discover=discover_leads, min_domains=DOCUMENTARY_MIN_DOMAINS,
                 )
                 fresh = [row for row in replacements
                          if str(row.get("url") or "") and row["url"] not in excluded_urls]

@@ -1284,7 +1284,7 @@ class DocumentaryProductionTests(unittest.TestCase):
         ]
 
         def collect(topic, curated, known, minimum, ask_fn, *, exclude=(),
-                    exclude_domains=()):
+                    exclude_domains=(), discover=None, min_domains=0):
             # Discovery works once; replacement rounds find nothing new.
             return [lead] if not exclude else []
 
@@ -1421,7 +1421,7 @@ class DocumentaryProductionTests(unittest.TestCase):
         packet_calls = []
 
         def collect(topic, curated, known, minimum, ask_fn, *, exclude=(),
-                    exclude_domains=()):
+                    exclude_domains=(), discover=None, min_domains=0):
             collect_calls.append({"curated": list(curated),
                                   "exclude": sorted(exclude),
                                   "exclude_domains": sorted(exclude_domains)})
