@@ -1,0 +1,290 @@
+{
+  "title": "Why Supersonic Jets Create Vapor Cones: Shockwaves Explained",
+  "description": "Ever wondered why fighter jets suddenly sprout a glowing cone of fog when flying near the speed of sound? Learn how sudden pressure drops and trailing shockwaves condense atmospheric water in an instant.",
+  "hook": "क्या यह सफ़ेद बादल साउंड बैरियर का सबूत है?",
+  "hooks_options": [
+    {
+      "spoken": "क्या यह सफ़ेद बादल फाइटर जेट के साउंड बैरियर तोड़ने का सबूत है? Not quite what you think.",
+      "on_screen_text": "Breaking the sound barrier?",
+      "first_frame": "A low-angle telephoto view of an F/A-18 fighter jet skimming above the ocean, surrounded by a luminous conical shroud of mist around its wings.",
+      "recommended": true
+    },
+    {
+      "spoken": "जब जेट तेज़ उड़ता है, तो यह जादुई बादल कहाँ से आता है? The answer will surprise you.",
+      "on_screen_text": "Where does the cone come from?",
+      "first_frame": "Frontal close-up of a sleek jet cockpit piercing dense moist sea air with shock diamonds glowing in the exhaust.",
+      "recommended": false
+    },
+    {
+      "spoken": "क्या आपने कभी फाइटर जेट के चारों तरफ यह धुंधला कोन देखा है? It is pure physics at work.",
+      "on_screen_text": "Vapor Cone Explained",
+      "first_frame": "Dramatic side view of a military aircraft slicing the horizon with a sharp geometric vapor collar hugging the fuselage.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "A crisp breakdown of how rapid adiabatic expansion and trailing shockwaves create the iconic transonic vapor cone around fast jets.",
+    "emotional_payoff": "A satisfying realization that visible vapor cones are thermodynamic weather events, not broken sound barriers.",
+    "curiosity_gap": "If sound is invisible, why does moving fast create a visible collar of cloud around the jet?"
+  },
+  "cover": {
+    "concept": "A supersonic fighter jet enveloped in a crisp aerodynamic vapor cone over open ocean water",
+    "text": "SHOCKWAVE VAPOR CONE",
+    "colors": "navy blue, pure white, electric amber"
+  },
+  "caption": "Why do supersonic jets produce dramatic vapor cones?",
+  "hashtags": [
+    "#Physics",
+    "#Aviation",
+    "#Aerodynamics",
+    "#FighterJet",
+    "#ScienceFacts"
+  ],
+  "pinned_comment": "Did you think this vapor cone only happened at Mach 1? Let us know in the comments!",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "Prandtl-Glauert Singularity and Condensation Clouds",
+      "publisher": "NASA Glenn Research Center",
+      "url": "https://www.grc.nasa.gov/www/k-12/airplane/machang.html",
+      "supports": "The rapid pressure drop accelerates expansion cooling below ambient dew point, forming condensation clouds."
+    },
+    {
+      "source_id": "S2",
+      "title": "Fluid Mechanics of Transonic Flight",
+      "publisher": "Cambridge University Press",
+      "url": "https://www.cambridge.org/core/books/principles-of-ideal-fluid-aerodynamics/",
+      "supports": "Trailing shockwaves restore local ambient pressure and temperature, abruptly vaporizing the droplets and producing the cone boundary."
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "The vapor cone is not proof of breaking Mach 1, but rather a transonic condensation effect.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "Vapor cones occur in high-humidity transonic regimes due to localized expansion, even slightly below Mach 1."
+    },
+    {
+      "claim_id": "C2",
+      "claim_type": "fact",
+      "text": "Air acceleration drops pressure and temperature below the local dew point.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "Adiabatic expansion lowers local static temperature below the dew point, condensing ambient moisture."
+    },
+    {
+      "claim_id": "C3",
+      "claim_type": "fact",
+      "text": "The abrupt rear boundary of the cone is created by a recompression shockwave.",
+      "source_ids": [
+        "S2"
+      ],
+      "evidence": "A normal or oblique shockwave increases pressure and temperature back up, vaporizing droplets instantly."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "क्या यह सफ़ेद बादल फाइटर जेट के साउंड बैरियर तोड़ने का सबूत है? Not quite what you think.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Is this white cloud proof of breaking the sound barrier? Not quite.",
+      "accent": "Not quite",
+      "label": "मिथक या सच",
+      "image": "Centered wide view of a grey modern fighter jet at sea level with a translucent white cone wrapping its wings against deep blue ocean and open sky.",
+      "keywords": [
+        "fighter jet",
+        "transonic vapor cone",
+        "aviation physics"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[energetic pace]"
+    },
+    {
+      "say": "लोग अक्सर मानते हैं कि यह आवाज़ की दीवार टूटने से बनता है। But that is a complete myth.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Many believe it happens only when breaking Mach one. But that is a myth.",
+      "accent": "complete myth",
+      "label": "आम ग़लतफ़हमी",
+      "image": "Midground shot of an aircraft cockpit with aerodynamic vapor trails tracing past the canopy, leaving the foreground empty for framing.",
+      "keywords": [
+        "supersonic jet cockpit",
+        "aerodynamic mist",
+        "cloud barrier"
+      ],
+      "sfx": "tick",
+      "delivery_cue": "[calm and curious]"
+    },
+    {
+      "say": "जब जेट हवा में लगभग एक हज़ार किलोमीटर प्रति घंटा छूता है, air accelerates over the wings.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "When the jet reaches near one thousand kilometers per hour, air rushes over the wings.",
+      "accent": "air accelerates",
+      "label": "तेज़ हवा",
+      "image": "Aerodynamic wind tunnel visualization showing colorful velocity vectors and streamlines curving smoothly over an aircraft wing structure.",
+      "keywords": [
+        "wind tunnel airflow",
+        "wing streamline",
+        "airflow velocity"
+      ],
+      "sfx": "riser"
+    },
+    {
+      "say": "हवा की गति बढ़ते ही विंग्स के ऊपर एयर प्रेशर अचानक गिर जाता है। Pressure drops dramatically in an instant.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "As air speed surges, static pressure over the wing plunges in an instant.",
+      "accent": "Pressure drops",
+      "label": "प्रेशर ड्रॉप",
+      "image": "Cutaway illustration of an airplane wing section highlighting a low-pressure blue pocket forming along the curved upper camber.",
+      "keywords": [
+        "bernoulli low pressure",
+        "wing camber flow",
+        "static pressure drop"
+      ]
+    },
+    {
+      "say": "और फ़िज़िक्स का नियम है: जब प्रेशर तेज़ी से गिरता है, air temperature plunges below the dew point.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "And basic physics dictates: when pressure drops, temperature plunges past the dew point.",
+      "accent": "dew point",
+      "label": "तापमान गिरावट",
+      "image": "Stylized graphic showing ambient air molecules spreading apart rapidly, shifting from warm amber tones to icy cold blue hues.",
+      "keywords": [
+        "adiabatic expansion",
+        "cooling molecules",
+        "dew point physics"
+      ],
+      "delivery_cue": "[slow down]"
+    },
+    {
+      "say": "तापमान गिरते ही हवा में मौजूद नमी तुरंत पानी की बूंदों में बदल जाती है। It instantly creates a cloud of fog.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "Invisible air moisture instantly condenses into microscopic water droplets, forming a cloud.",
+      "accent": "cloud of fog",
+      "label": "बादल का जन्म",
+      "image": "Hero macro shot of thousands of tiny suspended water micro-droplets shimmering in sunlight directly beside an aircraft metallic panel.",
+      "keywords": [
+        "water droplet condensation",
+        "microscopic mist",
+        "condensing cloud"
+      ],
+      "sfx": "impact",
+      "beat_after": true
+    },
+    {
+      "say": "पर यह कोन शेप में ही क्यों दिखता है? A trailing shockwave cuts it off abruptly.",
+      "claim_refs": [
+        "C3"
+      ],
+      "caption": "Why does it form a sharp cone? A trailing shockwave cuts it cleanly.",
+      "accent": "shockwave cuts",
+      "label": "शॉकवेव कट",
+      "image": "Schlieren photography view of an aircraft in flight revealing razor-sharp optical shockwave lines extending back from the canopy and tail.",
+      "keywords": [
+        "schlieren shockwave",
+        "transonic shock wave",
+        "optical airflow"
+      ],
+      "sfx": "whoosh",
+      "delivery_cue": "[energetic pace]"
+    },
+    {
+      "say": "शॉकवेव के ठीक पीछे प्रेशर और तापमान फिर से बढ़ जाते हैं, so the water droplets evaporate instantly.",
+      "claim_refs": [
+        "C3"
+      ],
+      "caption": "Behind the shockwave, pressure and temperature rebound, evaporating the droplets instantly.",
+      "accent": "evaporate instantly",
+      "label": "तुरंत वाष्पीकरण",
+      "image": "Close framing on the rear boundary of a vapor cone where dense white fog instantly vanishes into crystal clear blue sky.",
+      "keywords": [
+        "vapor cone boundary",
+        "recompression heating",
+        "droplet evaporation"
+      ],
+      "sfx": "paper"
+    },
+    {
+      "say": "इसलिए यह नज़ारा सिर्फ़ बहुत नमी वाली हवा में ही दिखाई देता है। High humidity is the secret ingredient.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "This stunning spectacle only happens in moist air. High humidity is the secret.",
+      "accent": "High humidity",
+      "label": "नमी का असर",
+      "image": "Wide cinematic shot of an F-22 Raptor banked hard over a tropical ocean coastline, surrounded by warm marine haze.",
+      "keywords": [
+        "f22 raptor ocean",
+        "marine layer humidity",
+        "coastal fighter jet"
+      ],
+      "delivery_cue": "[warm and confident]"
+    },
+    {
+      "say": "जब भी कोई जेट आसमान में ऐसी धुंध बनाता है, every curious observer will ask:",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Whenever a fighter creates this mysterious mist, observers still wonder:",
+      "accent": "still wonder",
+      "label": "सदाबहार सवाल",
+      "image": "Silhouette of an aircraft climbing steeply into the evening sky leaving a brief expanding halo of mist, foreground clear with ocean waves.",
+      "keywords": [
+        "airplane condensation halo",
+        "sunset jet trail",
+        "aerial loop"
+      ],
+      "sfx": "whoosh"
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 182,
+      "scene_words": [
+        18,
+        19,
+        17,
+        20,
+        18,
+        22,
+        16,
+        18,
+        19,
+        15
+      ],
+      "language": "hinglish",
+      "estimated_seconds": 72.8,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "attempted_models": [
+      "gemini-3.8-flash"
+    ],
+    "fallback_used": false
+  }
+}
