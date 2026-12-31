@@ -4,12 +4,6 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
-### D-16 · PARTIAL
-
-Documentary presenter use is opt-in locally. Check portrait, imported clip and SadTalker checkpoint grants against file hashes and permitted modes. Check the automatic renderer's declared built-in model separately. Stop on unavailable explicit CUDA or failed inference. Preserve prior result directories.
-
-Three new tests failed before implementation. Presenter, avatar and timeout suites passed 65 tests locally. No real GPU inference or rights approval was performed. The local operator supplies grant evidence. Automatic renderer identity still relies on its render record. Hosted GPU dispatch and shared automatic clip directory isolation remain open. No workflow changes.
-
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
@@ -71,7 +65,7 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | D-13 | PARTIAL | `core/news_auto.py:validate_news_script` checks source quantities, fixed attribution terms, 4–5 scenes and 55–120 words. The separate reviewed path in `core/news_short_production.py` accepts 4–6 scenes. No single-story restriction reproduced in these checks. Test varied topics and languages before changing policy. |
 | D-14 | BROKEN | `core/dedupe.py:is_same_subject` missed the translated title pair below. Shared source references or explicit keys may still catch a match. No reliable translation-independent refusal established. |
 | D-15 | BROKEN | `make_longform.yml` selects English. `core/subtitle_translation.py:documentary_subtitle_language("hindi")` raised ValueError under the default English-only policy. The optional `any` policy does not select narration language automatically. |
-| D-16 | BLOCKED | `core/presenter.py` checks the image, model files and device but records a permission reminder. No enforced portrait grant or dedicated GPU worker was established on this path. Requires documented rights and a provisioned SadTalker host. Keep disabled pending proof. |
+| D-16 | BLOCKED | `core/presenter.py` checks the image, model files and device but records a permission reminder. No enforced portrait grant or dedicated GPU worker was established on this path. Requires documented rights and a provisioned SadTalker host. Keep disabled pending proof. [D-16 repair evidence](status/D-16.md). |
 
 ### P1
 
