@@ -8,10 +8,6 @@
 
 The package release path silently ignored a failed manifest write after remote acceptance. The package, local job and news paths now mark bookkeeping pending until required records are written. A failed package manifest or receipt save yields ReleaseUnverified (CLI exit 3) and retains evidence for reconciliation. A pending record blocks another insert. Two injected storage errors reproduced before the change. All 105 targeted tests passed with fake uploaders after the repair. No live upload was made. A new runner still needs access to the previous intent and a verified remote read-back.
 
-### D-12 · PARTIAL
-
-Based on #625. Missing package diagnostics distinguish empty downloads, diagnostic-only artifacts, incomplete schema-v2 package pairs and multiple packages. Reports retain the source run ID, the package count and exit 2. They never echo the artifact contents. All four new cases failed before the fix. All 40 targeted checks passed after it. No network or upload was needed. A hosted release refusal still needs confirmation.
-
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
@@ -69,7 +65,7 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | D-09 | ORPHANED | A tracked Python search for `cinematic_renderer` and `rae_probe` found only `tests/test_cinematic_renderer.py` and `tests/test_rae_probe.py`. No direct production imports found. This is a sample, not an exhaustive dynamic call graph. No retirement authorized. |
 | D-10 | PARTIAL | `dashboard.py` computes totals from `list_videos(limit=200)` and awaiting approval from total minus approved. No dashboard login or repository Streamlit loopback binding found. Deployment controls, larger datasets and failed-job states need verification. |
 | D-11 | PARTIAL | `core/jobs.py` projects checkpoints onto 15 shared stages in `src/production_v2/stages.py`. `core/pipeline.py` contains 69 print calls. The Shorts checkpoint labels itself `general_short` before choosing the news-specific route. Verify NS labels and failure detail throughout the logs. |
-| D-12 | PARTIAL | An empty artifact directory returned exit 2 and “Expected exactly one review package in the source artifacts, found 0.” The check fails closed but gives no diagnostic path for missing artifacts versus an unsuccessful build. |
+| D-12 | PARTIAL | An empty artifact directory returned exit 2 and “Expected exactly one review package in the source artifacts, found 0.” The check fails closed but gives no diagnostic path for missing artifacts versus an unsuccessful build. [D-12 repair evidence](status/D-12.md). |
 | D-13 | PARTIAL | `core/news_auto.py:validate_news_script` checks source quantities, fixed attribution terms, 4–5 scenes and 55–120 words. The separate reviewed path in `core/news_short_production.py` accepts 4–6 scenes. No single-story restriction reproduced in these checks. Test varied topics and languages before changing policy. |
 | D-14 | BROKEN | `core/dedupe.py:is_same_subject` missed the translated title pair below. Shared source references or explicit keys may still catch a match. No reliable translation-independent refusal established. |
 | D-15 | BROKEN | `make_longform.yml` selects English. `core/subtitle_translation.py:documentary_subtitle_language("hindi")` raised ValueError under the default English-only policy. The optional `any` policy does not select narration language automatically. |
