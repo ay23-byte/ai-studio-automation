@@ -4,10 +4,6 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
-### D-11 · PARTIAL
-
-Reproduced the unclassified failure in NS run 52943129146. A completed render can fail later independent QA without setting a failed checkpoint. Run summaries now read bounded recovery evidence and report the shared repair stage, gate and cause instead of a generic error. An unresolved repair does not authorize another retry. All 102 targeted tests passed after the fix. Other logging paths and live alerts still need verification.
-
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
@@ -64,7 +60,7 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | D-08 | PARTIAL | `core/editing_defect_qa.py:flash_events` checks return to the previous luminance level and documents sampling limits. `core/pipeline.py` writes `scene_timing.json` but the detector does not consume it. The independent path in `src/visual_content_qa.py` also lacks that input. Both `tests/test_final_video_qa.py` controls passed locally, accepting a hard cut and rejecting one white frame. Production boundary evidence is still needed. |
 | D-09 | ORPHANED | A tracked Python search for `cinematic_renderer` and `rae_probe` found only `tests/test_cinematic_renderer.py` and `tests/test_rae_probe.py`. No direct production imports found. This is a sample, not an exhaustive dynamic call graph. No retirement authorized. |
 | D-10 | PARTIAL | `dashboard.py` computes totals from `list_videos(limit=200)` and awaiting approval from total minus approved. No dashboard login or repository Streamlit loopback binding found. Deployment controls, larger datasets and failed-job states need verification. |
-| D-11 | PARTIAL | `core/jobs.py` projects checkpoints onto 15 shared stages in `src/production_v2/stages.py`. `core/pipeline.py` contains 69 print calls. The Shorts checkpoint labels itself `general_short` before choosing the news-specific route. Verify NS labels and failure detail throughout the logs. |
+| D-11 | PARTIAL | `core/jobs.py` projects checkpoints onto 15 shared stages in `src/production_v2/stages.py`. `core/pipeline.py` contains 69 print calls. The Shorts checkpoint labels itself `general_short` before choosing the news-specific route. Verify NS labels and failure detail throughout the logs. [D-11 repair evidence](status/D-11.md). |
 | D-12 | PARTIAL | An empty artifact directory returned exit 2 and “Expected exactly one review package in the source artifacts, found 0.” The check fails closed but gives no diagnostic path for missing artifacts versus an unsuccessful build. |
 | D-13 | PARTIAL | `core/news_auto.py:validate_news_script` checks source quantities, fixed attribution terms, 4–5 scenes and 55–120 words. The separate reviewed path in `core/news_short_production.py` accepts 4–6 scenes. No single-story restriction reproduced in these checks. Test varied topics and languages before changing policy. |
 | D-14 | BROKEN | `core/dedupe.py:is_same_subject` missed the translated title pair below. Shared source references or explicit keys may still catch a match. No reliable translation-independent refusal established. |
