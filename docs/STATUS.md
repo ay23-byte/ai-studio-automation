@@ -4,6 +4,10 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-04 · PARTIAL
+
+News generation previously switched Hindi and Hinglish requests to an English template after provider or repair failure. It now fails closed if the requested narration cannot pass the existing targeted repair and source checks. English fallback remains available for English requests. Unknown languages fail before generation. Whole-draft attempts are capped at five. Five regression cases failed before the change. Afterward 123 local tests passed across automation, news language, daily news quality, Hinglish generation and manifest checks. No live mixed-language success is claimed.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
