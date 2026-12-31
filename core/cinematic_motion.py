@@ -55,6 +55,8 @@ def video_crop_expressions(settings: dict | None, index: int, duration: float, m
 # x at the end, y.
 FRAMES_PER_SECOND = 30
 _FRAMING = {
+    "drift_left": (1.08, 1.13, .78, .22, .45),
+    "drift_right": (1.08, 1.13, .22, .78, .45),
     # Close framings sit above the middle, where the eyes of a person in the picture are,
     # but the window top stays within about 3% of the frame height: y*(1-1/zoom) is the
     # share of the top that is cropped away, and a head near the top must keep its cap.

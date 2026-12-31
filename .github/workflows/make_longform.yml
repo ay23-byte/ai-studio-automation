@@ -303,6 +303,15 @@ jobs:
           key: ${{ runner.os }}-longform-edge-v1-${{ hashFiles('core/voice.py', 'src/narration_hindi_pronunciation.py', 'core/edge_checkpoint.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ runner.os }}-longform-edge-v1-${{ hashFiles('core/voice.py', 'src/narration_hindi_pronunciation.py', 'core/edge_checkpoint.py') }}-
 
+      - name: Recover rendered chapters on a rerun
+        if: github.run_attempt != '1'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: build/chapter-cache
+          key: chapters-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: chapters-${{ github.run_id }}-
+
       - name: Build long-form video
         env:
           SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
@@ -355,6 +364,7 @@ jobs:
           FOOTAGE_CANDIDATE_VISION_MAX_PER_SCENE: "4"
           STUDIO_RESEARCH_CATALOGS: ${{ vars.STUDIO_RESEARCH_CATALOGS }}
           STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          STUDIO_CHAPTER_CACHE: build/chapter-cache
           STUDIO_EDGE_CACHE: "build/edge-cache"
           TTS_ENGINE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
@@ -425,6 +435,14 @@ jobs:
             --language "$INPUT_LANGUAGE" \
             --voice-gender "$INPUT_VOICE_GENDER" \
             --force 2>&1 | python scripts/redact_stream.py | tee output/build.log
+
+      - name: Preserve completed picture chapters after interruption
+        if: always() && !success() && hashFiles('build/chapter-cache/*.json') != ''
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: build/chapter-cache
+          key: chapters-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Summarize rejected generation issue codes (no candidate text)
         if: failure()
@@ -541,6 +559,7 @@ jobs:
           path: |
             output/run_report.json
             build/longform-generation-diagnostics/
+            build/job_*/render_work/chapter_progress.json
             build/job_*/quality_report.json
             build/job_*/release_metadata.json
             build/job_*/script.json

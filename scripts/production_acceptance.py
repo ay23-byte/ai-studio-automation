@@ -216,7 +216,7 @@ CREDENTIAL_ENV = ("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "GEMINI_API_KEY"
                   "GOQ_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS")
 
 # Editing "production code" changes the revision for streak purposes; editing docs or tests does not.
-PRODUCTION_PATHS = ("core", "src", "scripts", "run.py", "run_daily.py", "requirements-ci.txt",
+PRODUCTION_PATHS = ("core", "src", "config", "scripts", "run.py", "run_daily.py", "requirements-ci.txt",
                     "requirements.txt", "requirements-dev.txt", "requirements-animation.txt",
                     "requirements-api.txt", ".github/workflows")
 

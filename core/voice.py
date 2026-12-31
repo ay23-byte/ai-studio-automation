@@ -33,6 +33,19 @@ class VoiceProviderUnavailable(RuntimeError):
     """
 
 
+class VoiceTransportError(ConnectionError):
+    """The installed service disconnected after bounded same-voice retries."""
+
+
+def _transport_failure(exc):
+    while exc is not None:
+        if isinstance(exc, (TimeoutError, ConnectionError)) or type(exc).__name__ in {
+                "ConnectionClosedBeforeAudio", "ServerDisconnectedError", "ClientConnectionResetError"}:
+            return True
+        exc = exc.__cause__
+    return False
+
+
 def _edge_module():
     """Return the edge-tts module, or raise a clear, actionable error."""
     if edge_tts is None:
@@ -295,7 +308,9 @@ def shipped_pronunciation_map(language=None, overrides=None):
     disabled = os.getenv("PRONUNCIATION_LEXICON", "").strip().lower() in {"off", "0", "false", "none"}
     if language and not disabled:
         from src.pronunciation_lexicon import resolve_map
-        mapping = resolve_map(str(language).strip().lower(), data=None)
+        from core.studio_feedback import memory
+        mapping = dict(resolve_map(str(language).strip().lower(), data=None))
+        mapping.update(memory(str(language).strip().lower()))
     for source, spoken in parse_pronunciation_map().items():
         mapping[source] = spoken
     for source, spoken in (overrides or {}).items():
@@ -889,6 +904,13 @@ def _english_spoken_forms(text):
     if os.getenv("TTS_ENGLISH_SPOKEN_FORMS", "").strip() != "1":
         return _expand_script_acronyms(text)
     from core.spoken_numbers import normalise_numbers
+    # Separate catalogue fields before number expansion. Otherwise 2023ono
+    # is pronounced as a word and the suffix G11 escapes number expansion.
+    if os.getenv("TTS_ACRONYM_LETTER_SPELLING", "").strip() == "1":
+        text = re.sub(r"\b((?i:supernova|SN))\s+((?:19|20)\d{2})(?:-?([a-zA-Z]{1,3})| ([A-Z]{2,3}))\b",
+                      lambda m: f"{m[1]} {m[2]} " + " ".join((m[3] or m[4]).upper()), text)
+        text = re.sub(r"\bESO[ -]?(\d{1,3})[ -]?([A-Z])[ -]?(\d{1,4})\b",
+                      r"E S O \1 \2 \3", text)
     return _expand_script_acronyms(normalise_numbers(text))
 
 
@@ -1269,7 +1291,10 @@ def _synth_all_edge(sentences, language, gender, build_dir):
                     rate, pitch = _prosody(i, len(sentences), sentences[i])
                     from core import edge_checkpoint
                     key = edge_checkpoint.location(language, voice, sentence, rate, pitch)
-                    if edge_checkpoint.restore(key, wav):
+                    # A dropped websocket may interrupt the batch before lexical QA.
+                    # Pending candidates stay local and cannot enter the shared cache.
+                    pending = build_dir / ".pending-edge" / key.name if key else None
+                    if edge_checkpoint.restore(key, wav) or edge_checkpoint.restore(pending, wav):
                         try:
                             _screen_narration_audio(wav, label=f"Recovered Edge phrase {i + 1}",
                                                     characters=_spoken_characters(sentence))
@@ -1283,7 +1308,12 @@ def _synth_all_edge(sentences, language, gender, build_dir):
                     _to_wav(mp3, wav)
                     if not wav.exists() or wav.stat().st_size == 0:
                         raise RuntimeError(f"Edge TTS produced an empty WAV for chunk {i + 1}.")
+                    if pending:
+                        edge_checkpoint.save(pending, wav, _file_sha256(wav))
                     wavs.append(wav)
+                if os.getenv("STUDIO_STRICT_NARRATION_QA") == "1":
+                    import shutil
+                    shutil.rmtree(build_dir / ".pending-edge", ignore_errors=True)
                 print(f"Edge TTS narration completed with voice {voice}.")
                 _LAST_EDGE_VOICE = voice
                 return wavs
@@ -1548,6 +1578,8 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
             engine = "edge"
         except Exception as edge_exc:
             if require_requested_engine:
+                if _transport_failure(edge_exc):
+                    raise VoiceTransportError("Edge disconnected during synthesis. Resume the same voice.") from edge_exc
                 raise VoiceProviderUnavailable("The required Edge narration engine failed.") from edge_exc
             if str(edge_exc).startswith("All Edge TTS voices failed"):
                 fallback_reason = f"{edge_exc}; using offline espeak-ng."

@@ -22,7 +22,7 @@ import re
 
 RESUMABLE_FORMATS = {"shorts", "news_short", "longform"}
 LONGFORM_RETRYABLE_TYPES = {
-    "FFmpegTimeout", "FFmpegError", "ConnectionError", "TimeoutError",
+    "VoiceTransportError", "FFmpegTimeout", "FFmpegError", "ConnectionError", "TimeoutError",
     "ConnectTimeout", "ReadTimeout",
 }
 

@@ -373,7 +373,9 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
                     "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS",
                     "TTS_ACRONYM_LETTER_SPELLING", "TTS_ENGLISH_SPOKEN_FORMS")
-    signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine,
+    from core.voice import shipped_pronunciation_map
+    signature = stable_hash("voice-signal-screen-v3", text, language, gender, engine,
+                            shipped_pronunciation_map(language),
                             # Qualified Edge Indic delivery is pinned flat-rate inside
                             # production_session (env-independent); checkpoints made
                             # under contextual prosody must not be reused.
@@ -1364,13 +1366,16 @@ def _plan_short_edit(script, texts, starts, lens, media, timings, total):
     silences = edit_rhythm.pause_windows(clock, edit_rhythm.authored_pauses(script, kind))
     candidates = edit_rhythm.cut_candidates(words, clock)
     limits = edit_rhythm.hold_limits(kind)
+    from core.studio_feedback import pacing, direct
+    weak = pacing("shorts")
     edits, word_times, first, wanted, pictures = [], {}, 0, [], []
     for index, (text, start, length, item) in enumerate(zip(texts, starts, lens, media)):
         # Cards and animations hold text: they are shown whole.
         picture = "graphic" if item.get("provider") not in {"stock", "ai_video", "image"} else (
             "still" if item["type"] == "image" else "clip")
         pictures.append(picture)
-        edits.append(edit_rhythm.segment_edit(start, start + length, index, picture, limits, candidates, silences))
+        edit = edit_rhythm.segment_edit(start, start + length, index, picture, limits, candidates, silences)
+        edits.append(direct(edit, picture, text, index, start, length, total, weak))
         count = len(text.split())
         word_times[index] = [(clock.start_of(number), clock.end_of(number)) for number in range(first, first + count)]
         first += count
@@ -1788,6 +1793,8 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
     silences = edit_rhythm.pause_windows(clock, edit_rhythm.authored_pauses(script, kind))
     candidates = edit_rhythm.cut_candidates(words, clock)
     limits = edit_rhythm.hold_limits(kind)
+    from core.studio_feedback import pacing, direct
+    weak = pacing("documentary")
     changes, wanted, parallax_chapters = [], [], set()
     for index, shot in enumerate(shot_timeline):
         start = float(shot.get("_start") or 0.0)
@@ -1801,6 +1808,7 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
         if picture == "still" and duration >= 4.0 and chapter not in parallax_chapters:
             edit = edit_rhythm.with_parallax(edit, duration)
             parallax_chapters.add(chapter)
+        edit = direct(edit, picture, str(shot.get("narration") or ""), index, start, duration, total, weak)
         if edit:
             settings = dict(shot.get("cinema_settings") or {})
             settings["edit"] = edit

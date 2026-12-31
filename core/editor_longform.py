@@ -375,8 +375,8 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
     transitions = [_transition_for(valid[k][3], valid[k+1][3], k) for k in range(len(valid)-1)]
     from core.tracked_edit import prepare
     transitions, overlay = prepare([v[1] for v in valid], [v[2] for v in valid], [v[3] for v in valid], transitions, bd, W, H)
-    parts, joined_durations, transitions = reduce_segments(
-        [item[1] for item in valid], [item[2] for item in valid], transitions, FADE, bd)
+    from core.chapter_recovery import join
+    parts, joined_durations, transitions = join(valid, transitions, FADE, bd)
     # Match the post-narration audio tail with a visual fade before the credits.
     exit_fade = (f",tpad=stop_mode=clone:stop_duration=1.5,fade=t=out:st={total:.3f}:d=1.5"
                  if credits_path and Path(credits_path).is_file() else "")
@@ -405,7 +405,13 @@ def _render(sections, voice, ass, total, out, bd, music, music_vol, credits_path
         # One synthesised track carries them all; no cues, no extra input.
         from core.sound_effects import write_track
         inputs += ["-i", str(write_track(sfx_cues, T, bd / "sound_effects.wav"))]
-        afilt.append(f"[{idx + (1 if music_added else 0)}:a]{norm},volume=0.8[sfx]")
+        # Keep effects out of the vocal presence band and duck them
+        # independently from the ambient bed while the narrator speaks.
+        afilt.append("[va]asplit=2[dialogue][fxkey]")
+        mix_in[0] = "[dialogue]"
+        afilt.append(f"[{idx + (1 if music_added else 0)}:a]{norm},highpass=f=55,equalizer=f=2700:t=q:w=1:g=-3,"
+                     f"volume=0.8[fxbed]")
+        afilt.append("[fxbed][fxkey]sidechaincompress=threshold=0.04:ratio=4:attack=8:release=240[sfx]")
         mix_in.append("[sfx]")
     fade = fade_after_narration(total, T)
     afilt.append("".join(mix_in)+f"amix=inputs={len(mix_in)}:duration=first:dropout_transition=0:"

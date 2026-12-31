@@ -215,6 +215,13 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
             parts=_hindi_clause_parts(parts)
         else:
             parts=_latin_clause_parts(parts)
+    # Separate the thousands and remainder on the final retry. A decoder
+    # hearing 2022 for 2042 must still reject the complete rejoined take.
+    if attempt == 3 and parts == [source]:
+        import re
+        match = re.search(r"(?<!\S)दो ह(?:ज़|ज)ार (?=\S)", source)
+        if match:
+            parts = [source[:match.end()-1], source[match.end():]]
     if attempt==0 or len(parts)<=1 or " ".join(parts)!=source:
         # A single unsplittable sentence at -6% would duplicate the first
         # Hindi retry or the original Hinglish recording.

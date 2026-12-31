@@ -193,7 +193,13 @@ def _render(media, lens, cuts, voice, ass, total, out, bd, music, music_vol, sfx
         # The edit plan names its sounds; one track carries them all.
         from core.sound_effects import write_track
         inputs += ["-i",str(write_track(cues, T, bd/"sound_effects.wav"))]
-        afilt.append(f"[{idx}:a]{norm}[sfx]"); mix_in.append("[sfx]")
+        # Keep effects out of the vocal presence band and duck them
+        # independently from the ambient bed while the narrator speaks.
+        afilt.append("[va]asplit=2[dialogue][fxkey]")
+        mix_in[0] = "[dialogue]"
+        afilt.append(f"[{idx}:a]{norm},highpass=f=55,equalizer=f=2700:t=q:w=1:g=-3,"
+                     f"volume={sfx_vol}[fxbed]")
+        afilt.append("[fxbed][fxkey]sidechaincompress=threshold=0.04:ratio=4:attack=8:release=240[sfx]"); mix_in.append("[sfx]")
     elif sfx_vol > 0 and cuts and not any("sfx" in item for item in media):
         whoosh = bd/"whoosh.wav"; _whoosh(whoosh); inputs += ["-i",str(whoosh)]
         K = len(cuts)
