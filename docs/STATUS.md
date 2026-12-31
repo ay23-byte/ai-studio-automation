@@ -4,6 +4,12 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-02 · BLOCKED
+
+Run `python -m tools.compound_speech_probe --whisper models/faster-whisper-large-v3` on a provisioned offline speech host. Compares the same stock voice and seed on baseline, candidate, dropped and changed number inputs against the immutable authored phrase. Records independent ASR results, hashes and audio screens under build. No production import, guard, workflow or existing speech smoke modification.
+
+Two red tests before implementation. 21 unit tests passed including NotWiredTests. Local preflight exited 2 because Chatterbox, Torch, torchaudio, faster-whisper and the model were absent. No live proof, wiring or production certification.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
