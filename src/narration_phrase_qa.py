@@ -46,6 +46,7 @@ _HOMORGANIC_NASALS = (
 # and vowel-length/phonetic accuracy is NOT certified. In particular do not
 # accept arbitrary u/uu substitutions or merge other words.
 _HINDI_LEXICAL_SPELLINGS = {
+    "सीजफायर": "सीज़फ़ायर", "ऑर्थोडॉक्स": "ओर्थोडॉक्स",
     "डॉनल्ड": "डोनाल्ड", "फ़ोर्स": "फोर्स",
     "अमरीका": "अमेरिका", "अमरीकी": "अमेरिकी", "बाजार": "बाज़ार",
     # Exact spelling pairs heard in the 30/31 December Shorts runs.

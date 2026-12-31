@@ -197,6 +197,12 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
     output=Path(output)
     rate=HINDI_EDGE_REPAIR_RATES[attempt]
     def generate(text,path):
+        # Hindi Edge sometimes substitutes "cruise" for "truce". On the
+        # last take only, give it a pronunciation hint in its native script.
+        # Keep the English reference and verify the entire recording again.
+        if attempt == 3 and source.isascii():
+            import re
+            text = re.sub(r"(?i)(?<!\S)truce(?=[.,!?]?(?:\s|$))", "ट्रूस", text)
         mp3=Path(path).with_suffix(".edge.mp3")
         try:
             asyncio.run(_synth_edge(text,voice,rate,"+0Hz",mp3))

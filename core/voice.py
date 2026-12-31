@@ -925,6 +925,7 @@ def _english_spoken_forms(text):
 # (_script_acronyms one-letter drop, letter-run fold) cover the decoder
 # noise on the letter-spelled audio.
 _ACRONYM_LETTER_SPELLINGS = {
+    "ESA": "E S A",
     "STS": "S T S",
     # Run 52519953340 [6]: "your GPS map would miscalculate your physical
     # location" was spoken as the word "gips" and the recognizer wrote
