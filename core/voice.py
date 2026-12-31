@@ -1267,6 +1267,18 @@ def _synth_all_edge(sentences, language, gender, build_dir):
                     mp3.unlink(missing_ok=True)
                     wav.unlink(missing_ok=True)
                     rate, pitch = _prosody(i, len(sentences), sentences[i])
+                    from core import edge_checkpoint
+                    key = edge_checkpoint.location(language, voice, sentence, rate, pitch)
+                    if edge_checkpoint.restore(key, wav):
+                        try:
+                            _screen_narration_audio(wav, label=f"Recovered Edge phrase {i + 1}",
+                                                    characters=_spoken_characters(sentence))
+                        except NarrationIncompleteError:
+                            wav.unlink(missing_ok=True)
+                        else:
+                            print(f"Recovered Edge phrase {i + 1}/{len(sentences)} for fresh verification.")
+                            wavs.append(wav)
+                            continue
                     asyncio.run(_synth_edge(sentence, voice, rate, pitch, mp3))
                     _to_wav(mp3, wav)
                     if not wav.exists() or wav.stat().st_size == 0:
@@ -1592,6 +1604,12 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
                 "Assembled narration duration does not match its validated phrases; refusing to render.")
         if gate is not None:
             mastered = gate.finalize(temporary)
+            if engine == "edge" and _LAST_EDGE_VOICE and os.getenv("STUDIO_EDGE_CACHE"):
+                from core import edge_checkpoint
+                for index, (sentence, accepted) in enumerate(zip(sentences, wavs)):
+                    rate, pitch = _prosody(index, len(sentences), sentence)
+                    key = edge_checkpoint.location(language, _LAST_EDGE_VOICE, sentence, rate, pitch)
+                    edge_checkpoint.save(key, Path(accepted))
             # The gate verifies duration preservation; the existing timing
             # calculation below uses the repaired phrase durations.
             os.replace(mastered, temporary)

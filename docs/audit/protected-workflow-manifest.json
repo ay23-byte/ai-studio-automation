@@ -167,7 +167,7 @@
     ".github/workflows/automatic-private-release.yml": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "652a879a4e06bf18208d4e7267203f53d27583c235f9dc0c932d8aed720208ce",
-    ".github/workflows/daily-news-auto-short.yml": "35e4f558cfc6f1cad97271096c3dbe6dd498f3482894d95bfe221bdeffd3fb4d",
+    ".github/workflows/daily-news-auto-short.yml": "d82479a9cbd8d3c9d16f06b59c9a44f8fb65e3e837b7ba5661f041ca52c0b28c",
     ".github/workflows/daily-news-short-artifact-render.yml": "4d39d3c773d07944de138ac1318ba81860a41f510828c3fc001f1f54c6d85a5b",
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "b42d18c7ba18fd19df27f2349827d24c96413f3de4770b71a1cccad1f6bd953f",
@@ -185,8 +185,8 @@
     ".github/workflows/live-documentary-production-validation.yml": "9e8cafb6f0b9979020bea6652845d87a44cb9216d2f4598ad640133b256a047d",
     ".github/workflows/longform-acceptance.yml": "e56885b3d224357301cced0fde1e2d544122b67cad83b527fca6f44b43b5dd51",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
-    ".github/workflows/make_longform.yml": "288f99d782b4f94d10037a8df1809e65fd31f0e093e03b5332261a0ed627ebb1",
-    ".github/workflows/make_shorts.yml": "cffb355ac24fc303709da3056d0a89503d1a33df80716c94c172b7223d5f3e74",
+    ".github/workflows/make_longform.yml": "03092b6177a6515494f9df7c3ee5b1f2c48a150161bdf070bc95a6cbcf979e89",
+    ".github/workflows/make_shorts.yml": "c2ec8215682a9f3a8ef4a9c4659b06b06584bee1b26d7904f408a6d4365a209d",
     ".github/workflows/manual-live-documentary-e2e.yml": "fc92005033f45009a28ebc85591823ca3027efa8750b5e6a9c5441ee6341c808",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
     ".github/workflows/narration-duration-acceptance.yml": "2e44e1ad08c99dadbaae3962c9cba2e9601759fc2d424c87c1eb2e44605246af",
@@ -259,6 +259,7 @@
     "core/documentary_storyboard.py": "6a7ac5fdd2022503fa12af78488fa6615c714a2d1fa1e7f34d8453ce07653166",
     "core/documentary_visual_production.py": "15016dd13d7f2e769c029408eaf55893e90296640dc87136346dcb67fa172ad8",
     "core/downloads.py": "8df346e8b36dfb3db7848fb4793e1f3fc1de6baa1187ad5b8991cba6e4deb195",
+    "core/edge_checkpoint.py": "2b669acc34be231c083ef5650367672e19ce7890185ef565c375245ae48e874e",
     "core/edit_rhythm.py": "8216104d8c7a7a23727f9a7d438d355be5c945678c2592e1bb107799d6031f12",
     "core/editing_defect_qa.py": "98d90832fbd0e5352413c0bef45a2768de0292459333ac41127f6606b0a59a1b",
     "core/editor_longform.py": "dcfb884b7777d69402294641cad9c7f4fb0204c41b3500f01482a6b5fb2ee3fa",
@@ -376,7 +377,7 @@
     "core/visual_relevance_qa.py": "bf6d0e966daff0d17d47d2008e5288fbce56a7f6c7ac704073d0d7a9bfd457fe",
     "core/visual_semantics.py": "56fb5f5b5d18817966c2743c1de705a1d0e749431a55ba71fb039d5028f87b22",
     "core/visual_style_bible.py": "abdc43ee1a05f9cbec367c96a471b31482fef708ee3d45de756470027cfce87f",
-    "core/voice.py": "395e70d1cc44c4b13839da350f695ab9ccdd87f4d085cf424498b15ffefab9f3",
+    "core/voice.py": "298064b11114586d8c7d704b63dad7ac28e9a2ae39938fedf3819d99fe7691c4",
     "core/wan_timeline_adapter.py": "e94ad8165de8a0eb866f7ba0d5b98d52d80191f56cdd9b73e9659ddbaa8684fd",
     "core/wikimedia_images.py": "42efe28f812e572acbe1ca56e251cee39024acb842f9b24418fec054257eae39",
     "core/workflow_audit.py": "67e95cc953555624b25ef763e1728bd28504ffab9a3681b480d009b7b84671ce",
@@ -774,7 +775,7 @@
       "upload_lines": []
     },
     "daily-news-auto-short.yml": {
-      "sha256": "35e4f558cfc6f1cad97271096c3dbe6dd498f3482894d95bfe221bdeffd3fb4d",
+      "sha256": "d82479a9cbd8d3c9d16f06b59c9a44f8fb65e3e837b7ba5661f041ca52c0b28c",
       "display_name": "Daily news Short — build and private release",
       "on_sha256": "3f7c51b1ad35af2dd13e9f8fdb1e71512414f1cd5e997696dc782a4de531b085",
       "triggers": [
@@ -834,6 +835,8 @@
         "news-short-auto-${{ github.run_id }}"
       ],
       "actions": [
+        "actions/cache/restore@v4",
+        "actions/cache/save@v4",
         "actions/checkout@v7",
         "actions/setup-python@v7",
         "actions/upload-artifact@v7"
@@ -1567,7 +1570,7 @@
       "upload_lines": []
     },
     "make_longform.yml": {
-      "sha256": "288f99d782b4f94d10037a8df1809e65fd31f0e093e03b5332261a0ed627ebb1",
+      "sha256": "03092b6177a6515494f9df7c3ee5b1f2c48a150161bdf070bc95a6cbcf979e89",
       "display_name": "2. Build a Documentary — human review required",
       "on_sha256": "5c75cac787cbf56bdf2c4b41ae1303e66037350dda5c9489c22c89d941c5beb2",
       "triggers": [
@@ -1729,7 +1732,7 @@
       "upload_lines": []
     },
     "make_shorts.yml": {
-      "sha256": "cffb355ac24fc303709da3056d0a89503d1a33df80716c94c172b7223d5f3e74",
+      "sha256": "c2ec8215682a9f3a8ef4a9c4659b06b06584bee1b26d7904f408a6d4365a209d",
       "display_name": "1. Daily general Shorts — build and package",
       "on_sha256": "17b3784b3858eeefb4e17143f0d459daf224f2b6a8c1ced578224c74926a92ef",
       "triggers": [
@@ -1847,6 +1850,8 @@
         "shorts-review-${{ github.run_id }}"
       ],
       "actions": [
+        "actions/cache/restore@v4",
+        "actions/cache/save@v4",
         "actions/checkout@v7",
         "actions/setup-python@v7",
         "actions/upload-artifact@v7"

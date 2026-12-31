@@ -183,6 +183,15 @@ jobs:
           # receives them. The doctor reports their absence as a warning only.
         run: python run.py doctor
 
+      - name: Restore verified Edge phrases
+        if: env.USE_PRIVATE_VOICE != 'true' && success()
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: build/edge-cache
+          key: ${{ runner.os }}-general-edge-v1-${{ hashFiles('core/voice.py', 'src/narration_hindi_pronunciation.py', 'core/edge_checkpoint.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ runner.os }}-general-edge-v1-${{ hashFiles('core/voice.py', 'src/narration_hindi_pronunciation.py', 'core/edge_checkpoint.py') }}-
+
       - name: Build Shorts video
         id: build
         env:
@@ -221,6 +230,7 @@ jobs:
           EGL_PLATFORM: "surfaceless"
           LIBGL_ALWAYS_SOFTWARE: "1"
           STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          STUDIO_EDGE_CACHE: ${{ env.USE_PRIVATE_VOICE != 'true' && 'build/edge-cache' || '' }}
           TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
           TTS_REQUIRE_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
@@ -259,6 +269,14 @@ jobs:
           fi
 
       # Build job is credential-isolated. The dependent release job below receives YouTube credentials only after success.
+      - name: Save verified Edge phrases
+        if: env.USE_PRIVATE_VOICE != 'true' && always() && hashFiles('build/edge-cache/*') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: build/edge-cache
+          key: ${{ runner.os }}-general-edge-v1-${{ hashFiles('core/voice.py', 'src/narration_hindi_pronunciation.py', 'core/edge_checkpoint.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Assemble the review package (no upload)
         if: success()
         run: python scripts/package_build_for_review.py --mode shortform
