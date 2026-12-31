@@ -567,6 +567,9 @@ def split_long_beat(shot, acquire, limit_seconds, max_parts=4):
         if not media:
             break
         extra = dict(shot)
+        # A single narration passage spans the entire beat. Its later
+        # pictures cannot consume the same chapter text a second time.
+        extra.pop("narration_passage", None)
         extra["_media"] = media
         extra["beat_part"] = number
         if extra.get("title"):
@@ -615,6 +618,7 @@ def _resume_documentary_beat(checkpoint, stage, signature, shot, result):
                 item["beat_part"] = part["beat_part"]
                 item["beat_parts"] = part["beat_parts"]
                 if index:
+                    item.pop("narration_passage", None)
                     item["title"] = ""
             restored.append(item)
             cursor += duration
