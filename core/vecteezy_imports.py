@@ -113,7 +113,6 @@ def _load_manifest(manifest, project_id, report):
 
 def configured_provider(report):
     """Return (provider, local downloader) or (None, None) when not configured."""
-    from core.footage_engine import Provider
     manifest = os.getenv("VECTEEZY_PROJECT_MANIFEST", "").strip()
     project = os.getenv("VECTEEZY_PROJECT_ID", "").strip()
     if not manifest or not project:
@@ -125,6 +124,13 @@ def configured_provider(report):
         return None, None
     if not assets:
         return None, None
+
+    return local_pair(assets, PROVIDER)
+
+
+def local_pair(assets, name):
+    """Share the validated copy and relevance path across local providers."""
+    from core.footage_engine import Provider
 
     def search(query):
         from core.footage_sources import _subject_relevance
@@ -140,7 +146,7 @@ def configured_provider(report):
         target.parent.mkdir(parents=True, exist_ok=True)
         # Revalidate the copied bytes: changing the imported file after discovery
         # must not change the production asset or invalidate its receipt.
-        with tempfile.TemporaryDirectory(dir=target.parent, prefix="vecteezy-") as tmp:
+        with tempfile.TemporaryDirectory(dir=target.parent, prefix="licensed-") as tmp:
             copy = Path(tmp) / ("source" + source.suffix)
             shutil.copyfile(source, copy)
             facts = validate_media(copy, min_width=720, min_height=720)
@@ -160,4 +166,4 @@ def configured_provider(report):
             os.replace(sidecar, target.with_suffix(target.suffix + ".source.json"))
         return True
 
-    return Provider(PROVIDER, search, kind="stock", min_relevance=0.45), download
+    return Provider(name, search, kind="stock", min_relevance=0.45), download

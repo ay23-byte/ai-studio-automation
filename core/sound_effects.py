@@ -16,6 +16,9 @@ from pathlib import Path
 RATE = 48000
 # name: (what it is for, seconds it starts before its cue, peak level relative to full scale)
 PALETTE = {
+    "hush": ("soft air release", .1, .10),
+    "deep_hush": ("low passing air", .45, .18),
+    "fast_tracker": ("three rapid tracking accents", .14, .13),
     "whoosh": ("a fast picture change", 0.25, 0.11),
     "riser": ("builds up to a reveal and stops on it", 1.4, 0.12),
     "impact": ("a reveal or a new chapter", 0.0, 0.24),
@@ -24,6 +27,7 @@ PALETTE = {
     "paper": ("a document or a source page", 0.0, 0.10),
 }
 _MEANING = (
+    ("fast_tracker", r"fast[- _]?track"), ("deep_hush", r"deep[- _]?hush"), ("hush", r"hush"),
     ("paper", r"paper|page|document|folder|dossier|file\b"), ("shutter", r"shutter|camera|photo|flash|slide"),
     ("riser", r"\brise|\brising|swell|build[- ]?up|tension"), ("impact", r"impact|boom|\bhit\b|thud|slam|sub[- ]?drop|bass drop"),
     ("tick", r"tick|click|clock|beep|type|\bpop\b|ping|blip"), ("whoosh", r"whoosh|swish|swoosh|sweep|transition"),
@@ -54,7 +58,14 @@ def _noise(count, seed, low, high):
 def samples(name: str) -> array.array:
     """16-bit mono samples of one sound."""
     peak = PALETTE[name][2]
-    if name == "whoosh":
+    if name in {"hush", "deep_hush", "fast_tracker"}:
+        count = int(RATE * {"hush": .48, "deep_hush": 1.25, "fast_tracker": .24}[name])
+        low = 42 if name == "deep_hush" else 850
+        noise = _noise(count, 23, lambda s: low, lambda s: low * (2 + 6 * (1-s)))
+        slots = 3 if name == "fast_tracker" else 1
+        rows = [v * math.sin(math.pi * slots * i/count)**4 * (1-i/count)
+                for i, v in enumerate(noise)]
+    elif name == "whoosh":
         count = int(0.6 * RATE)
         rows = _noise(count, 1, lambda s: 250 + 500 * s, lambda s: 900 + 3200 * math.sin(math.pi * s))
         rows = [value * math.sin(math.pi * index / count) ** 2 for index, value in enumerate(rows)]
@@ -163,3 +174,17 @@ def spaced(cues, quiet_seconds: float = 0.6, impact_seconds: float = 6.0) -> lis
             kept.append((round(time, 3), name))
             last_riser = time
     return sorted(kept)
+
+
+def cues_for(request, start, duration):
+    """Resolve sound names and offsets in seconds relative to the incoming shot."""
+    cues = []
+    for item in request if isinstance(request, list) else [request]:
+        cue = item if isinstance(item, dict) else {"sound": item}
+        name = sound_for(cue.get("sound"))
+        offset = float(cue.get("offset", 0))
+        if not 0 <= offset < duration:
+            raise ValueError("Sound offset must fall inside its shot")
+        if name:
+            cues.append((start + offset, name))
+    return cues

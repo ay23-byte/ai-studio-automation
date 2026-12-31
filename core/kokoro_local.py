@@ -87,3 +87,36 @@ def speak(sentences, language, gender, directory, convert):
             convert(raw, target)
             files.append(target)
     return files, speaker
+
+
+# Reviewed CPU render inputs. These identify the bytes, not publication rights.
+MODEL_SHA256 = "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
+VOICES_SHA256 = "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+
+
+def review_identity(language, gender):
+    from importlib.metadata import version
+
+    voice, model, bank = fingerprint(language, gender)
+    return dict(version=version("kokoro-onnx"), voice=voice, model=model, bank=bank,
+                scope="private_review")
+
+
+def verified_review(report):
+    """Require an explicit local request and complete identity, never fallback."""
+    language = report.get("language")
+    gender = report.get("voice_gender_requested")
+    if language not in ("english", "hindi", "hinglish") or gender not in ("male", "female"):
+        return False
+    voice = {("english", "male"): "am_michael", ("english", "female"): "af_heart",
+             ("hindi", "male"): "hm_omega", ("hindi", "female"): "hf_alpha",
+             ("hinglish", "male"): "hm_omega", ("hinglish", "female"): "hf_alpha"}[language, gender]
+    expected = dict(version="0.7.0", voice=voice, model=MODEL_SHA256,
+                    bank=VOICES_SHA256, scope="private_review")
+    return (report.get("requested_engine") == report.get("actual_engine") == "kokoro"
+            and report.get("kokoro_identity") == expected
+            and report.get("voice") == report.get("configured_voice") == voice
+            and not report.get("fallback_reason") and not report.get("voice_changed")
+            and (report.get("signal_screen") or {}).get("phrase_count") == report.get("chunk_count")
+            and bool(report.get("chunk_count"))
+            and (report.get("voice_licensing") or {}).get("blocking") is True)

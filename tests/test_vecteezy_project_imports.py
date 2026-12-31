@@ -105,3 +105,35 @@ def test_tampered_file_after_search_not_selected(setup, tmp_path):
     source.write_bytes(b"tampered")
     assert not copy(url, tmp_path / "tamper.mp4", meta)
     assert not (tmp_path / "tamper.mp4").exists()
+
+
+@pytest.mark.parametrize("provider", ["pexels", "esa", "noaa", "usgs", "smithsonian"])
+def test_reviewed_local_broll(provider, setup, tmp_path, monkeypatch):
+    from core.project_media import SOURCES
+    from core.review_packaging import describe_asset
+    from core.review_contract import rights_evidence_problems
+    src, write, manifest = setup
+    monkeypatch.delenv("VECTEEZY_PROJECT_MANIFEST")
+    monkeypatch.setenv("STUDIO_MEDIA_PROJECT", "demo")
+    monkeypatch.setenv("STUDIO_MEDIA_MANIFEST", str(manifest))
+    name, domain, label, terms = SOURCES[provider]
+    fields = dict(provider=provider, source_url=f"https://www.{domain}/video/test-fixture/",
+                  licence=label, licence_url=terms or f"https://www.{domain}/rights/",
+                  written_permission_ref="test only", third_party_rights_flag=False,
+                  federal_work_confirmed=True, releases_checked=True, attribution="fixture credit")
+    target = tmp_path / "scene.mp4"
+    write(**fields)
+    assert fetch_clip(["ocean waves"], target, set(), scene_prompt="ocean waves rolling")
+    assert target.read_bytes() == src.read_bytes()
+    meta = json.loads(target.with_suffix(".mp4.source.json").read_text())
+    assert meta["provider"] == name
+    assert classify_licence(meta)["state"] == "eligible_with_attribution"
+    provenance, rights = describe_asset(meta)
+    asset = dict(asset_id="scene", sha256=meta["media_sha256"], provenance=provenance, rights=rights)
+    assert not rights_evidence_problems(asset)
+    assert rights_evidence_problems({**asset, "sha256": "0"*64})
+    for invalid in [dict(third_party_rights_flag=True), dict(releases_checked=False),
+                    dict(source_url="https://example.org/video/1"), dict(sha256="0"*64),
+                    dict(written_permission_ref=None, federal_work_confirmed=False, licence="unknown")]:
+        write(**{**fields, **invalid})
+        assert not fetch_clip(["ocean waves"], tmp_path / "bad.mp4", set(), scene_prompt="ocean waves rolling")
