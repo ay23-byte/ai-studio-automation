@@ -4,6 +4,12 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-15 · PARTIAL
+
+When DOCUMENTARY_SUBTITLE_POLICY=any and no subtitle target is supplied, use the narration verbatim with original timings and titles. Explicit choices still win. English-only channel policy, the workflow and its guard remain unchanged. The scheduled workflow explicitly requests English and still requires an owner decision.
+
+Three language subtests failed before the change. 40 subtitle tests and three subtests passed including the unchanged English-only guard. No production render.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.

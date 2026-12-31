@@ -86,12 +86,14 @@ def documentary_subtitle_language(requested, policy: str | None = None) -> str:
 
     Narration may be Hindi, Hinglish or English. Subtitles are English only, so a request
     for Hindi, Hinglish or as-spoken subtitles is refused here rather than rendered.
-    ``DOCUMENTARY_SUBTITLE_POLICY=any`` restores the free choice for non-channel use.
+    ``DOCUMENTARY_SUBTITLE_POLICY=any`` keeps speech as written unless a target is explicit.
     """
     import os
 
-    target = normalize_subtitle_language(requested)
     policy = str(policy if policy is not None else os.getenv("DOCUMENTARY_SUBTITLE_POLICY", "english_only")).strip().lower()
+    if policy == "any" and not str(requested or "").strip():
+        return "source"
+    target = normalize_subtitle_language(requested)
     if policy == "any" or target == "english":
         return target
     raise ValueError(
