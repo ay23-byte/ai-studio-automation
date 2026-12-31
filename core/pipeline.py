@@ -1408,7 +1408,8 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         raise ValueError("Every Shorts scene must contain non-empty narration in its say field.")
     cat = script.get("category", "")
     disclaimer = cat in ("finance", "markets", "money")
-    checkpoint = Checkpoint(job_id, bd, content_type="general_short")
+    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
+    checkpoint = Checkpoint(job_id, bd, content_type="news_short" if short_pipeline == "news" else "general_short")
     (bd / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
     # Phase 7 (factual accuracy): Shorts claim-level traceability evidence.
     # Structurally invalid citations refuse the script before any narration;
@@ -1418,7 +1419,6 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
     # Resolve and persist one project-wide visual style bible shared by General
     # Shorts and Daily News Shorts (same architecture as build_longform).
     from core.visual_style_bible import resolve_style_bible
-    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
     _short_pd = script.get("project_details") if isinstance(script.get("project_details"), dict) else {}
     style_bible = resolve_style_bible(
         topic=str(script.get("title") or script.get("topic") or ""),
