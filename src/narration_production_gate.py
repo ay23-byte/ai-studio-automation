@@ -218,6 +218,14 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
     # Separate the thousands and remainder on the final retry. A decoder
     # hearing 2022 for 2042 must still reject the complete rejoined take.
     if attempt == 3 and parts == [source]:
+        # Keep adjacent name components together. Give frequently confused
+        # words a clean onset without accepting a different ASR transcript.
+        for phrase in ("डॉनल्ड ट्रंप", "डोनाल्ड ट्रंप", "व्हील डिस्क", "सारा राज़"):
+            prefix, match, suffix = source.partition(phrase)
+            if match and (not prefix or prefix.endswith(" ")) and suffix.startswith(" "):
+                parts = [s for s in (prefix.rstrip(), match, suffix.lstrip()) if s]
+                break
+    if attempt == 3 and parts == [source]:
         import re
         match = re.search(r"(?<!\S)दो ह(?:ज़|ज)ार (?=\S)", source)
         if match:

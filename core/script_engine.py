@@ -2435,6 +2435,10 @@ def generate_longform_script(topic: str, category: str = "finance",
     from core import documentary_research_engine as source_research
     fetch_source = lru_cache(maxsize=32)(source_research.fetch_source_page)
     research_sources = research_topic(topic)
+    topic_terms = source_research._topic_terms(topic)
+    if topic_terms:
+        research_sources = [row for row in research_sources
+                            if source_research._topic_match(topic_terms, row.get("title", ""))]
     prompt += "\n\n" + format_research_context(research_sources)
     curated_leads = source_research.documentary_reference_leads(topic)
     grounded_ledger = None

@@ -197,6 +197,20 @@ def _store_source_page(url: str, payload: dict[str, Any]) -> None:
         pass
 
 
+def _topic_terms(topic):
+    # Do not change claim verification tokenization. Discovery has a
+    # different goal: "the" in a cached article is not a subject match.
+    return set(_tokens(topic)) - set(
+        "an the in of on for to as and or by at is are was has how why can do did will sees".split())
+
+
+def _topic_match(terms, text):
+    words = set(_tokens(text))
+    if "hubble" in terms and "telescope" in terms:
+        return bool(words & {"hubble", "hst", "telescope", "telescopes"})
+    return bool(words & terms)
+
+
 def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, Any]]:
     """Topic-relevant packet rows rebuilt from the cross-run passage cache.
 
@@ -210,7 +224,7 @@ def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, An
     directory = os.getenv("AI_STUDIO_SOURCE_CACHE_DIR", "").strip()
     if not directory:
         return []
-    topic_terms = set(_tokens(topic))
+    topic_terms = _topic_terms(topic)
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     try:
@@ -239,7 +253,7 @@ def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, An
                     if 75 <= len(part.strip()) <= 1200]
         ranked = sorted(dict.fromkeys(passages),
                         key=lambda part: len(terms.intersection(_tokens(part))), reverse=True)
-        relevant = [part for part in ranked[:6] if terms.intersection(_tokens(part))]
+        relevant = [part for part in ranked if _topic_match(terms, part)][:6]
         if not relevant:
             continue
         seen.add(url)
@@ -572,19 +586,19 @@ def documentary_source_packet(leads: list[dict[str, str]],
     """Collect short passages from reachable publisher leads for the drafting model."""
     from concurrent.futures import ThreadPoolExecutor
 
-    topic_terms = set(_tokens(topic))
+    topic_terms = _topic_terms(topic)
 
     def retrieve(lead: dict[str, str]) -> dict[str, Any] | None:
         try:
             page = fetcher(lead["url"])
         except ValueError:
             return None
-        terms = set(_tokens(lead["title"])) | topic_terms
+        terms = topic_terms or _topic_terms(lead["title"])
         passages = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", page["text"])
                     if 75 <= len(part.strip()) <= 1200]
         ranked = sorted(dict.fromkeys(passages),
                         key=lambda part: len(terms.intersection(_tokens(part))), reverse=True)
-        relevant = [part for part in ranked[:6] if terms.intersection(_tokens(part))]
+        relevant = [part for part in ranked if _topic_match(terms, part)][:6]
         if not relevant:
             return None
         return {**lead, "passages": relevant,

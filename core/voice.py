@@ -907,7 +907,7 @@ def _english_spoken_forms(text):
     # Separate catalogue fields before number expansion. Otherwise 2023ono
     # is pronounced as a word and the suffix G11 escapes number expansion.
     if os.getenv("TTS_ACRONYM_LETTER_SPELLING", "").strip() == "1":
-        text = re.sub(r"\b((?i:supernova|SN))\s+((?:19|20)\d{2})(?:-?([a-zA-Z]{1,3})| ([A-Z]{2,3}))\b",
+        text = re.sub(r"\b((?i:supernova(?:\s+like)?|SN))\s+((?:19|20)\d{2})(?:-?([a-zA-Z]{1,3})| ([A-Z]{2,3}))\b",
                       lambda m: f"{m[1]} {m[2]} " + " ".join((m[3] or m[4]).upper()), text)
         text = re.sub(r"\bESO[ -]?(\d{1,3})[ -]?([A-Z])[ -]?(\d{1,4})\b",
                       r"E S O \1 \2 \3", text)
