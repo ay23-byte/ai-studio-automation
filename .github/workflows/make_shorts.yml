@@ -1,59 +1,21 @@
-name: '1. Daily general Shorts — build and package'
+name: PR 613 review trial make_shorts
 on:
-  workflow_dispatch:
-    inputs:
-      topic:
-        description: "Video topic (leave blank to pick the next unused topic automatically)"
-        required: false
-        default: ""
-      category:
-        description: "Category (used only with a custom topic)"
-        type: choice
-        options: [physics, engineering, technology, science, finance, markets, money, power, human, geopolitics, history, economics, international_relations, india, world_affairs]
-        default: physics
-      channel_profile:
-        description: "Editorial profile for manually requested Shorts"
-        type: choice
-        options: [beyond_science, standard]
-        default: beyond_science
-      language:
-        description: "Voice and subtitle language"
-        type: choice
-        options: [english, hinglish, hindi]
-        default: hinglish
-      narration_voice:
-        description: "Narrator for this Short"
-        type: choice
-        options: [studio, private_reference]
-        default: studio
-      upload:
-        description: "Request a review reminder (uploads require separate human approval)"
-        type: boolean
-        default: false
-      force:
-        description: "Build even if this topic was already produced"
-        type: boolean
-        default: false
-  schedule:
-    - cron: "30 3 * * *"   # 9:00 AM IST daily
+  push:
+    branches: ["trial/pr613-shared-qa"]
 
 permissions:
   actions: read
-  contents: write   # only to push JSON state to the automation-state branch
+  contents: read
 
 # One run of this mode at a time. Each mode has its own queue, so a long
 # documentary build cannot hold back (or displace) the daily Shorts and news runs.
 concurrency:
-  group: studio-build-shortform
+  group: trial-613-shortform
   cancel-in-progress: false
 
 env:
   CHANNEL_NAME: "Engineering Physics"
   PYTHONUNBUFFERED: "1"
-  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-  DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-  SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
 jobs:
   build:
@@ -241,9 +203,9 @@ jobs:
           CHANNEL_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.channel_profile || 'standard' }}
           # Inputs travel through the environment and are never interpolated
           # into the script, so a topic cannot inject shell commands.
-          INPUT_TOPIC: ${{ inputs.topic }}
+          INPUT_TOPIC: "How Hydraulic Brakes Multiply Force Using Pascal's Law"
           INPUT_CATEGORY: ${{ inputs.category || 'physics' }}
-          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_FORCE: "true"
           # One bounded recovery attempt: a job that fails part-way is resumed from
           # its checkpoint (finished narration and visuals are reused). 0 turns it off.
           BUILD_RECOVERY_ATTEMPTS: ${{ vars.BUILD_RECOVERY_ATTEMPTS || '1' }}
@@ -272,14 +234,6 @@ jobs:
         if: always()
         run: python scripts/ci/persist_build_evidence.py --pipeline shorts
 
-      - name: Persist duplicate ledger to the automation-state branch
-        if: always()
-        env:
-          # Explicit token for the push to the state branch, so the step does not
-          # depend on how actions/checkout stores its credential.
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python scripts/persist_state.py save --message "shorts run ${GITHUB_RUN_ID}"
-
       - name: Write job summary and run report
         if: always()
         env:
@@ -301,27 +255,3 @@ jobs:
             state/
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Alert on failure
-        if: failure()
-        run: python scripts/alert_on_failure.py --name "make-shorts"
-
-
-  # A newly built artifact cannot already have a human decision. Do not give
-  # this automatic job YouTube credentials or attempt an upload.
-  release:
-    name: Human review required before any private upload
-    needs: build
-    if: ${{ needs.build.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.upload)) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Explain the review-first handoff
-        env:
-          SOURCE_RUN_ID: ${{ github.run_id }}
-        run: |
-          echo "## REVIEW_REQUIRED — no upload performed" >> "$GITHUB_STEP_SUMMARY"
-          echo "Download shorts-review-$SOURCE_RUN_ID, inspect its dashboard, and export the human decisions." >> "$GITHUB_STEP_SUMMARY"
-          echo "Then run Release approved Short (Private) with that run ID, the reviewed video SHA-256, and the decisions." >> "$GITHUB_STEP_SUMMARY"

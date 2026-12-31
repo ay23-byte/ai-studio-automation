@@ -15,19 +15,12 @@
     "protected_config_count": 3
   },
   "schedules": {
-    "daily-news-auto-short.yml": [
-      "45 2 * * *",
-      "45 13 * * *"
-    ],
     "daily-news-shorts.yml": [
       "30 2 * * *",
       "30 13 * * *"
     ],
     "make_longform.yml": [
       "0 13 * * 0"
-    ],
-    "make_shorts.yml": [
-      "30 3 * * *"
     ]
   },
   "secrets": [
@@ -167,7 +160,7 @@
     ".github/workflows/automatic-private-release.yml": "8b19f39a99192aca13a67928ca4453e17a512a51b1b4568310a54d4316d26af4",
     ".github/workflows/avatar-studio-browser.yml": "330c29162b718201f7dc13c2b23c8960d215591fb5a2c3f50de5b6f4bf2b3e0e",
     ".github/workflows/chernobyl-documentary-production.yml": "652a879a4e06bf18208d4e7267203f53d27583c235f9dc0c932d8aed720208ce",
-    ".github/workflows/daily-news-auto-short.yml": "35e4f558cfc6f1cad97271096c3dbe6dd498f3482894d95bfe221bdeffd3fb4d",
+    ".github/workflows/daily-news-auto-short.yml": "577b8c0458fcb761fd0b9a4c4bf79ab0d867dff2fbeec2413533d52e07c8ffc1",
     ".github/workflows/daily-news-short-artifact-render.yml": "4d39d3c773d07944de138ac1318ba81860a41f510828c3fc001f1f54c6d85a5b",
     ".github/workflows/daily-news-short-asset-prep.yml": "9af024654b4e5f3563387676e59674f1889e1d1655cc7e6909f6803b4aaf46c4",
     ".github/workflows/daily-news-short-render.yml": "b42d18c7ba18fd19df27f2349827d24c96413f3de4770b71a1cccad1f6bd953f",
@@ -186,7 +179,7 @@
     ".github/workflows/longform-acceptance.yml": "e56885b3d224357301cced0fde1e2d544122b67cad83b527fca6f44b43b5dd51",
     ".github/workflows/longform-voice-audition.yml": "92d1d80483658de23b052d470c2462e633bf66b68a9f61f03c31cb49e0218159",
     ".github/workflows/make_longform.yml": "288f99d782b4f94d10037a8df1809e65fd31f0e093e03b5332261a0ed627ebb1",
-    ".github/workflows/make_shorts.yml": "cffb355ac24fc303709da3056d0a89503d1a33df80716c94c172b7223d5f3e74",
+    ".github/workflows/make_shorts.yml": "fb13cc11dee02c22b1cc3009f9cf7467c6373dfda40cbe406c3ec3a2efe51ae3",
     ".github/workflows/manual-live-documentary-e2e.yml": "fc92005033f45009a28ebc85591823ca3027efa8750b5e6a9c5441ee6341c808",
     ".github/workflows/manual-youtube-private-upload.yml": "6645eff4c4e00a172b3787c0474aa75d68a5c908bf9706b7e3638c3b013f40bb",
     ".github/workflows/narration-duration-acceptance.yml": "2e44e1ad08c99dadbaae3962c9cba2e9601759fc2d424c87c1eb2e44605246af",
@@ -774,33 +767,17 @@
       "upload_lines": []
     },
     "daily-news-auto-short.yml": {
-      "sha256": "35e4f558cfc6f1cad97271096c3dbe6dd498f3482894d95bfe221bdeffd3fb4d",
-      "display_name": "Daily news Short — build and private release",
-      "on_sha256": "3f7c51b1ad35af2dd13e9f8fdb1e71512414f1cd5e997696dc782a4de531b085",
+      "sha256": "577b8c0458fcb761fd0b9a4c4bf79ab0d867dff2fbeec2413533d52e07c8ffc1",
+      "display_name": "PR 613 review trial daily-news-auto-short",
+      "on_sha256": "d3de9d50d635423dc6168c20de5376b5e7597fe66674089e69b92d73e5a7b23c",
       "triggers": [
-        "workflow_dispatch",
-        "schedule"
+        "push"
       ],
-      "schedules": [
-        "45 2 * * *",
-        "45 13 * * *"
-      ],
-      "dispatch_inputs": {
-        "language": {
-          "default": "hinglish",
-          "description": "Narration language",
-          "type": "choice",
-          "options": [
-            "english",
-            "hinglish",
-            "hindi"
-          ]
-        }
-      },
+      "schedules": [],
+      "dispatch_inputs": {},
       "secrets": [
         "CEREBRAS_API_KEY",
         "COVERR_API_KEY",
-        "DISCORD_WEBHOOK_URL",
         "DVIDS_API_KEY",
         "DVIDS_API_REFERER",
         "EUROPEANA_API_KEY",
@@ -813,9 +790,6 @@
         "OPENVERSE_CLIENT_ID",
         "OPENVERSE_CLIENT_SECRET",
         "PIXABAY_API_KEY",
-        "SLACK_WEBHOOK_URL",
-        "TELEGRAM_BOT_TOKEN",
-        "TELEGRAM_CHAT_ID",
         "YOUTUBE_API_KEY",
         "YOUTUBE_DATA_API_KEY",
         "YT_API_KEY"
@@ -842,8 +816,7 @@
         "ubuntu-latest"
       ],
       "timeout_minutes": [
-        "120",
-        "5"
+        "120"
       ],
       "privacy_lines": [],
       "upload_lines": []
@@ -1729,90 +1702,20 @@
       "upload_lines": []
     },
     "make_shorts.yml": {
-      "sha256": "cffb355ac24fc303709da3056d0a89503d1a33df80716c94c172b7223d5f3e74",
-      "display_name": "1. Daily general Shorts — build and package",
-      "on_sha256": "17b3784b3858eeefb4e17143f0d459daf224f2b6a8c1ced578224c74926a92ef",
+      "sha256": "fb13cc11dee02c22b1cc3009f9cf7467c6373dfda40cbe406c3ec3a2efe51ae3",
+      "display_name": "PR 613 review trial make_shorts",
+      "on_sha256": "d3de9d50d635423dc6168c20de5376b5e7597fe66674089e69b92d73e5a7b23c",
       "triggers": [
-        "workflow_dispatch",
-        "schedule"
+        "push"
       ],
-      "schedules": [
-        "30 3 * * *"
-      ],
-      "dispatch_inputs": {
-        "topic": {
-          "default": "",
-          "description": "Video topic (leave blank to pick the next unused topic automatically)",
-          "required": "false"
-        },
-        "category": {
-          "default": "physics",
-          "description": "Category (used only with a custom topic)",
-          "type": "choice",
-          "options": [
-            "physics",
-            "engineering",
-            "technology",
-            "science",
-            "finance",
-            "markets",
-            "money",
-            "power",
-            "human",
-            "geopolitics",
-            "history",
-            "economics",
-            "international_relations",
-            "india",
-            "world_affairs"
-          ]
-        },
-        "channel_profile": {
-          "default": "beyond_science",
-          "description": "Editorial profile for manually requested Shorts",
-          "type": "choice",
-          "options": [
-            "beyond_science",
-            "standard"
-          ]
-        },
-        "language": {
-          "default": "hinglish",
-          "description": "Voice and subtitle language",
-          "type": "choice",
-          "options": [
-            "english",
-            "hinglish",
-            "hindi"
-          ]
-        },
-        "narration_voice": {
-          "default": "studio",
-          "description": "Narrator for this Short",
-          "type": "choice",
-          "options": [
-            "studio",
-            "private_reference"
-          ]
-        },
-        "upload": {
-          "default": "false",
-          "description": "Request a review reminder (uploads require separate human approval)",
-          "type": "boolean"
-        },
-        "force": {
-          "default": "false",
-          "description": "Build even if this topic was already produced",
-          "type": "boolean"
-        }
-      },
+      "schedules": [],
+      "dispatch_inputs": {},
       "secrets": [
         "CEREBRAS_API_KEY",
         "CHATTERBOX_REFERENCE_TOKEN",
         "CLOUDFLARE_ACCOUNT_ID",
         "CLOUDFLARE_API_TOKEN",
         "COVERR_API_KEY",
-        "DISCORD_WEBHOOK_URL",
         "DVIDS_API_KEY",
         "DVIDS_API_REFERER",
         "EUROPEANA_API_KEY",
@@ -1825,10 +1728,7 @@
         "OPENROUTER_API_KEY",
         "OPENVERSE_CLIENT_ID",
         "OPENVERSE_CLIENT_SECRET",
-        "PIXABAY_API_KEY",
-        "SLACK_WEBHOOK_URL",
-        "TELEGRAM_BOT_TOKEN",
-        "TELEGRAM_CHAT_ID"
+        "PIXABAY_API_KEY"
       ],
       "variables": [
         "BUILD_RECOVERY_ATTEMPTS",
@@ -1855,8 +1755,7 @@
         "ubuntu-latest"
       ],
       "timeout_minutes": [
-        "120",
-        "5"
+        "120"
       ],
       "privacy_lines": [],
       "upload_lines": []

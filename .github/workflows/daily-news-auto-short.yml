@@ -1,33 +1,21 @@
-name: 'Daily news Short — build and private release'
+name: PR 613 review trial daily-news-auto-short
 # Build path: discover → source-tier/safety gates → script → render → QA package.
 # The build never receives YouTube credentials or uploads. A separate, manually
 # approved release workflow requires human decisions for the exact package.
 on:
-  workflow_dispatch:
-    inputs:
-      language:
-        description: "Narration language"
-        type: choice
-        options: [english, hinglish, hindi]
-        default: hinglish
-  schedule:
-    - cron: '45 2 * * *'    # 08:15 IST
-    - cron: '45 13 * * *'   # 19:15 IST
+  push:
+    branches: ["trial/pr613-shared-qa"]
 
 permissions:
-  contents: write   # only to push JSON state to the automation-state branch
+  contents: read
 
 concurrency:
-  group: studio-build-daily-news
+  group: trial-613-daily-news
   cancel-in-progress: false
 
 env:
   CHANNEL_NAME: "Engineering Physics"
   PYTHONUNBUFFERED: "1"
-  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-  DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-  SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
   YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY || secrets.YOUTUBE_API_KEY || secrets.YT_API_KEY }}
 
 jobs:
@@ -166,12 +154,6 @@ jobs:
         if: always()
         run: python scripts/package_build_for_review.py --mode daily_news --allow-no-build
 
-      - name: Persist duplicate ledger and seen-story cache
-        if: always()
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python scripts/persist_state.py save --message "news run ${GITHUB_RUN_ID}"
-
       - name: Write job summary and run report
         if: always()
         env:
@@ -196,7 +178,7 @@ jobs:
         # Run 52488738582 asked for an English News Short, skipped because no
         # story met the corroboration bar, and concluded SUCCESS with no MP4.
         # A scheduled run may legitimately skip; an explicit dispatch may not.
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && steps.result.outputs.outcome == 'skipped' }}
+        if: ${{ always() && github.event_name == 'push' && steps.result.outputs.outcome == 'skipped' }}
         run: |
           python - <<'PYTHON'
           import json, pathlib
@@ -227,36 +209,3 @@ jobs:
             db/studio.sqlite
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Alert on failure
-        if: failure()
-        run: python scripts/alert_on_failure.py --name "daily news Short"
-
-
-  # This job uploads nothing and holds no YouTube credentials. Once the build finishes,
-  # the separate "Automatic private release" workflow judges the package and uploads it
-  # privately when every automated check passes. This job only records that handoff, so
-  # the run summary does not tell an operator to do work that no longer exists.
-  release:
-    name: Hand the package to the automatic private release
-    needs: news-short
-    if: ${{ needs.news-short.result == 'success' && needs.news-short.outputs.outcome == 'built' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Explain the automatic release handoff
-        env:
-          SOURCE_RUN_ID: ${{ github.run_id }}
-        run: |
-          {
-            echo "## AUTOMATIC_PRIVATE_RELEASE"
-            echo
-            echo "This build produced \`news-short-auto-$SOURCE_RUN_ID\`."
-            echo "The **Automatic private release** workflow now judges that package by itself:"
-            echo "artifact identity, rights evidence, automated QA, and a rendered review of the MP4."
-            echo "If every check passes it uploads the Short privately and verifies the YouTube read-back."
-            echo "If a check refuses, nothing is uploaded, this run stays green, and that release run names the check."
-            echo "No human review step is required."
-          } >> "$GITHUB_STEP_SUMMARY"
