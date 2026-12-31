@@ -1657,6 +1657,9 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             voice_binding, prepared_inputs)
         checkpoint.mark("render", "done", files=[str(out), str(short_identity_path)])
         _quality_check(job_id, out, ass, bd)
+        if os.getenv("STUDIO_SHORTS_FRAME_REVIEW") == "1":
+            from core.delivery_review import screen_short
+            screen_short(out, bd, scenes, starts, lens)
         if os.getenv("STUDIO_REVIEW_MODELS"):
             from core.local_evidence import inspect as review_models
             review_models(out, bd, zip(starts, lens, scene_texts))

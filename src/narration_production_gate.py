@@ -427,11 +427,21 @@ class NarrationGate:
         stop_on_unresolved=len(sentences)>80 and not full_scan
         self.report["stop_on_unresolved"]=stop_on_unresolved
         self._write()
+        def checkpoint(index, candidate, verified_hash):
+            from core import edge_checkpoint
+            from core.voice import _prosody
+            sentence = sentences[index]
+            rate, pitch = _prosody(index, len(sentences), sentence)
+            key = edge_checkpoint.location(self.language, self.edge_voice, sentence, rate, pitch)
+            edge_checkpoint.save(key, candidate, verified_hash)
+
+        cache_enabled = engine == "edge" and os.getenv("STUDIO_EDGE_CACHE")
         try:
             result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
                           self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
                           max_attempts=max_attempts,stop_on_unresolved=stop_on_unresolved,
-                          target_repeated_errors=engine=="edge")
+                          target_repeated_errors=engine=="edge",
+                          **({"checkpoint": checkpoint} if cache_enabled else {}))
         finally:
             if getattr(self,"asr_engine",None)=="local_qwen3_asr":
                 from src.narration_qwen_asr import close_worker

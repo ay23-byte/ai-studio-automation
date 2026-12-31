@@ -19,13 +19,15 @@ def location(language, voice, text, rate, pitch):
     return Path(root) / hashlib.sha256(json.dumps(key).encode()).hexdigest()
 
 
-def save(key, wav):
+def save(key, wav, verified_hash):
     if key is None:
         return
     try:
         if not 44 < wav.stat().st_size <= _MAX:
             return
         data = wav.read_bytes()
+        if hashlib.sha256(data).hexdigest() != verified_hash:
+            return
         key.parent.mkdir(parents=True, exist_ok=True)
         # A single atomic record avoids pairing new metadata with old audio.
         with tempfile.TemporaryDirectory(dir=key.parent) as folder:

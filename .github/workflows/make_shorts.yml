@@ -230,6 +230,7 @@ jobs:
           EGL_PLATFORM: "surfaceless"
           LIBGL_ALWAYS_SOFTWARE: "1"
           STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          STUDIO_SHORTS_FRAME_REVIEW: ${{ vars.STUDIO_SHORTS_FRAME_REVIEW || '0' }}
           STUDIO_EDGE_CACHE: ${{ env.USE_PRIVATE_VOICE != 'true' && 'build/edge-cache' || '' }}
           TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}

@@ -1,3 +1,4 @@
+import hashlib
 import os
 from pathlib import Path
 import tempfile
@@ -20,7 +21,7 @@ class CheckpointTests(unittest.TestCase):
         key = cache.location(*args)
         wav = self.root / "speech.wav"
         wav.write_bytes(b"x" * 300)
-        cache.save(key, wav)
+        cache.save(key, wav, hashlib.sha256(wav.read_bytes()).hexdigest())
         wav.unlink()
         self.assertTrue(cache.restore(key, wav))
         for i in range(len(args)):
@@ -37,7 +38,7 @@ class CheckpointTests(unittest.TestCase):
         wav = self.root / "audio.wav"
         wav.write_bytes(b"1" * 200)
         key = cache.location("hindi", "voice", sentence, *voice._prosody(0, 1, sentence))
-        cache.save(key, wav)
+        cache.save(key, wav, hashlib.sha256(wav.read_bytes()).hexdigest())
         with patch.object(voice, "_edge_module"), patch.object(voice, "_LAST_EDGE_VOICE"), \
              patch.object(voice, "_LAST_EDGE_FAILURES"), patch.object(voice, "_synth_edge") as provider, \
              patch.object(voice, "_edge_voice_candidates", return_value=["voice"]), \

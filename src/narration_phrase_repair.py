@@ -39,7 +39,7 @@ def _repeated_position(records):
 
 def repair(phrases, model, language, destination, *, max_attempts=2,
            synth=None, signature=None, inspector=inspect_phrases,
-           stop_on_unresolved=False, target_repeated_errors=False):
+           stop_on_unresolved=False, target_repeated_errors=False, checkpoint=None):
     if type(stop_on_unresolved) is not bool:
         raise ValueError("Expected a boolean stop policy")
     if language not in {"english","hindi","hinglish"}:
@@ -145,6 +145,10 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                     if delivery is not None:
                         records[-1]["delivery"] = delivery
                     if ok:
+                        # Keep only the original delivery. A different repair rate
+                        # must never be stored under the requested prosody.
+                        if checkpoint is not None and attempt == 0:
+                            checkpoint(index, candidate, digest)
                         accepted.append({"phrase_index":index,"expected":expected,
                                          "audio":candidate.name,"audio_sha256":digest})
                         break

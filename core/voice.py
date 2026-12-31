@@ -1604,12 +1604,6 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
                 "Assembled narration duration does not match its validated phrases; refusing to render.")
         if gate is not None:
             mastered = gate.finalize(temporary)
-            if engine == "edge" and _LAST_EDGE_VOICE and os.getenv("STUDIO_EDGE_CACHE"):
-                from core import edge_checkpoint
-                for index, (sentence, accepted) in enumerate(zip(sentences, wavs)):
-                    rate, pitch = _prosody(index, len(sentences), sentence)
-                    key = edge_checkpoint.location(language, _LAST_EDGE_VOICE, sentence, rate, pitch)
-                    edge_checkpoint.save(key, Path(accepted))
             # The gate verifies duration preservation; the existing timing
             # calculation below uses the repaired phrase durations.
             os.replace(mastered, temporary)
