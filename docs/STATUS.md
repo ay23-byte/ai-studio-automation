@@ -8,6 +8,10 @@
 
 The package release path silently ignored a failed manifest write after remote acceptance. The package, local job and news paths now mark bookkeeping pending until required records are written. A failed package manifest or receipt save yields ReleaseUnverified (CLI exit 3) and retains evidence for reconciliation. A pending record blocks another insert. Two injected storage errors reproduced before the change. All 105 targeted tests passed with fake uploaders after the repair. No live upload was made. A new runner still needs access to the previous intent and a verified remote read-back.
 
+### D-12 · PARTIAL
+
+Based on #625. Missing package diagnostics distinguish empty downloads, diagnostic-only artifacts, incomplete schema-v2 package pairs and multiple packages. Reports retain the source run ID, the package count and exit 2. They never echo the artifact contents. All four new cases failed before the fix. All 40 targeted checks passed after it. No network or upload was needed. A hosted release refusal still needs confirmation.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.

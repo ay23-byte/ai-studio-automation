@@ -423,7 +423,7 @@
     "scripts/register_mixkit_asset.py": "827ef7984a3f827a4b43191d5dc79d79c25be65453ea2cbcc11240ed44fbbbef",
     "scripts/release_blocked.py": "6484b8fcc12ece741b7684c0860c9a9a616df66279609a40a8b0d8c77bb1b741",
     "scripts/release_news_private_artifact.py": "4d7c5dfe9658d77c55f874f61bb4afe310b00332e41b791bcf300e5be954a5b4",
-    "scripts/release_review_package.py": "1f5e6dba1a8954294b77c1bc3fa33862225e5763e54ad684ad0b6ec23eb7cdeb",
+    "scripts/release_review_package.py": "dfca7259da860a967eb710281a1b0393e8268bd3d28b7b7bded2119996766e0a",
     "scripts/render_longform_script.py": "9019fe5e260911d1859bff079ce0b126a086335723d27698241baa6caf7d50a6",
     "scripts/render_reviewed_news_short.py": "81e77b0d6321c30e6aba052382b878077674888b6bec54a50db3830686b7305b",
     "scripts/render_standard_short_review.py": "25f657875573dfeddfa720b0beeb9247287badf544ec3b77a958d2ef59208ae9",

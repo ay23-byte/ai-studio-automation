@@ -291,6 +291,20 @@ def _release_package_locked(package_dir, decisions, expected_sha256, confirm_pri
     return report
 
 
+def _missing_package_hint(root: Path) -> str:
+    """Name the next diagnostic step without echoing untrusted artifact content."""
+    names = {"video.mp4", contract.MANIFEST_NAME, "run_report.json", "package_summary.json"}
+    found = {p.name for p in root.rglob("*") if p.name in names and not p.is_symlink() and p.is_file()}
+    if "video.mp4" in found or contract.MANIFEST_NAME in found:
+        return ("Check that video.mp4 and a valid schema-v2 production_manifest.json with a supported "
+                "mode are in the same package directory. Rebuild an incomplete package before release.")
+    if found:
+        return ("Inspect run_report.json or package_summary.json for a skipped or failed build. "
+                "Download the review artifact from a successful video build.")
+    return ("Check the source run ID and download its extracted review artifact. "
+            "A research queue or diagnostics alone cannot be released.")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     where = parser.add_mutually_exclusive_group(required=True)
@@ -322,6 +336,8 @@ def main(argv=None) -> int:
         packages = contract.find_packages(args.artifact_root)
         if len(packages) != 1:
             reason = f"Expected exactly one review package in the source artifacts, found {len(packages)}."
+            reason += " " + (_missing_package_hint(Path(args.artifact_root)) if not packages
+                             else "Select only the reviewed artifact for the intended source run.")
             if args.report_dir:
                 destination = Path(args.report_dir)
                 destination.mkdir(parents=True, exist_ok=True)
