@@ -4,6 +4,10 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-11 · PARTIAL
+
+Reproduced the unclassified failure in NS run 52943129146. A completed render can fail later independent QA without setting a failed checkpoint. Run summaries now read bounded recovery evidence and report the shared repair stage, gate and cause instead of a generic error. An unresolved repair does not authorize another retry. All 102 targeted tests passed after the fix. Other logging paths and live alerts still need verification.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
