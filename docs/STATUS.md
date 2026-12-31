@@ -12,6 +12,12 @@ The package release path silently ignored a failed manifest write after remote a
 
 Based on #625. Missing package diagnostics distinguish empty downloads, diagnostic-only artifacts, incomplete schema-v2 package pairs and multiple packages. Reports retain the source run ID, the package count and exit 2. They never echo the artifact contents. All four new cases failed before the fix. All 40 targeted checks passed after it. No network or upload was needed. A hosted release refusal still needs confirmation.
 
+### F-03 · PARTIAL
+
+Run `python run.py publish --mode shortform --package-dir PACKAGE --decisions DECISIONS --video-sha256 SHA256` to check a reviewed package offline. Modes also include longform and daily_news. Only an expressly authorized operator may add `--confirm-private-upload`. The command uses the shared release gate, rejects schedules and non-private settings, and returns 3 for an uncertain submission without retrying.
+
+Four failures before implementation including subtests. 32 tests and 18 subtests passed across all modes and the simulated release path. No actual upload or live read-back. Stacks on D-12 and D-07. Existing automated workflows and legacy entry points unchanged.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
