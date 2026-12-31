@@ -4,6 +4,10 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-08 · PARTIAL
+
+The original detector missed a one-frame white spike between a black and a grey scene because the two neighbouring levels differed. GS and NS editing QA now use the job's scene_timing.json to check for native-rate excursions outside both levels at a planned cut. A normal step remains a cut. Timing cannot suppress an existing flash or freeze finding. Invalid supplied timing fails closed. LD retains its existing detector. The FFmpeg fixture reproduced the miss, then passed alongside 38 other checks. Production footage at real edit boundaries still needs inspection.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
