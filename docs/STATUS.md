@@ -4,12 +4,6 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
-### D-02 · BLOCKED
-
-Run `python -m tools.compound_speech_probe --whisper models/faster-whisper-large-v3` on a provisioned offline speech host. Compares the same stock voice and seed on baseline, candidate, dropped and changed number inputs against the immutable authored phrase. Records independent ASR results, hashes and audio screens under build. No production import, guard, workflow or existing speech smoke modification.
-
-Two red tests before implementation. 21 unit tests passed including NotWiredTests. Local preflight exited 2 because Chatterbox, Torch, torchaudio, faster-whisper and the model were absent. No live proof, wiring or production certification.
-
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
@@ -57,7 +51,7 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | ID | Status | Evidence and outstanding proof |
 | --- | --- | --- |
 | D-01 | BROKEN | `src/narration_phrase_qa.py` drops punctuation before `_continues_number_run` decides whether to join words. Distinct list values can pass as one number. The older date case now passes correctly. See probes below. Full LD impact on this SHA is unmeasured. |
-| D-02 | BLOCKED | `core/voice.py` uses opt-in `normalise_numbers`. It leaves “Caesium-one-thirty-three” unchanged. The tested `expand_number_compounds` produces “Caesium one thirty three” but has no production caller. Requires live TTS and independent ASR evidence on a speech host, then owner approval before changing `NotWiredTests`. |
+| D-02 | BLOCKED | `core/voice.py` uses opt-in `normalise_numbers`. It leaves “Caesium-one-thirty-three” unchanged. The tested `expand_number_compounds` produces “Caesium one thirty three” but has no production caller. Requires live TTS and independent ASR evidence on a speech host, then owner approval before changing `NotWiredTests`. [D-02 repair evidence](status/D-02.md). |
 | D-03 | PARTIAL | `core/content_qa.py` checks contiguous spoken runs in Shorts validation and diagnostics. Six words passed the helper and seven triggered it. Still need a GS run demonstrating rejection and subsequent compliant output. |
 | D-04 | PARTIAL | `shorts_language_diagnostics` rejected the all-English example below. `core/script_engine.py` calls `_repair_shorts_scene_language` with at most three rounds. LD validates chapter mixing separately. The simulated Hinglish render passed locally. No live proof of successful repair preserving valid scenes. |
 | D-05 | PARTIAL | Both current GS substitutions reproduced as REVIEW. Phrase 16 drops a nukta in “नज़ारा” → “नजारा”. Phrase 12 changes “कोन” → “कौन”, a possible meaning change. The earlier “ताक़त” → “ताकत” also returned REVIEW. Require independent audio evidence before accepting equivalences. Keep ambiguous cases in REVIEW. |
