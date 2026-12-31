@@ -94,3 +94,19 @@ The channel has no GPU available. Therefore the default presenter path must not 
 ## Important limitation
 
 A still portrait with pan/zoom and audio is **not lip-sync**. It is a CPU-friendly presenter scene. Genuine mouth movement requires a separate model/runtime and typically GPU acceleration; it should remain optional until a compatible no-cost CPU or GPU execution environment is actually tested.
+
+### Documentary rights preflight
+
+Local presenters default to disabled. To opt in, set `PRESENTER_ENABLED=1` and select a mode.
+For an approved still, imported clip, or SadTalker portrait, put a local JSON file beside
+the input, appending `.rights.json` to the full filename. Each SadTalker checkpoint
+needs its own record. Set `sha256` to the file digest, `modes` to a list of permitted
+uses (`still_cpu`, `talking_avatar`, `sadtalker`), and supply `source`, `credit`, and
+`licence`. Only enter `decision` of `ALLOW` after confirming permission for this use.
+Use public credits and non-sensitive asset IDs. Keep private grants outside Git.
+The local record is an operator assertion and does not authenticate a rights holder.
+Automatic 3D mode checks the renderer's built-in model name separately.
+
+For a provisioned local worker set `SADTALKER_PYTHON` to the environment interpreter
+and `SADTALKER_DEVICE=cuda`. CUDA allocation must succeed before inference.
+Failed inference stops the job. Review mouth motion and rights before any release.

@@ -4,6 +4,12 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-16 · PARTIAL
+
+Documentary presenter use is opt-in locally. Check portrait, imported clip and SadTalker checkpoint grants against file hashes and permitted modes. Check the automatic renderer's declared built-in model separately. Stop on unavailable explicit CUDA or failed inference. Preserve prior result directories.
+
+Three new tests failed before implementation. Presenter, avatar and timeout suites passed 65 tests locally. No real GPU inference or rights approval was performed. The local operator supplies grant evidence. Automatic renderer identity still relies on its render record. Hosted GPU dispatch and shared automatic clip directory isolation remain open. No workflow changes.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.

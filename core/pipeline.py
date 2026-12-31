@@ -2067,9 +2067,11 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     missing_visuals = []
     # Source evidence was preflighted before narration; keep its cache and report.
     presenter_mode = os.getenv("PRESENTER_MODE", "still_cpu").strip().lower()
-    presenter_enabled = os.getenv("PRESENTER_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
+    presenter_enabled = os.getenv("PRESENTER_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
     presenter_image = os.getenv("PRESENTER_IMAGE", "assets/presenter/presenter_master.png")
-    if presenter_enabled and presenter_mode == "talking_avatar_auto":
+    from core.presenter import require_grant
+    auto_avatar = presenter_mode == "talking_avatar_auto"
+    if presenter_enabled and auto_avatar:
         from core.avatar_clip_generation import generate_chapter_avatar_clips
         generate_chapter_avatar_clips(voice_path, sections, voice_gender, bd)
         presenter_mode = "talking_avatar"
@@ -2097,35 +2099,37 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         if presenter_enabled and presenter_mode == "still_cpu":
             from core.presenter_scene import render_presenter_scene
             presenter_duration = min(5.0, max(2.5, sec["_dur"] * 0.16))
+            grant = require_grant(Path(presenter_image).expanduser(), presenter_mode)
             presenter_clip = render_presenter_scene(
                 i + 1, presenter_duration, bd, image_path=presenter_image
             )
-            if presenter_clip:
-                actual_duration = float(subprocess.check_output(
-                    [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(presenter_clip)]
-                , timeout=PROBE_TIMEOUT).strip())
-                from core.presenter_quality import write_presenter_metadata
-                write_presenter_metadata(presenter_clip, {
-                    "provider": "AI Studio CPU still presenter", "presenter_mode": "still_cpu",
-                    "portrait_asset": Path(presenter_image).name,
-                    "licence_status": "Confirm ownership/permission for the presenter portrait before publication.",
-                    "lip_sync_verified": False,
-                    "notice": "This mode animates a still portrait; it is not lip-sync.",
-                })
-                presenter_shot = dict(sec)
-                presenter_shot["_chapter_index"] = i
-                presenter_shot["title"] = sec.get("title", "")
-                presenter_shot["presenter_mode"] = "still_cpu"
-                presenter_shot["presenter_sync_status"] = "not_lipsynced"
-                presenter_shot["presenter_lip_sync_verified"] = False
-                presenter_shot["_start"] = shot_cursor
-                presenter_shot["_dur"] = actual_duration
-                presenter_shot["_media"] = {"type": "video", "path": str(presenter_clip)}
-                shot_timeline.append(presenter_shot)
-                shot_cursor += actual_duration
-                remaining = max(sec["_dur"] - actual_duration, 0.0)
-                scale = remaining / max(sum(durations), 0.001)
-                durations = [value * scale for value in durations]
+            if not presenter_clip:
+                raise RuntimeError("Requested still presenter produced no clip")
+            actual_duration = float(subprocess.check_output(
+                [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(presenter_clip)]
+            , timeout=PROBE_TIMEOUT).strip())
+            from core.presenter_quality import write_presenter_metadata
+            write_presenter_metadata(presenter_clip, {
+                "provider": "AI Studio CPU still presenter", "presenter_mode": "still_cpu",
+                "portrait_asset": Path(presenter_image).name,
+                "licence_status": "ALLOW", "rights": grant,
+                "lip_sync_verified": False,
+                "notice": "This mode animates a still portrait; it is not lip-sync.",
+            })
+            presenter_shot = dict(sec)
+            presenter_shot["_chapter_index"] = i
+            presenter_shot["title"] = sec.get("title", "")
+            presenter_shot["presenter_mode"] = "still_cpu"
+            presenter_shot["presenter_sync_status"] = "not_lipsynced"
+            presenter_shot["presenter_lip_sync_verified"] = False
+            presenter_shot["_start"] = shot_cursor
+            presenter_shot["_dur"] = actual_duration
+            presenter_shot["_media"] = {"type": "video", "path": str(presenter_clip)}
+            shot_timeline.append(presenter_shot)
+            shot_cursor += actual_duration
+            remaining = max(sec["_dur"] - actual_duration, 0.0)
+            scale = remaining / max(sum(durations), 0.001)
+            durations = [value * scale for value in durations]
         elif presenter_enabled and presenter_mode == "talking_avatar":
             # Use one pre-rendered browser avatar clip per chapter. The editor
             # mutes source-video audio and keeps the continuous narration track.
@@ -2138,6 +2142,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                     f"then save it as assets/presenter_clips/presenter_section_{i + 1:02d}.mp4 "
                     "(or .webm). Set PRESENTER_MODE=talking_avatar."
                 )
+            if not auto_avatar:
+                grant = require_grant(Path(avatar_clip), "talking_avatar")
             actual_duration = probe_duration(avatar_clip)
             if actual_duration <= 0 or actual_duration > sec["_dur"] + 0.75:
                 raise ValueError(
@@ -2153,6 +2159,15 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             # the clip with its own length proves nothing.
             recorded = read_presenter_metadata(avatar_clip)
             render_record = read_render_record(avatar_clip)
+            if auto_avatar:
+                model = render_record.get("avatar")
+                if model not in ("Microsoft Rocketbox business female 04 (MIT)",
+                                  "Microsoft Rocketbox business male 01 (MIT)"):
+                    raise ValueError("Unknown built-in avatar. Check the renderer and model licence.")
+                with Path(avatar_clip).open("rb") as stream:
+                    from hashlib import file_digest
+                    grant = dict(source=model, licence="MIT", credit="Microsoft Rocketbox",
+                                 decision="ALLOW", sha256=file_digest(stream, "sha256").hexdigest())
             expected_duration = recorded.get("narration_segment_seconds")
             validation = inspect_presenter_clip(
                 avatar_clip, expected_duration=expected_duration,
@@ -2177,15 +2192,15 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                     + "; ".join(motion["issues"])
                 )
             write_presenter_metadata(avatar_clip, {
-                "provider": "AI Studio Avatar Studio (Talking Avatar SDK)",
+                "provider": "AI Studio Avatar Studio (Talking Avatar SDK)" if auto_avatar else grant["source"],
                 "asset_type": "ai_generated_video", "ai_generated": True,
-                "model": "AI Studio Avatar Studio 3D renderer",
-                "prompt": "3D virtual documentary presenter generated from the chapter narration audio; an illustrative host, not a real interview or documentary source.",
+                "model": "AI Studio Avatar Studio 3D renderer" if auto_avatar else "external",
+                "prompt": "3D virtual documentary presenter generated from the chapter narration audio; an illustrative host, not a real interview or documentary source." if auto_avatar else recorded.get("prompt", ""),
                 "presenter_mode": "talking_avatar",
                 "validation": validation, "motion": motion, "lip_sync_verified": False,
                 "human_visual_review": "pending",
-                "licence": "MIT",
-                "licence_status": "Talking Avatar SDK and the built-in Microsoft Rocketbox avatars are MIT licensed; keep the licence notice with redistributed copies.",
+                "licence": grant["licence"], "rights": grant,
+                "licence_status": "ALLOW",
                 "notice": "AI-generated presenter footage. Frame, freeze and mouth-movement measurements do not prove phoneme-level lip-sync; a person must watch the clip before release.",
             })
             presenter_shot = dict(sec)
@@ -2220,67 +2235,42 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             durations = [value * scale for value in durations]
         elif presenter_enabled and presenter_mode == "sadtalker":
             presenter_duration = min(6.0, max(2.0, sec["_dur"] * 0.22))
-            presenter_clip = None
-            sadtalker_used = False
-            try:
-                from core.presenter import generate_section_presenter
-                presenter_clip = generate_section_presenter(
-                    voice_path, sec["_start"], presenter_duration, i + 1, bd
-                )
-                sadtalker_used = presenter_clip is not None
-            except Exception as exc:
-                # Presenter animation is an enhancement, not a reason to lose
-                # an otherwise complete documentary render.
-                print(f"WARNING: SadTalker failed for chapter {i + 1}: {exc}")
-                print("Falling back to the CPU still-image presenter.")
-                try:
-                    from core.presenter_scene import render_presenter_scene
-                    presenter_clip = render_presenter_scene(
-                        i + 1, presenter_duration, bd, image_path=presenter_image
-                    )
-                except Exception as fallback_exc:
-                    print(f"WARNING: CPU presenter fallback also failed: {fallback_exc}")
-                    presenter_clip = None
-            if presenter_clip:
-                actual_duration = float(subprocess.check_output(
-                    [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(presenter_clip)]
-                , timeout=PROBE_TIMEOUT).strip())
-                from core.presenter_quality import write_presenter_metadata
-                if not sadtalker_used:
-                    write_presenter_metadata(presenter_clip, {
-                        "provider": "AI Studio CPU still presenter fallback",
-                        "presenter_mode": "still_cpu_fallback",
-                        "portrait_asset": Path(presenter_image).name,
-                        "licence_status": "Confirm ownership/permission for the presenter portrait before publication.",
-                        "lip_sync_verified": False,
-                        "notice": "SadTalker was unavailable; this fallback animates a still portrait and is not lip-sync.",
-                    })
-                presenter_metadata = {}
-                sidecar = presenter_clip.with_suffix(presenter_clip.suffix + ".source.json")
-                if sidecar.is_file():
-                    try:
-                        import json
-                        presenter_metadata = json.loads(sidecar.read_text(encoding="utf-8"))
-                    except (OSError, ValueError):
-                        presenter_metadata = {}
-                sync_status = "not_lipsynced"
-                if sadtalker_used:
-                    validation = presenter_metadata.get("validation") or {}
-                    sync_status = "duration_aligned" if validation.get("status") == "PASS" else "duration_aligned_review"
-                presenter_shot = dict(sec)
-                presenter_shot["_chapter_index"] = i
-                presenter_shot["title"] = sec.get("title", "")
-                presenter_shot["presenter_mode"] = "sadtalker" if sadtalker_used else "still_cpu_fallback"
-                presenter_shot["presenter_sync_status"] = sync_status
-                presenter_shot["presenter_lip_sync_verified"] = False
-                presenter_shot["_start"] = shot_cursor
-                presenter_shot["_dur"] = actual_duration
-                presenter_shot["_media"] = {"type": "video", "path": str(presenter_clip)}
-                shot_timeline.append(presenter_shot)
-                shot_cursor += actual_duration
-                remaining = max(sec["_dur"] - actual_duration, 0.0)
-                scale = remaining / max(sum(durations), 0.001)
-                durations = [value * scale for value in durations]
+            from core.presenter import generate_section_presenter
+            grant = require_grant(Path(presenter_image).expanduser(), presenter_mode)
+            repo = Path(os.getenv("SADTALKER_DIR", "")).expanduser()
+            models = [require_grant(repo / "checkpoints" / name, presenter_mode)
+                      for name in ("SadTalker_V0.0.2_256.safetensors", "mapping_00229-model.pth.tar")]
+            presenter_clip = generate_section_presenter(
+                voice_path, sec["_start"], presenter_duration, i + 1, bd
+            )
+            if not presenter_clip:
+                raise RuntimeError("Requested SadTalker presenter produced no clip")
+            actual_duration = float(subprocess.check_output(
+                [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(presenter_clip)]
+            , timeout=PROBE_TIMEOUT).strip())
+            from core.presenter_quality import write_presenter_metadata
+            from core.presenter_quality import read_presenter_metadata
+            validation = read_presenter_metadata(presenter_clip).get("validation") or {}
+            if validation.get("status") != "PASS":
+                raise ValueError("Missing passing SadTalker validation")
+            write_presenter_metadata(presenter_clip, {
+                "rights": grant, "model_rights": models, "licence_status": "ALLOW"
+            })
+            sync_status = "duration_aligned"
+            presenter_shot = dict(sec)
+            presenter_shot["_chapter_index"] = i
+            presenter_shot["title"] = sec.get("title", "")
+            presenter_shot["presenter_mode"] = "sadtalker"
+            presenter_shot["presenter_sync_status"] = sync_status
+            presenter_shot["presenter_lip_sync_verified"] = False
+            presenter_shot["_start"] = shot_cursor
+            presenter_shot["_dur"] = actual_duration
+            presenter_shot["_media"] = {"type": "video", "path": str(presenter_clip)}
+            shot_timeline.append(presenter_shot)
+            shot_cursor += actual_duration
+            remaining = max(sec["_dur"] - actual_duration, 0.0)
+            scale = remaining / max(sum(durations), 0.001)
+            durations = [value * scale for value in durations]
         elif presenter_enabled and presenter_mode not in {"still_cpu", "off", "none"}:
             raise ValueError(f"Unsupported PRESENTER_MODE: {presenter_mode}. Use talking_avatar_auto, talking_avatar, still_cpu, sadtalker, or off.")
         # A short animated chapter slate establishes clear documentary structure.
