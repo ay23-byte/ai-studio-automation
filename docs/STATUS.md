@@ -12,12 +12,6 @@ The package release path silently ignored a failed manifest write after remote a
 
 Based on #625. Missing package diagnostics distinguish empty downloads, diagnostic-only artifacts, incomplete schema-v2 package pairs and multiple packages. Reports retain the source run ID, the package count and exit 2. They never echo the artifact contents. All four new cases failed before the fix. All 40 targeted checks passed after it. No network or upload was needed. A hosted release refusal still needs confirmation.
 
-### F-03 · PARTIAL
-
-Run `python run.py publish --mode shortform --package-dir PACKAGE --decisions DECISIONS --video-sha256 SHA256` to check a reviewed package offline. Modes also include longform and daily_news. Only an expressly authorized operator may add `--confirm-private-upload`. The command uses the shared release gate, rejects schedules and non-private settings, and returns 3 for an uncertain submission without retrying.
-
-Four failures before implementation including subtests. 32 tests and 18 subtests passed across all modes and the simulated release path. No actual upload or live read-back. Stacks on D-12 and D-07. Existing automated workflows and legacy entry points unchanged.
-
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
@@ -91,6 +85,10 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | D-20 | PARTIAL | `core/pipeline.py` has 3,055 lines. `src/production_v2/pipeline.py:run_pipeline` and `src/studio_controller.py:run_request` coexist with the legacy route. A shared stage vocabulary does not prove one runner or equivalent review packages. |
 | D-21 | PARTIAL | Targeted language repair exists. `scripts/build_with_recovery.py:_scene_recovery` can supply a rebuild callback to `src/scene_repair.py`. NS recovery failed in the cited run. Need a controlled single-scene content defect and unchanged hashes for unaffected scenes. |
 | D-22 | PARTIAL | GS [state commit 5403189](https://github.com/ay23-byte/ai-studio-automation/commit/5403189a105ece9c4ad994b8c3744d9b1d47c345) records evidence from run 52956391743. NS run 52943129146 persisted state despite build failure. [State commit 57687cd](https://github.com/ay23-byte/ai-studio-automation/commit/57687cd88863e5d3a3f6ccd92691dcb09827caae) names that run and changed region history, seen stories and the publish ledger. `scripts/persist_state.py:save` retries rejected pushes but returns on push success without remote digest comparison. Empty state can be a no-op. No proof of complete post-upload or concurrent-save reconciliation. |
+
+### F-03 · PARTIAL
+
+[F-03 repair evidence](status/F-03.md)
 
 ## Reproducible checks
 
