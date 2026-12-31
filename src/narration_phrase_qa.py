@@ -46,6 +46,11 @@ _HOMORGANIC_NASALS = (
 # and vowel-length/phonetic accuracy is NOT certified. In particular do not
 # accept arbitrary u/uu substitutions or merge other words.
 _HINDI_LEXICAL_SPELLINGS = {
+    # Exact spelling pairs from GS runs 52737600227 and 52956391743.
+    # Keep vowel changes (कोन/कौन, पैड/पेड) and other nukta pairs distinct.
+    "मुफ़्त": "मुफ्त",
+    "ताक़त": "ताकत",
+    "नज़ारा": "नजारा",
     "उष्मा": "ऊष्मा",
     "साफ़": "साफ",
     # Qwen drops the nukta in running speech (probe 51152484170: नज़र heard as नजर;

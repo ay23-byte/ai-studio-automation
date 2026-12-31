@@ -18,6 +18,10 @@ Reproduce with `python -m pytest -q tests/test_narration_number_boundaries.py te
 
 The original validator rejected seven or more words but suggested a seven-word repair. It also returned the entire sentence as the detected number. Both diagnostics now use the actual longest number and the same six-word maximum. The rejection threshold is unchanged. One new test failed before the fix. Afterward 117 targeted tests passed, including the original Hindi case and protected manifest checks. A controlled live GS run with the offending draft and compliant repair remains outstanding.
 
+### D-05 · PARTIAL
+
+The lexical verifier now records three specific spelling variants from scheduled GS runs 52737600227 and 52956391743. It treats मुफ़्त/मुफ्त, ताक़त/ताकत and नज़ारा/नजारा as the same written word. It preserves both transcripts. कोन/कौन, पैड/पेड, changed values and a missing negation still require REVIEW. Six regression cases failed before the change. Afterward 142 targeted tests passed including guard and phrase repair tests. The original probe for ताक़त now gives lexical PASS. This does not certify pronunciation. A repeat with real audio is required.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
