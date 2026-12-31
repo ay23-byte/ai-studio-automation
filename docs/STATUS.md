@@ -14,6 +14,10 @@ Before the repair the new regression suite reported 23 failures. After the repai
 
 Reproduce with `python -m pytest -q tests/test_narration_number_boundaries.py tests/test_narration_phrase_qa.py tests/test_spoken_numbers.py tests/test_hinglish_generation.py`. Live GS, LD and NS speech still need independent comparison. A pause inserted by ASR inside a real number may now require review. Keep ambiguous cases in REVIEW.
 
+### D-03 · PARTIAL
+
+The original validator rejected seven or more words but suggested a seven-word repair. It also returned the entire sentence as the detected number. Both diagnostics now use the actual longest number and the same six-word maximum. The rejection threshold is unchanged. One new test failed before the fix. Afterward 117 targeted tests passed, including the original Hindi case and protected manifest checks. A controlled live GS run with the offending draft and compliant repair remains outstanding.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
