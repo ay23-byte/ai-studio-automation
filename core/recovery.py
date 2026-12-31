@@ -282,3 +282,21 @@ def write_failure_report(job_id, exc, *, build_dir=None, pipeline=None, stage=No
         print(f"WARNING: could not write failure report for job {job_id}: {report_exc}")
         return None
 
+
+
+def archive_recovered_failure(build_dir, job_id):
+    """Retain the failed attempt, without reporting it as the current build."""
+    import json
+    from pathlib import Path
+
+    source = Path(build_dir) / "failure_report.json"
+    if not source.is_file():
+        return
+    try:
+        record = json.loads(source.read_text(encoding="utf8"))
+        if isinstance(record, dict) and record.get("job_id") == job_id and record.get("status") == "FAILED":
+            archive = source.parent / "previous_failures"
+            archive.mkdir(exist_ok=True)
+            source.rename(archive / f"{source.stat().st_mtime_ns}.json")
+    except (OSError, ValueError) as exc:
+        print(f"Could not archive the previous failure report for job {job_id}: {exc}")

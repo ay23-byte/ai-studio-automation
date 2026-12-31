@@ -166,9 +166,11 @@ def _render(media, lens, cuts, voice, ass, total, out, bd, music, music_vol, sfx
                      else _clip_seg(Path(m["path"]), i, d, bd, m.get("cinema_settings"),
                                     graphic=m.get("provider") == "graphic_scene"))
     transitions = [TRANSITIONS[(k-1)%len(TRANSITIONS)] for k in range(1, len(parts))]
+    from core.tracked_edit import prepare
+    transitions, overlay = prepare(parts, lens, media, transitions, bd, W, H)
     parts, joined_lens, transitions = reduce_segments(parts, list(lens[:len(parts)]), transitions, FADE, bd)
     filt = video_chain(joined_lens, transitions, FADE, "vjoin") \
-        + f";[vjoin]{ffmpeg_utils.subtitles_filter(ass)}[vout];"
+        + f";[vjoin]tpad=stop_mode=clone:stop_duration=0.3,{overlay}{ffmpeg_utils.subtitles_filter(ass)}[vout];"
     inputs = []
     for p in parts: inputs += ["-i",str(p)]
     inputs += ["-i",str(voice)]

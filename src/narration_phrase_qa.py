@@ -46,6 +46,9 @@ _HOMORGANIC_NASALS = (
 # and vowel-length/phonetic accuracy is NOT certified. In particular do not
 # accept arbitrary u/uu substitutions or merge other words.
 _HINDI_LEXICAL_SPELLINGS = {
+    # Exact spelling pairs heard in the 30/31 December Shorts runs.
+    "मंजूरी": "मंज़ूरी", "डिजाइन": "डिज़ाइन",
+    "मुफ्त": "मुफ़्त", "ताकत": "ताक़त",
     "उष्मा": "ऊष्मा",
     "साफ़": "साफ",
     # Qwen drops the nukta in running speech (probe 51152484170: नज़र heard as नजर;
@@ -818,6 +821,30 @@ def _hyphen_boundary_explained(expected_tokens, observed_tokens,
     return True
 
 
+_ORDINAL_WORDS = dict(zip(
+    ("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth "
+     "thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth "
+     "twentieth thirtieth fortieth fiftieth sixtieth seventieth eightieth ninetieth hundredth").split(),
+    ("one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+     "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy "
+     "eighty ninety hundred").split(),
+))
+
+
+def _ordinal_forms(text):
+    """Preserve ordinality while reusing the cardinal parser for the value."""
+    def digits(m):
+        value = int(m[1])
+        suffix = ("th" if 11 <= value % 100 <= 13 else
+                  {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th"))
+        return m[1] + " ordinalmarker" if suffix == m[2].lower() else m[0]
+
+    text = re.sub(r"(?i)\b(\d{1,9})(st|nd|rd|th)\b", digits, text)
+    return re.sub(r"(?i)\b[a-z]+\b", lambda m: (
+        _ORDINAL_WORDS[m[0].lower()] + " ordinalmarker"
+        if m[0].lower() in _ORDINAL_WORDS else m[0]), text)
+
+
 def score(expected, observed, *, language=None):
     """Bounded word alignment; distinguish missing, extra and substituted words."""
     if not isinstance(expected, str) or not isinstance(observed, str):
@@ -826,12 +853,19 @@ def score(expected, observed, *, language=None):
         raise ValueError("Text budget exceeded")
     reference, heard = expected, observed
     compacted = []
+    if language in {"hindi", "hinglish"}:
+        # Decoder vowel substitutions are ambiguous outside a braking context.
+        if "ब्रेक" in expected and "ब्रेक" in observed:
+            if "ब्रेक पैड" in expected:
+                heard = re.sub(r"(?<!\S)ब्रेक पेड(?=\s|[।,.!?]|$)", "ब्रेक पैड", heard)
+            if "पेडल" in expected:
+                heard = re.sub(r"(?<!\S)पैडल(?=\s|[।,.!?]|$)", "पेडल", heard)
     if language == "english":
         # A spaced initialism's final S is part of the identifier, not a
         # possessive. Resolve exact letter boundaries before clitic removal.
-        run = r"\b[A-Z](?:[ \t]+[A-Z]){2,7}\b"
+        run = r"\b[A-Z](?:[ \t-]+[A-Z]){2,7}\b"
         def compact(match):
-            letters = match[0].split()
+            letters = match[0].replace("-", " ").split()
             word = "".join(letters)
             compacted.append({"acronym": word.lower(), "letters": letters, "side": "expected"})
             return word
@@ -844,6 +878,9 @@ def score(expected, observed, *, language=None):
         # names (including astronaut surnames) distinct.
         if re.search(r"\bthe shepherd\b", expected):
             heard = re.sub(r"\bthe [Ss]hepard\b", "the shepherd", heard)
+    if language in {"english", "hinglish", "hindi"} and re.search(
+            r"(?i)\b\d{1,9}(?:st|nd|rd|th)\b", reference + " " + heard):
+        reference, heard = _ordinal_forms(reference), _ordinal_forms(heard)
     expected_text = _canonical_digit_tokens(reference)
     observed_text = _canonical_digit_tokens(heard)
     raw_a = _canonical_number_tokens(tokens(expected_text), language)

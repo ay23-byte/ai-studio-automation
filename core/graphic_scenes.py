@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -387,7 +388,7 @@ def _line_chart(spec, p, style=None, size=None, *, fill_area=True):
                 tx = int(px - (vb[2] - vb[0]) / 2)
                 if i == 0:
                     tx = max(tx, int(l + 10 * sc))
-                d.text((tx, int(py - int(38 * sc))),
+                d.text((tx, int(py - max(38 * sc, vb[3] + 9 * sc + 5))),
                        vt, font=val_font, fill=s["ink"])
 
     # Glowing live head marker at the leading point
@@ -549,6 +550,7 @@ def _comparison_chart(spec, p, style=None, size=None):
     vertical = h > w
     gap = int(34 * sc)
     if vertical:
+        # Keep verified numbers fixed while the bars animate.
         half_h = (y1 - y0 - gap) // 2
         boxes = [(x0, y0, x1, y0 + half_h), (x0, y0 + half_h + gap, x1, y1)]
     else:
@@ -577,7 +579,7 @@ def _comparison_chart(spec, p, style=None, size=None):
 
         val_raw = item.get("value", "")
         if num_val is not None:
-            disp_val = float(val_raw) if eased > 0.97 else float(val_raw) * eased
+            disp_val = float(val_raw)
             val_txt = _format_num(disp_val, str(item.get("prefix") or ""), str(item.get("suffix") or ""))
         else:
             val_txt = str(val_raw)[:28]
@@ -756,6 +758,8 @@ def _evidence(text, p, title, style=None, size=None, *, source_line=""):
         alpha = int(255 * clamp01(line_p * 1.6))
         d.text((x0 + int(56 * sc), yy), line, font=ef, fill=(*s["ink"][:3], alpha))
         yy += int(font_size * 1.55)
+    if p == 1:
+        im.info["rendered_copy"] = " ".join(lines[:shown_count])
     return im
 
 
@@ -792,7 +796,7 @@ def _lower_third(spec, p, style=None, size=None):
     return im
 
 
-def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=None, style_id="", *, rendered_title=""):
+def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=None, style_id="", *, rendered_title="", engine="", rendered_copy="", osm_nodes=()):
     """Record project ownership and font terms for every locally rendered graphic."""
     media = Path(path)
     payload = {
@@ -810,6 +814,13 @@ def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=No
         "source_refs": list(source_refs or []),
         "human_fact_check_required": True,
     }
+    if osm_nodes:
+        payload.update(osm_nodes=list(osm_nodes), attribution_required=True,
+                       attribution_text="© OpenStreetMap contributors · https://www.openstreetmap.org/copyright")
+    if engine:
+        payload["motion_engine"] = engine
+    if rendered_copy:
+        payload["description"] = rendered_copy[:1200]
     if rendered_title:
         # Only titles supplied to the drawing routine are asset metadata.
         # The search prompt in source_text is not evidence of a visual match.
@@ -828,17 +839,31 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
         pipeline="shorts" if vertical else "documentary",
     )
     if kind == "map":
-        from core.map_scene import render_map_scene
+        from core.map_scene import render_map_scene, places_for_shot
         out = render_map_scene(shot, duration, build_dir, scene_id,
                                style=resolved_style, vertical=vertical)
         if out:
             _write_graphic_provenance(
                 out, "map", shot.get("title") or shot.get("visual_prompt") or "",
                 shot.get("source_refs") or [], style_id=resolved_style["theme_id"],
+                osm_nodes=[p["osm_id"] for p in places_for_shot(shot)[0] if p.get("osm_id")],
             )
         return out
     if kind not in _SUPPORTED_KINDS:
         return None
+    if os.getenv("STUDIO_MOTION_ENGINE", "native") != "native":
+        from core.browser_motion import render
+        try:
+            motion = render(shot, float(duration), build_dir, scene_id, vertical)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+            print(f"WARNING: browser motion failed for {scene_id}. Trying native graphics. {exc}")
+            motion = None
+        if motion:
+            out, engine = motion
+            title = (shot.get("comparison_spec") if kind == "comparison" else shot).get("title")
+            _write_graphic_provenance(out, kind, title, shot.get("source_refs") or [],
+                                      style_id=resolved_style["theme_id"], rendered_title=title, engine=engine)
+            return out
     chart = shot.get("chart_spec")
     events = shot.get("timeline_events") or []
     text = shot.get("on_screen_text") or ""
@@ -876,9 +901,16 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
                 frame = _comparison_chart(comp, p, style=resolved_style, size=size)
             elif kind == "lower_third" and isinstance(lt, dict):
                 frame = _lower_third(lt, p, style=resolved_style, size=size)
+            elif kind == "diagram" and shot.get("diagram_type") == "lunar_phase":
+                from core.lunar_motion import frame as lunar_frame
+                frame = lunar_frame(size, text, shot["phase_range"], p, shot.get("lunar_view", "orbit"))
             elif kind in {"document", "evidence", "callout", "infographic", "diagram"} and text:
-                frame = _evidence(text, p, shot.get("title", ""), style=resolved_style,
-                                  size=size, source_line=source_line)
+                if vertical and shot.get("bulletin_layout"):
+                    from core.news_motion import portrait
+                    frame = portrait(shot, p)
+                if frame is None:
+                    frame = _evidence(text, p, shot.get("title", ""), style=resolved_style,
+                                      size=size, source_line=source_line)
             if frame is None:
                 return None
             frame.save(root / f"frame_{i:04d}.png", compress_level=1)
@@ -903,6 +935,7 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
         shot.get("source_refs") or [], style_id=resolved_style["theme_id"],
         rendered_title=(title_spec.get("name") or title_spec.get("title"))
         if kind == "lower_third" else title_spec.get("title"),
+        rendered_copy=frame.info.get("rendered_copy", ""),
     )
     return out
 
