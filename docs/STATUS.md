@@ -14,10 +14,6 @@ Before the repair the new regression suite reported 23 failures. After the repai
 
 Reproduce with `python -m pytest -q tests/test_narration_number_boundaries.py tests/test_narration_phrase_qa.py tests/test_spoken_numbers.py tests/test_hinglish_generation.py`. Live GS, LD and NS speech still need independent comparison. A pause inserted by ASR inside a real number may now require review. Keep ambiguous cases in REVIEW.
 
-### D-03 · PARTIAL
-
-The original validator rejected seven or more words but suggested a seven-word repair. It also returned the entire sentence as the detected number. Both diagnostics now use the actual longest number and the same six-word maximum. The rejection threshold is unchanged. One new test failed before the fix. Afterward 117 targeted tests passed, including the original Hindi case and protected manifest checks. A controlled live GS run with the offending draft and compliant repair remains outstanding.
-
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
@@ -66,7 +62,7 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | --- | --- | --- |
 | D-01 | REPAIRED, AWAITING PRODUCTION RUN | At baseline, `src/narration_phrase_qa.py` dropped punctuation before `_continues_number_run` decides whether to join words. Distinct list values can pass as one number. The older date case now passes correctly. See probes below. Full LD impact on this SHA is unmeasured. |
 | D-02 | BLOCKED | `core/voice.py` uses opt-in `normalise_numbers`. It leaves “Caesium-one-thirty-three” unchanged. The tested `expand_number_compounds` produces “Caesium one thirty three” but has no production caller. Requires live TTS and independent ASR evidence on a speech host, then owner approval before changing `NotWiredTests`. |
-| D-03 | PARTIAL | `core/content_qa.py` checks contiguous spoken runs in Shorts validation and diagnostics. Six words passed the helper and seven triggered it. Still need a GS run demonstrating rejection and subsequent compliant output. |
+| D-03 | PARTIAL | `core/content_qa.py` checks contiguous spoken runs in Shorts validation and diagnostics. Six words passed the helper and seven triggered it. Still need a GS run demonstrating rejection and subsequent compliant output. [D-03 repair evidence](status/D-03.md). |
 | D-04 | PARTIAL | `shorts_language_diagnostics` rejected the all-English example below. `core/script_engine.py` calls `_repair_shorts_scene_language` with at most three rounds. LD validates chapter mixing separately. The simulated Hinglish render passed locally. No live proof of successful repair preserving valid scenes. |
 | D-05 | PARTIAL | Both current GS substitutions reproduced as REVIEW. Phrase 16 drops a nukta in “नज़ारा” → “नजारा”. Phrase 12 changes “कोन” → “कौन”, a possible meaning change. The earlier “ताक़त” → “ताकत” also returned REVIEW. Require independent audio evidence before accepting equivalences. Keep ambiguous cases in REVIEW. |
 | D-06 | PARTIAL | `core/news_auto.py` saves a job after selection and scripting, then calls `build_shorts`. `core/recovery.py` accepts `news_short` and reloads the saved script. No equivalent resume boundary found for selection or scripting. The simulated GS crash and resume test passed. NS mid-render recovery with unchanged narration hash remains unproved. |
