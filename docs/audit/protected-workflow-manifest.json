@@ -293,7 +293,7 @@
     "core/monitoring.py": "6a2e8854e763a30367ffa44e69e7c6f497f878f657f07e51ff0a6f38f657a6a4",
     "core/muapi_video.py": "b02ab5d936d5541d3eff88fa440e042a883eae9da0bc3f91d7e1b0bc7504af5d",
     "core/narration_integrity.py": "5aee38f7bfe6ee30fde793d1f09f08d502a99f564d604657387ce143a83e4cb6",
-    "core/news_auto.py": "9aaaf2877f2cf5e78d53ce9b1be4b27792f5fee888b1745d3fc27cda5bf8ebe5",
+    "core/news_auto.py": "5bad1d40a28f8326e5f20e311aae09ee7637df99bde3dc64fcbdbba2161b5c50",
     "core/news_editorial.py": "dc45a218e77624a756a41869bd0c5e01f0bccc954b0fce268afccdefd6ee02e1",
     "core/news_motion.py": "eafcf333e960be8706fad2e2d6f5018134ae90748d8e6e63d398bdf149b3f8b5",
     "core/news_private_release.py": "4b7c4723dca30665f9ace71a3f29450bc1d2a501c2d2265322ea2af44a8f1b43",
