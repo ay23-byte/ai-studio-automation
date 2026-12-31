@@ -4,6 +4,12 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-09 · PARTIAL
+
+The offline doctor now validates service declarations and execution profiles, counts enablement blockers and reports malformed settings without echoing values. This does not authorize any calls. Other unreachable modules remain under review, including cinematic_renderer and rae_probe. No retirement or deletion.
+
+Three failing regression cases before implementation. 38 tests passed across doctor, registry, profiles, health and zero-paid policy. Doctor exited 0 with 13 warnings and reported blockers for both registered services.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.

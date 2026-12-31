@@ -277,7 +277,7 @@
     "core/gemini.py": "5cd797a682f028c21b1fa5d93221c96fd79193fd6a0e31912f25a17e42056aae",
     "core/generation_diagnostics.py": "121cfade92bcd1b2be5ae2bdbab38c0fe0de26849c1c95f01c2d27a263afe691",
     "core/graphic_scenes.py": "70d08aabe9bbaa41105a47d6750caa009a6012151891dffb253468aa6b137cef",
-    "core/health.py": "0e8a58c942554d3ad168209d5031f7faa6e6645c5f9a8c844f8176abe4c15805",
+    "core/health.py": "6bb58676c321c4f6faf6e1ec2902b2b51b3501d2a18596f0611626b3b904e3f4",
     "core/higgsfield_client.py": "105e56109fa454c1f7f0325db49c7f2602e9d6599ecb02893e3161b5296f8940",
     "core/images.py": "09e0f3cc399a435735b2ce7665eb25640aaca590e8d9db49b366190c214fb930",
     "core/jobs.py": "aac35df0b32d7ea27ff5aca2bc8dbf4e93ddc30674cdc79f6bffa6ea9407166f",
