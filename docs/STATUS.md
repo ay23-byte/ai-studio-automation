@@ -8,6 +8,10 @@
 
 News generation previously switched Hindi and Hinglish requests to an English template after provider or repair failure. It now fails closed if the requested narration cannot pass the existing targeted repair and source checks. English fallback remains available for English requests. Unknown languages fail before generation. Whole-draft attempts are capped at five. Five regression cases failed before the change. Afterward 123 local tests passed across automation, news language, daily news quality, Hinglish generation and manifest checks. No live mixed-language success is claimed.
 
+### D-13 · PARTIAL
+
+Based on #619. Source checks now distinguish distance, speed, mass, millimetres, metres and negative values across English and Hindi forms. Attribution requires complete phrases. Text such as “was perfect” previously matched “as per”. Seven failing examples reproduced before the change. All 49 focused tests passed afterward. This checks supported written quantities and wording only. It cannot establish factual context or cover arbitrary spoken quantities.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.

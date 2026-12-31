@@ -56,7 +56,10 @@ SENSITIVE_TERMS = (
 _SENSITIVE = re.compile(r"(?<![a-z])(" + "|".join(map(re.escape, SENSITIVE_TERMS)) + r")(?![a-z])", re.I)
 
 ATTRIBUTION_MARKERS = ("according to", "the available reporting says", "reports", "reported", "as per", "ke mutabik", "ke anusaar",
-                       "ke anusar", "ki report", "के अनुसार", "के मुताबिक", "की रिपोर्ट")
+                       "ke anusar", "ki report", "के अनुसार", "के मुताबिक", "के मुताबिक़", "की रिपोर्ट")
+_ATTRIBUTION = re.compile(
+    r"(?<![\wऀ-ॣ])(?:" + "|".join(re.escape(item) for item in ATTRIBUTION_MARKERS)
+    + r")(?![\wऀ-ॣ])", re.I)
 SENSATIONAL = re.compile(r"\b(shocking|you won'?t believe|exposed|destroyed|slams|sansani|breaking)\b", re.I)
 
 
@@ -323,21 +326,33 @@ def _evidence_text(story: dict) -> str:
     return "\n".join(lines)
 
 
+# Longest complete unit first. Speed must not be consumed as distance.
+_UNIT_GROUPS = {
+    "%": ("percent", "per cent", "प्रतिशत"),
+    "lakh": ("lakhs", "लाख"), "crore": ("crores", "करोड़"),
+    "thousand": ("हज़ार", "हजार"), "million": (), "billion": (), "trillion": (),
+    "km/h": ("km per hour", "kph", "kilometres per hour", "kilometers per hour",
+             "किलोमीटर प्रति घंटा"),
+    "km": ("kilometre", "kilometres", "kilometer", "kilometers", "किलोमीटर"),
+    "kg": ("kilogram", "kilograms", "किलोग्राम"),
+    "m": ("metre", "metres", "meter", "meters", "मीटर"),
+    "mm": ("millimetre", "millimetres", "millimeter", "millimeters", "मिलीमीटर"),
+}
+_UNIT_NAMES = {name: unit for unit, aliases in _UNIT_GROUPS.items() for name in (unit, *aliases)}
+_UNIT_PATTERN = "|".join(re.escape(name).replace(r"\ ", r"\s+")
+                         for name in sorted(_UNIT_NAMES, key=len, reverse=True))
 _QUANTITY = re.compile(
-    r"(?P<currency>[₹$€£])?\s*(?P<number>\d+(?:,\d+)*(?:\.\d+)?)"
-    r"(?:\s*(?P<unit>%|(?:per\s*cent|thousand|million|billion|trillion|lakhs?|crores?|"
-    r"kilomet(?:re|er)s?|km|kg|प्रतिशत|लाख|करोड़|हज़ार)(?![\w\u0900-\u0963])))?", re.I)
-_UNIT_NAMES = {"percent": "%", "प्रतिशत": "%", "lakhs": "lakh", "लाख": "lakh",
-               "crores": "crore", "करोड़": "crore", "हज़ार": "thousand",
-               "kilometre": "km", "kilometres": "km", "kilometer": "km", "kilometers": "km"}
+    r"(?P<sign>(?<!\w)[−-])?(?P<currency>[₹$€£])?\s*(?P<number>\d+(?:,\d+)*(?:\.\d+)?)"
+    r"(?:\s*(?P<unit>%|(?:" + _UNIT_PATTERN + r")(?![\w\u0900-\u0963])))?", re.I)
 
 
 def _quantities(value):
     for match in _QUANTITY.finditer(str(value or "")):
         number = "".join(str(int(d)) if d.isdecimal() else d
                          for d in match["number"].replace(",", ""))
-        unit = "".join((match["unit"] or "").lower().split())
-        yield (match["currency"] or "") + number + _UNIT_NAMES.get(unit, unit)
+        unit = " ".join((match["unit"] or "").lower().split())
+        sign = "-" if match["sign"] else ""
+        yield sign + (match["currency"] or "") + number + _UNIT_NAMES.get(unit, unit)
 
 
 def _news_fields(script):
@@ -371,7 +386,7 @@ def validate_news_script(script: dict, story: dict, language: str = "english") -
     everything = " ".join(value for _, value in _news_fields(script))
     lowered = spoken.lower()
     publishers = [str(s["publisher"]) for s in story["sources"] if s.get("publisher")]
-    if not any(marker in lowered for marker in ATTRIBUTION_MARKERS):
+    if not _ATTRIBUTION.search(" ".join(lowered.split())):
         problems.append("Narration never attributes the report to its sources.")
     if re.search(r"(?:https?://|www\.)|\b(?:[a-z0-9-]+\.)+(?:com|org|net|in|co|gov|edu)\b", spoken, re.I):
         problems.append("Narration contains a website URL or domain.")
