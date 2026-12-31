@@ -4,6 +4,10 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-07 · PARTIAL
+
+The package release path silently ignored a failed manifest write after remote acceptance. The package, local job and news paths now mark bookkeeping pending until required records are written. A failed package manifest or receipt save yields ReleaseUnverified (CLI exit 3) and retains evidence for reconciliation. A pending record blocks another insert. Two injected storage errors reproduced before the change. All 105 targeted tests passed with fake uploaders after the repair. No live upload was made. A new runner still needs access to the previous intent and a verified remote read-back.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
