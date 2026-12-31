@@ -4,6 +4,12 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### F-08 · PARTIAL
+
+Hosted Replicate video requires explicit free-only opt-out, provider enablement and AI_VIDEO_MAX_CLIPS. Count every submission under a process lock before POST, including ambiguous timeouts. Shared runtime paid operations require finite positive USD limits and per-request costs. Each retry reserves the declared cost before dispatch.
+
+Five failing assertions including subtests before the change. 59 tests and 3 subtests passed with mocks. No paid requests. Replicate has a process-level request count only. Cross-process accounting, a provider-enforced monetary ceiling and coverage of adapters outside the shared runtime remain open. Keep paid production disabled.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
