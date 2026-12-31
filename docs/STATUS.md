@@ -4,6 +4,10 @@
 
 **Production readiness remains unproven.** This audit covers D-01 through D-22. No production defect is closed by a local test. The checkout was clean. Neither `docs/STATUS.md` nor `docs/BACKLOG_DETAIL.md` existed at this revision. The session brief defines the targets. GS means General Shorts, LD means long documentaries and NS means News Shorts.
 
+### D-10 · PARTIAL
+
+The dashboard entry point now authenticates before dispatching pages, defaults to 127.0.0.1 and expires sessions after 30 minutes. Set STUDIO_DASHBOARD_PASSWORD locally to a unique random value of at least 16 characters. Start Streamlit 1.36 or newer from the repository root. Library pages show 25 jobs while SQL aggregates and the approved and calendar views cover the whole database. Failed and building jobs no longer count as awaiting approval. Four new tests failed before the change. All 60 targeted tests passed afterward, including login, rotation and a 205-job database. Live deployment and browser acceptance remain outstanding.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
