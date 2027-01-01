@@ -51,6 +51,19 @@ def run_health_check() -> dict:
     except Exception as exc:
         add("database", "FAIL", f"{type(exc).__name__}: {exc}", "Check AI_STUDIO_DB_PATH and file permissions.")
 
+    from core import execution_profiles, service_registry
+    try:
+        profiles = execution_profiles.requested_profiles()
+        services = service_registry.load_registry()
+        blocked = sum(bool(service_registry.enablement_blockers(item)) for item in services)
+    except (OSError, ValueError, TypeError, KeyError):
+        add("service policy", "FAIL", "Invalid service registry or execution profiles",
+            "Check config/providers/approved_services.json and STUDIO_EXECUTION_PROFILES.")
+    else:
+        add("service policy", "WARN" if execution_profiles.paid_providers_reachable(profiles) else "PASS",
+            f"Profiles {', '.join(profiles)}. {blocked} of {len(services)} services have blockers.",
+            "A requested profile grants no spending permission.")
+
     providers = llm.provider_status()
     configured = [p["provider"] for p in providers if p["configured"]]
     add("script model", "PASS" if configured else "WARN",
