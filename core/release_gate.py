@@ -68,6 +68,14 @@ def evaluate(row: dict, build_dir: Path | None = None, *, require_human_review: 
         check("qa_matches_video", same_file,
               "quality report describes this file" if same_file
               else "quality report belongs to a different file")
+    if exists and "video_sha256" in quality:
+        from core.review_contract import sha256_file
+        try:
+            same_bytes = sha256_file(video) == str(quality["video_sha256"]).lower()
+        except OSError:
+            same_bytes = False
+        check("qa_video_sha256", same_bytes,
+              "QA digest matches the render" if same_bytes else "Render changed or unreadable. Run QA again.")
     if quality.get("upload_blocked"):
         check("visual_fallback_share", False, str(quality.get("upload_block_reason") or
                                                   "too many fallback visuals"))
