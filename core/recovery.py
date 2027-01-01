@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 
 RESUMABLE_FORMATS = {"shorts", "news_short", "longform"}
 LONGFORM_RETRYABLE_TYPES = {
@@ -98,9 +99,31 @@ def created_jobs(before: set[int]) -> list[dict]:
     return [dict(row) for row in db.list_videos(limit=1000) if int(row["id"]) not in before]
 
 
+def _news_resume_ready(row: dict, build: Path) -> bool:
+    """Bind the DB script to this job's source evidence before reusing audio."""
+    import json
+    from core.jobs import CHECKPOINT_NAME, Checkpoint, stable_hash
+
+    files = ["news_selection.json", "verification.json"]
+    if build.is_symlink() or any((build / name).is_symlink() or not (build / name).is_file()
+                                 for name in [CHECKPOINT_NAME, *files]):
+        return False
+    try:
+        job_id = int(row["id"])
+        checkpoint = Checkpoint(job_id, build, content_type="news_short", mirror_to_db=False)
+        identity = stable_hash(job_id, "news_short", row["topic_key"], row["source_ref"])
+        if checkpoint.data.get("job_id") != job_id or not checkpoint.is_done("research", identity, files):
+            return False
+        story = json.loads((build / files[0]).read_text(encoding="utf-8"))
+        script = json.loads(row["script_json"])
+        return (checkpoint.is_done("script", stable_hash(identity, row["language"], story))
+                and checkpoint.get("script").get("result") == script)
+    except (OSError, KeyError, ValueError, TypeError):
+        return False
+
+
 def rebuild_guard(row: dict) -> tuple[bool, str]:
     """Do not overwrite completed/linked media or unresolved upload evidence."""
-    from pathlib import Path
     from core import config as cfg
     from core.db import normalize_format
     from core.upload_guard import RELEASE_EVIDENCE_NAMES
@@ -124,6 +147,9 @@ def rebuild_guard(row: dict) -> tuple[bool, str]:
             if evidence.exists() or evidence.is_symlink():
                 return False, f"job has release recovery evidence ({name}) that requires reconciliation"
     fmt = normalize_format(row.get("format"))
+    if row.get("pipeline") == "daily_news_auto":
+        if fmt != "news_short" or not _news_resume_ready(row, build):
+            return False, "news source or script checkpoint missing or changed. Re-verify the story."
     prefix = "longform" if fmt == "longform" else "shorts"
     candidates = [Path(cfg.OUTPUT_DIR) / f"{prefix}_{job_id}.mp4"]
     if row.get("video_path"):
@@ -186,15 +212,24 @@ def finalise(row: dict) -> None:
     from core.db import normalize_format
     fmt = normalize_format(row.get("format"))
     refs = [ref for ref in str(row.get("source_ref") or "").split(",") if ref.strip()]
-    dedupe.Ledger().record(fmt, row.get("title") or "", key=str(row.get("topic_key") or ""),
+    topic = ""
+    if row.get("pipeline") == "daily_news_auto":
+        import json
+        from core import config as cfg
+        from core.news_auto import _record_region, _region_history_path
+        build = cfg.BUILD_DIR / f"job_{int(row['id'])}"
+        if not _news_resume_ready(row, build):
+            raise RuntimeError("News evidence changed during recovery. Reconcile the job before retrying.")
+        story = json.loads((build / "news_selection.json").read_text(encoding="utf-8"))
+        refs = story["source_refs"]
+        topic = story["headline"]
+        _record_region(_region_history_path(cfg.STATE_DIR / "daily_news"), story["region"], topic)
+    dedupe.Ledger().record(fmt, row.get("title") or "", topic=topic, key=str(row.get("topic_key") or ""),
                            source_refs=refs, job_id=row.get("id"), status="built")
     if fmt == "news_short" and refs:
-        try:
-            from core import config as cfg
-            from core.daily_news_pipeline import mark_seen
-            mark_seen(refs, cfg.STATE_DIR / "daily_news")
-        except Exception as exc:
-            print(f"WARNING: could not update the news seen cache: {exc}")
+        from core import config as cfg
+        from core.daily_news_pipeline import mark_seen
+        mark_seen(refs, cfg.STATE_DIR / "daily_news")
     if fmt == "shorts":
         try:
             from core import topics as topic_queue
