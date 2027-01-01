@@ -1,4 +1,5 @@
 import os
+import threading
 import time, random, base64, urllib.parse, subprocess, hashlib
 from pathlib import Path
 import requests
@@ -143,6 +144,20 @@ def _pollinations(prompt, path):
             "prompt_sha256": __import__("hashlib").sha256(prompt.encode("utf-8")).hexdigest(),
         })
         return True
+    except requests.HTTPError as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if status in {401, 402, 403, 404}:
+            # Authentication, billing and retired-endpoint responses will not
+            # recover by retrying every scene. Disable this provider for the
+            # remainder of the run so other licensed visual sources can work.
+            _POLLINATIONS_STATE["failures"] = limit
+            print(f"Pollinations disabled for this run: HTTP {status} (provider unavailable or access/payment required).")
+        elif status == 429:
+            _POLLINATIONS_STATE["failures"] += 1
+            print(f"Pollinations rate limited ({_POLLINATIONS_STATE['failures']}/{limit}); skipping this image.")
+        else:
+            print(f"Pollinations HTTP error: {type(e).__name__}: {str(e)[:200]}")
+        return False
     except (requests.ConnectionError, requests.Timeout) as e:
         _POLLINATIONS_STATE["failures"] += 1
         reason = str(e).split("(Caused by")[-1].strip(" )")[:160]
@@ -153,17 +168,140 @@ def _pollinations(prompt, path):
     except Exception as e:
         print(f"Pollinations: {type(e).__name__}: {str(e)[:200]}"); return False
 
-def generate_image(scene_prompt, path, category="general"):
+def _pixabay_image(scene_prompt, path):
+    """Fetch a relevant, provider-licensed still when free AI image generation is unavailable."""
+    if not PIXABAY_API_KEY:
+        return False
+    width, height = _image_dimensions(scene_prompt)
+    query = _compact_search_query(scene_prompt, limit=100)
+    try:
+        response = requests.get(
+            "https://pixabay.com/api/",
+            params={"key": PIXABAY_API_KEY, "q": query, "image_type": "photo",
+                    "orientation": "vertical" if height > width else "horizontal",
+                    "safesearch": "true", "per_page": 20, "min_width": 640},
+            timeout=(10, 30),
+        )
+        response.raise_for_status()
+        payload = response.json()
+        hits = payload.get("hits", []) if isinstance(payload, dict) else []
+        ranked = sorted(
+            (( _relevance(scene_prompt, str(hit.get("tags") or ""), str(hit.get("tags") or "")), hit)
+             for hit in hits if isinstance(hit, dict)),
+            key=lambda item: item[0], reverse=True)
+        selected = next(((score, hit) for score, hit in ranked
+                         if score >= float(os.getenv("PIXABAY_IMAGE_MIN_RELEVANCE", "0.12"))), None)
+        if not selected:
+            print("  Pixabay image search returned no sufficiently relevant still; refusing unrelated imagery.")
+            return False
+        score, hit = selected
+        image_url = str(hit.get("largeImageURL") or hit.get("webformatURL") or "").strip()
+        if not image_url:
+            return False
+        image_response = requests.get(image_url, timeout=(10, 45))
+        image_response.raise_for_status()
+        if not str(image_response.headers.get("content-type", "")).lower().startswith("image/"):
+            return False
+        path.write_bytes(image_response.content)
+        if not _ok(path):
+            path.unlink(missing_ok=True)
+            return False
+        _write_source_metadata(path, {
+            "provider": "Pixabay",
+            "asset_type": "stock_image",
+            "page_url": str(hit.get("pageURL") or "https://pixabay.com/"),
+            "licence": "Pixabay Content License",
+            "licence_url": PIXABAY_LICENCE_URL,
+            "terms_reviewed": False,
+            "licence_status": "Pixabay Content License (provider-reported); check source-specific restrictions before reuse.",
+            "title": str(hit.get("tags") or "")[:300],
+            "creator": str(hit.get("user") or "")[:160],
+            "attribution_text": (
+                f"{str(hit.get('tags') or 'Untitled Pixabay image')[:300]} by "
+                f"{str(hit.get('user') or 'Pixabay contributor')[:160]} — "
+                f"Pixabay Content License; {str(hit.get('pageURL') or 'https://pixabay.com/')}"
+            ),
+            "date_accessed": __import__("datetime").date.today().isoformat(),
+            "relevance_score": round(score, 3),
+            "ai_disclosure": False,
+            "prompt_sha256": hashlib.sha256(str(scene_prompt).encode("utf-8")).hexdigest(),
+        })
+        print(f"  image ok (Pixabay still, relevance {score:.2f})")
+        return True
+    except Exception as exc:
+        print(f"  Pixabay still-image fallback unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+        return False
+
+
+def _nvidia_flux_image(prompt, path):
+    """Optional NVIDIA FLUX.1-dev still-image generation; never used unless opted in."""
+    if os.getenv("NVIDIA_IMAGE_ENABLED", "").strip().lower() not in {"1", "true", "yes"}:
+        return False
+    api_key = os.getenv("NVIDIA_API_KEY", "").strip()
+    if not api_key:
+        print("  NVIDIA FLUX skipped: NVIDIA_API_KEY is not configured.")
+        return False
+    model = os.getenv("NVIDIA_IMAGE_MODEL", "black-forest-labs/flux.1-dev").strip()
+    if model != "black-forest-labs/flux.1-dev":
+        print(f"  NVIDIA FLUX skipped: unsupported configured image model '{model}'.")
+        return False
+    url = "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev"
+    try:
+        response = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json",
+                     "Content-Type": "application/json"},
+            json={"prompt": str(prompt)[:2000], "mode": "base", "cfg_scale": 3.5,
+                  "width": 1024, "height": 1024, "steps": 50},
+            timeout=(20, 180),
+        )
+        if response.status_code != 200:
+            detail = " ".join(response.text.split())[:240]
+            print(f"  NVIDIA FLUX HTTP {response.status_code}: {detail}")
+            return False
+        payload = response.json()
+        artifacts = payload.get("artifacts") or []
+        encoded = next((item.get("base64") for item in artifacts
+                        if isinstance(item, dict) and item.get("base64")), None)
+        if not encoded:
+            print("  NVIDIA FLUX returned no image artifact.")
+            return False
+        raw = base64.b64decode(encoded, validate=True)
+        target = Path(path)
+        temporary = target.with_name(target.stem + ".nvidia-tmp" + target.suffix)
+        temporary.write_bytes(raw)
+        if not _ok(temporary):
+            temporary.unlink(missing_ok=True)
+            print("  NVIDIA FLUX returned an invalid or undersized image.")
+            return False
+        os.replace(temporary, target)
+        _write_source_metadata(target, {
+            "provider": "NVIDIA FLUX.1-dev",
+            "model": model,
+            "asset_type": "AI-generated synthetic still",
+            "prompt": str(prompt)[:1000],
+            "license": "Generated output; review NVIDIA API terms and applicable usage rights",
+            "human_review_required": True,
+        })
+        print("  image ok (NVIDIA FLUX.1-dev; synthetic AI still; human review required)")
+        return True
+    except (requests.RequestException, ValueError, OSError) as exc:
+        print(f"  NVIDIA FLUX unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+        return False
+
+
+def generate_image(scene_prompt, path, category="general", search_query=None):
     # A scene explicitly requesting real archival material must never silently
     # fall through to a synthetic image generator.
     import re
+    query = str(search_query or scene_prompt or "").strip()
     archival_request = bool(re.search(
         r"\b(archival\s+(?:footage|film|video|photograph|photo|still|image)|archive\s+footage|newsreel|period\s+(?:photograph|photo|film)|historical\s+(?:footage|film|photograph)|old\s+footage)\b",
-        str(scene_prompt or ""), re.I
+        f"{scene_prompt or ''} {query}", re.I
     ))
     if archival_request:
         from core.archival_images import fetch_archival_image
-        if fetch_archival_image(scene_prompt, path):
+        if fetch_archival_image(query or scene_prompt, path):
             print("  genuine archival still candidate retrieved; human review required")
             return True
         print("  archival still unavailable; synthetic-image substitution refused")
@@ -171,10 +309,44 @@ def generate_image(scene_prompt, path, category="general"):
 
     full = _image_style(category) + scene_prompt
     if _cloudflare(full, path): print(f"  image ok (cloudflare)"); return True
+    for name, fetch in still_providers():
+        try:
+            if fetch(query, path):
+                print(f"  image ok ({name} still; provenance recorded)")
+                return True
+        except Exception as exc:
+            print(f"  {name} still unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+    if _nvidia_flux_image(full, path): return True
     if _pollinations(full, path): print(f"  image ok (pollinations)"); return True
     print(f"  image failed: {scene_prompt[:50]}"); return False
 
 COVERR_LICENCE_URL = "https://coverr.co/license"
+def _openverse_still(query, path):
+    from core.openverse_images import fetch_openverse_image
+    minimum = float(os.getenv("OPENVERSE_IMAGE_MIN_RELEVANCE", "0.25") or 0.25)
+    return fetch_openverse_image(query, path, used_ids=set(), min_relevance=minimum)
+
+
+def _commons_still(query, path):
+    from core.wikimedia_images import fetch_wikimedia_image
+    return fetch_wikimedia_image(query, path)
+
+
+def still_providers():
+    """Source-image providers ordered by how well the release review can settle their rights.
+
+    A provider whose item and licence pages a CI runner cannot read needs a human review or
+    the captured-record policy (``core.licence_evidence``), so it is tried after one whose
+    pages read live. The order is measured, not chosen: see ``core/licence_access.py`` and
+    ``docs/audit/licence-page-access.txt``. ``_pixabay_image`` and ``_commons_still`` take
+    (query, path); the Openverse wrapper does too.
+    """
+    from core import licence_access
+    providers = {"Wikimedia Commons": _commons_still, "Pixabay": _pixabay_image,
+                 "Openverse": _openverse_still}
+    return [(name, providers[name]) for name in licence_access.order(list(providers))]
+
+
 PIXABAY_LICENCE_URL = "https://pixabay.com/service/license-summary/"
 # One answer per query per run: scenes repeat queries, and both libraries meter requests.
 _STOCK_SEARCH_CACHE = {}
@@ -558,12 +730,17 @@ def stock_providers(scene_prompt=""):
             return True, "configured", ""
         return check
 
-    return [
-        Provider("Coverr", coverr_search, kind="stock", min_relevance=0.45,
-                 status=status("coverr", COVERR_API_KEY, "COVERR_API_KEY"), after_download=_coverr_download_ping),
-        Provider("Pixabay", pixabay_search, kind="stock", min_relevance=0.45,
-                 status=status("pixabay", PIXABAY_API_KEY, "PIXABAY_API_KEY")),
-    ]
+    from core import licence_access
+    providers = {
+        # Coverr's licence page reads from a CI runner; Pixabay's does not (it is covered by
+        # the captured-record policy instead). Order is measured: core/licence_access.py.
+        "Coverr": Provider("Coverr", coverr_search, kind="stock", min_relevance=0.45,
+                           status=status("coverr", COVERR_API_KEY, "COVERR_API_KEY"),
+                           after_download=_coverr_download_ping),
+        "Pixabay": Provider("Pixabay", pixabay_search, kind="stock", min_relevance=0.45,
+                            status=status("pixabay", PIXABAY_API_KEY, "PIXABAY_API_KEY")),
+    }
+    return [providers[name] for name in licence_access.order(list(providers))]
 
 
 def _stock_count(provider, amount):
@@ -586,7 +763,10 @@ def fetch_clip(keywords, path, used, scene_prompt=""):
     scripted/bot mass downloading and site scraping.
     """
     queries = []
-    for value in list(keywords or []) + [scene_prompt]:
+    # Keep the full scene brief inside the provider query budget. Scripts can
+    # supply eight or more keywords; appending the brief last silently dropped
+    # the only query that carries the complete visual context.
+    for value in [scene_prompt] + list(keywords or []):
         query = _compact_search_query(value, 100)
         if query and query not in queries:
             queries.append(query)
@@ -639,6 +819,7 @@ def _video_ok(path):
 
 
 _REPLICATE_VIDEO_CLIPS_CREATED = 0
+_REPLICATE_BUDGET_LOCK = threading.Lock()
 
 
 def _replicate_output_url(output):
@@ -658,7 +839,48 @@ def _replicate_output_url(output):
     return None
 
 
-def _generate_replicate_video(prompt, path, aspect_ratio):
+def _reserve_video_request(root: Path, maximum: int, fingerprint: str) -> bool:
+    """Reserve before sending. Never refund on ambiguous or failed requests."""
+    import sqlite3
+    from contextlib import closing
+
+    if maximum <= 0:
+        return False
+    directory = root / ".video-budget"
+    database = directory / "requests.sqlite3"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        try:
+            directory.mkdir(mode=0o700)
+            fresh = True
+        except FileExistsError:
+            fresh = False
+        if directory.is_symlink() or database.is_symlink():
+            return False
+        # A partially created directory or a lost database must not reset spending.
+        mode = "rwc" if fresh else "rw"
+        uri = database.resolve().as_uri() + "?mode=" + mode
+        with closing(sqlite3.connect(uri, timeout=5, uri=True)) as connection, connection:
+            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute("BEGIN IMMEDIATE")
+            if fresh:
+                connection.execute("CREATE TABLE policy (cap INTEGER NOT NULL)")
+                connection.execute("INSERT INTO policy VALUES (?)", (maximum,))
+                connection.execute("CREATE TABLE requests (fingerprint TEXT PRIMARY KEY)")
+            limits = connection.execute("SELECT cap FROM policy LIMIT 2").fetchall()
+            if len(limits) != 1 or type(limits[0][0]) is not int:
+                return False
+            cap = min(maximum, limits[0][0])
+            used = connection.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
+            if used >= cap:
+                return False
+            connection.execute("INSERT INTO requests VALUES (?)", (fingerprint,))
+        return True
+    except (sqlite3.Error, OSError, ValueError):
+        return False
+
+
+def _generate_replicate_video(prompt, path, aspect_ratio, *, budget_dir: Path | None = None):
     """Generate one scene through an explicitly enabled, user-selected Replicate model."""
     import json
     global _REPLICATE_VIDEO_CLIPS_CREATED
@@ -669,10 +891,11 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
         print("  Replicate video skipped: configure REPLICATE_API_TOKEN and REPLICATE_VIDEO_MODEL=owner/model.")
         return False
 
-    maximum = max(0, int(os.getenv("AI_VIDEO_MAX_CLIPS", "3")))
-    if _REPLICATE_VIDEO_CLIPS_CREATED >= maximum:
-        print(f"  Replicate video clip limit reached ({maximum}); using other visual sources.")
+    raw_limit = os.getenv("AI_VIDEO_MAX_CLIPS", "").strip()
+    if not raw_limit.isascii() or not raw_limit.isdigit() or len(raw_limit) > 9:
+        print("  Replicate disabled. Set an explicit AI_VIDEO_MAX_CLIPS request cap.")
         return False
+    maximum = int(raw_limit)
 
     try:
         template = json.loads(os.getenv("REPLICATE_VIDEO_INPUT_JSON", '{"prompt":"{{prompt}}"}'))
@@ -707,11 +930,22 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     timeout = max(60, int(os.getenv("AI_VIDEO_TIMEOUT_SECONDS", "480")))
     poll_interval = max(2, int(os.getenv("REPLICATE_POLL_INTERVAL_SECONDS", "5")))
+    fingerprint = hashlib.sha256(json.dumps(
+        [endpoint, payload], ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")).hexdigest()
+    root = Path(budget_dir) if budget_dir is not None else Path(path).parent
+    # A timeout can still incur charges. Reserve before sending and never refund.
+    with _REPLICATE_BUDGET_LOCK:
+        if _REPLICATE_VIDEO_CLIPS_CREATED >= maximum:
+            return False
+        if not _reserve_video_request(root, maximum, fingerprint):
+            print("  Video request refused. Check for a prior submission, a full budget or a missing ledger.")
+            return False
+        _REPLICATE_VIDEO_CLIPS_CREATED += 1
     try:
         response = requests.post(endpoint, headers={**headers, "Prefer": "wait=60"}, json=payload, timeout=75)
         response.raise_for_status()
         prediction = response.json()
-        _REPLICATE_VIDEO_CLIPS_CREATED += 1
         status = str(prediction.get("status") or "").lower()
         get_url = (prediction.get("urls") or {}).get("get")
         deadline = time.monotonic() + timeout
@@ -732,11 +966,16 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
             print("  Replicate video completed but returned no downloadable video URL.")
             return False
         from core.downloads import fetch
-        fetch(output_url, Path(path), kind="video", timeout=(20, 120))
-        if not _video_ok(Path(path)):
-            Path(path).unlink(missing_ok=True)
-            print("  Replicate output failed FFprobe video validation.")
-            return False
+        from tempfile import TemporaryDirectory
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=destination.parent) as staging:
+            candidate = Path(staging) / "candidate.mp4"
+            fetch(output_url, candidate, kind="video", timeout=(20, 120))
+            if not _video_ok(candidate):
+                print("  Replicate output failed FFprobe video validation.")
+                return False
+            candidate.replace(destination)
         _write_source_metadata(Path(path), {
             "provider": "Replicate", "model": model, "prediction_id": prediction.get("id"),
             "asset_type": "ai_generated_video", "ai_disclosure": True,
@@ -748,12 +987,11 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
         print(f"  Replicate AI video generated ({model}); human visual review required.")
         return True
     except Exception as exc:
-        Path(path).unlink(missing_ok=True)
-        print(f"  Replicate video generation failed: {type(exc).__name__}: {exc}")
+        print(f"  Replicate video generation failed: {type(exc).__name__}")
         return False
 
 
-def generate_ai_video(prompt, path, aspect_ratio="9:16"):
+def generate_ai_video(prompt, path, aspect_ratio="9:16", *, budget_dir: Path | None = None):
     """Generate AI video only through an explicitly enabled provider/model."""
     import re
     if re.search(
@@ -762,22 +1000,27 @@ def generate_ai_video(prompt, path, aspect_ratio="9:16"):
     ):
         print("  AI video skipped: archival requests require genuine archival sources.")
         return False
-    if os.getenv("FREE_ONLY_MODE", "0").strip().lower() in {"1", "true", "yes"}:
-        print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
-        return False
-    if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
-        print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
-        return False
     provider = os.getenv("AI_VIDEO_PROVIDER", "replicate").strip().lower()
-    if provider == "replicate":
-        return _generate_replicate_video(prompt, path, aspect_ratio)
     if provider == "openvino":
+        # Local, zero-cost generation is authorized by its model
+        # configuration; generate_ltx_video fails closed when unconfigured
+        # and callers fall back. The paid-protection gates below exist to
+        # prevent paid spend (FREE_ONLY_MODE) and must not block local
+        # inference. The archival guard above still applies to this path.
         model_dir = os.getenv("OPENVINO_LTX_MODEL_DIR", "").strip()
         if not model_dir:
             print("  Local AI video skipped: OPENVINO_LTX_MODEL_DIR is not configured.")
             return False
         from core.openvino_video import generate_ltx_video
         return generate_ltx_video(prompt, path, aspect_ratio=aspect_ratio, model_dir=model_dir)
+    if os.getenv("FREE_ONLY_MODE", "1").strip().lower() not in {"0", "false", "no"}:
+        print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
+        return False
+    if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
+        print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
+        return False
+    if provider == "replicate":
+        return _generate_replicate_video(prompt, path, aspect_ratio, budget_dir=budget_dir)
     print(f"  Unsupported AI_VIDEO_PROVIDER: {provider}")
     return False
 

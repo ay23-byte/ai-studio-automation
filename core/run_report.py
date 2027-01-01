@@ -57,7 +57,13 @@ def _redact(value) -> str:
         from core.llm import redact
         text = redact(text)
     except Exception:
-        pass
+        # Minimal fallback if full redactor is unavailable.
+        import re as _re
+        text = _re.sub(r'(AIza[0-9A-Za-z_\-]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'(ya29\.[0-9A-Za-z_\-]+)', '[REDACTED]', text)
+        text = _re.sub(r'(sk-[0-9A-Za-z]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'(ghp_[0-9A-Za-z]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'((?:Bearer|token|key|secret|password)=?\s*)[^\s,;]{8,}', r'\\1[REDACTED]', text, flags=_re.I)
     return text
 
 
@@ -172,7 +178,7 @@ def _voice_section(build_dir: Path) -> dict:
         "provider": actual,
         "voice": report.get("voice"),
         "language": report.get("language"),
-        "fallback_reason": _redact(report.get("fallback_reason"))[:400] if report.get("fallback_reason") else None,
+        "fallback_reason": _redact(report.get("fallback_reason"))[:700] if report.get("fallback_reason") else None,
         "speech_seconds": report.get("speech_seconds"),
     }
 
@@ -261,6 +267,10 @@ def _qa_section(row: dict, quality: dict, gate: dict) -> dict:
 def _upload_section(row: dict, build_dir: Path, gate: dict, quality: dict,
                     external_result=None, external_failure=None) -> dict:
     result = _load(build_dir / "upload_result.json")
+    if not result:
+        # The daily-news pipeline records its private YouTube result separately
+        # from the generic Shorts uploader; include it in the same run report.
+        result = _load(build_dir / "automatic_private_release.json")
     if not result and external_result:
         # Result file of the documentary artifact uploader.  It records the privacy
         # that was requested; it does not read the stored status back from YouTube.
@@ -271,7 +281,20 @@ def _upload_section(row: dict, build_dir: Path, gate: dict, quality: dict,
                       "warnings": ([] if legacy.get("processing_status") in (None, "ok") else
                                    [f"YouTube processing status: {legacy.get('processing_status')}"])}
     failure = _load(external_failure) if external_failure else {}
-    youtube_id = result.get("youtube_id") or row.get("youtube_id")
+    youtube_id = result.get("youtube_id") or result.get("video_id") or row.get("youtube_id")
+    result_status = str(result.get("status") or "").strip().lower()
+    if result_status in {"verification_failed", "unverified", "upload_failed", "failed"}:
+        details = result.get("verification_problems") or []
+        reason = "; ".join(map(str, details)) if details else str(result.get("error") or
+                  "The private upload did not complete verification.")
+        return {
+            "status": "unverified" if youtube_id else "failed",
+            "youtube_id": youtube_id,
+            "url": result.get("url") or (f"https://youtu.be/{youtube_id}" if youtube_id else None),
+            "privacy": result.get("privacy"),
+            "privacy_verified": False,
+            "reason": _redact(reason)[:500],
+        }
     if youtube_id:
         verified = result.get("privacy_verified")
         return {
@@ -292,6 +315,22 @@ def _upload_section(row: dict, build_dir: Path, gate: dict, quality: dict,
         return {"status": "would be blocked",
                 "reason": _redact(quality.get("upload_block_reason"))[:400]}
     return {"status": "not attempted"}
+
+
+def _recovery_blockers(build_dir: Path) -> list[dict]:
+    """Expose bounded, redacted diagnostics from post-render independent QA."""
+    path = build_dir / "recovery_report.json"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4_000_000:
+            return []
+    except OSError:
+        return []
+    rows = _load(path).get("remaining_blockers")
+    if not isinstance(rows, list):
+        return []
+    return [{name: _redact(str(item.get(name) or ""))[:limit]
+             for name, limit in (("class", 64), ("gate", 64), ("detail", 180))}
+            for item in rows[:5] if isinstance(item, dict) and item.get("class")]
 
 
 def _stages(build_dir: Path) -> list[dict]:
@@ -364,7 +403,7 @@ def _recent_alerts(limit: int = 3, include_info: bool = False) -> list[str]:
             continue  # the run-level alert quotes this report; never quote it back
         important = message.startswith(("❌", "⚠️")) or entry.get("level") in {"error", "warning"}
         if important or (include_info and message.startswith("ℹ️")):
-            alerts.append(_redact(message)[:400])
+            alerts.append(_redact(message)[:700])
     return alerts[-limit:]
 
 
@@ -434,6 +473,8 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
                 or "No job was created in this run (no eligible topic or story)."),
             "upload": {"status": "not attempted"},
         })
+        _categorise(report)
+        report["failure_report"] = _structured_failure_report(report, stages=[], row=None)
         return report
 
     build_dir = build_root / f"job_{row.get('id')}"
@@ -473,15 +514,27 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
     else:
         outcome = BUILT
 
+    blockers = _recovery_blockers(build_dir) if outcome == FAILED and not failed_stages else []
+    if blockers:
+        message = "Independent QA blocked repair: " + " | ".join(
+            f"{item['class']} ({item['gate']}): {item['detail']}" for item in blockers)
+        repair = {"stage": "repair", "status": "failed", "error": message,
+                  "blockers": blockers, "seconds": None, "attempt": None}
+        stages.append(repair)
+        failed_stages.append(repair)
     reasons = []
     if row.get("error"):
-        reasons.append(_redact(row["error"])[:400])
+        reasons.append(_redact(row["error"])[:700])
     reasons += [f"stage '{item['stage']}' did not finish" + (f": {item['error']}" if item.get("error") else "")
                 for item in failed_stages]
     if outcome in {FAILED, UPLOAD_BLOCKED}:
         if upload.get("reason"):
             reasons.append(upload["reason"])
         reasons += [f"QA: {item}" for item in (quality.get("issues") or [])[:3]]
+        # The review packager records why a package cannot be approved. Without this the
+        # report said only that "no failure detail was recorded" when packaging failed.
+        package = _load(build_dir / "shared_review_package" / "package_summary.json")
+        reasons += [f"Review package: {_redact(item)[:300]}" for item in (package.get("errors") or [])[:5]]
         if not reasons and alerts:
             reasons.append(alerts[-1])
         if not reasons:
@@ -508,7 +561,68 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
         "failure_reason": "; ".join(dict.fromkeys(reasons))[:1200] if reasons and outcome in {FAILED, UPLOAD_BLOCKED} else None,
         "skip_reason": None,
     })
+    _categorise(report)
+    report["failure_report"] = _structured_failure_report(report, stages=stages, row=row)
     return report
+
+
+def _categorise(report: dict) -> None:
+    """Name the kind of failure and the next action, from the first recorded reason."""
+    if not report.get("failure_reason"):
+        report["failure_category"] = None
+        return
+    from core.failure_category import classify_failure
+    found = classify_failure(str(report["failure_reason"]).split("; ")[0])
+    if found["category"] == "unknown":
+        found = classify_failure(report["failure_reason"])
+    report["failure_category"] = found["category"]
+    report["failure_category_label"] = found["label"]
+    report["failure_action"] = found["action"]
+
+def _structured_failure_report(report: dict, *, stages: list[dict] | None = None, row: dict | None = None) -> dict | None:
+    """Mission §4.6: structured failure diagnostics for run reports (sanitized)."""
+    outcome = report.get("outcome")
+    if outcome not in {FAILED, UPLOAD_BLOCKED}:
+        return None
+    stages = list(stages or [])
+    done_statuses = {"done", "completed", "passed", "ok", "skipped"}
+    failed_statuses = {"failed", "error"}
+    running_statuses = {"running", "in_progress"}
+    done = [s for s in stages if str(s.get("status") or "").lower() in done_statuses]
+    failed = [s for s in stages if str(s.get("status") or "").lower() in failed_statuses]
+    running = [s for s in stages if str(s.get("status") or "").lower() in running_statuses]
+    failed_stage = None
+    if failed:
+        failed_stage = failed[-1].get("stage")
+    elif running:
+        failed_stage = running[-1].get("stage")
+    elif row and str(row.get("status") or "") in {"failed", "building"}:
+        failed_stage = "unknown"
+    last_checkpoint = done[-1].get("stage") if done else None
+    retry_count = 0
+    for s in stages:
+        try:
+            attempt = int(s.get("attempt") or 0)
+        except (TypeError, ValueError):
+            attempt = 0
+        if attempt > 1:
+            retry_count = max(retry_count, attempt - 1)
+    category = report.get("failure_category") or "unknown"
+    non_recoverable = {"editorial_rejection", "licensing", "configuration", "authentication"}
+    recoverable = category not in non_recoverable and failed_stage != "repair"
+    return {
+        "status": "FAILED",
+        "failed_stage": failed_stage,
+        "error_category": category,
+        "probable_cause": (report.get("failure_reason") or "")[:500] or None,
+        "retry_count": retry_count,
+        "recoverable": recoverable,
+        "last_valid_checkpoint": last_checkpoint,
+        "suggested_action": report.get("failure_action"),
+        "job_id": report.get("job_id"),
+        "pipeline": report.get("pipeline"),
+        "outcome": outcome,
+    }
 
 
 def _fmt_duration(seconds) -> str:
@@ -543,6 +657,8 @@ def to_markdown(report: dict) -> str:
         rows.append(("Upload status", "not attempted"))
         if report.get("failure_reason"):
             rows.append(("Failure reason", report["failure_reason"]))
+        if report.get("failure_category"):
+            rows.append(("Failure category", f"{report.get('failure_category_label')}: {report.get('failure_action')}"))
         if report.get("skip_reason"):
             rows.append(("Why nothing was built", report["skip_reason"]))
     else:
@@ -600,6 +716,8 @@ def to_markdown(report: dict) -> str:
                          + (f": {upload.get('reason')}" if upload.get("reason") else "")))
         if report.get("failure_reason"):
             rows.append(("Failure reason", report["failure_reason"]))
+        if report.get("failure_category"):
+            rows.append(("Failure category", f"{report.get('failure_category_label')}: {report.get('failure_action')}"))
 
     rows.append(("Artifact", report.get("artifact") or "none configured"))
     run = report.get("run") or {}
@@ -652,7 +770,8 @@ def annotation(report: dict) -> str | None:
     title = {"shorts": "Short", "longform": "Documentary", "news_short": "News Short"}.get(
         report.get("pipeline"), "Run")
     if outcome == FAILED:
-        return f"::error title={title} failed::{clean(report.get('failure_reason') or 'no detail recorded')}"
+        kind = f"[{report['failure_category_label']}] " if report.get("failure_category") else ""
+        return f"::error title={title} failed::{kind}{clean(report.get('failure_reason') or 'no detail recorded')}"
     if outcome == UPLOAD_BLOCKED:
         return f"::warning title={title} built but not uploaded::{clean(report.get('failure_reason') or 'upload blocked')}"
     if outcome == SKIPPED:

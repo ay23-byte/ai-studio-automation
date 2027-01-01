@@ -14,7 +14,7 @@ from core.ffmpeg_utils import PROBE_TIMEOUT, ffmpeg_bin, ffprobe_bin
 
 def _source_metadata(media_path: Path) -> dict:
     sidecar = media_path.with_suffix(media_path.suffix + ".source.json")
-    if not sidecar.is_file():
+    if sidecar.is_symlink() or not sidecar.is_file():
         return {}
     try:
         return json.loads(sidecar.read_text(encoding="utf-8"))
@@ -22,8 +22,13 @@ def _source_metadata(media_path: Path) -> dict:
         return {}
 
 
-def _sample_frames(media_path: Path, out_dir: Path, shot_id: str, count: int = 3) -> list[str]:
-    """Extract evenly spaced stills from a video using ffmpeg; images are copied as samples."""
+def _sample_frames(media_path: Path, out_dir: Path, shot_id: str, count: int = 3,
+                   window_seconds: float | None = None) -> list[str]:
+    """Extract evenly spaced stills from the part of a video that its shot shows.
+
+    A clip plays from its start for ``window_seconds`` (the shot length); sampling the whole
+    source would judge, and show the reviewer, pictures that are not in the film.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
         raw = subprocess.check_output([
@@ -33,9 +38,9 @@ def _sample_frames(media_path: Path, out_dir: Path, shot_id: str, count: int = 3
         duration = max(float(raw), 0.1)
     except Exception:
         return []
+    from core.visual_consistency import sample_times
     samples = []
-    for index in range(count):
-        timestamp = duration * (index + 1) / (count + 1)
+    for index, timestamp in enumerate(sample_times(duration, window_seconds, count)):
         target = out_dir / f"{shot_id}_frame_{index + 1}.jpg"
         try:
             subprocess.run([
@@ -103,6 +108,14 @@ def build_visual_review(shot_timeline: list[dict], build_dir: str | Path,
         media = shot.get("_media") or {}
         raw_path = media.get("path")
         path = Path(raw_path) if raw_path else None
+        identity, build_relative = {}, None
+        if path and path.is_file():
+            from core.visual_integrity import snapshot_visual
+            identity = snapshot_visual(path)
+            try:
+                build_relative = path.resolve().relative_to(root.resolve()).as_posix()
+            except ValueError:
+                pass  # Caller-supplied external media remains an explicit absolute path.
         source = _source_metadata(path) if path and path.is_file() else {}
         if isinstance(shot.get("source"), dict) and shot.get("source"):
             # Explicit timeline provenance (notably Wan2.1 AI generation metadata)
@@ -114,9 +127,11 @@ def build_visual_review(shot_timeline: list[dict], build_dir: str | Path,
                      shot.get("title") or shot.get("narration") or "")
         frames = []
         if path and path.is_file() and media_type == "video" and sample_video_frames:
-            frames = _sample_frames(path, frame_dir, shot_id)
+            frames = _sample_frames(path, frame_dir, shot_id, window_seconds=shot.get("_dur"))
         elif path and path.is_file() and media_type == "image":
             frames = [str(path)]
+        from core.review_contract import sha256_file
+        frame_hashes = {str(Path(frame).resolve()): sha256_file(frame) for frame in frames}
         if not path or not path.is_file():
             issues.append({"level": "error", "shot": shot_id, "message": "Media file is missing."})
         if path and str(path) == previous_media:
@@ -146,6 +161,8 @@ def build_visual_review(shot_timeline: list[dict], build_dir: str | Path,
             "presenter_mode": shot.get("presenter_mode"),
             "presenter_sync_status": shot.get("presenter_sync_status"),
             "presenter_lip_sync_verified": shot.get("presenter_lip_sync_verified", False),
+            "presenter_motion": shot.get("presenter_motion"),
+            "presenter_human_review": shot.get("presenter_human_review"),
             "presenter_validation": source.get("validation") or {},
             "subject": shot.get("subject", ""), "location": shot.get("location", ""),
             "time_period": shot.get("time_period", ""),
@@ -157,20 +174,35 @@ def build_visual_review(shot_timeline: list[dict], build_dir: str | Path,
             "generation_status": shot.get("generation_status", "not_applicable"),
             "source_refs": shot.get("source_refs") or [],
             "chart_spec": shot.get("chart_spec"),
+            "map_spec": shot.get("map_spec"),
             "timeline_events": shot.get("timeline_events") or [],
             "on_screen_text": shot.get("on_screen_text") or "",
             "sound_design": shot.get("sound_design") or "",
-            "media_path": str(path) if path else None,
+            "sfx": shot.get("sfx") or [],
+            "media_path": str(path.resolve()) if path else None,
+            "media_build_relative": build_relative,
+            "media_sha256": identity.get("media_sha256"),
+            "sidecar_sha256": identity.get("sidecar_sha256"),
             "wan_scene_id": shot.get("wan_scene_id"),
             "wan_generation_prompt": shot.get("wan_generation_prompt"),
             "ai_generated": bool(shot.get("ai_generated", False)),
             "visual_prompt": prompt[:700],
             "narration": str(shot.get("narration") or "")[:700],
-            "source": source, "sample_frames": frames,
+            "source": source, "sample_frames": frames, "sample_frame_sha256": frame_hashes,
             "semantic_match_verified": False,
             "semantic_screening": {"status": "not_run", "human_review_required": True},
             "historical_authenticity_verified": False,
             "human_visual_review_required": True,
+        })
+
+    from core.documentary_editorial_qa import audit_editorial_shots
+    editorial_audit = audit_editorial_shots(shot_timeline)
+    for item in editorial_audit["issues"]:
+        issues.append({
+            "level": item["level"],
+            "shot": item["shot"],
+            "code": item["code"],
+            "message": item["message"],
         })
 
     import os
@@ -199,6 +231,7 @@ def build_visual_review(shot_timeline: list[dict], build_dir: str | Path,
                 })
     report = {
         "shot_count": len(shots), "shots": shots, "issues": issues,
+        "editorial_audit": editorial_audit,
         "research_audit": _audit_source_refs(shot_timeline, research_sources),
         "automated_vision_verification": bool(semantic_verification),
         "semantic_screening_enabled": bool(semantic_verification),

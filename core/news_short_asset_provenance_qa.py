@@ -84,9 +84,16 @@ def audit_scene_asset_provenance(manifest_path: str | Path,
 
         sidecar = asset.with_suffix(asset.suffix + ".source.json")
         metadata = {}
-        if not sidecar.is_file():
+        if sidecar.is_symlink():
+            scene_errors.append("Source provenance sidecar must not be a symbolic link.")
+        elif not sidecar.is_file():
             scene_errors.append(f"Source provenance sidecar is missing: {sidecar}")
         else:
+            expected_sidecar = str(segment.get("sidecar_sha256") or "")
+            if not expected_sidecar:
+                scene_errors.append("Rendered segment has no provenance sidecar SHA-256.")
+            elif _sha256(sidecar) != expected_sidecar:
+                scene_errors.append("Provenance sidecar SHA-256 differs from the hash recorded at render time.")
             try:
                 metadata = json.loads(sidecar.read_text(encoding="utf-8"))
                 if not isinstance(metadata, dict):

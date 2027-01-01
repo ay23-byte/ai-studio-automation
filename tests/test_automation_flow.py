@@ -15,7 +15,7 @@ from core import config, dedupe, news_auto, notify, topics
 
 ROOT = Path(__file__).resolve().parents[1]
 QUIET_ENV = {"TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": "", "DISCORD_WEBHOOK_URL": "",
-             "SLACK_WEBHOOK_URL": "", "NOTIFY_WEBHOOK_URL": "", "GITHUB_STEP_SUMMARY": ""}
+             "SLACK_WEBHOOK_URL": "", "NOTIFY_WEBHOOK_URL": "", "GITHUB_STEP_SUMMARY": "", "YOUTUBE_DATA_API_KEY": ""}
 
 
 class _StateSandbox(unittest.TestCase):
@@ -142,17 +142,19 @@ class RunDailyTests(_StateSandbox):
         self.write_queue([])
         with patch.object(run_daily, "_has_script_model", return_value=False), \
                 patch.object(run_daily, "build_shorts") as build, patch.object(run_daily, "send") as send:
-            self._run(["--format", "shorts"])
+            with self.assertRaisesRegex(ValueError, "No unused topic and no configured script provider"):
+                self._run(["--format", "shorts"])
         build.assert_not_called()
         self.assertIn("No unused topics", send.call_args.args[0])
 
     def test_empty_queue_generates_a_new_topic_instead_of_repeating(self):
         import run_daily
         self.write_queue([])
-        generated = {"title": "Bernoulli principle explained", "scenes": [{"say": "x"}]}
+        def generated(topic, *args, **kwargs):
+            return {"title": topic, "scenes": [{"say": "x"}]}
         with patch.object(run_daily, "_has_script_model", return_value=True), \
                 patch.object(topics, "propose_topics", return_value=[]), \
-                patch.object(run_daily, "generate_shorts_script", return_value=generated) as write, \
+                patch.object(run_daily, "generate_shorts_script", side_effect=generated) as write, \
                 patch.object(run_daily, "save_video", return_value=43), \
                 patch.object(run_daily, "build_shorts", return_value="o.mp4"), patch.object(run_daily, "send"):
             self._run(["--format", "shorts"])
@@ -272,13 +274,113 @@ class NewsAutoTests(_StateSandbox):
         self.assertTrue(any("attribut" in p or "publisher" in p
                             for p in news_auto.validate_news_script(unattributed, story)))
 
+    def test_grounded_template_is_used_when_all_script_models_fail(self):
+        story, _ = news_auto.select_story(CORROBORATED)
+        with patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": ""}, clear=False):
+            with patch("core.script_engine._ask_gemini", side_effect=RuntimeError("Gemini unavailable")):
+                script = news_auto.build_script(story, language="english")
+        self.assertEqual(script["language"], "english")
+        self.assertEqual(news_auto.validate_news_script(script, story, "english"), [])
+        self.assertEqual(len(script["scenes"]), 5)
+
+    def test_news_never_downgrades_the_requested_language(self):
+        story, _ = news_auto.select_story(CORROBORATED)
+        for language in ("hinglish", "hindi"):
+            for setting in ("", "1"):
+                with self.subTest(language=language, setting=setting), \
+                        patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": setting}), \
+                        patch("core.script_engine._ask_gemini", side_effect=RuntimeError("offline")), \
+                        patch.object(news_auto, "template_script", wraps=news_auto.template_script) as fallback:
+                    with self.assertRaisesRegex(news_auto.NoPublishableStory, language):
+                        news_auto.build_script(story, language)
+                    fallback.assert_not_called()
+
+    def test_unsupported_news_language_fails_before_generation(self):
+        story, _ = news_auto.select_story(CORROBORATED)
+        with patch("core.script_engine._ask_gemini", side_effect=RuntimeError("offline")) as model:
+            with self.assertRaisesRegex(ValueError, "language"):
+                news_auto.build_script(story, "unknown")
+            model.assert_not_called()
+
+    def test_long_rss_summary_cannot_overflow_a_fallback_scene(self):
+        story, _ = news_auto.select_story(CORROBORATED)
+        story["sources"][0]["text_snippet"] = " ".join(
+            ["The agency confirmed the test and said the vehicle completed its planned landing sequence."] * 10
+        )
+        script = news_auto.template_script(story)
+        scene_counts = [len(scene["say"].split()) for scene in script["scenes"]]
+        self.assertTrue(all(count <= 40 for count in scene_counts), scene_counts)
+        self.assertTrue(all(count <= 24 for count in scene_counts), scene_counts)
+        self.assertEqual(news_auto.validate_news_script(script, story, "english"), [])
+
+    def test_explicitly_disabled_template_fallback_still_fails_closed(self):
+        story, _ = news_auto.select_story(CORROBORATED)
+        with patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": "0"}, clear=False):
+            with patch("core.script_engine._ask_gemini", side_effect=RuntimeError("Gemini unavailable")):
+                with self.assertRaises(news_auto.NoPublishableStory):
+                    news_auto.build_script(story, language="english")
+
+    def test_generic_newsroom_filler_is_rejected(self):
+        story, _ = news_auto.select_story(CORROBORATED)
+        script = news_auto.template_script(story)
+        script["scenes"][-1]["say"] = (
+            f"This is a developing report based on Reuters and The Hindu. "
+            "Follow Engineering Physics for clear, sourced updates."
+        )
+        problems = " ".join(news_auto.validate_news_script(script, story))
+        self.assertIn("generic template filler", problems)
+
+    def test_india_world_mix_targets_underrepresented_region(self):
+        self.assertEqual(news_auto._target_region([]), "india")
+        history = [{"region": "india"} for _ in range(4)] + [{"region": "world"} for _ in range(2)]
+        self.assertEqual(news_auto._target_region(history), "world")
+        self.assertEqual(news_auto.classify_story_region("ISRO announces a new mission from Bengaluru"), "india")
+        self.assertEqual(news_auto.classify_story_region("European Central Bank announces rate decision"), "world")
+
+    def test_youtube_trend_matches_are_discovery_signals_only(self):
+        from core.daily_news_pipeline import apply_youtube_trend_signals
+        candidates = [{"title": "India launches new space mission", "id": "candidate-1"}]
+        trends = [{"title": "India space mission launch explained", "channel": "News Channel",
+                   "url": "https://www.youtube.com/watch?v=abc", "view_count": 120000}]
+        enriched = apply_youtube_trend_signals(candidates, trends)
+        self.assertGreater(enriched[0]["youtube_trend_score"], 0)
+        self.assertEqual(enriched[0]["youtube_trend_matches"][0]["channel"], "News Channel")
+        self.assertNotIn("verified", enriched[0])
+
+    def test_youtube_trending_fetch_requires_key_and_uses_news_category(self):
+        from core.daily_news_pipeline import fetch_youtube_news_trending
+        self.assertFalse(fetch_youtube_news_trending(api_key="")["available"])
+        search_response = MagicMock()
+        search_response.json.return_value = {"items": [{"id": {"videoId": "abc"}, "snippet": {
+            "title": "India news update", "channelTitle": "News", "publishedAt": "2026-11-19T10:00:00Z"}}]}
+        stats_response = MagicMock()
+        stats_response.json.return_value = {"items": [{"id": "abc", "snippet": {
+            "title": "India news update", "channelTitle": "News", "publishedAt": "2026-11-19T10:00:00Z"},
+            "statistics": {"viewCount": "12345"}}]}
+        with patch("core.daily_news_pipeline.requests.get", side_effect=[search_response, stats_response]) as get:
+            result = fetch_youtube_news_trending(api_key="test-key")
+        self.assertTrue(result["available"])
+        self.assertEqual(result["videos"][0]["view_count"], 12345)
+        self.assertEqual(get.call_args_list[0].kwargs["params"]["videoCategoryId"], "25")
+        self.assertEqual(get.call_args_list[0].kwargs["params"]["regionCode"], "IN")
+        self.assertEqual(get.call_args_list[0].kwargs["params"]["order"], "viewCount")
+        self.assertEqual(get.call_args_list[0].kwargs["params"]["publishedAfter"][-1], "Z")
+
+    def test_news_prompt_requires_a_broadcast_story_arc(self):
+        self.assertIn("senior output editor", news_auto.NEWS_PROMPT)
+        self.assertIn("THE LEAD", news_auto.NEWS_PROMPT)
+        self.assertIn("THE CONFIRMATION", news_auto.NEWS_PROMPT)
+        self.assertIn("Never manufacture context", news_auto.NEWS_PROMPT)
+        self.assertIn("Devanagari", news_auto._LANGUAGE_RULES["hinglish"])
+        self.assertIn("Latin script", news_auto._LANGUAGE_RULES["hinglish"])
+
     def test_ungrounded_model_output_fails_closed(self):
         story, _ = news_auto.select_story(CORROBORATED)
         bad = json.dumps({"title": "Rocket", "scenes": [
             {"say": f"Shocking news number {i}, the rocket cost 900 crore and exploded twice",
              "caption": "c", "label": "l", "image": "i", "keywords": ["k"]} for i in range(4)]})
         with patch("core.script_engine._ask_gemini", return_value=bad), \
-                patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": ""}):
+                patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": "0"}):
             with self.assertRaises(news_auto.NoPublishableStory):
                 news_auto.build_script(story, "english")
 
@@ -292,7 +394,7 @@ class NewsAutoTests(_StateSandbox):
     def test_run_builds_records_and_marks_story_seen(self):
         with patch("core.db.save_video", return_value=77), \
                 patch("core.pipeline.build_shorts", return_value="news.mp4") as build, \
-                patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": "1"}), \
+                patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": "1", "NEWS_LANGUAGE": "english"}), \
                 patch("core.script_engine._ask_gemini", side_effect=RuntimeError("no key")):
             result = news_auto.run(candidates=list(CORROBORATED))
             self.assertEqual(result["status"], "built")
@@ -332,6 +434,24 @@ class PersistStateTests(unittest.TestCase):
         merged = {e["key"]: e for e in persist_state.merge_ledgers(ours, theirs)["entries"]}
         self.assertEqual(set(merged), {"a", "b"})
         self.assertEqual(merged["a"]["youtube_id"], "yt1")  # proof of upload survives
+
+    def test_a_stale_runner_cannot_downgrade_a_recorded_upload(self):
+        from scripts import persist_state
+        uploaded = {"kind": "shorts", "key": "a", "title": "A", "status": "uploaded",
+                    "youtube_id": "yt1", "privacy_status": "private", "updated_at": "2026-01-01"}
+        stale = {"kind": "shorts", "key": "a", "title": "A", "status": "built", "updated_at": "2026-01-05"}
+        for ours, theirs in ((stale, uploaded), (uploaded, stale)):
+            with self.subTest(ours=ours["status"], theirs=theirs["status"]):
+                entry = persist_state.merge_ledgers(
+                    {"version": 1, "entries": [ours]}, {"version": 1, "entries": [theirs]})["entries"][0]
+                self.assertEqual(entry["status"], "uploaded")
+                self.assertEqual(entry["youtube_id"], "yt1")
+                self.assertEqual(entry["privacy_status"], "private")
+        # Merging the same state twice must stay deterministic, or every save would commit.
+        once = persist_state.merge_ledgers({"version": 1, "entries": [stale]},
+                                           {"version": 1, "entries": [uploaded]})
+        twice = persist_state.merge_ledgers({"version": 1, "entries": [uploaded]}, once)
+        self.assertEqual(json.dumps(once, sort_keys=True), json.dumps(twice, sort_keys=True))
 
     def test_seen_caches_are_unioned(self):
         from scripts import persist_state
@@ -425,13 +545,31 @@ class WorkflowHygieneTests(unittest.TestCase):
             if isinstance(triggers, dict) and "schedule" in triggers:
                 self.assertIn("concurrency", data, f"{path.name} is scheduled but not serialised")
 
-    def test_automatic_workflows_upload_privately_and_never_push_to_main(self):
-        for name in ("make_shorts.yml", "daily-news-auto-short.yml"):
-            text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-            self.assertNotIn("ALLOW_PUBLIC_PUBLISH", text)
-            self.assertNotIn("HEAD:main", text)
-            self.assertIn("persist_state.py restore", text)
-            self.assertIn("persist_state.py save", text)
+    def test_automatic_workflows_keep_private_upload_and_build_only_news_boundary(self):
+        shorts = (ROOT / ".github" / "workflows" / "make_shorts.yml").read_text(encoding="utf-8")
+        self.assertNotIn("YT_REFRESH_TOKEN", shorts)
+        self.assertIn("REVIEW_REQUIRED", shorts)
+        self.assertNotIn("HEAD:main", shorts)
+        self.assertIn("persist_state.py restore", shorts)
+        self.assertIn("persist_state.py save", shorts)
+
+        news = (ROOT / ".github" / "workflows" / "daily-news-auto-short.yml").read_text(encoding="utf-8")
+        self.assertNotIn("python scripts/run_daily_news_short.py --upload", news)
+        self.assertIn('WANT_UPLOAD: "false"', news)
+        self.assertIn('UPLOAD_REQUESTED: "false"', news)
+        build = news.split("\n  release:", 1)[0]
+        release = news.split("\n  release:", 1)[1]
+        self.assertNotIn("YT_REFRESH_TOKEN", build)
+        self.assertNotIn("YT_CLIENT_SECRET", build)
+        self.assertNotIn("YT_REFRESH_TOKEN", release)
+        # The build hands the package to the automatic release; it no longer asks a person
+        # to review first, and it no longer offers an "upload" input that means "remind me".
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", release)
+        self.assertIn("No human review step is required", release)
+        self.assertNotIn("REVIEW_REQUIRED", release)
+        self.assertNotIn("inputs.upload", news)
+        self.assertIn("persist_state.py restore", news)
+        self.assertIn("persist_state.py save", news)
 
 
 class HealthCheckTests(_StateSandbox):
@@ -444,6 +582,34 @@ class HealthCheckTests(_StateSandbox):
         names = {check["check"] for check in report["checks"]}
         self.assertTrue({"ffmpeg", "database", "upload privacy", "YouTube channel lock"} <= names)
         self.assertNotIn(secret, json.dumps(report))
+
+
+class NewsVisualPriorityTests(unittest.TestCase):
+    def test_relevant_stock_video_is_selected_before_still_image(self):
+        from core import pipeline
+
+        scene = {
+            "say": "The space agency confirmed the launch schedule.",
+            "caption": "Launch schedule confirmed",
+            "label": "Launch update",
+            "image": "A launch vehicle at the spaceport before liftoff",
+            "keywords": ["space launch", "launch vehicle", "spaceport"],
+        }
+        state = {"ai_video_failed": False, "image_failures": 0, "image_failure_limit": 2}
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"OPENVINO_LTX_MODEL_DIR": ""}), \
+                 patch("core.pipeline.fetch_clip", return_value=True) as footage, \
+                 patch("core.pipeline.generate_image") as still, \
+                 patch("core.pipeline.generate_ai_video") as ai_video:
+                result = pipeline._short_scene_visual(
+                    0, scene, [scene], {"category": "news"}, Path(tmp), set(), state
+                )
+
+        self.assertEqual(result["type"], "video")
+        self.assertEqual(result["provider"], "stock")
+        footage.assert_called_once()
+        still.assert_not_called()
+        ai_video.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -48,3 +48,14 @@ client_secret.json
 client_secret*.json
 oauth_token*.json
 token.json
+
+# Offline presenter and pinned CI media dependencies (installed with npm ci)
+avatar_studio/node_modules/
+scripts/ci/media-tools/node_modules/
+
+# Local development artifacts (never commit)
+motion_graphics/node_modules/
+.cache/
+.bin/
+.audit-tmp/
+renderer-smoke/

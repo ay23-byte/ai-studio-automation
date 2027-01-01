@@ -9,13 +9,19 @@ from __future__ import annotations
 import json
 import re
 import time
+import threading
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
+from core.visual_consistency import MIN_SOURCE_WIDTH
 
 API = "https://api.openverse.org/v1/images/"
 USER_AGENT = "AIStudioDocumentary/1.0 (openly licensed documentary image research)"
+TOKEN_API = "https://api.openverse.org/v1/auth_tokens/token/"
+_TOKEN = {"value": "", "expires_at": 0.0}
+_TOKEN_LOCK = threading.Lock()
 _ALLOWED = {"cc0", "pdm", "by", "by-sa"}
 
 
@@ -50,10 +56,68 @@ def _license_label(item: dict) -> tuple[str, str] | None:
     return f"CC BY-SA {version}", str(item.get("license_url") or f"https://creativecommons.org/licenses/by-sa/{version}/")
 
 
+def _search_query(value: str) -> str:
+    """Turn a narration instruction into a short subject query, not a paragraph."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    # Prefer an explicit visual description; otherwise use the spoken line rather
+    # than the renderer's surrounding instruction template.
+    visual = re.search(r"(?:visual idea|visual direction)\s*:\s*(.+?)(?=\s+(?:art direction|spoken line)\s*:|\s+9:16\b|$)", text, re.I)
+    spoken = re.search(r"spoken line\s*:\s*(.+)$", text, re.I)
+    if visual:
+        text = visual.group(1)
+    elif spoken:
+        text = spoken.group(1)
+    text = re.sub(r"^(?:according to|as reported by|the report says|reports that)\s+", "", text, flags=re.I)
+    text = re.sub(r"\b(?:noted|reported|reports|says|said)\b", " ", text, flags=re.I)
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", text)
+    stop = {"the", "and", "for", "with", "from", "that", "this", "according", "noted",
+            "reported", "reports", "says", "said", "news", "today", "yesterday", "vertical"}
+    words = [w for w in words if len(w) > 2 and w.lower() not in stop]
+    # 8-10 meaningful terms is enough for a broad still search and keeps the
+    # relevance denominator from being diluted by narration filler.
+    return " ".join(words[:10])[:120]
+
+
+def _access_token() -> str:
+    """Get/refresh the optional Openverse OAuth token using client credentials."""
+    import os
+    client_id = os.getenv("OPENVERSE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("OPENVERSE_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        return ""
+    now = time.monotonic()
+    with _TOKEN_LOCK:
+        if _TOKEN["value"] and _TOKEN["expires_at"] > now + 60:
+            return str(_TOKEN["value"])
+        try:
+            response = requests.post(
+                TOKEN_API,
+                data={"grant_type": "client_credentials", "client_id": client_id,
+                      "client_secret": client_secret},
+                headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                timeout=20,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            token = str(payload.get("access_token") or "")
+            if not token:
+                raise ValueError("Openverse token response omitted access_token")
+            _TOKEN.update(value=token, expires_at=now + max(60, int(payload.get("expires_in") or 36000)))
+            return token
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            print(f"  Openverse OAuth unavailable: {type(exc).__name__}: {exc}")
+            _TOKEN.update(value="", expires_at=0.0)
+            return ""
+
+
 def _search(query: str) -> list[dict]:
     last_error = None
+    token = _access_token()
     for attempt in range(3):
         try:
+            headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
             response = requests.get(
                 API,
                 params={
@@ -61,11 +125,20 @@ def _search(query: str) -> list[dict]:
                     "license": "cc0,pdm,by,by-sa",
                     "license_type": "commercial",
                     "filter_dead": "true",
-                    "page_size": 30,
+                    "page_size": 20,
                 },
-                headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                headers=headers,
                 timeout=35,
             )
+            if response.status_code == 401 and token and attempt == 0:
+                # A rejected bearer token must not disable Openverse entirely:
+                # its public API also supports anonymous searches. Retry once
+                # without the stale/invalid token, then retain normal fail-closed
+                # handling if anonymous access is unavailable on this runner.
+                print("  Openverse bearer token was rejected; retrying once without authentication.")
+                _TOKEN.update(value="", expires_at=0.0)
+                token = ""
+                continue
             if response.status_code == 429 or response.status_code in (500, 502, 503, 504):
                 if attempt < 2:
                     retry = response.headers.get("Retry-After", "")
@@ -96,7 +169,10 @@ def fetch_openverse_image(query: str, path: str | Path,
                           used_ids: set[str] | None = None,
                           min_relevance: float = 0.25) -> bool:
     """Download one relevant Openverse image with item-level licence metadata."""
-    query = re.sub(r"\s+", " ", str(query or "")).strip()[:180]
+    # Normalize the full narration/creative prompt into a concise subject query.
+    # Passing "Create a visual..." to Openverse produced long, poor API searches
+    # and prevented relevant openly licensed stills from being discovered.
+    query = _search_query(str(query or ""))
     if not query:
         return False
     used_ids = used_ids if used_ids is not None else set()
@@ -122,7 +198,14 @@ def fetch_openverse_image(query: str, path: str | Path,
     candidates.sort(key=lambda value: value[0], reverse=True)
 
     from PIL import Image
+    throttled_hosts = set()
     for score, item, licence, identity in candidates:
+        try:
+            host = urlsplit(item["url"]).hostname
+        except ValueError:
+            continue
+        if not host or host in throttled_hosts:
+            continue
         temp = target.with_name(target.name + ".download")
         try:
             from core.downloads import fetch
@@ -131,7 +214,8 @@ def fetch_openverse_image(query: str, path: str | Path,
                 image.verify()
             with Image.open(temp) as image:
                 width, height = image.size
-                if width < 600 or height < 400:
+                # Not below the visual audit's floor: a narrower still would fail the finished film.
+                if width < MIN_SOURCE_WIDTH or height < 400:
                     raise ValueError("Openverse image resolution is below 600x400")
             temp.replace(target)
             licence_name, licence_url = licence
@@ -168,5 +252,10 @@ def fetch_openverse_image(query: str, path: str | Path,
         except Exception as exc:
             temp.unlink(missing_ok=True)
             target.unlink(missing_ok=True)
+            # A search may return dozens of URLs from the same host. Respect
+            # its rate limit and continue only with other hosts for this search.
+            response = getattr(exc.__cause__ or exc, "response", None)
+            if getattr(response, "status_code", None) == 429:
+                throttled_hosts.add(host)
             print(f"  Openverse image candidate rejected: {type(exc).__name__}: {exc}")
     return False

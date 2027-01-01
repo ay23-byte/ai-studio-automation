@@ -146,6 +146,25 @@ def classify_licence(metadata: dict | None) -> dict:
         return _decision(REJECTED, "AI-generated library content cannot be presented as documentary footage",
                          evidence="provider flagged the asset as AI-generated")
 
+    from core.project_media import BY_NAME, receipt_problem as project_problem
+    if provider in BY_NAME:
+        problem = project_problem(metadata)
+        if problem:
+            return _decision(UNKNOWN, "Local project receipt: " + problem)
+        return _decision(ELIGIBLE_WITH_ATTRIBUTION, "Item-level project receipt, pending human review",
+                         attribution_required=True, commercial_use=True, modification=True, evidence=licence_url)
+
+    if label == "vecteezy free license" or provider == "vecteezy":
+        from core.vecteezy_imports import receipt_problem
+        problem = receipt_problem(metadata)
+        if problem:
+            return _decision(UNKNOWN, "Vecteezy project receipt: " + problem)
+        return _decision(ELIGIBLE_WITH_ATTRIBUTION,
+                         "operator-attested project-specific free licence; attribution required",
+                         attribution_required=True, commercial_use=True, modification=True,
+                         evidence=licence_url,
+                         notes=["Free licence scope and usage limits must remain satisfied; no independent licence certification"])
+
     if not label and not licence_url:
         return _decision(UNKNOWN, "no licence name or licence URL was recorded for this asset")
 

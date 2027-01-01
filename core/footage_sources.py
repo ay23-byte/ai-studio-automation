@@ -106,6 +106,7 @@ def reset_run_state():
         _HOST_LAST_REQUEST.clear()
         _JSON_CACHE.clear()
         _DVIDS_RUN.update(headers=None, legacy_tried=False)
+        _RUN_SUBJECT["text"] = ""
     stock = sys.modules.get("core.images")
     if stock is not None and hasattr(stock, "reset_stock_state"):
         stock.reset_stock_state()
@@ -325,8 +326,15 @@ def _video_dimensions(path):
 
 
 def clip_size_limit_mb():
-    """Largest file fetched for one scene: ``FOOTAGE_MAX_CLIP_MB`` (250)."""
-    return max(1.0, _env_number("FOOTAGE_MAX_CLIP_MB", 250))
+    """Largest file fetched for one scene: ``FOOTAGE_MAX_CLIP_MB`` (450 MB by default).
+
+    Large archival files are often legitimate, high-quality sources. The 450 MB
+    per-clip ceiling allows more of them through while remaining bounded; the
+    shared downloader still enforces its global byte and wall-clock limits.
+    Set FOOTAGE_MAX_CLIP_MB lower for constrained runners or higher only when
+    the repository-wide MAX_VIDEO_DOWNLOAD_MB limit is also intentionally raised.
+    """
+    return max(1.0, _env_number("FOOTAGE_MAX_CLIP_MB", 450))
 
 
 def _secure_url(url):
@@ -552,13 +560,36 @@ def _nasa_renditions(manifest):
     return [url for _rank, url in sorted(ranked)]
 
 
+def _shorter_query(query, words=3):
+    """The first few subject words of a long query, or "" when the query is already short.
+
+    Archive searches match every word, so "James Webb Space Telescope sunshield deployment test"
+    can return nothing while "James Webb Space" returns hundreds. Results of the shorter search
+    are still ranked and accepted against the full query.
+    """
+    parts = [word for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", str(query or ""))
+             if len(word) > 2 and word.lower() not in _GENERIC_QUERY_WORDS]
+    return " ".join(parts[:words]) if len(parts) > words else ""
+
+
 def _nasa(query):
-    """NASA Image and Video Library. No key. One search, then the asset manifest per hit."""
+    """NASA Image and Video Library. No key. One search, then the asset manifest per hit.
+
+    A long query that finds nothing is searched once more by its first subject words.
+    """
     results = []
+    searched_as = query
     for page in range(1, _search_pages() + 1):
         data = _get_json("https://images-api.nasa.gov/search",
-                         {"q": query, "media_type": "video", "page_size": 12, "page": page})
+                         {"q": searched_as, "media_type": "video", "page_size": 12, "page": page})
         items = ((data or {}).get("collection") or {}).get("items") or []
+        if page == 1 and not items and data is not None:
+            shorter = _shorter_query(query)
+            if shorter:
+                searched_as = shorter
+                data = _get_json("https://images-api.nasa.gov/search",
+                                 {"q": searched_as, "media_type": "video", "page_size": 12, "page": page})
+                items = ((data or {}).get("collection") or {}).get("items") or []
         _count("results_found", len(items))
         ranked = sorted(items, key=lambda item: -_lead_relevance(
             query, ((item.get("data") or [{}])[0]).get("title"),
@@ -595,7 +626,7 @@ def _nasa(query):
                 "page_url": f"https://images.nasa.gov/details/{quote(nasa_id)}" if nasa_id else "",
                 "licence": "Public Domain" if explicit_public_domain else "NASA Media Usage Guidelines",
                 "licence_url": NASA_LICENCE_URL,
-                "query": query, "alternate_urls": urls[1:4],
+                "query": query, "searched_as": searched_as, "alternate_urls": urls[1:4],
                 "rights_statement": "NASA media usage guidelines: NASA content is generally not subject to U.S. copyright unless third-party copyright is indicated; credit NASA and inspect all embedded third-party material.",
                 "licence_status": "NASA center metadata present and no third-party/copyright marker detected; human review required",
             }
@@ -1306,6 +1337,51 @@ def _subject_relevance(query, metadata):
     return score if subject & found else 0.0
 
 
+# Words a shot brief uses to describe the *kind* of picture wanted ("replace the frame with
+# actual footage of ..."). They say nothing about the subject, so they must not count as
+# something a candidate has to mention.
+_BRIEF_FILLER = frozenset({
+    "actual", "authentic", "frame", "replace", "show", "shows", "showing", "depict", "depicts",
+    "depicting", "image", "images", "picture", "pictures", "photo", "photos", "shot", "shots",
+    "scene", "scenes", "current", "featuring", "include", "including", "must", "should",
+    "prefer", "use", "using", "instead", "close", "wide",
+})
+
+
+def _salient_tokens(value) -> set[str]:
+    """Subject words only: no articles, no boilerplate, no "kind of footage" words."""
+    return _tokens(value) - _GENERIC_QUERY_WORDS - _BRIEF_FILLER
+
+
+# A shot brief is a sentence, a stock title is a phrase. The check asks how many of the
+# brief's specific subjects (naming, place, period, action) the candidate names, so the
+# requirement is capped: a long brief must not be harder to satisfy than a short one.
+_MAX_BRIEF_SUBJECTS = 6
+
+
+def _scene_brief_match(brief, metadata):
+    """How much of what the shot brief demands the candidate's own record mentions.
+
+    ``_metadata_relevance`` divides by the length of the *text being matched*, which is the
+    right question for a short search query and the wrong one for a shot brief: a 25-word
+    brief compared against a 6-word stock title tops out near 0.24, under the 0.30 floor, so
+    every candidate was refused as "scene brief match below 0.30" (documentary run
+    47511275321: 271 candidates found for one scene, 0 eligible; 1 of 55 scenes got footage).
+
+    Measured against the brief's salient subjects instead, with the requirement capped at
+    ``_MAX_BRIEF_SUBJECTS`` so a verbose brief is not penalised for its length. A clip that
+    only shares boilerplate ("authentic", "footage", "the scene") still scores zero, and a
+    cleanroom brief still refuses a beach clip.
+    """
+    wanted = _salient_tokens(brief)
+    if not wanted:
+        return 0.0
+    found = set()
+    for field in ("title", "description", "tags", "creator"):
+        found |= _salient_tokens(metadata.get(field))
+    return min(1.0, len(wanted & found) / min(len(wanted), _MAX_BRIEF_SUBJECTS))
+
+
 def minimum_relevance():
     """Lowest text relevance accepted for an archive result: ``FOOTAGE_MIN_RELEVANCE`` (0.25)."""
     return min(1.0, max(0.0, _env_number("FOOTAGE_MIN_RELEVANCE", 0.25)))
@@ -1321,13 +1397,37 @@ def _is_archival_video_request(keywords=None, scene_prompt=""):
 
 
 def _expanded_queries(keywords, scene_prompt=""):
+    """Build bounded provider queries from scene anchors plus domain synonyms."""
     values = []
-    for item in keywords or []:
+    for item in [scene_prompt] + list(keywords or []):
         query = str(item).strip()
         if query and query not in values:
-            values.append(query)
-    context = " ".join(values) + " " + str(scene_prompt or "")
+            values.append(query[:180])
+    context = " ".join(values)
     context_tokens = _tokens(context)
+    expansions = (
+        (r"\b(?:earth'?s?\s+)?magnetic\s+field(?:\s+reversal)?|\bgeomagnetic\s+(?:field|reversal|excursion)|\bmagnetic\s+pole",
+         ["Earth magnetic field", "geomagnetic field lines", "Earth magnetic poles", "magnetosphere solar wind"]),
+        (r"\bmagnetosphere\b|\bsolar\s+wind\b",
+         ["magnetosphere Earth", "solar wind magnetic field", "solar flare Sun"]),
+        (r"\b(?:earthquake|tectonic|fault|plate\s+tectonics)\b",
+         ["tectonic plates", "earthquake geology", "fault line"]),
+        (r"\b(?:volcano|volcanic|magma|lava)\b",
+         ["volcano eruption", "magma chamber", "lava flow"]),
+        (r"\b(?:ocean|sea|marine|underwater)\b",
+         ["ocean underwater", "marine life", "ocean waves"]),
+        (r"\b(?:glacier|ice\s+sheet|polar|arctic|antarctic)\b",
+         ["glacier ice", "polar ice"]),
+        (r"\b(?:semiconductor|chip|lithography|wafer)\b",
+         ["semiconductor fabrication", "silicon wafer cleanroom"]),
+        (r"\b(?:nuclear|reactor|radiation)\b",
+         ["nuclear power plant", "radiation laboratory"]),
+    )
+    for pattern, additions in expansions:
+        if re.search(pattern, context, re.I):
+            for query in additions:
+                if query not in values:
+                    values.append(query)
     india_terms = {"india", "indian", "mughal", "maratha", "british", "delhi",
                    "mumbai", "bombay", "kolkata", "calcutta", "plassey",
                    "panipat", "1857", "independence", "east", "company"}
@@ -1337,18 +1437,15 @@ def _expanded_queries(keywords, scene_prompt=""):
             if specific not in values:
                 values.append(specific)
     if _is_archival_video_request(keywords, scene_prompt):
-        base = next((item for item in values if item), str(scene_prompt or "").strip())
-        additions = []
+        base = next((str(item).strip() for item in (keywords or [])
+                     if re.search(r"chernobyl|apollo|moon landing|saturn v", str(item), re.I)),
+                    str(scene_prompt or "").strip())
         if re.search(r"chernobyl", base, re.I):
-            additions = ["Chernobyl 1986 disaster film",
-                         "Chernobyl nuclear accident 1986 evacuation",
-                         "Pripyat 1986 Soviet newsreel",
-                         "Chernobyl nuclear power plant 1986"]
+            additions = ["Chernobyl 1986 disaster film", "Chernobyl nuclear accident 1986 evacuation",
+                         "Pripyat 1986 Soviet newsreel", "Chernobyl nuclear power plant 1986"]
         elif re.search(r"apollo|moon landing|saturn v", base, re.I):
-            additions = ["Apollo 11 1969 NASA launch film",
-                         "Saturn V Apollo 11 launch 1969",
-                         "Apollo 11 lunar landing 1969 footage",
-                         "Apollo 11 mission control 1969"]
+            additions = ["Apollo 11 1969 NASA launch film", "Saturn V Apollo 11 launch 1969",
+                         "Apollo 11 lunar landing 1969 footage", "Apollo 11 mission control 1969"]
         else:
             additions = [f"{base} historical film", f"{base} newsreel"]
         for query in additions:
@@ -1358,10 +1455,28 @@ def _expanded_queries(keywords, scene_prompt=""):
 
 
 _NASA_TOPICS = {
-    "space", "nasa", "planet", "mars", "moon", "lunar", "astronaut", "rocket", "apollo", "saturn",
-    "satellite", "orbit", "shuttle", "telescope", "galaxy", "solar", "spacecraft", "launch", "iss",
-    "hubble", "comet", "asteroid", "jupiter", "venus", "mercury", "cosmos", "universe",
+    "space", "nasa", "planet", "planets", "mars", "moon", "lunar", "astronaut", "astronauts", "rocket",
+    "rockets", "apollo", "saturn", "satellite", "satellites", "orbit", "orbital", "shuttle", "telescope",
+    "telescopes", "galaxy", "galaxies", "solar", "spacecraft", "launch", "iss", "hubble", "comet", "comets",
+    "asteroid", "asteroids", "jupiter", "venus", "mercury", "cosmos", "cosmic", "universe", "webb", "jwst",
+    "nebula", "nebulae", "exoplanet", "exoplanets", "astronomy", "astronomer", "astronomers", "astrophysics",
+    "infrared", "star", "stars", "stellar", "supernova", "voyager", "artemis", "earth", "sun", "rover",
+    "observatory", "cosmology", "interstellar", "milky",
 }
+
+# The subject of the whole production (documentary title and category). A scene of a space
+# documentary is often worded without a space term ("gold mirror segments unfolding"); the
+# subject keeps the specialist archive in that scene's pool.
+_RUN_SUBJECT = {"text": ""}
+
+
+def set_run_subject(*parts):
+    """Record what the production is about; cleared by ``reset_run_state``."""
+    _RUN_SUBJECT["text"] = " ".join(str(part or "") for part in parts).strip()
+
+
+def run_subject():
+    return _RUN_SUBJECT["text"]
 
 
 def _host_status(host, enabled=True, auth="not_required", reason=""):
@@ -1394,7 +1509,7 @@ def archive_providers(context=""):
         return _key_status("api.europeana.eu", EUROPEANA_API_KEY, "EUROPEANA_API_KEY")
 
     providers = []
-    if _tokens(context) & _NASA_TOPICS:
+    if (_tokens(context) | _tokens(run_subject())) & _NASA_TOPICS:
         providers.append(Provider("NASA", lambda query: _nasa(query),
                                   status=lambda: _host_status("images-api.nasa.gov")))
     providers += [
@@ -1521,7 +1636,15 @@ def fetch_documentary_clip(keywords, path, used_ids=None, scene_prompt="", *,
     if _local_library_clip(keywords, path, used_ids, scene_prompt, report, label):
         return True
 
-    providers = archive_providers(context) + list(extra_providers or [])
+    # Licensed stock must never substitute for a request for genuine archival footage.
+    local = {}
+    if not archival_request:
+        from core.vecteezy_imports import configured_provider
+        from core.project_media import configured_providers
+        for provider, copier in [configured_provider(report), *configured_providers(report)]:
+            if provider:
+                local[provider.name] = (provider, copier)
+    providers = [p for p, _ in local.values()] + archive_providers(context) + list(extra_providers or [])
 
     def prepare(metadata, _score, _query):
         metadata["date_accessed"] = metadata.get("date_accessed") or date.today().isoformat()
@@ -1533,12 +1656,14 @@ def fetch_documentary_clip(keywords, path, used_ids=None, scene_prompt="", *,
         return _subject_relevance(query, metadata)
 
     def download(url, target, metadata):
+        if metadata.get("provider") in local:
+            return local[metadata["provider"]][1](url, target, metadata)
         return _download(url, target, metadata)
 
     return acquire(
         _expanded_queries(keywords, scene_prompt), path, used_ids, scene_prompt=scene_prompt,
         providers=providers, download=download, relevance=relevance, min_relevance=minimum_relevance(),
-        report=report, scene_label=label, prepare=prepare,
+        report=report, scene_label=label, prepare=prepare, scene_match=_scene_brief_match,
     )
 
 

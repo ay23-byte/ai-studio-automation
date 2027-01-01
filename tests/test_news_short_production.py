@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from core.news_short_production import validate_render_inputs, _ass_time, _subtitle_text, _write_ass
 
@@ -86,6 +87,57 @@ class NewsShortProductionTests(unittest.TestCase):
                 "licence": "Project-created original graphic"
             }), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "font licence labels"):
+                validate_render_inputs(script, {"status": "approved"})
+
+    def test_visual_boundaries_follow_cumulative_voice_timing_within_half_a_frame(self):
+        from core.news_short_evidence import NEWS_FPS, NEWS_SCENE_GAP, NEWS_TAIL, visual_frame_spans
+        durations = [1.011, 1.029, 1.005, 0.8, 0.903, 2.331]
+        spans = visual_frame_spans(durations)
+        cursor = 0.0
+        for index, (duration, (start, count)) in enumerate(zip(durations, spans)):
+            self.assertAlmostEqual(start / NEWS_FPS, cursor, delta=0.5 / NEWS_FPS + 1e-9)
+            self.assertGreater(count, 0)
+            cursor += duration + (NEWS_SCENE_GAP if index < len(durations) - 1 else NEWS_TAIL)
+        self.assertAlmostEqual(sum(count for _, count in spans) / NEWS_FPS, cursor,
+                               delta=0.5 / NEWS_FPS + 1e-9)
+        for invalid in ([], [0], [-1], [float("nan")], [float("inf")]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                visual_frame_spans(invalid)
+
+    def test_media_or_sidecar_change_during_encoding_is_rejected(self):
+        from core.news_short_production import _render_media_timeline
+        for kind in ("media", "sidecar"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                script = self._fixture(root)
+                scene = script["scenes"][0]
+                asset = Path(scene["asset_path"])
+                sidecar = asset.with_suffix(".jpg.source.json")
+                def encode(*_args, **_kwargs):
+                    (asset if kind == "media" else sidecar).write_text("changed during encoding")
+                with patch("core.news_short_production.subprocess.run", side_effect=encode) as run:
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        _render_media_timeline([scene], [2.0], root / "out.mp4", root)
+                self.assertEqual(run.call_count, 1)  # never concatenate a changed source
+
+    @unittest.skipUnless(hasattr(Path, "symlink_to"), "symbolic links unavailable")
+    def test_symlinked_asset_or_sidecar_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            script = self._fixture(root)
+            asset = Path(script["scenes"][0]["asset_path"])
+            link = root / "link.jpg"
+            link.symlink_to(asset)
+            script["scenes"][0]["asset_path"] = str(link)
+            with self.assertRaisesRegex(ValueError, "symbolic link"):
+                validate_render_inputs(script, {"status": "approved"})
+            script["scenes"][0]["asset_path"] = str(asset)
+            sidecar = asset.with_suffix(".jpg.source.json")
+            saved = root / "saved.json"
+            saved.write_bytes(sidecar.read_bytes())
+            sidecar.unlink()
+            sidecar.symlink_to(saved)
+            with self.assertRaisesRegex(ValueError, "symbolic link"):
                 validate_render_inputs(script, {"status": "approved"})
 
     def test_subtitles_follow_hindi_narration_not_english_graphic_caption(self):

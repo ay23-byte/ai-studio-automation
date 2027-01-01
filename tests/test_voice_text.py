@@ -42,6 +42,49 @@ class VoiceTextTests(unittest.TestCase):
             "AIndia and In-dee-ah",
         )
 
+    def test_pronunciation_map_is_non_cascading(self):
+        from core.voice import _apply_pronunciation_map
+        self.assertEqual(_apply_pronunciation_map("OpenAI and AI", {"OpenAI": "Open AI", "AI": "ए आई"}),
+                         "Open AI and ए आई")
+
+    def test_unicode_word_boundaries(self):
+        from core.voice import _apply_pronunciation_map
+        self.assertEqual(_apply_pronunciation_map("भारत भारतीय भारत। AIभारत AI", {"भारत": "इंडिया", "AI": "ए आई"}),
+                         "इंडिया भारतीय इंडिया। AIभारत ए आई")
+
+    def test_longest_phrase_and_invalid_values(self):
+        from core.voice import _apply_pronunciation_map
+        self.assertEqual(_apply_pronunciation_map("quantum physics, physics, data",
+                         {"quantum physics": "क्वांटम फ़िज़िक्स", "physics": "फ़िज़िक्स", "data": None}),
+                         "क्वांटम फ़िज़िक्स, फ़िज़िक्स, data")
+
+    def test_quoted_punctuation_and_ellipsis(self):
+        import os
+        from unittest.mock import patch
+        from core.voice import _pause_after
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(_pause_after("क्या हुआ?”"), .30)
+            self.assertEqual(_pause_after("फिर क्या हुआ…"), .38)
+            self.assertEqual(_pause_after("समाप्त॥"), .26)
+
+    def test_invalid_pause_scale(self):
+        import os
+        from unittest.mock import patch
+        from core.voice import _pause_after
+        for value in ("nan", "inf", "invalid"):
+            with patch.dict(os.environ, {"TTS_PAUSE_SCALE": value}, clear=True):
+                self.assertEqual(_pause_after("Sentence."), .26)
+
+    def test_documentary_prosody_preserves_explicit_settings(self):
+        import os
+        from unittest.mock import patch
+        from core.voice import _prosody
+        with patch.dict(os.environ, {"TTS_PROSODY_PROFILE": "documentary"}, clear=True):
+            self.assertEqual(_prosody(1, 3, "यह 300 K पर होता है।"), ("-3%", "+0Hz"))
+            self.assertEqual(_prosody(1, 3, "क्यों?”"), ("-1%", "+2Hz"))
+        with patch.dict(os.environ, {"TTS_PROSODY_PROFILE": "documentary", "TTS_RATE": "+5%", "TTS_PITCH": "-2Hz"}, clear=True):
+            self.assertEqual(_prosody(1, 3, "Why 300 K?"), ("+5%", "-2Hz"))
+
 
 if __name__ == "__main__":
     unittest.main()

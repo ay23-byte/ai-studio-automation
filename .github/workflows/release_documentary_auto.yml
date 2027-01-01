@@ -1,0 +1,29 @@
+name: "Documentary human-review reminder"
+on:
+  workflow_run:
+    workflows: ["2. Build a Documentary — human review required"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+# A completed build cannot already contain a decision made after human review.
+# This workflow is only a reminder; it never receives YouTube credentials.
+concurrency:
+  group: documentary-review-reminder-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Human review required before any private upload
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.repository.full_name == github.repository && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Explain the review-first handoff
+        env:
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          echo "## REVIEW_REQUIRED — no upload performed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download longform-review-$SOURCE_RUN_ID, inspect the complete documentary and its dashboard, and export human decisions." >> "$GITHUB_STEP_SUMMARY"
+          echo "Then run Release approved documentary (Private) with that run ID, the reviewed SHA-256, and the decisions." >> "$GITHUB_STEP_SUMMARY"

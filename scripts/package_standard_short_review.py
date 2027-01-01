@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -34,27 +33,6 @@ CHECKLIST = (
     "Confirm the facts, and for news confirm every cited source",
     "Confirm the AI-content disclosure",
 )
-
-
-def _manifest_files(build: Path) -> dict[int, str]:
-    """Scene number -> file name, as recorded by the pipeline's asset manifest."""
-    rows = packaging.load_json(build / "asset_manifest.json").get("assets")
-    table = {}
-    for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and str(row.get("scene") or "").isdigit() and row.get("file"):
-            table[int(row["scene"])] = Path(str(row["file"])).name  # a bare name: never a path out of the build
-    return table
-
-
-def _scene_media(build: Path, index: int, recorded: dict[int, str] | None = None) -> Path | None:
-    """The visual the renderer actually used for this scene (0-based index)."""
-    names = [(recorded or {}).get(index + 1)] if (recorded or {}).get(index + 1) else []
-    names += [f"raw{index}.mp4", f"img{index}.jpg", f"img{index}.png", f"card{index}.jpg"]
-    for name in names:
-        candidate = build / name
-        if candidate.is_file() and candidate.stat().st_size > 0:
-            return candidate
-    return None
 
 
 def _timing(build: Path) -> list[dict]:
@@ -95,6 +73,33 @@ def _research(script: dict, build: Path, mode: str) -> dict:
 
 def create_review_package(script: dict, build_dir, render_dir=None, *, video=None, mode: str = "shortform",
                           output_dir=None, pipeline_job_id=None, language: str | None = None) -> Path:
+    """Build or safely rebuild a package, excluding concurrent releases."""
+    build = Path(build_dir).resolve()
+    if mode not in SHORT_MODES:
+        raise ValueError(f"mode must be one of {SHORT_MODES}; got {mode!r}.")
+    if not build.is_dir():
+        raise FileNotFoundError(f"Build directory does not exist: {build}")
+    render = Path(render_dir).resolve() if render_dir is not None else None
+    root = Path(output_dir).resolve() if output_dir else (render or build) / "shared_review_package"
+    packaging.require_dedicated_output(root, build, render, video)
+    with packaging.package_build_lock(root), packaging.staged_package(root) as stage:
+        _create_review_package_locked(script, build_dir, render_dir, video=video, mode=mode,
+                                      output_dir=stage, pipeline_job_id=pipeline_job_id,
+                                      language=language, final_root=root)
+    summary = contract.read_json(root / "package_summary.json")
+    print(f"Review package: {root}")
+    if mode == "daily_news":
+        print(f"Status: {summary['status']}. Human review is required before public release; private-upload status is reported separately.")
+    else:
+        print(f"Status: {summary['status']}. Nothing was uploaded.")
+    for line in summary["errors"]:
+        print(f"  BLOCKING: {line}")
+    return root
+
+
+def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, video=None, mode: str = "shortform",
+                                  output_dir=None, pipeline_job_id=None, language: str | None = None,
+                                  final_root=None) -> Path:
     """Build ``shared_review_package`` and return its path.
 
     ``render_dir`` (legacy call style) is a folder holding ``video.mp4`` and
@@ -122,43 +127,54 @@ def create_review_package(script: dict, build_dir, render_dir=None, *, video=Non
     scenes_in = script.get("scenes") if isinstance(script, dict) else None
     if not isinstance(scenes_in, list) or not scenes_in:
         raise ValueError("The script contains no scenes.")
-    if root == build:
-        raise ValueError("The package needs its own directory, not the build directory.")
-    if root.exists():
-        shutil.rmtree(root)  # only ever the dedicated package directory
-    (root / "qa").mkdir(parents=True)
+    # Check all originals before touching an existing package. Do not substitute
+    # a stale basename or erase any source asset on a failed/repointed rebuild.
+    from core.asset_manifest import verified_shorts_media
+    media_files = verified_shorts_media(build, len(scenes_in))
+    sidecars = [path.with_suffix(path.suffix + ".source.json") for path in media_files]
+    packaging.require_dedicated_output(final_root or root, build, video_path, captions, *media_files, *sidecars)
+    packaging.require_dedicated_output(root, build, video_path, captions, *media_files, *sidecars)
+    # The MP4 is only reviewable if it is provably the render of this build's
+    # narration, script, captions, visuals, rights register and timings. Older
+    # builds carry no identity and must be rendered again rather than packaged.
+    from core.visual_integrity import verify_shorts_render_identity
+    identity_path = build / "shorts_render_identity.json"
+    render_inputs = (video_path, captions, build / "asset_manifest.json", build / "licenses.csv",
+                     build / "credits.txt", build / "voice.wav",
+                     build / "narration_synthesis_report.json", build / "script.json",
+                     build / "voice_timings.json", build / "scene_timing.json")
+    identity = verify_shorts_render_identity(identity_path, *render_inputs)
+    packaging.reset_package_root(root)
 
     packaging.copy_into(video_path, root, "video.mp4")
     packaging.copy_into(captions, root, "captions.ass")
+    for path, key in ((root / "video.mp4", "video_sha256"), (root / "captions.ass", "captions_sha256")):
+        if contract.sha256_file(path) != identity[key]:
+            raise ValueError("The Short or its captions changed while the package was being created.")
     for name in ("credits.txt", "licenses.csv", "asset_manifest.json", "quality_report.json",
                  "audio_quality_report.json", "visual_fallback_report.json", "narration_synthesis_report.json",
-                 "verification.json", "script.json"):
+                 "verification.json", "script.json", "voice_timings.json", "scene_timing.json",
+                 "shorts_render_identity.json", "production_package.json", "production_package.md"):
         if (build / name).is_file():
             packaging.copy_into(build / name, root, f"evidence/{name}")
 
     timing = _timing(build)
-    recorded = _manifest_files(build)
-    scenes, missing = [], []
-    for index, scene in enumerate(scenes_in):
+    scenes = []
+    for index, (scene, media) in enumerate(zip(scenes_in, media_files)):
         scene = scene if isinstance(scene, dict) else {}
-        media = _scene_media(build, index, recorded)
-        assets = []
-        if media is None:
-            missing.append(index + 1)
-        else:
-            relative = packaging.copy_into(media, root, f"assets/scene_{index + 1:02d}{media.suffix.lower()}")
-            provenance, rights = packaging.describe_asset(
-                packaging.load_sidecar(media), prompt=str(scene.get("image") or scene.get("visual") or ""))
-            assets.append({"path": relative, "asset_type": packaging.asset_type_of(media),
-                           "provenance": provenance, "rights": rights})
+        relative = packaging.copy_into(media, root, f"assets/scene_{index + 1:02d}{media.suffix.lower()}")
+        if contract.sha256_file(root / relative) != contract.sha256_file(media):
+            raise ValueError(f"The visual for scene {index + 1} changed while the package was being created.")
+        provenance, rights = packaging.describe_asset(
+            packaging.load_sidecar(media), prompt=str(scene.get("image") or scene.get("visual") or ""))
         row = timing[index] if index < len(timing) and isinstance(timing[index], dict) else {}
         scenes.append({"scene_id": f"scene-{index + 1:02d}",
                        "narration": str(scene.get("say") or scene.get("narration") or ""),
                        "start_seconds": row.get("start"), "duration_seconds": row.get("duration"),
-                       "assets": assets})
-    if missing:
-        raise FileNotFoundError("The rendered visual is missing for scene(s): "
-                                + ", ".join(str(item) for item in missing))
+                       "assets": [{"path": relative, "asset_type": packaging.asset_type_of(media),
+                                   "provenance": provenance, "rights": rights}]})
+    verified_shorts_media(build, len(scenes_in))
+    verify_shorts_render_identity(identity_path, *render_inputs)
 
     quality = packaging.load_json(build / "quality_report.json")
     quality_status = str(quality.get("status") or "").upper()
@@ -208,6 +224,7 @@ def create_review_package(script: dict, build_dir, render_dir=None, *, video=Non
         meta = build_metadata(row, script, build)
         publish = packaging.publish_metadata(meta["title"], meta["description"], meta["tags"])
         publish["category_id"] = meta.get("category_id")
+        publish["contains_synthetic"] = meta.get("contains_synthetic")
     except Exception as exc:  # metadata is fixed at build time; say so if it could not be derived
         publish = packaging.publish_metadata(title, script.get("description") or "", script.get("tags") or [])
         publish["note"] = f"Derived from the script only ({type(exc).__name__})."
@@ -216,12 +233,8 @@ def create_review_package(script: dict, build_dir, render_dir=None, *, video=Non
         pipeline_job_id=pipeline_job_id, research=_research(script, build, mode),
         narration=narration, script=packaging.script_metadata(script),
         extra={"publish": publish, "evidence_dir": "evidence"})
-    summary = contract.write_package(root, manifest, checklist_title="Short: human review required",
-                                     checklist_items=CHECKLIST)
-    print(f"Review package: {root}")
-    print(f"Status: {summary['status']}. Nothing was uploaded.")
-    for line in summary["errors"]:
-        print(f"  BLOCKING: {line}")
+    contract.write_package(root, manifest, checklist_title="Short: human review required",
+                           checklist_items=CHECKLIST)
     return root
 
 

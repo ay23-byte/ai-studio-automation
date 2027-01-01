@@ -1,12 +1,13 @@
 {
-  "_note": "Automated production test: English narration/subtitles, male presenter, video-first visuals, and semantic screening enabled. This is a build-only test; no YouTube upload is performed by the build workflow.",
-  "topic": "How the James Webb Space Telescope Sees the First Galaxies",
+  "topic": "How the Hubble Space Telescope sees the universe",
   "category": "science",
   "semantic_review": true,
-  "minutes": "18",
+  "minutes": "10",
   "language": "english",
   "channel_profile": "beyond_science",
   "voice_gender": "male",
   "presenter_mode": "talking_avatar_auto",
-  "visual_mode": "video_first"
+  "visual_mode": "video_first",
+  "run_request_id": "hubble-discovery-10min-review-2026-12-30",
+  "acceptance_cycle": "0"
 }

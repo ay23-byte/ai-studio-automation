@@ -94,6 +94,36 @@ class MediaValidationTests(_Temp):
                 self.assertTrue(result["reason"])
 
 
+class CandidateVisionScreeningTests(_Temp):
+    @needs_ffmpeg
+    @patch("core.visual_semantics.verify_shot_semantics")
+    @patch("core.config.GEMINI_API_KEY", "test-key")
+    def test_rejects_candidate_when_pixels_do_not_match_scene(self, verify):
+        from core.footage_engine import _vision_candidate_problem
+        clip = make_clip(self.tmp / "candidate.mp4", audio=False)
+        verify.return_value = {"status": "mismatch", "match_score": 0.1,
+                               "concerns": ["wrong subject"]}
+        reason = _vision_candidate_problem(clip, "Lake Nyos crater lake in Cameroon")
+        self.assertIn("candidate vision mismatch", reason)
+        self.assertIn("wrong subject", reason)
+
+    @patch("core.config.GEMINI_API_KEY", "")
+    def test_missing_gemini_key_leaves_release_gate_to_fail_closed(self):
+        from core.footage_engine import _vision_candidate_problem
+        # Offline/non-release footage acquisition remains usable; the final
+        # machine-only uploader independently rejects unverified visual reports.
+        self.assertIsNone(_vision_candidate_problem(self.tmp / "not-downloaded.mp4", "A described scene"))
+
+    @needs_ffmpeg
+    @patch("core.visual_semantics.verify_shot_semantics")
+    @patch("core.config.GEMINI_API_KEY", "test-key")
+    def test_accepts_candidate_only_when_visual_model_confirms_match(self, verify):
+        from core.footage_engine import _vision_candidate_problem
+        clip = make_clip(self.tmp / "candidate.mp4", audio=False)
+        verify.return_value = {"status": "match", "match_score": 0.91}
+        self.assertIsNone(_vision_candidate_problem(clip, "A clearly described scene"))
+
+
 class LicencePolicyTests(unittest.TestCase):
     def state(self, **metadata):
         return classify_licence(metadata)["state"]
@@ -448,6 +478,24 @@ class ProviderHttpTests(_Temp):
 
 @needs_ffmpeg
 class EngineTests(_Temp):
+    def _tinted_clip_bytes(self, name, luma):
+        import subprocess
+        from core.ffmpeg_utils import ffmpeg_bin
+        target = self.tmp / f"src_{name}.mp4"
+        subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=640x360:rate=24", "-t", "4", "-vf", f"lutyuv=y={luma}:u=128:v=128",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "1500k", "-minrate", "1500k",
+                        "-pix_fmt", "yuv420p", str(target)], check=True, timeout=120)
+        return target.read_bytes()
+
+    def dark_clip_bytes(self):
+        """A real, decodable clip whose picture is almost black (luma scaled to a twentieth)."""
+        return self._tinted_clip_bytes("dark", "val/20+16")
+
+    def white_clip_bytes(self):
+        """A real, decodable clip whose picture is burnt out to white."""
+        return self._tinted_clip_bytes("white", "val/40+229")
+
     def clip_bytes(self, tag):
         return make_clip(self.tmp / f"src_{tag}.mp4", tag=tag).read_bytes()
 
@@ -553,7 +601,8 @@ class EngineTests(_Temp):
             _lead("P", "beach", "Semiconductor beach holiday footage", "https://a/beach.mp4")
         ])
         def relevance(query, metadata):
-            return 0.7 if query == "semiconductor" else 0.05
+            # A broad query can score highly while the actual shot match is weak.
+            return 0.7 if query == "semiconductor" else 0.25
         ok = acquire(["semiconductor"], self.tmp / "scene.mp4", set(),
                      scene_prompt="silicon wafer inside a semiconductor cleanroom",
                      providers=[provider], download=download, relevance=relevance,
@@ -563,6 +612,29 @@ class EngineTests(_Temp):
         scene = self.report.to_dict()["scenes"][0]
         self.assertEqual(scene["status"], "needs_manual_review")
         self.assertIn("scene brief match below", scene["reason"])
+
+    @needs_ffmpeg
+    @patch("core.visual_semantics.verify_shot_semantics")
+    @patch("core.config.GEMINI_API_KEY", "test-key")
+    def test_screens_more_ranked_candidates_after_visual_mismatches(self, verify):
+        # The engine should continue through ranked candidates after vision rejects
+        # the first two, rather than giving up and rendering a fallback card.
+        files = {f"https://p/{i}.mp4": self.clip_bytes(f"candidate{i}") for i in range(3)}
+        provider = Provider("P", lambda q: [
+            _lead("P", str(i), "Steam train", f"https://p/{i}.mp4",
+                  declared_width=1920, declared_height=1080) for i in range(3)
+        ])
+        verify.side_effect = [
+            {"status": "mismatch", "match_score": 0.1, "concerns": ["wrong subject"]},
+            {"status": "mismatch", "match_score": 0.2, "concerns": ["wrong scene"]},
+            {"status": "match", "match_score": 0.9},
+        ]
+        with patch.dict(os.environ, {"FOOTAGE_MAX_DOWNLOAD_ATTEMPTS": "3"}):
+            ok, _ = self.run_scene([provider], files, prompt="steam train locomotive")
+        self.assertTrue(ok)
+        self.assertEqual(verify.call_count, 3)
+        scene = self.report.to_dict()["scenes"][0]
+        self.assertEqual(scene["selected"]["asset_id"], "2")
 
     def test_invalid_file_is_skipped_and_the_next_candidate_is_used(self):
         files = {"https://a/page.mp4": b"<!DOCTYPE html>" + b"denied " * 20000,
@@ -578,6 +650,44 @@ class EngineTests(_Temp):
         scene = self.report.to_dict()["scenes"][0]
         self.assertEqual(scene["selected"]["provider"], "B")
         self.assertEqual(scene["rejected_before_selection"][0]["outcome"], "not_media")
+
+    def _refused_then_next(self, data):
+        files = {"https://a/bad.mp4": data, "https://b/good.mp4": self.clip_bytes("good")}
+        used = set()
+        ok, used = self.run_scene(
+            [Provider("A", lambda q: [_lead("A", "1", "Steam train engine", "https://a/bad.mp4",
+                                            declared_height=1080, declared_width=1920)]),
+             Provider("B", lambda q: [_lead("B", "2", "Steam train", "https://b/good.mp4")])], files, used=used)
+        self.assertTrue(ok)
+        scene = self.report.to_dict()["scenes"][0]
+        self.assertEqual(scene["selected"]["provider"], "B")
+        self.assertEqual(self.report.provider("A")["invalid_media"], 1)
+        self.assertEqual(self.report.provider("A")["eligible_assets"], 0)
+        # The refused clip is remembered, so a later scene does not download it again.
+        self.assertTrue(any("1" in str(item) for item in used if not str(item).startswith("sha256:")))
+        return scene["rejected_before_selection"][0]
+
+    def test_a_black_clip_is_refused_and_the_next_candidate_is_used(self):
+        # Production build 43681187522: eight chosen clips were almost black and the finished
+        # 19 minute film was refused. The clip must be refused when it is chosen instead.
+        # The exposure floor of the media validation catches it first.
+        refused = self._refused_then_next(self.dark_clip_bytes())
+        self.assertEqual(refused["outcome"], "underexposed")
+        self.assertIn("too dark", refused["reason"])
+
+    def test_a_burnt_out_clip_is_refused_and_the_next_candidate_is_used(self):
+        # The exposure floor only knows "too dark"; the picture rule of the visual audit also
+        # refuses the other pictures the audit would fail.
+        refused = self._refused_then_next(self.white_clip_bytes())
+        self.assertEqual(refused["outcome"], "unusable_picture")
+        self.assertIn("overexposed", refused["reason"])
+
+    def test_the_picture_check_can_be_switched_off(self):
+        white = self.white_clip_bytes()
+        with patch.dict("os.environ", {"FOOTAGE_PICTURE_CHECK": "0"}):
+            ok, _ = self.run_scene([Provider("A", lambda q: [_lead("A", "1", "Steam train", "https://a/white.mp4")])],
+                                   {"https://a/white.mp4": white})
+        self.assertTrue(ok)
 
     def test_same_file_from_two_providers_is_one_candidate(self):
         download = Mock(return_value=False)
@@ -984,6 +1094,23 @@ class MixkitImportTests(_Temp):
 
 
 class DiscoveryCheckScriptTests(_Temp):
+    def test_completed_provider_progress_is_emitted_before_later_network_call(self):
+        from scripts.check_footage_sources_live import run_checks
+        events = []
+
+        def first(query):
+            return []
+
+        def second(query):
+            self.assertEqual(events[0]["provider"], "First")
+            return []
+
+        result = run_checks("topic", providers=[("First", first), ("Second", second)],
+                            progress=lambda entry: events.append(dict(entry)))
+        self.assertEqual([entry["provider"] for entry in events], ["First", "Second"])
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(events, result["providers"])
+
     def test_only_licensed_results_count_and_unconfigured_providers_are_named(self):
         from scripts.check_footage_sources_live import run_checks
         licensed = _lead("A", "1", "Village", "https://a/1.mp4")

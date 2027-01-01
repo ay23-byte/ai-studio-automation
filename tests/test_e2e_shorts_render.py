@@ -5,9 +5,12 @@ exercises timing alignment, caption burn-in, the explainer-card fallback, the
 batched join, technical QA, sidecar/manifest writing, checkpoint resume and the
 release gate exactly as a production run does.
 """
+import hashlib
 import json
+import math
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -31,14 +34,44 @@ SCRIPT = {
 }
 
 
+# Mission 02 items 6/7. Written the way the production writer is prompted to
+# write (core/news_shorts_writer.py:295): a genuine blend with at least two
+# Devanagari words and two Latin words per scene, not an English sentence with
+# one Hindi noun dropped in.
+HINGLISH_SCRIPT = {
+    "title": "Transformer kaise work karta है", "hook": "दो coils, one field", "category": "physics",
+    "scenes": [
+        {"say": "एक transformer में two separate coils होती हैं, but they share one iron core.",
+         "caption": "दो coils, one shared iron core.", "label": "दो coils",
+         "image": "copper coils on an iron core", "keywords": ["transformer", "coil"]},
+        {"say": "पहली coil में alternating current बहता है, और इससे magnetic field बदलता रहता है.",
+         "caption": "बदलता current, बदलता field.", "label": "Magnetic field",
+         "image": "magnetic field lines around a coil", "keywords": ["magnetic field"]},
+        {"say": "यही field दूसरी coil में voltage induce करता है, according to its turns.",
+         "caption": "field induces voltage in coil two.", "label": "Induction",
+         "image": "a glowing second coil", "keywords": ["induction"]},
+    ],
+}
+
+
 def _fake_synthesise(text, build_dir, language="english", gender="male"):
     """A 6 s tone stands in for speech; timings split it by sentence."""
     path = Path(build_dir) / "voice.wav"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
                     "sine=frequency=220:sample_rate=44100:duration=6", "-af", "volume=0.5,tremolo=f=5:d=0.6",
                     "-ac", "1", str(path)], check=True)
-    sentences = [part.strip() + "." for part in text.split(".") if part.strip()]
+    from core.voice import _file_sha256, _speech_chunks
+    sentences = _speech_chunks(text, language=language)
     step = 6.0 / max(len(sentences), 1)
+    (Path(build_dir) / "narration_synthesis_report.json").write_text(json.dumps({
+        "requested_engine": "tone", "actual_engine": "tone", "voice": "test tone (not speech)",
+        "language": language, "audio_sha256": _file_sha256(path),
+        "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "signal_screen": {"version": 1, "phrase_count": len(sentences),
+                          "minimum_phrase_non_silent_seconds": round(step * 0.8, 3),
+                          "assembled_non_silent_seconds": 5.4},
+        "assembled_duration_seconds": 6.0, "human_voice_review": "pending",
+    }))
     return path, [(i * step, (i + 1) * step, sentence) for i, sentence in enumerate(sentences)]
 
 
@@ -103,12 +136,28 @@ class ShortsEndToEndTests(unittest.TestCase):
             self.assertAlmostEqual(streams["duration_seconds"], 6.0, delta=1.5)
             self.assertEqual(streams["fps"], 30.0)
 
+            def rms(start):
+                raw = subprocess.check_output([
+                    ffmpeg_utils.ffmpeg_bin(), "-v", "error", "-ss", f"{start:.2f}", "-t", "0.2",
+                    "-i", str(video), "-vn", "-ar", "16000", "-ac", "1", "-f", "s16le", "-",
+                ], timeout=90)
+                samples = [item[0] for item in struct.iter_unpack("<h", raw)]
+                self.assertTrue(samples)
+                return math.sqrt(sum(sample * sample for sample in samples) / len(samples))
+
+            # The diagnostic tone is not speech. Its equal-phase windows detect
+            # whether the final mix was incorrectly faded during the last beat.
+            self.assertGreater(rms(5.6), rms(5.0) * 0.80)
+
             job_dir = self.build / f"job_{job_id}"
             quality = json.loads((job_dir / "quality_report.json").read_text(encoding="utf-8"))
             self.assertIn(quality["status"], {"PASS", "REVIEW"}, quality.get("issues"))
             fallback = json.loads((job_dir / "visual_fallback_report.json").read_text(encoding="utf-8"))
             self.assertEqual((fallback["fallback_card_count"], fallback["visual_count"]), (1, 3))
             self.assertFalse(quality.get("upload_blocked"))
+            audio = json.loads((job_dir / "audio_quality_report.json").read_text(encoding="utf-8"))
+            self.assertIn(audio["status"], {"PASS", "REVIEW", "FAIL"})
+            self.assertEqual(audio.get("human_review_status"), "pending")
             for name in ("captions.en.srt", "captions.en.vtt", "asset_manifest.json", "licenses.csv",
                          "credits.txt", "scene_timing.json", "checkpoint.json", "subs.ass"):
                 self.assertTrue((job_dir / name).is_file(), name)
@@ -116,9 +165,31 @@ class ShortsEndToEndTests(unittest.TestCase):
             spans = timing if isinstance(timing, list) else timing.get("scenes", [])
             self.assertEqual(len(spans), 3)
 
+            # The exact nested render inputs can be packaged, but a declared
+            # test tone must never become releasable narration.
+            from scripts.package_standard_short_review import create_review_package
+            from tests.review_package_fixture import fake_media
+            with fake_media("shortform"):
+                package = create_review_package(SCRIPT, job_dir, video=video, pipeline_job_id=job_id)
+            packaged = json.loads((package / "production_manifest.json").read_text(encoding="utf-8"))
+            summary = json.loads((package / "package_summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(packaged["scenes"]), 3)
+            self.assertEqual(summary["qa_statuses"]["audio"], "FAIL")
+            source_manifest = json.loads((job_dir / "asset_manifest.json").read_text(encoding="utf-8"))
+            from core.review_contract import sha256_file
+            for source, scene in zip(source_manifest["assets"], packaged["scenes"]):
+                self.assertEqual(source["sha256"], sha256_file(package / scene["assets"][0]["path"]))
+
             row = self.db.get_video(job_id)
             self.assertEqual(row["status"], "done")
-            # Every automated gate passes; the only thing a fresh build lacks is the human review.
+            # Production builds always run the §23 output-package audit before
+            # the release gate (write_package_audit); this fixture mirrors the
+            # complete audit so the gate only reports the human review.
+            (job_dir / "package_audit.json").write_text(json.dumps({
+                "total_items": 15, "present_count": 15, "missing_count": 0,
+                "missing": [], "complete": True}), encoding="utf-8")
+            # With no decisions the local gate reports human_review; the package
+            # itself also fails audio QA because this fixture is not speech.
             gate = release_gate.evaluate(row, job_dir)
             self.assertEqual([item.split(":")[0] for item in gate["blocking"]], ["human_review"], gate["blocking"])
             self.assertEqual({c["status"] for c in gate["checks"] if c["check"] != "human_review"}, {"PASS"})
@@ -128,7 +199,10 @@ class ShortsEndToEndTests(unittest.TestCase):
             again = Path(pipeline.build_shorts(SCRIPT, job_id, language="english"))
             self.assertEqual(again, video)
             self.assertEqual(self.synth.call_count, voice_calls)
-            self.assertLessEqual(len(self.image_calls) - image_calls, 1)  # only the failed scene may be retried
+            retry_calls = self.image_calls[image_calls:]
+            self.assertEqual(len(retry_calls), 3)  # initial attempt plus two bounded retries
+            self.assertTrue(all(name == "img1.jpg" for name in retry_calls),
+                            "resume must retry only the failed scene, never regenerate successful scenes")
 
     def test_failed_render_is_recorded_and_resumable(self):
         from core import pipeline
@@ -140,11 +214,139 @@ class ShortsEndToEndTests(unittest.TestCase):
             self.assertEqual(self.db.get_video(job_id)["status"], "failed")
             self.assertFalse((self.output / f"shorts_{job_id}.mp4").exists())
             calls = self.synth.call_count
-            video = Path(pipeline.build_shorts(SCRIPT, job_id, language="english"))
+            from core import dedupe, editor_shorts, recovery
+            from core.upload_guard import ReviewPackageBusy, review_package_lock
+            package = self.build / f"job_{job_id}" / "shared_review_package"
+            topics = self.build / "recovery_topics.json"
+            topics.write_text(json.dumps([{"title": "Resume " + SCRIPT["title"]}]))
+            real_render = editor_shorts.render
+
+            def guarded_render(*args, **kwargs):
+                # A genuinely successful render must not re-enter the package lock.
+                with self.assertRaises(ReviewPackageBusy), review_package_lock(package):
+                    pass
+                return real_render(*args, **kwargs)
+
+            with patch.object(editor_shorts, "render", side_effect=guarded_render), \
+                    patch("core.topics.TOPICS_PATH", topics):
+                video = Path(recovery.resume(self.db.get_video(job_id)))
             self.assertTrue(video.is_file())
             self.assertEqual(self.synth.call_count, calls, "narration was synthesised again on resume")
             self.assertEqual(self.db.get_video(job_id)["status"], "done")
+            self.assertEqual(self.db.get_video(job_id)["attempts"], 1)
+            self.assertTrue(json.loads(topics.read_text())[0]["done"])
+            self.assertTrue(any(entry.get("job_id") == job_id and entry.get("status") == "built"
+                                for entry in dedupe.Ledger().entries))
+            with review_package_lock(package):  # released after successful finalisation
+                pass
 
+
+
+    def test_the_shared_stage_contract_is_written_by_a_real_render(self):
+        """Mission 02: the production pipeline must actually invoke the shared
+        stage engines, not merely have them available.
+
+        This drives the real ``build_shorts`` and asserts the canonical ledger
+        and structured event stream are produced by the build itself, with the
+        pipeline's historical checkpoint names folded onto canonical ids.
+        """
+        from core import pipeline
+        from src.production_v2.stages import read_ledger, required_stages
+        job_id = self.db.save_video("Contract " + SCRIPT["title"], "shorts", "english", "physics", SCRIPT)
+        with patch.object(pipeline.cfg, "OUTPUT_DIR", self.output), \
+                patch.object(pipeline.cfg, "BUILD_DIR", self.build):
+            video = Path(pipeline.build_shorts(SCRIPT, job_id, language="english"))
+            self.assertTrue(video.is_file())
+        build = self.build / f"job_{job_id}"
+        ledger = read_ledger(build)
+        self.assertIsNotNone(ledger, "build_shorts did not emit the shared stage contract")
+        self.assertEqual(ledger["schema"], "production_stages_v1")
+        self.assertEqual(ledger["content_type"], "general_short")
+        self.assertEqual(ledger["required_stages"], list(required_stages("general_short")))
+        recorded = ledger["stages"]
+        # Every stage the pipeline has always checkpointed must now be visible
+        # under the canonical id, with its historical spelling retained.
+        self.assertIn("narration", recorded)
+        self.assertEqual(recorded["narration"]["reported_as"], "voice")
+        self.assertIn("export", recorded)
+        self.assertIn("qa", recorded)
+        self.assertTrue(all(record["status"] == "done" for record in recorded.values()),
+                        {name: record["status"] for name, record in recorded.items() if record["status"] != "done"})
+        events = build / "production_events.jsonl"
+        self.assertTrue(events.is_file(), "no structured event stream was written")
+        parsed = [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertTrue(parsed)
+        self.assertTrue(all({"timestamp", "level", "run_id", "event", "fields"} <= set(row) for row in parsed))
+        self.assertEqual({row["run_id"] for row in parsed}, {str(job_id)})
+        # Fail-closed finalization: this build records the four stages the
+        # production builder checkpoints today, so it must NOT be reported as a
+        # complete fifteen-stage run. That is the honest state, and it is the
+        # reason the recovery wrapper warns rather than blocks today.
+        from src.production_v2.stages import StageLedger
+        revived = StageLedger.load(build)
+        verdict = revived.finalize(overall_status="success")
+        self.assertEqual(verdict["final_status"], "failed", verdict["blockers"])
+        self.assertTrue(set(verdict["missing_stages"]) - {"repair", "publish"})
+
+
+
+    def test_hinglish_renders_as_a_first_class_production_language(self):
+        """Mission 02 items 6 and 7: Hinglish must render, not merely parse.
+
+        The provider stubs keep this offline; everything asserted on is what the
+        real build produced -- a playable 1080x1920 deliverable, burned-in
+        captions that still carry the Devanagari half of the script beside the
+        Latin half instead of silently transliterating to English, and the same
+        shared stage contract the English build writes.
+        """
+        import re
+        from core import pipeline, subtitle_translation
+        from src.production_v2.stages import read_ledger, required_stages
+        job_id = self.db.save_video(HINGLISH_SCRIPT["title"], "shorts", "hinglish",
+                                    "physics", HINGLISH_SCRIPT)
+        # Any provider call at all would mean Hinglish still needs the network to
+        # caption itself, which is the restriction this test exists to remove.
+        def no_network(*args, **kwargs):
+            raise AssertionError("Hinglish captions must not require a translation provider")
+        with patch.object(pipeline.cfg, "OUTPUT_DIR", self.output), \
+                patch.object(pipeline.cfg, "BUILD_DIR", self.build), \
+                patch.object(subtitle_translation, "_ask_gemini", no_network), \
+                patch.dict(os.environ, {"SHORTS_SUBTITLE_LANGUAGE": "hinglish"}):
+            video = Path(pipeline.build_shorts(HINGLISH_SCRIPT, job_id, language="hinglish"))
+            self.assertTrue(video.is_file(), "a Hinglish Shorts build produced no deliverable")
+            streams = ffmpeg_utils.probe_streams(video)
+            self.assertEqual((streams["width"], streams["height"]), (1080, 1920))
+            self.assertGreater(streams["duration_seconds"], 0)
+            self.assertFalse(list(self.output.glob("*.partial*")))
+
+        build = self.build / f"job_{job_id}"
+        ass_path = build / "subs.ass"
+        self.assertTrue(ass_path.is_file(), "no caption track was written for the Hinglish build")
+        ass = ass_path.read_text(encoding="utf-8")
+        devanagari = re.findall(r"[\u0900-\u097F]", ass)
+        latin = re.findall(r"[A-Za-z]", ass)
+        self.assertGreaterEqual(len(devanagari), 10,
+                                "captions dropped the Devanagari half of a Hinglish script")
+        self.assertGreaterEqual(len(latin), 20,
+                                "captions dropped the Latin half of a Hinglish script")
+        # Missing-glyph fallback shows up either as U+FFFD or as a run of
+        # question marks; a Hinglish caption that lost its Devanagari would read
+        # as boxes here even though the character counts above still pass.
+        self.assertNotIn("\ufffd", ass, "glyph fallback produced replacement boxes")
+        self.assertNotIn("?" * 3, ass, "captions contain a missing-glyph run")
+
+        report = json.loads((build / "subtitle_translation.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["target_language"], "hinglish", report)
+        self.assertEqual(report["mode"], "already_target_language", report)
+        self.assertEqual(report["caption_check"]["status"], "PASS", report["caption_check"])
+
+        ledger = read_ledger(build)
+        self.assertIsNotNone(ledger, "the Hinglish build wrote no shared stage contract")
+        self.assertEqual(ledger["content_type"], "general_short")
+        for stage in ("narration", "timeline", "export"):
+            self.assertEqual(ledger["stages"][stage]["status"], "done", stage)
+        self.assertEqual(ledger["stages"]["narration"]["reported_as"], "voice")
+        self.assertTrue(set(required_stages("general_short")) <= set(ledger["required_stages"]))
 
 @unittest.skipUnless(HAVE_FFMPEG, "FFmpeg is not installed")
 class CreditSlateQualityTests(unittest.TestCase):

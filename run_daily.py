@@ -18,6 +18,10 @@ from core.notify import send
 from core import dedupe, topics as topic_queue
 
 
+# Bounded retries when a generated script repeats an existing subject (no unbounded regeneration).
+MAX_QUEUED_SCRIPT_ATTEMPTS = 3
+
+
 def _kind(fmt):
     return "longform" if fmt in ("long", "longform") else "shorts"
 
@@ -43,12 +47,12 @@ def mark_done(topics, t, youtube_id=None):
     topic_queue.update_topic(t.get("title") or t.get("topic"), **changes)
 
 
-def upload_latest(video_format=None):
-    """Upload the newest finished, unuploaded job PRIVATELY through the shared gate."""
+def upload_latest(video_format=None, *, automated=False):
+    """Upload the newest finished job privately; optional machine-only gate for standard Shorts."""
     from core.publish import publish_latest, DuplicateUpload
     from core.release_gate import ReleaseBlocked
     try:
-        result = publish_latest(_kind(video_format) if video_format else None, wait=True)
+        result = publish_latest(_kind(video_format) if video_format else None, wait=True, automated=automated)
     except (ReleaseBlocked, DuplicateUpload) as exc:
         # A blocked upload is a deliberate, safe outcome: keep the artifacts,
         # tell the operator, and fail the step so it is visible.
@@ -108,8 +112,16 @@ def _build(script, fmt, language, category, topic_text):
     kind = _kind(fmt)
     vid_id = save_video(script.get("title", "") or topic_text, kind, language, category, script,
                         pipeline=f"daily_{kind}", topic_key=dedupe.topic_key(topic_text or script.get("title", "")))
-    out = (build_shorts(script, vid_id, language=language) if kind == "shorts"
-           else build_longform(script, vid_id, language=language))
+    try:
+        out = (build_shorts(script, vid_id, language=language) if kind == "shorts"
+               else build_longform(script, vid_id, language=language))
+    except Exception as exc:
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(vid_id, exc, pipeline=f"daily_{kind}")
+        except Exception:
+            pass
+        raise
     dedupe.Ledger().record(kind, script.get("title", "") or topic_text, topic=topic_text,
                            job_id=vid_id, status="built")
     return vid_id, out
@@ -126,10 +138,17 @@ def main():
     p.add_argument("--upload-latest", action="store_true")
     p.add_argument("--upload", action="store_true",
                    help="After the build, prepare the review package needed for a private upload")
+    p.add_argument("--auto-private-release", action="store_true",
+                   help="Use the strict machine-only gate when uploading the latest standard Short privately.")
     args = p.parse_args()
+    if args.auto_private_release and (args.format != "shorts" or not args.upload_latest):
+        p.error("--auto-private-release requires --upload-latest and --format shorts.")
 
     if args.upload_latest:
-        upload_latest(args.format)
+        if args.auto_private_release:
+            upload_latest(args.format, automated=True)
+        else:
+            upload_latest(args.format)
         return
 
     kind = _kind(args.format)
@@ -139,53 +158,76 @@ def main():
         if not _has_script_model():
             send("⚠️ No unused topics in topics.json and no script model key is set "
                  "(GEMINI_API_KEY or a fallback provider).")
-            return
+            raise ValueError("No unused topic and no configured script provider.")
         language = _language_for(args.format)
         print("No pending topics in topics.json. Selecting a fresh, non-duplicate topic...")
-        candidate = topic_queue.pick_fresh_topic(args.format, language=language)
-        if not candidate:
-            send("⚠️ Every proposed and curated topic has already been produced. "
-                 "Add new topics to topics.json or config/topic_bank.json.")
-            return
-        topic_title, category = candidate["topic"], candidate.get("category", "physics")
-        print(f"Selected topic ({candidate.get('source')}): {topic_title} [{category}]")
-        try:
-            if kind == "shorts":
-                script = generate_shorts_script(topic_title, category, language=language)
-            else:
-                script = generate_longform_script(topic_title, category, language=language)
-            # The generated title can still collide with something already made.
-            clash = dedupe.find_duplicate(kind, script.get("title", ""), topic=topic_title)
-            if clash:
-                send(f"⚠️ Generated script '{script.get('title')}' duplicates '{clash['match']}'; skipped.")
-                dedupe.Ledger().record(kind, topic_title, topic=topic_title, status="skipped_duplicate")
+        for attempt in range(3):
+            candidate = topic_queue.pick_fresh_topic(args.format, language=language)
+            if not candidate:
+                send("⚠️ Every proposed and curated topic has already been produced. "
+                     "Add new topics to topics.json or config/topic_bank.json.")
+                raise ValueError("No eligible fresh topic is available; no video was built.")
+            topic_title, category = candidate["topic"], candidate.get("category", "physics")
+            print(f"Selected topic ({candidate.get('source')}): {topic_title} [{category}]")
+            try:
+                if kind == "shorts":
+                    script = generate_shorts_script(topic_title, category, language=language)
+                else:
+                    script = generate_longform_script(topic_title, category, language=language)
+                # The generated title can still collide with something already made.
+                clash = dedupe.find_duplicate(kind, script.get("title", ""), topic=topic_title)
+                if clash:
+                    send(f"⚠️ Generated script '{script.get('title')}' duplicates '{clash['match']}'; skipped.")
+                    dedupe.Ledger().record(kind, topic_title, topic=topic_title, status="skipped_duplicate")
+                    continue
+                vid_id, out = _build(script, args.format, language, category, topic_title)
+                print(f"Built auto-generated video: {out}")
+                if args.upload:
+                    prepare_review(vid_id)
                 return
-            vid_id, out = _build(script, args.format, language, category, topic_title)
-            print(f"Built auto-generated video: {out}")
-            if args.upload:
-                prepare_review(vid_id)
-            return
-        except Exception as e:
-            send(f"❌ Auto-generate failed for '{topic_title}': {str(e)[:300]}")
-            raise
+            except Exception as e:
+                send(f"❌ Auto-generate failed for '{topic_title}': {str(e)[:300]}")
+                raise
+        raise ValueError("Three generated scripts collided with existing topics; no video was built.")
 
     title = t.get("title") or t.get("topic", "")
     print(f"Building: {title}")
     try:
-        language = _language_for(args.format, t)
-        category = t.get("category", "physics")
-        # If the topic has a pre-written script (from topics.json)
-        if t.get("scenes") or t.get("sections"):
-            script = t
-        elif _has_script_model():
-            topic_text = t.get("title") or t.get("topic", "")
-            if kind == "shorts":
-                script = generate_shorts_script(topic_text, category, language=language)
+        # A queued topic can still generate a script whose title repeats earlier work, so the
+        # generated title is checked before anything is built. Each duplicate is recorded and
+        # skipped, and the next eligible queued topic is tried, bounded by MAX_QUEUED_SCRIPT_ATTEMPTS.
+        for _attempt in range(MAX_QUEUED_SCRIPT_ATTEMPTS):
+            language = _language_for(args.format, t)
+            category = t.get("category", "physics")
+            gen_text = t.get("title") or t.get("topic", "")
+            # If the topic has a pre-written script (from topics.json)
+            if t.get("scenes") or t.get("sections"):
+                script = t
+            elif _has_script_model():
+                if kind == "shorts":
+                    script = generate_shorts_script(gen_text, category, language=language)
+                else:
+                    script = generate_longform_script(gen_text, category, language=language)
             else:
-                script = generate_longform_script(topic_text, category, language=language)
+                raise ValueError("Topic has no script and no configured script provider.")
+            clash = dedupe.find_duplicate(kind, script.get("title", ""), topic=gen_text)
+            if not clash:
+                break
+            reason = (f"generated script '{script.get('title')}' duplicates "
+                      f"'{clash['match']}' ({clash['layer']})")
+            send(f"⚠️ Queued topic '{title}': {reason}; skipped.")
+            dedupe.Ledger().record(kind, title, topic=gen_text, status="skipped_duplicate")
+            topic_queue.update_topic(title, skipped=True, skip_reason=reason)
+            topics, nxt = next_topic(args.format)
+            if not nxt:
+                raise ValueError("Queued topics duplicate existing videos and no eligible topic "
+                                 "remains; no video was built.")
+            t = nxt
+            title = t.get("title") or t.get("topic", "")
+            print(f"Trying next queued topic: {title}")
         else:
-            send("❌ Topic has no script and no script model key is set.")
-            return
+            raise ValueError(f"{MAX_QUEUED_SCRIPT_ATTEMPTS} queued topics produced duplicate scripts; "
+                             "no video was built.")
 
         vid_id, out = _build(script, args.format, language, category, t.get("topic") or title)
         mark_done(topics, t)

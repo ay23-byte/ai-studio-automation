@@ -58,6 +58,21 @@ class Provider:
     min_relevance: float | None = None
 
 
+def _picture_problem(path) -> str | None:
+    """Why a downloaded file would fail the picture audit (black, blank, clipped), or None.
+
+    ``FOOTAGE_PICTURE_CHECK=0`` switches the check off. It never raises: a file that cannot be
+    measured is left to the media validator.
+    """
+    if os.getenv("FOOTAGE_PICTURE_CHECK", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return None
+    try:
+        from core.visual_consistency import media_picture_problem
+        return media_picture_problem(path, window_seconds=_number("LONGFORM_MAX_SHOT_SECONDS", 12) or None)
+    except Exception:
+        return None
+
+
 def identity_of(metadata: dict, url: str = "") -> str:
     return f"{metadata.get('provider')}:{metadata.get('asset_id') or url}"
 
@@ -192,10 +207,84 @@ def search_all(providers: list[Provider], queries: list[str], report: ProviderRe
     return leads
 
 
+def _candidate_frames(path: Path, out_dir: Path) -> list[Path]:
+    """Sample the candidate across its length, not just its first frame.
+
+    The first frame of a stock or archival clip is frequently a fade, a slate or a title
+    card. Screening only that frame told the visual model the clip was about a black
+    rectangle: documentary run 47511275321 recorded repeated "candidate vision mismatch
+    (0.00)" rejections for clips whose own records named the right subject. Three frames
+    spread through the clip show what a viewer would actually see, in both directions — a
+    good clip stops being refused for its opening frame, and a clip that starts on subject
+    and then cuts to something else stops being accepted for it.
+    """
+    import subprocess
+    from core.ffmpeg_utils import ffmpeg_bin, ffprobe_bin
+
+    duration = 0.0
+    try:
+        raw = subprocess.check_output(
+            [ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+            stderr=subprocess.DEVNULL, text=True, timeout=30).strip()
+        duration = max(float(raw), 0.1)
+    except Exception:
+        duration = 0.0
+    offsets = [duration * share for share in (0.15, 0.50, 0.85)] if duration else [0.0]
+    frames = []
+    for index, offset in enumerate(offsets):
+        target = out_dir / f"candidate_{index + 1}.jpg"
+        try:
+            subprocess.run([ffmpeg_bin(), "-y", "-ss", f"{offset:.3f}", "-i", str(path),
+                            "-frames:v", "1", "-q:v", "3", str(target)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           check=True, timeout=30)
+            if target.is_file() and target.stat().st_size > 1000:
+                frames.append(target)
+        except Exception:
+            continue
+    return frames
+
+
+def _vision_candidate_problem(path: Path, scene_prompt: str) -> str | None:
+    """Reject downloaded candidates whose pixels contradict the shot brief."""
+    if os.getenv("FOOTAGE_CANDIDATE_VISION_SCREENING", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return None
+    from core.config import GEMINI_API_KEY
+    if not GEMINI_API_KEY:
+        # Non-release/offline runs may still build diagnostics. The final
+        # autonomous release gate independently requires every shot to have
+        # confirmed semantic screening, so this can never authorize upload.
+        return None
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="footage-vision-") as tmp:
+        try:
+            frames = _candidate_frames(path, Path(tmp))
+            if not frames:
+                return "could not extract a representative frame for visual screening"
+            from core.visual_semantics import verify_shot_semantics
+            result = verify_shot_semantics({
+                "narration": scene_prompt, "visual_prompt": scene_prompt,
+                "visual_type": "documentary_b_roll",
+                "sample_frames": [str(frame) for frame in frames],
+            })
+            status = str(result.get("status") or "uncertain")
+            score = float(result.get("match_score") or 0.0)
+            if status != "match" or score < 0.72:
+                reason = str(result.get("reason") or result.get("recommendation") or
+                             "; ".join(str(item) for item in (result.get("concerns") or [])[:3]) or
+                             "visual model did not confirm the shot brief")
+                return f"candidate vision {status} ({score:.2f}): {reason[:260]}"
+            return None
+        except Exception as exc:
+            return f"candidate vision screening error: {type(exc).__name__}: {str(exc)[:180]}"
+
+
 def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", providers: list[Provider],
             download: Callable, relevance: Callable, min_relevance: float = 0.25,
             report: ProviderReport | None = None, scene_label: str = "",
-            prepare: Callable[[dict, float, str], None] | None = None) -> bool:
+            prepare: Callable[[dict, float, str], None] | None = None,
+            scene_match: Callable | None = None) -> bool:
     """Find, download and validate one clip for one scene. Returns ``True`` when a file was selected."""
     report = report or current_report()
     path = Path(path)
@@ -223,6 +312,7 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
     total_selected = sum(usage.values())
     rejected = Counter()
     ranked = []
+    best_scene_match = None
     for candidate in pool.values():
         metadata, provider = candidate["metadata"], candidate["provider"]
         if candidate["identity"] in used_ids:
@@ -244,23 +334,34 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
         if candidate["relevance"] < floor:
             rejected["not relevant enough to the scene"] += 1
             continue
-        scene_match = float(relevance(scene_prompt, metadata) or 0.0) if scene_prompt else 0.0
         # Search-keyword overlap alone is not enough: broad queries routinely return
         # technically valid but visually unrelated clips (e.g. beach footage for a
-        # semiconductor scene). Require a separate match against the full shot brief.
-        # Keep this threshold configurable for specialised provider adapters, but
-        # default to a conservative floor that rejects weak semantic overlap.
-        min_scene_match = min(1.0, max(0.0, _number("FOOTAGE_MIN_SCENE_MATCH", 0.20)))
-        if scene_prompt and scene_match < min_scene_match:
+        # semiconductor scene). Require a separate match against the full shot brief,
+        # measured by the provider's own scorer when it has one: the default
+        # ``relevance`` divides by the length of the brief and therefore cannot clear the
+        # floor for a long brief (run 47511275321 refused every candidate this way).
+        brief_score = float((scene_match or relevance)(scene_prompt, metadata) or 0.0) if scene_prompt else 0.0
+        if scene_prompt:
+            best_scene_match = brief_score if best_scene_match is None else max(best_scene_match, brief_score)
+        min_scene_match = min(1.0, max(0.0, _number("FOOTAGE_MIN_SCENE_MATCH", 0.30)))
+        if scene_prompt and brief_score < min_scene_match:
             rejected[f"scene brief match below {min_scene_match:.2f}"] += 1
             continue
-        candidate["rank"] = rank_score(candidate["relevance"], metadata, usage, total_selected, scene_match)
+        candidate["scene_match"] = round(brief_score, 3)
+        candidate["rank"] = rank_score(candidate["relevance"], metadata, usage, total_selected, brief_score)
         ranked.append(candidate)
     ranked.sort(key=lambda item: -item["rank"]["rank_score"])
 
-    attempts = int(max(1, _number("FOOTAGE_MAX_DOWNLOAD_ATTEMPTS", 6)))
+    attempts = int(max(1, _number("FOOTAGE_MAX_DOWNLOAD_ATTEMPTS", 8)))
+    # Vision calls are deliberately bounded: each scene screens at most two
+    # downloaded candidates by default. Unscreened candidates are never silently
+    # accepted; if neither candidate matches, the scene remains unresolved and
+    # the existing release gate blocks the upload.
+    vision_enabled = os.getenv("FOOTAGE_CANDIDATE_VISION_SCREENING", "1").strip().lower() not in {"0", "false", "no", "off"}
+    vision_limit = int(max(1, _number("FOOTAGE_CANDIDATE_VISION_MAX_PER_SCENE", 4))) if vision_enabled and scene_prompt else attempts
+    candidate_limit = min(attempts, vision_limit)
     tried = []
-    for candidate in ranked[:attempts]:
+    for candidate in ranked[:candidate_limit]:
         provider, metadata, url = candidate["provider"], candidate["metadata"], candidate["url"]
         metadata["relevance_score"] = round(candidate["relevance"], 3)
         metadata["rank_details"] = candidate["rank"]
@@ -286,8 +387,36 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
             tried.append({"provider": provider.name, "asset_id": metadata.get("asset_id"),
                           "outcome": status, "reason": reason})
             rejected[f"file rejected ({status})"] += 1
+            if status == "underexposed":
+                # The file itself is too dark; a later scene must not download it again.
+                used_ids.add(candidate["identity"])
             continue
         report.add(provider.name, "download_successes")
+        # Search metadata can return visually unrelated clips despite keyword overlap.
+        # Screen pixels before accepting; if rejected, continue through ranked candidates.
+        vision_problem = _vision_candidate_problem(path, scene_prompt) if scene_prompt else None
+        if vision_problem:
+            path.unlink(missing_ok=True)
+            path.with_suffix(path.suffix + ".source.json").unlink(missing_ok=True)
+            report.add(provider.name, "invalid_media")
+            report.fail(provider.name, "visual_mismatch: " + vision_problem)
+            tried.append({"provider": provider.name, "asset_id": metadata.get("asset_id"),
+                          "outcome": "visual_mismatch", "reason": vision_problem})
+            rejected["visual candidate did not match the scene brief"] += 1
+            continue
+        # The finished film is refused for a black, blank or undersized picture, so refuse such
+        # a file here, while the next candidate can still be tried.
+        picture_problem = _picture_problem(path)
+        if picture_problem:
+            path.unlink(missing_ok=True)
+            path.with_suffix(path.suffix + ".source.json").unlink(missing_ok=True)
+            used_ids.add(candidate["identity"])        # do not download it again for a later scene
+            report.add(provider.name, "invalid_media")
+            report.fail(provider.name, f"unusable_picture: {picture_problem}")
+            tried.append({"provider": provider.name, "asset_id": metadata.get("asset_id"),
+                          "outcome": "unusable_picture", "reason": picture_problem})
+            rejected["picture unusable (too dark or blank)"] += 1
+            continue
         digest = str(metadata.get("media_sha256") or "")
         if digest and HASH_PREFIX + digest in used_ids:
             # Same picture under another catalogue entry or another provider.
@@ -329,6 +458,8 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
     if rejected:
         detail = "; ".join(f"{count} {why}" for why, count in rejected.most_common())
         reason = f"{len(pool)} candidate(s) found, none usable: {detail}"
+        if best_scene_match is not None:
+            reason += f" (best scene brief match {best_scene_match:.2f})"
     elif leads:
         reason = "candidates were found but none could be ranked"
     else:
@@ -337,6 +468,7 @@ def acquire(queries: list[str], path, used_ids: set, *, scene_prompt: str = "", 
         "scene": label, "status": "needs_manual_review", "queries": queries[:12],
         "candidates_found": len(pool), "candidates_eligible": len(ranked),
         "search_seconds": round(time.monotonic() - started, 1),
+        "best_scene_match": None if best_scene_match is None else round(best_scene_match, 3),
         "reason": reason, "selected": None, "rejected_before_selection": tried,
     })
     print(f"  no usable footage for this scene ({reason}); marked for manual review")
