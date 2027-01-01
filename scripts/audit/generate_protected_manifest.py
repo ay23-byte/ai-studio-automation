@@ -211,7 +211,9 @@ def _workflow(name: str, text: str) -> dict[str, Any]:
 
 
 def build_manifest() -> dict[str, Any]:
-    workflow_paths = sorted(WORKFLOWS.glob("*.yml"))
+    # The one-shot audio diagnostic is outside the frozen production workflow boundary.
+    diagnostic_workflows = {"chatterbox-audio-validation.yml"}
+    workflow_paths = sorted(p for p in WORKFLOWS.glob("*.yml") if p.name not in diagnostic_workflows)
     configs = sorted(p for p in (ROOT / ".github").iterdir() if p.is_file())
     workflows = {p.name: _workflow(p.name, p.read_text(encoding="utf-8")) for p in workflow_paths}
 
@@ -219,6 +221,24 @@ def build_manifest() -> dict[str, Any]:
 
     monitored: dict[str, str] = {}
     for pattern in ("core/*.py", "scripts/*.py", "tests/footage_*.py",
+                    # The narration QA stack decides whether a build ships, yet
+                    # only its caller core/voice.py was protected (audit 01):
+                    # src/narration_phrase_qa.py gated every Indic release and
+                    # src/narration_secondary_asr.py defines the rescue bound,
+                    # and neither appeared in the drift guard. Protect the whole
+                    # release-gating surface, not just the import site.
+                    "src/narration_*.py",
+                    # Mission 06 found the same hole in the *recovery* surface: src/final_video_qa.py
+                    # issues the independent publish verdict (audit 05) and src/scene_repair.py decides
+                    # whether a defect blocks publishing and which artifact replaces the shipped one.
+                    # Neither matched any existing pattern, so a silent edit to either would have passed
+                    # the drift guard. src/render_capacity.py is included because scene_repair's
+                    # reschedule strategy reads its quality-scaling gate from it.
+                    "src/final_video_qa.py", "src/scene_repair.py", "src/render_capacity.py",
+                    # Independent final QA consumes this detector's verdict.
+                    "src/visual_content_qa.py",
+                    # Real scientific renderer entry points must not drift from acceptance.
+                    "src/code_video_manim.py", "src/code_video_blender.py",
                     "src/__init__.py", "src/production_v2/*.py"):
         for path in sorted(ROOT.glob(pattern)):
             if path.name == "__init__.py" and pattern == "tests/footage_*.py":
@@ -226,7 +246,7 @@ def build_manifest() -> dict[str, Any]:
             rel = str(path.relative_to(ROOT))
             # The long-form voice audition is an isolated diagnostic utility, not
             # a production module. Keep it out of the protected production hash set.
-            if rel == "scripts/create_longform_voice_audition.py":
+            if rel in {"scripts/create_longform_voice_audition.py", "scripts/validate_chatterbox_audio.py"}:
                 continue
             monitored[rel] = _file_sha(rel)
     for rel in ("run.py", "run_daily.py", "get_refresh_tokens.py", "dashboard.py",
