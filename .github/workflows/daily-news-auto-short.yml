@@ -1,7 +1,7 @@
-name: 'Daily news Short — automatic PRIVATE release'
-# Automatic path: discover → source-tier/safety gates → script → render → strict
-# technical QA → PRIVATE upload → YouTube privacy read-back. Ineligible stories
-# are skipped; failed automated release checks block upload and preserve evidence.
+name: 'Daily news Short — build and private release'
+# Build path: discover → source-tier/safety gates → script → render → QA package.
+# The build never receives YouTube credentials or uploads. A separate, manually
+# approved release workflow requires human decisions for the exact package.
 on:
   workflow_dispatch:
     inputs:
@@ -33,7 +33,9 @@ env:
 jobs:
   news-short:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
+    outputs:
+      outcome: ${{ steps.result.outputs.outcome }}
     steps:
       - uses: actions/checkout@v7
 
@@ -48,7 +50,8 @@ jobs:
         run: |
           set -u
           for attempt in 1 2 3; do
-            if sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng libraqm0; then
+            if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update &&
+               sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends --fix-missing ffmpeg espeak-ng libraqm0 libcairo2-dev libpango1.0-dev pkg-config fonts-dejavu-core libegl1 libgl1 libgl1-mesa-dri; then
               break
             fi
             [ "$attempt" -lt 3 ] || { echo "::error::Could not install FFmpeg after 3 attempts."; exit 1; }
@@ -56,30 +59,64 @@ jobs:
           done
 
       - name: Install Python dependencies
-        run: python -m pip install -r requirements-ci.txt
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt &&
+               python -m venv "$RUNNER_TEMP/studio-animation" &&
+               "$RUNNER_TEMP/studio-animation/bin/python" -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then break; fi
+            [ "$attempt" -lt 3 ] || { echo "::error::Python dependencies failed after 3 attempts."; exit 1; }
+            sleep $((attempt * 10))
+          done
+
+      # Production speech stack (Chatterbox for English, qualified Edge voice
+      # for Hindi/Hinglish per CI-002 routing, Qwen ASR for Indic QA).
+      - name: Install production speech stack
+        run: bash scripts/ci/install_production_speech.sh
 
       - name: Preflight image provenance and licence checks
         run: python -m unittest discover -s tests -p "test_image_provenance.py" -v
 
+      - name: Validate pronunciation configuration
+        env:
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          raw = os.getenv("TTS_PRONUNCIATION_MAP", "").strip()
+          if not raw:
+              print("TTS_PRONUNCIATION_MAP: unset (no overrides)")
+              sys.exit(0)
+          try:
+              parsed = json.loads(raw)
+              if not isinstance(parsed, dict) or not all(
+                      isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()):
+                  raise ValueError("must be a JSON object mapping strings to strings")
+          except ValueError as exc:
+              print(f"FATAL: TTS_PRONUNCIATION_MAP is invalid ({exc}); expected an object such as " + '{"GPU": "G P U"}' + ".")
+              sys.exit(1)
+          print(f"TTS_PRONUNCIATION_MAP: {len(parsed)} entries")
+          PY
+
       - name: Restore duplicate ledger and seen-story cache
         run: python scripts/persist_state.py restore
 
-      - name: Select, write, render and attempt guarded PRIVATE release
+      - name: Select, write, render and package the Short for release review
         id: news
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_LLM_MODEL: ${{ vars.NVIDIA_LLM_MODEL }}
+          NVIDIA_IMAGE_MODEL: ${{ vars.NVIDIA_IMAGE_MODEL }}
+          NVIDIA_IMAGE_ENABLED: ${{ vars.NVIDIA_IMAGE_ENABLED || '0' }}
+          NVIDIA_TTS_ENABLED: "0"
+          NVIDIA_TTS_MODEL: ${{ vars.NVIDIA_TTS_MODEL }}
+          NVIDIA_TTS_VOICE: ${{ vars.NVIDIA_TTS_VOICE }}
+          LLM_PROVIDER_ORDER: "groq,cerebras,openrouter,mistral,nvidia"
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          YT_CHANNEL_ID: ${{ vars.YT_CHANNEL_ID }}
-          YT_CHANNEL_HANDLE: ${{ vars.YT_CHANNEL_HANDLE || '@engineeringphysics-n5g' }}
-          YT_CHANNEL_VERIFY: "1"
-          PRIVACY: "private"
-          PUBLISH_AT_IST: ""
           OPENVERSE_CLIENT_ID: ${{ secrets.OPENVERSE_CLIENT_ID }}
           OPENVERSE_CLIENT_SECRET: ${{ secrets.OPENVERSE_CLIENT_SECRET }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
@@ -89,19 +126,41 @@ jobs:
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
           DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER }}
           FOOTAGE_CONTACT: ${{ vars.FOOTAGE_CONTACT }}
-          TTS_ENGINE: "edge"
+          PV2_ANIMATION_MODE: "auto_strict"
+          PV2_BLENDER_BACKEND: "bpy"
+          EGL_PLATFORM: "surfaceless"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
+          TTS_REQUIRE_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (inputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
+          ALLOW_CHATTERBOX_ON_CI: "true"
+          CHATTERBOX_TORCH_THREADS: "2"
+          CHATTERBOX_TORCH_INTEROP_THREADS: "1"
+          CHATTERBOX_PLAYBACK_SPEED: "1.00"
+          TTS_DELIVERY_PROFILE: "daily_news"
+          TTS_PAUSE_SCALE: "0.90"
+          TTS_REJECT_ROBOTIC_FALLBACK: "1"
+          TTS_RATE: "-2%"
+          TTS_OPENING_RATE: "-3%"
+          TTS_CLOSING_RATE: "-2%"
           NEWS_LANGUAGE: ${{ inputs.language || 'hinglish' }}
-          WANT_UPLOAD: "true"
+          # Do not silently substitute an English template for the requested Hinglish anchor voice.
+          NEWS_TEMPLATE_FALLBACK: ${{ inputs.language == 'english' && '1' || '0' }}
+          SHORTS_SUBTITLE_LANGUAGE: "english"
+          WANT_UPLOAD: "false"
+          # The build job is credential-isolated. A separate release job uploads
+          # this exact artifact only after an explicit human review.
           # No generic template fallback: if a newsroom-quality script cannot be
           # generated and validated, skip production rather than publish filler.
           BUILD_RECOVERY_ATTEMPTS: ${{ vars.BUILD_RECOVERY_ATTEMPTS || '1' }}
         shell: bash
         run: |
           set -euo pipefail
-          # A guarded upload failure is a real workflow failure, not a green
-          # "review handoff". Never swallow exit code 3: the summary/artifact
-          # steps below still run via if: always() and preserve diagnostics.
-          python scripts/build_with_recovery.py -- python scripts/run_daily_news_short.py --upload
+          # The renderer has no YouTube credentials. A separate manual workflow
+          # requires human decisions for this exact review package before upload.
+          python scripts/build_with_recovery.py -- python scripts/run_daily_news_short.py
 
       - name: Assemble the diagnostic and review package
         if: always()
@@ -117,8 +176,41 @@ jobs:
         if: always()
         env:
           JOB_STATUS: ${{ job.status }}
-          UPLOAD_REQUESTED: "true"
+          UPLOAD_REQUESTED: "false"
         run: python scripts/write_job_summary.py --pipeline news_short --artifact "news-short-auto-${GITHUB_RUN_ID}"
+
+      - name: Read the production outcome
+        id: result
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          outcome = json.loads(Path("output/run_report.json").read_text())["outcome"]
+          if outcome not in {"built", "skipped"}:
+              raise SystemExit(f"Unexpected news build outcome: {outcome}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"outcome={outcome}", file=output)
+          PYTHON
+
+      - name: Refuse to report success when a dispatch produced no video
+        # Run 52488738582 asked for an English News Short, skipped because no
+        # story met the corroboration bar, and concluded SUCCESS with no MP4.
+        # A scheduled run may legitimately skip; an explicit dispatch may not.
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && steps.result.outputs.outcome == 'skipped' }}
+        run: |
+          python - <<'PYTHON'
+          import json, pathlib
+          report = json.loads(pathlib.Path("output/run_report.json").read_text(encoding="utf-8"))
+          reason = str(report.get("skip_reason") or "no reason recorded").strip()
+          print("::error title=Daily news Short not produced::"
+                "workflow_dispatch asked for a News Short and the pipeline skipped: "
+                + reason
+                + ". A scheduled run may skip when no story clears the corroboration bar; "
+                  "an explicit dispatch may not report success without a video. Resolve the "
+                  "reason above and re-dispatch, or wait for the schedule and inspect the "
+                  "candidate list in the run summary.")
+          raise SystemExit(1)
+          PYTHON
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -132,9 +224,39 @@ jobs:
             build/job_*/
             !build/job_*/render_work/
             state/
+            db/studio.sqlite
           if-no-files-found: warn
           retention-days: 14
 
       - name: Alert on failure
         if: failure()
         run: python scripts/alert_on_failure.py --name "daily news Short"
+
+
+  # This job uploads nothing and holds no YouTube credentials. Once the build finishes,
+  # the separate "Automatic private release" workflow judges the package and uploads it
+  # privately when every automated check passes. This job only records that handoff, so
+  # the run summary does not tell an operator to do work that no longer exists.
+  release:
+    name: Hand the package to the automatic private release
+    needs: news-short
+    if: ${{ needs.news-short.result == 'success' && needs.news-short.outputs.outcome == 'built' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Explain the automatic release handoff
+        env:
+          SOURCE_RUN_ID: ${{ github.run_id }}
+        run: |
+          {
+            echo "## AUTOMATIC_PRIVATE_RELEASE"
+            echo
+            echo "This build produced \`news-short-auto-$SOURCE_RUN_ID\`."
+            echo "The **Automatic private release** workflow now judges that package by itself:"
+            echo "artifact identity, rights evidence, automated QA, and a rendered review of the MP4."
+            echo "If every check passes it uploads the Short privately and verifies the YouTube read-back."
+            echo "If a check refuses, nothing is uploaded, this run stays green, and that release run names the check."
+            echo "No human review step is required."
+          } >> "$GITHUB_STEP_SUMMARY"

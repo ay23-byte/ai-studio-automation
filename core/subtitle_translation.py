@@ -1,4 +1,4 @@
-"""English-only subtitle translation for long-form documentaries.
+"""English-only subtitle translation for Shorts and long-form documentaries.
 
 Translation is deliberately separate from TTS: it never changes the narration audio,
 sentence timing, research text, or source claims.
@@ -86,12 +86,14 @@ def documentary_subtitle_language(requested, policy: str | None = None) -> str:
 
     Narration may be Hindi, Hinglish or English. Subtitles are English only, so a request
     for Hindi, Hinglish or as-spoken subtitles is refused here rather than rendered.
-    ``DOCUMENTARY_SUBTITLE_POLICY=any`` restores the free choice for non-channel use.
+    ``DOCUMENTARY_SUBTITLE_POLICY=any`` keeps speech as written unless a target is explicit.
     """
     import os
 
-    target = normalize_subtitle_language(requested)
     policy = str(policy if policy is not None else os.getenv("DOCUMENTARY_SUBTITLE_POLICY", "english_only")).strip().lower()
+    if policy == "any" and not str(requested or "").strip():
+        return "source"
+    target = normalize_subtitle_language(requested)
     if policy == "any" or target == "english":
         return target
     raise ValueError(
@@ -105,7 +107,7 @@ def _translate_batch(items: list[dict[str, Any]], target: str = "english") -> di
     payload = [{"id": int(item["id"]), "text": str(item["text"])} for item in items]
     description, script_rule = _TARGETS[target]
     prompt = (
-        f"Translate the following documentary subtitle strings into {description}. "
+        f"Translate the following video subtitle strings into {description}. "
         "The source may be Hindi, Hinglish, or English. "
         "Return ONLY JSON in the exact shape {\"translations\":[{\"id\":0,\"text\":\"...\"}]}. "
         "Preserve names, dates, numbers, technical terms, uncertainty, and meaning. "
@@ -150,6 +152,12 @@ def needs_translation(texts, target_language: str, source_language: str | None) 
     target = normalize_subtitle_language(target_language)
     if target == "source":
         return False
+    if target == "hinglish":
+        # Mission 02 item 7. The captions of a Hinglish Short are authored in
+        # Hinglish, so asking a model to "translate them into Hinglish" was both
+        # pointless and the reason the language needed a network provider. Only
+        # rewrite text that is not yet recognisably Hinglish.
+        return _hinglish_profile(texts)["status"] != "PASS"
     source = str(source_language or "").strip().lower()
     if not source:
         return True  # unknown spoken language: keep the original always-translate behaviour
@@ -159,6 +167,146 @@ def needs_translation(texts, target_language: str, source_language: str | None) 
     if has_devanagari:
         return True
     return source != target
+
+
+
+
+def shorts_subtitle_language(requested="english", policy: str | None = None,
+                            spoken_language: str | None = None) -> str:
+    """Resolve the Short subtitle language; channel production is English-only by default.
+
+    ``english_only`` is a *channel consistency* default, and it stays the default:
+    a Hindi or Hinglish Short still ships English captions unless someone asks
+    otherwise. Mission 02 item 7 removes the part that was not a policy but a
+    hard refusal -- asking for captions in the language the Short is actually
+    spoken in. That request now resolves, because ``_hinglish_profile`` and
+    ``needs_translation`` prove it can be served without rewriting the wording or
+    calling a provider. Anything else the channel has not asked for is still
+    refused, and ``SHORTS_SUBTITLE_POLICY=any`` still lifts the whole gate.
+    """
+    import os
+
+    target = normalize_subtitle_language(requested)
+    policy = str(policy if policy is not None else os.getenv("SHORTS_SUBTITLE_POLICY", "english_only")).strip().lower()
+    if policy != "any" and target != "english":
+        spoken = normalize_subtitle_language(spoken_language, default="")
+        if target == "source" or (spoken and target == spoken):
+            return target
+        raise ValueError(
+            f"Shorts subtitles are English only; '{target}' subtitles were requested "
+            f"for a short narrated in '{spoken or 'an unspecified language'}'. "
+            "Captions may stay in the spoken language or be set to English. "
+            "Set SHORTS_SUBTITLE_LANGUAGE=english, or SHORTS_SUBTITLE_POLICY=any."
+        )
+    return target
+
+
+def translate_short_subtitles(
+    captions: list[tuple[float, float, str]],
+    labels: list[tuple[float, float, str]],
+    hook: str = "",
+    cta: str = "",
+    target_language: str = "english",
+    source_language: str | None = None,
+) -> tuple[list[tuple[float, float, str]], list[tuple[float, float, str]], str, str, dict[str, Any]]:
+    """Translate every visible Short caption while preserving its original timing."""
+    target = normalize_subtitle_language(target_language)
+    caption_texts = [str(item[2] or "") for item in captions]
+    label_texts = [str(item[2] or "") for item in labels]
+    all_texts = caption_texts + label_texts + [str(hook or ""), str(cta or "")]
+    should_translate = needs_translation(all_texts, target, source_language)
+    # The requested spoken language may be Hinglish while the script already
+    # supplies English on-screen captions. Avoid a needless model call when the
+    # actual visible text passes the English-only check.
+    if target == "english" and english_subtitle_report(all_texts)["status"] == "PASS":
+        should_translate = False
+    if target == "hinglish" and _hinglish_profile(all_texts)["status"] == "PASS":
+        should_translate = False
+    translated: dict[int, str] = {}
+    entries: list[dict[str, Any]] = []
+    ids: list[int | None] = []
+    for value in all_texts:
+        if str(value or "").strip():
+            ids.append(len(entries))
+            entries.append({"id": len(entries), "text": str(value)})
+        else:
+            ids.append(None)
+    if should_translate:
+        for offset in range(0, len(entries), _BATCH_SIZE):
+            translated.update(_translate_batch(entries[offset:offset + _BATCH_SIZE], target))
+    values = [translated.get(item_id, str(value or "")) if item_id is not None else ""
+              for value, item_id in zip(all_texts, ids)]
+    caption_count, label_count = len(captions), len(labels)
+    translated_captions = [
+        (start, end, values[index]) for index, (start, end, _text) in enumerate(captions)
+    ]
+    translated_labels = [
+        (start, end, values[caption_count + index])
+        for index, (start, end, _text) in enumerate(labels)
+    ]
+    translated_hook = values[caption_count + label_count]
+    translated_cta = values[caption_count + label_count + 1]
+    check = None
+    if target == "english":
+        check = english_subtitle_report([value for value in values if value.strip()])
+        if check["status"] != "PASS":
+            raise RuntimeError("Short subtitles are not English and were not rendered: "
+                               + " ".join(check["issues"]))
+    elif target == "hinglish":
+        check = _hinglish_profile([value for value in values if value.strip()])
+        if check["status"] != "PASS":
+            raise RuntimeError("Short subtitles were requested in Hinglish but the final "
+                               "captions are not Hinglish: " + " ".join(check["issues"]))
+    report = {
+        "status": "PASS", "target_language": target, "source_language": source_language,
+        "mode": "translated" if should_translate else "already_target_language",
+        "caption_count": len(captions), "label_count": len(labels),
+        "hook_present": bool(str(hook or "").strip()), "cta_present": bool(str(cta or "").strip()),
+        # ``english_check`` keeps its historical name for existing readers; it
+        # now carries the check for whatever caption language was resolved.
+        "english_check": check,
+        "caption_check": check,
+    }
+    return translated_captions, translated_labels, translated_hook, translated_cta, report
+
+
+def _hinglish_profile(texts) -> dict[str, Any]:
+    """Measure whether a set of caption text reads as Hinglish.
+
+    Hinglish is accepted in either of its two real written forms: Devanagari
+    mixed with Latin words, or Hindi written entirely in Latin letters. The
+    second form is why ``_ROMAN_HINDI`` exists in this module, so a check that
+    demanded Devanagari would reject captions the production writer was
+    explicitly prompted to produce.
+    """
+    texts = [str(text or "") for text in texts]
+    non_empty = [text for text in texts if text.strip()]
+    joined = " ".join(non_empty)
+    devanagari = sum(1 for text in non_empty if _DEVANAGARI.search(text))
+    latin = sum(1 for text in non_empty if _WORD.search(text))
+    tokens = [token.lower() for token in _WORD.findall(joined)]
+    roman_hindi = sum(1 for token in tokens if token in _ROMAN_HINDI)
+    mixed_script = bool(devanagari and latin)
+    is_hinglish = mixed_script or roman_hindi >= 2
+    issues = []
+    if not is_hinglish:
+        if not mixed_script and not roman_hindi:
+            issues.append("no subtitle line is Devanagari and none carries Hindi words "
+                          "written in Latin letters")
+        elif roman_hindi < 2:
+            issues.append(f"only {roman_hindi} roman-script Hindi word(s) found, which reads "
+                          "as English rather than Hinglish")
+    return {
+        "status": "PASS" if is_hinglish else "FAIL",
+        "issues": issues, "lines": len(non_empty),
+        "devanagari_lines": devanagari, "latin_lines": latin,
+        "roman_hindi_words": roman_hindi, "mixed_script": mixed_script,
+    }
+
+
+def hinglish_subtitle_report(texts) -> dict[str, Any]:
+    """Public form of the Hinglish caption check."""
+    return _hinglish_profile(texts)
 
 
 def translate_longform_subtitles(

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 from core import voice
 
@@ -111,10 +111,11 @@ class ProviderCascadeTests(unittest.TestCase):
             def fake_join(wavs, pauses, output, speed=1.0):
                 output.write_bytes(b"RIFF" + b"\x00" * 128)
 
-            with patch.dict("os.environ", {"TTS_ENGINE": "edge"}), \
+            with patch.dict("os.environ", {"TTS_ENGINE": "edge", "GITHUB_ACTIONS": "false", "TTS_REJECT_ROBOTIC_FALLBACK": "0"}), \
                  patch.object(voice, "edge_tts", None), \
                  patch.object(voice, "_synth_all_espeak", side_effect=fake_espeak) as offline, \
-                 patch.object(voice, "_dur", return_value=1.0), \
+                 patch.object(voice, "_screen_narration_audio", return_value={
+                     "decoded_seconds": 1.0, "non_silent_seconds": 1.0, "peak_dbfs": -18.0}), \
                  patch.object(voice, "_join", side_effect=fake_join):
                 output, _ = voice._synthesise_raw("Physics explains the world.", build_dir, language="english")
             offline.assert_called_once()
@@ -127,6 +128,7 @@ class ProviderCascadeTests(unittest.TestCase):
 
     def test_no_provider_at_all_fails_with_an_actionable_message(self):
         with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict("os.environ", {"TTS_ENGINE": "edge"}), \
              patch.object(voice, "edge_tts", None), \
              patch("shutil.which", return_value=None):
             with self.assertRaisesRegex(voice.VoiceProviderUnavailable, "No narration provider is available"):
@@ -149,7 +151,8 @@ class ProviderCascadeTests(unittest.TestCase):
 
             with patch.dict("os.environ", {"TTS_ENGINE": "edge"}), \
                  patch.object(voice, "_synth_all_edge", side_effect=fake_edge), \
-                 patch.object(voice, "_dur", return_value=1.0), \
+                 patch.object(voice, "_screen_narration_audio", return_value={
+                     "decoded_seconds": 1.0, "non_silent_seconds": 1.0, "peak_dbfs": -18.0}), \
                  patch.object(voice, "_join", side_effect=fake_join):
                 voice._synthesise_raw("Physics explains the world.", build_dir, language="english", gender="female")
             report = json.loads((build_dir / "narration_synthesis_report.json").read_text(encoding="utf-8"))
@@ -158,8 +161,39 @@ class ProviderCascadeTests(unittest.TestCase):
 
     def test_provider_status_is_a_plain_report(self):
         status = voice.provider_status()
-        self.assertEqual(set(status), {"edge", "chatterbox", "espeak-ng"})
+        self.assertEqual(set(status), {"kokoro", "edge", "chatterbox", "espeak-ng", "nvidia_magpie"})
         self.assertTrue(all(isinstance(value, bool) for value in status.values()))
+
+
+class NvidiaMagpieProviderTests(unittest.TestCase):
+    def test_magpie_discovers_matching_hindi_voice_and_writes_wav(self):
+        from core.voice import _synth_all_magpie
+        voice_response = Mock(status_code=200)
+        voice_response.json.return_value = {
+            "hi-IN": {"voices": [
+                "Magpie-Multilingual.HI-IN.Leo",
+                "Magpie-Multilingual.HI-IN.Sofia",
+            ]}
+        }
+        audio_response = Mock(status_code=200, content=b"RIFF" + b"\\x00" * 2048, text="")
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"NVIDIA_API_KEY": "test-key"}, clear=True), \
+             patch("requests.get", return_value=voice_response) as get, \
+             patch("requests.post", return_value=audio_response) as post:
+            wavs, selected = _synth_all_magpie(["Namaste, physics!"], "hinglish", "male", Path(tmp))
+            self.assertEqual(selected, "Magpie-Multilingual.HI-IN.Leo")
+            self.assertEqual(len(wavs), 1)
+            self.assertTrue(wavs[0].read_bytes().startswith(b"RIFF"))
+        get.assert_called_once()
+        form = {key: value[1] for key, value in post.call_args.kwargs["files"].items()}
+        self.assertEqual(form["language"], "hi-IN")
+        self.assertEqual(form["voice"], "Magpie-Multilingual.HI-IN.Leo")
+
+    def test_magpie_requires_nvidia_key(self):
+        from core.voice import _synth_all_magpie, VoiceProviderUnavailable
+        with patch.dict(os.environ, {}, clear=True), tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(VoiceProviderUnavailable):
+                _synth_all_magpie(["hello"], "english", "male", Path(tmp))
 
 
 class WorkflowDependencyTests(unittest.TestCase):

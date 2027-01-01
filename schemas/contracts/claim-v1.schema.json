@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/claim-v1.schema.json",
+  "title": "Factual claim (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "id", "text", "status"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "text": {"type": "string", "minLength": 1},
+    "status": {"enum": ["established", "interpretation", "allegation", "speculation", "needs_verification"]},
+    "source_ids": {"type": "array", "items": {"type": "string"}},
+    "evidence": {"type": "string"},
+    "demonstration_only": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

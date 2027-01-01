@@ -7,6 +7,7 @@
   "required": [
     "schema_version",
     "job_id",
+    "package_instance_id",
     "mode",
     "topic",
     "title",
@@ -19,7 +20,9 @@
     "qa",
     "review",
     "upload",
-    "fingerprint"
+    "fingerprint",
+    "qa_sha256",
+    "publish"
   ],
   "properties": {
     "schema_version": {
@@ -27,8 +30,13 @@
     },
     "job_id": {
       "type": "string",
-      "pattern": "^(longform|shortform|daily_news)-run[0-9A-Za-z]+-a[0-9]+-j[0-9A-Za-z_-]+$",
-      "description": "<mode>-run<workflow run id>-a<attempt>-j<pipeline job id>; unique per build."
+      "pattern": "^(longform|shortform|daily_news)-(run[0-9A-Za-z]+-a[0-9]+|local[0-9]{8}T[0-9]{6}Z)-j[0-9A-Za-z_-]+$",
+      "description": "Identifies the pipeline job and its workflow run or local timestamp."
+    },
+    "package_instance_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "Random identity for this package build, included in the review fingerprint."
     },
     "mode": {
       "enum": [
@@ -56,10 +64,10 @@
       ],
       "properties": {
         "workflow_run_id": {
-          "type": "string"
+          "type": ["string", "null"]
         },
         "workflow_run_attempt": {
-          "type": "string"
+          "type": ["string", "null"]
         },
         "workflow": {
           "type": [
@@ -147,7 +155,8 @@
     "captions": {
       "type": "object",
       "required": [
-        "file"
+        "file",
+        "sha256"
       ],
       "properties": {
         "file": {
@@ -158,6 +167,14 @@
             "string",
             "null"
           ]
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Hash of the caption file; null indicates a missing file and blocks release."
         }
       }
     },
@@ -531,7 +548,9 @@
       "type": "object",
       "properties": {
         "title": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
         },
         "description": {
           "type": "string"
@@ -540,12 +559,102 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "maxItems": 30
+        },
+        "category_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null or absent defaults to category 27."
+        },
+        "contains_synthetic": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Null or absent means unspecified; the operator must inspect disclosure in YouTube Studio."
         }
-      }
+      },
+      "required": [
+        "title",
+        "description",
+        "tags"
+      ]
     },
     "fingerprint": {
       "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "qa_sha256": {
+      "type": "object",
+      "required": [
+        "technical",
+        "semantic",
+        "audio",
+        "captions",
+        "assets"
+      ],
+      "properties": {
+        "technical": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "semantic": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "audio": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "captions": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "assets": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "description": "SHA-256 of each QA report; missing files produce null and block release."
+    },
+    "thumbnail_file": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "thumbnail_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
       "pattern": "^[a-f0-9]{64}$"
     }
   }
