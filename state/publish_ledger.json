@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T10:20:50+00:00",
+  "updated_at": "2027-01-01T10:49:55+00:00",
   "entries": [
     {
       "kind": "shorts",
@@ -1655,6 +1655,20 @@
       "source_refs": [
         "4f7ee35b249b96c75680",
         "d67f178c42aef0d961f6"
+      ],
+      "job_id": 1
+    },
+    {
+      "kind": "news_short",
+      "key": "7224a04dc404cdd958b35f8b",
+      "created_at": "2027-01-01T10:49:55+00:00",
+      "title": "Global Events and Youth Aspirations Shape the Transition to 2027",
+      "status": "built",
+      "updated_at": "2027-01-01T10:49:55+00:00",
+      "topic": "2027: Looking ahead, what does the youth aspire to, and expect of themselves and society",
+      "source_refs": [
+        "0c090d2ec70d8eb5fc47",
+        "7ecc4af3fe66f2497bf3"
       ],
       "job_id": 1
     }
