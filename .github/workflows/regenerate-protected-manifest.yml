@@ -1,30 +1,92 @@
 name: Regenerate protected manifest
+# Milestone 1 freezes the production surface in
+# docs/audit/protected-workflow-manifest.json. Any change to a protected
+# workflow or a monitored production module must regenerate that manifest in
+# the same branch, otherwise `validate` fails its integrity guards.
+#
+# SECURITY: this job checks out the target ref and executes repository code
+# with a `contents: write` token, so the automatic push triggers stay limited to
+# the reviewed branches listed below. Every other branch is covered by the
+# explicit `workflow_dispatch` input instead of an ever-growing hard-coded list
+# (audit 01 found the previous list had rotted to four stale feature branches,
+# which left ordinary pull requests red with no way to act on the failure).
+# Dispatching requires repository write access, the same trust level as pushing.
 on:
   push:
     branches:
+      - main
       - fix/documentary-visual-coverage-retries
       - fix/documentary-search-and-animations
       - fix/documentary-editorial-quality
       - fix/daily-news-review-first-release
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to regenerate the manifest on (must exist on origin)
+        required: true
+        default: main
+
 permissions:
   contents: write
+
 jobs:
   regenerate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Dispatch input is attacker-influenced text, so it reaches the shell only
+      # through `env:` (never `${{ }}` inside `run:` - enforced by
+      # tests/test_automation_flow.py::test_user_inputs_are_never_interpolated_into_shell)
+      # and it is validated to a plain ref name before anything uses it.
+      - name: Resolve the target ref
+        id: ref
+        env:
+          REQUESTED_BRANCH: ${{ github.event.inputs.branch }}
+          PUSHED_REF: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${REQUESTED_BRANCH:-$PUSHED_REF}"
+          if [[ ! "$target" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$target" == -* ]] \
+             || [[ "$target" == *..* ]] || [[ ${#target} -gt 250 ]]; then
+            echo "::error::Refusing an unexpected branch name"
+            exit 1
+          fi
+          echo "target=$target" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ steps.ref.outputs.target }}
           token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Show what drifted before regenerating
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, pathlib
+          root = pathlib.Path(".")
+          manifest = json.loads((root / "docs/audit/protected-workflow-manifest.json").read_text())
+          def sha(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          for section in ("immutable_files", "monitored_files"):
+              drifted = sorted(name for name, digest in (manifest.get(section) or {}).items()
+                               if (root / name).is_file() and sha(root / name) != digest)
+              gone = sorted(name for name in (manifest.get(section) or {}) if not (root / name).is_file())
+              print(f"{section}: {len(drifted)} changed, {len(gone)} missing")
+              for name in drifted[:50]:
+                  print(f"  changed: {name}")
+              for name in gone[:50]:
+                  print(f"  missing: {name}")
+          PY
       - name: Regenerate manifest from this checkout
         run: python scripts/audit/generate_protected_manifest.py
       - name: Verify protected manifest tests
         run: python -m unittest discover -s tests -p 'test_protected_workflow_manifest.py' -v
       - name: Commit manifest if changed
+        env:
+          TARGET_BRANCH: ${{ steps.ref.outputs.target }}
         run: |
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
@@ -32,6 +94,6 @@ jobs:
           if git diff --cached --quiet; then
             echo 'Manifest is already current.'
           else
-            git commit -m 'Regenerate protected workflow manifest'
+            git commit -m "Regenerate protected workflow manifest ($TARGET_BRANCH)"
             git push
           fi

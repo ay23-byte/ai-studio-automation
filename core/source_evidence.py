@@ -313,6 +313,28 @@ def capture_source_screenshot(source: dict, output_dir: str | Path, *, node: str
 
 
 
+def format_failed_sources(script: dict, records: list[dict],
+                          failed_refs: list[str]) -> str:
+    """Name each failed source with its URL and capture reason.
+
+    Job logs and artifacts are not readable from every environment, so the
+    preflight failure message itself must identify the dead or uncapturable
+    page (dispatch16 could only see ``Failed source IDs: ['S6']``).
+    """
+    sources_by_id = {str(s.get("source_id")): s
+                     for s in research_source_records(script)}
+    records_by_id = {str(r.get("source_id")): r for r in records
+                     if isinstance(r, dict)}
+    details = []
+    for ref in failed_refs:
+        url = str((sources_by_id.get(ref) or {}).get("url") or "?")
+        record = records_by_id.get(ref) or {}
+        reason = str(record.get("reason") or record.get("status")
+                     or "capture failed")
+        details.append(f"{ref} <{url}> ({reason[:220]})")
+    return "; ".join(details) or str(failed_refs)
+
+
 def preflight_source_evidence(script: dict, evidence_beats: list[dict],
                               output_dir: str | Path, *, capture=None) -> tuple[dict, list[dict], list[dict]]:
     """Capture every required source page before expensive narration and visual work.

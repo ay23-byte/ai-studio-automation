@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/narration-v1.schema.json",
+  "title": "Narration segment (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "id", "text", "language"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "text": {"type": "string", "minLength": 1},
+    "language": {"enum": ["english", "hindi", "hinglish"]},
+    "voice": {"type": "string"},
+    "audio_path": {"type": "string"},
+    "start_seconds": {"type": "number", "minimum": 0},
+    "end_seconds": {"type": "number", "exclusiveMinimum": 0}
+  },
+  "additionalProperties": false
+}

@@ -8,6 +8,7 @@ human-perceived audio/video sync.
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -134,10 +135,27 @@ def audit_finished_documentary(
     if expected_seconds <= 0:
         issues.append("Expected narration duration must be positive")
     elif audio_duration > 0:
-        narration_delta = abs(audio_duration - float(expected_seconds))
+        expected = float(expected_seconds)
+        narration_delta = abs(audio_duration - expected)
         metrics["narration_duration_delta_seconds"] = round(narration_delta, 3)
-        if narration_delta > 1.0:
-            issues.append(f"Audio duration differs from narration timeline by {narration_delta:.3f}s (limit 1.0s)")
+        # The appended credits card carries its own (silent/music) audio through
+        # the tail, so the audio track legitimately ends with the picture; the
+        # picture allowance below already bounds that tail at three minutes.
+        # Audio may trail the narration by the same bounded tail, while audio
+        # SHORT of the narration still means missing speech (strict 1 second).
+        credits_tail = max(0.0, container_duration - expected)
+        excess_limit = max(1.0, min(180.0, credits_tail) + 0.75)
+        signed_delta = audio_duration - expected
+        if signed_delta > excess_limit:
+            issues.append(
+                f"Audio duration differs from narration timeline by {signed_delta:.3f}s "
+                f"(limit {excess_limit:.2f}s)"
+            )
+        elif signed_delta < -1.0:
+            issues.append(
+                f"Audio duration differs from narration timeline by {abs(signed_delta):.3f}s "
+                f"(limit 1.00s)"
+            )
     # Credits may extend the picture after narration, but the programme must not be
     # shorter than its EDL or exceed a conservative 3-minute credits tail.
     if container_duration and expected_seconds > 0:
@@ -197,19 +215,35 @@ def audit_finished_documentary(
         try:
             srt = srt_path.read_text(encoding="utf-8-sig")
             cues = []
-            for match in _SRT_BLOCK.finditer(srt.strip()):
+            matches = list(_SRT_BLOCK.finditer(srt.strip()))
+            for match in matches:
                 start, end = _seconds(match.group(1)), _seconds(match.group(2))
                 text = re.sub(r"\s+", " ", match.group(3)).strip()
+                if not (math.isfinite(start) and math.isfinite(end)):
+                    issues.append("English subtitle file contains a non-finite cue timestamp")
+                    continue
                 if end <= start or not text:
                     issues.append("English subtitle file contains an empty or invalid cue")
                     continue
                 cues.append((start, end, text))
+            # A cue line the block pattern does not understand (negative or
+            # garbled timestamps, broken index) must not vanish silently: the
+            # file would then play fewer captions than the narration carries.
+            arrow_lines = sum(1 for line in srt.splitlines() if "-->" in line)
+            if arrow_lines != len(matches):
+                issues.append(
+                    f"English subtitle file has {arrow_lines - len(matches)} cue line(s) "
+                    "with an unparseable timestamp"
+                )
             if not cues:
                 issues.append("English subtitle file contains no readable cues")
             previous_end = 0.0
             for index, (start, end, _) in enumerate(cues, start=1):
                 if start < previous_end - 0.05:
                     issues.append(f"English subtitle cue {index} overlaps the previous cue")
+                    break
+                if start > float(expected_seconds) + 1.0:
+                    issues.append(f"English subtitle cue {index} starts after narration ends")
                     break
                 if end > float(expected_seconds) + 1.0:
                     issues.append(f"English subtitle cue {index} extends beyond narration")

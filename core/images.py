@@ -1,4 +1,5 @@
 import os
+import threading
 import time, random, base64, urllib.parse, subprocess, hashlib
 from pathlib import Path
 import requests
@@ -308,34 +309,44 @@ def generate_image(scene_prompt, path, category="general", search_query=None):
 
     full = _image_style(category) + scene_prompt
     if _cloudflare(full, path): print(f"  image ok (cloudflare)"); return True
-    if _pixabay_image(query, path): return True
-    # Openverse is a free, keyless source for stills with item-level commercial
-    # licence metadata. Use it before the synthetic endpoint so a provider outage
-    # does not turn a news Short into a text-card slideshow.
-    try:
-        from core.openverse_images import fetch_openverse_image
-        used_openverse_ids = set()
-        minimum = float(os.getenv("OPENVERSE_IMAGE_MIN_RELEVANCE", "0.25") or 0.25)
-        if fetch_openverse_image(query, path, used_ids=used_openverse_ids,
-                                 min_relevance=minimum):
-            print("  image ok (Openverse openly licensed still; provenance recorded)")
-            return True
-    except Exception as exc:
-        print(f"  Openverse still fallback unavailable: {type(exc).__name__}: {str(exc)[:180]}")
-    # Independent Commons API fallback: this avoids depending on Openverse's
-    # datacenter-IP authentication policy while retaining per-file licence data.
-    try:
-        from core.wikimedia_images import fetch_wikimedia_image
-        if fetch_wikimedia_image(query, path):
-            print("  image ok (Wikimedia Commons openly licensed still; provenance recorded)")
-            return True
-    except Exception as exc:
-        print(f"  Wikimedia Commons still fallback unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+    for name, fetch in still_providers():
+        try:
+            if fetch(query, path):
+                print(f"  image ok ({name} still; provenance recorded)")
+                return True
+        except Exception as exc:
+            print(f"  {name} still unavailable: {type(exc).__name__}: {str(exc)[:180]}")
     if _nvidia_flux_image(full, path): return True
     if _pollinations(full, path): print(f"  image ok (pollinations)"); return True
     print(f"  image failed: {scene_prompt[:50]}"); return False
 
 COVERR_LICENCE_URL = "https://coverr.co/license"
+def _openverse_still(query, path):
+    from core.openverse_images import fetch_openverse_image
+    minimum = float(os.getenv("OPENVERSE_IMAGE_MIN_RELEVANCE", "0.25") or 0.25)
+    return fetch_openverse_image(query, path, used_ids=set(), min_relevance=minimum)
+
+
+def _commons_still(query, path):
+    from core.wikimedia_images import fetch_wikimedia_image
+    return fetch_wikimedia_image(query, path)
+
+
+def still_providers():
+    """Source-image providers ordered by how well the release review can settle their rights.
+
+    A provider whose item and licence pages a CI runner cannot read needs a human review or
+    the captured-record policy (``core.licence_evidence``), so it is tried after one whose
+    pages read live. The order is measured, not chosen: see ``core/licence_access.py`` and
+    ``docs/audit/licence-page-access.txt``. ``_pixabay_image`` and ``_commons_still`` take
+    (query, path); the Openverse wrapper does too.
+    """
+    from core import licence_access
+    providers = {"Wikimedia Commons": _commons_still, "Pixabay": _pixabay_image,
+                 "Openverse": _openverse_still}
+    return [(name, providers[name]) for name in licence_access.order(list(providers))]
+
+
 PIXABAY_LICENCE_URL = "https://pixabay.com/service/license-summary/"
 # One answer per query per run: scenes repeat queries, and both libraries meter requests.
 _STOCK_SEARCH_CACHE = {}
@@ -719,12 +730,17 @@ def stock_providers(scene_prompt=""):
             return True, "configured", ""
         return check
 
-    return [
-        Provider("Coverr", coverr_search, kind="stock", min_relevance=0.45,
-                 status=status("coverr", COVERR_API_KEY, "COVERR_API_KEY"), after_download=_coverr_download_ping),
-        Provider("Pixabay", pixabay_search, kind="stock", min_relevance=0.45,
-                 status=status("pixabay", PIXABAY_API_KEY, "PIXABAY_API_KEY")),
-    ]
+    from core import licence_access
+    providers = {
+        # Coverr's licence page reads from a CI runner; Pixabay's does not (it is covered by
+        # the captured-record policy instead). Order is measured: core/licence_access.py.
+        "Coverr": Provider("Coverr", coverr_search, kind="stock", min_relevance=0.45,
+                           status=status("coverr", COVERR_API_KEY, "COVERR_API_KEY"),
+                           after_download=_coverr_download_ping),
+        "Pixabay": Provider("Pixabay", pixabay_search, kind="stock", min_relevance=0.45,
+                            status=status("pixabay", PIXABAY_API_KEY, "PIXABAY_API_KEY")),
+    }
+    return [providers[name] for name in licence_access.order(list(providers))]
 
 
 def _stock_count(provider, amount):
@@ -803,6 +819,7 @@ def _video_ok(path):
 
 
 _REPLICATE_VIDEO_CLIPS_CREATED = 0
+_REPLICATE_BUDGET_LOCK = threading.Lock()
 
 
 def _replicate_output_url(output):
@@ -833,10 +850,11 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
         print("  Replicate video skipped: configure REPLICATE_API_TOKEN and REPLICATE_VIDEO_MODEL=owner/model.")
         return False
 
-    maximum = max(0, int(os.getenv("AI_VIDEO_MAX_CLIPS", "3")))
-    if _REPLICATE_VIDEO_CLIPS_CREATED >= maximum:
-        print(f"  Replicate video clip limit reached ({maximum}); using other visual sources.")
+    raw_limit = os.getenv("AI_VIDEO_MAX_CLIPS", "").strip()
+    if not raw_limit.isascii() or not raw_limit.isdigit() or len(raw_limit) > 9:
+        print("  Replicate disabled. Set an explicit AI_VIDEO_MAX_CLIPS request cap.")
         return False
+    maximum = int(raw_limit)
 
     try:
         template = json.loads(os.getenv("REPLICATE_VIDEO_INPUT_JSON", '{"prompt":"{{prompt}}"}'))
@@ -871,11 +889,15 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     timeout = max(60, int(os.getenv("AI_VIDEO_TIMEOUT_SECONDS", "480")))
     poll_interval = max(2, int(os.getenv("REPLICATE_POLL_INTERVAL_SECONDS", "5")))
+    # A timeout can still incur charges. Reserve before sending and never refund.
+    with _REPLICATE_BUDGET_LOCK:
+        if _REPLICATE_VIDEO_CLIPS_CREATED >= maximum:
+            return False
+        _REPLICATE_VIDEO_CLIPS_CREATED += 1
     try:
         response = requests.post(endpoint, headers={**headers, "Prefer": "wait=60"}, json=payload, timeout=75)
         response.raise_for_status()
         prediction = response.json()
-        _REPLICATE_VIDEO_CLIPS_CREATED += 1
         status = str(prediction.get("status") or "").lower()
         get_url = (prediction.get("urls") or {}).get("get")
         deadline = time.monotonic() + timeout
@@ -926,22 +948,27 @@ def generate_ai_video(prompt, path, aspect_ratio="9:16"):
     ):
         print("  AI video skipped: archival requests require genuine archival sources.")
         return False
-    if os.getenv("FREE_ONLY_MODE", "0").strip().lower() in {"1", "true", "yes"}:
-        print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
-        return False
-    if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
-        print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
-        return False
     provider = os.getenv("AI_VIDEO_PROVIDER", "replicate").strip().lower()
-    if provider == "replicate":
-        return _generate_replicate_video(prompt, path, aspect_ratio)
     if provider == "openvino":
+        # Local, zero-cost generation is authorized by its model
+        # configuration; generate_ltx_video fails closed when unconfigured
+        # and callers fall back. The paid-protection gates below exist to
+        # prevent paid spend (FREE_ONLY_MODE) and must not block local
+        # inference. The archival guard above still applies to this path.
         model_dir = os.getenv("OPENVINO_LTX_MODEL_DIR", "").strip()
         if not model_dir:
             print("  Local AI video skipped: OPENVINO_LTX_MODEL_DIR is not configured.")
             return False
         from core.openvino_video import generate_ltx_video
         return generate_ltx_video(prompt, path, aspect_ratio=aspect_ratio, model_dir=model_dir)
+    if os.getenv("FREE_ONLY_MODE", "1").strip().lower() not in {"0", "false", "no"}:
+        print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
+        return False
+    if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
+        print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
+        return False
+    if provider == "replicate":
+        return _generate_replicate_video(prompt, path, aspect_ratio)
     print(f"  Unsupported AI_VIDEO_PROVIDER: {provider}")
     return False
 

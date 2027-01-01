@@ -33,9 +33,9 @@ def resolve_ffprobe(config: V2Config) -> str | None:
     return shutil.which(config.ffprobe_binary) or shutil.which("ffprobe")
 
 
-def run(command: list[str], *, timeout: float = 300.0, check: bool = True) -> subprocess.CompletedProcess:
+def run(command: list[str], *, timeout: float = 300.0, check: bool = True, env=None) -> subprocess.CompletedProcess:
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RenderError(f"external tool failed: {str(exc)[:300]}") from exc
     if check and result.returncode != 0:
