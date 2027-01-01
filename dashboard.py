@@ -74,7 +74,8 @@ counts = dashboard_counts()
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Total jobs", counts["total"])
 m2.metric("Awaiting approval", counts["awaiting"])
-m3.metric("Approved, awaiting upload", counts["approved"])
+m3.metric("Approved, awaiting upload", counts["approved"],
+          help="Counts recorded approvals across all pages. A local file and current review evidence are still required.")
 m4.metric("Uploaded", counts["uploaded"])
 page_size = 25
 page_count = max(1, (counts["total"] + page_size - 1) // page_size)
@@ -90,8 +91,18 @@ with review_tab:
         job_id = row["id"]
         path = Path(row.get("video_path") or "__missing_video__")
         youtube_id = row.get("youtube_id")
-        with st.expander(f"#{job_id} · {row.get('title') or 'Untitled'} · {row.get('status', 'unknown').upper()}",
-                         expanded=not bool(row.get("approved"))):
+        state = str(row.get("status") or "unknown")
+        if youtube_id:
+            state = "Uploaded"
+        elif state in {"done", "needs_review", "approved"}:
+            if row.get("quality_status") == "FAIL":
+                state = "Blocked by QA"
+            elif not path.is_file():
+                state = "Local video unavailable"
+            else:
+                state = "Approved" if row.get("approved") else "Needs review"
+        with st.expander(f"#{job_id} · {row.get('title') or 'Untitled'} · {state.upper()}",
+                         expanded=state not in {"Approved", "Uploaded"}):
             preview, details = st.columns([1.3, 1])
             with preview:
                 if path.is_file():
@@ -104,11 +115,6 @@ with review_tab:
                 st.write(f"**Format:** {row.get('format') or '—'}")
                 st.write(f"**Language:** {row.get('language') or '—'}")
                 st.write(f"**Category:** {row.get('category') or '—'}")
-                state = str(row.get("status") or "unknown")
-                if youtube_id:
-                    state = "Uploaded"
-                elif state in {"done", "needs_review", "approved"} and path.is_file():
-                    state = "Approved" if row.get("approved") else "Needs review"
                 st.write(f"**State:** {state}")
                 profiles_for_job = list_channel_profiles(active_only=True)
                 if profiles_for_job:
