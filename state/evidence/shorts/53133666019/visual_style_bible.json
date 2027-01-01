@@ -57,8 +57,8 @@
     20
   ],
   "bg_alt": [
-    26,
     23,
+    26,
     30
   ],
   "panel": [
@@ -67,14 +67,14 @@
     34
   ],
   "panel_alt": [
-    33,
     31,
+    33,
     40
   ],
   "ink": [
-    242,
+    230,
     238,
-    230
+    242
   ],
   "muted": [
     162,
@@ -82,24 +82,24 @@
     178
   ],
   "accent": [
-    204,
+    46,
     48,
-    46
+    204
   ],
   "secondary": [
-    212,
+    106,
     172,
-    106
+    212
   ],
   "positive": [
     78,
-    184,
-    134
+    134,
+    184
   ],
   "negative": [
-    218,
+    68,
     72,
-    68
+    218
   ],
   "grid": [
     52,
@@ -117,15 +117,15 @@
     62
   ],
   "land_edge": [
-    118,
+    106,
     112,
-    106
+    118
   ],
   "highlight_wash": [
-    204,
-    48,
     46,
-    56
+    48,
+    56,
+    204
   ],
   "camera_language": "deliberate push-in, measured lateral drift, held wide reveals",
   "transition_language": "motivated hard cuts and restrained cross-dissolves",
