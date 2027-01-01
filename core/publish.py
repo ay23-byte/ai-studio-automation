@@ -166,7 +166,10 @@ def build_metadata(row: dict, script: dict, build_dir: Path) -> dict:
             if type(manifest.get("contains_synthetic_media")) is bool:
                 synthetic = manifest["contains_synthetic_media"]
             if manifest.get("ai_generated_count"):
-                parts.append("Some visuals in this video are AI-generated illustrations.")
+                from core.review_contract import SYNTHETIC_VISUAL_DISCLOSURE
+                # Reserve space before long credits and byte-limited descriptions.
+                if not parts[0].startswith(SYNTHETIC_VISUAL_DISCLOSURE + "\n") and parts[0] != SYNTHETIC_VISUAL_DISCLOSURE:
+                    parts.insert(0, SYNTHETIC_VISUAL_DISCLOSURE)
         except (OSError, ValueError):
             pass
     hashtags = " ".join(seo.get("hashtags", [])[:3])

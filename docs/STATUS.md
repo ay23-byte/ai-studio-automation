@@ -157,3 +157,9 @@ A1 exited successfully with warnings. A2 failed on both test runners. A12 matche
 **Next task** · D-02 live comparison of hyphenated number compounds before wiring. Keep the existing import guard in place pending proof and owner approval.
 
 **Rollback** · Revert the D-01 commit including its matching monitored digest. The original baseline commit was documentation only.
+
+### Synthetic disclosure in final QA · REPAIRED, AWAITING PRODUCTION RUN
+
+The News Shorts [run 53124449336](https://github.com/ay23-byte/ai-studio-automation/actions/runs/53124449336) recorded a synthetic flag and the disclosure line in the review description. Independent QA checked the flag but missed the line. For all three formats, preserve the disclosure ahead of length limits when the asset manifest records generated visuals. Check the exact line in the reviewed description and reject missing or negated evidence.
+
+Local replay on 2 January 2027 used the original 26,245,669-byte MP4 and its matching manifest SHA-256. Running `python -m scripts.final_video_qa` changed FAIL (exit 1, one critical finding) to WARN (exit 0, zero critical findings). Both reports had nine warnings and four unverified findings. The disclosure, review contract, protected manifest and final QA suites ran 125 tests successfully. A fresh production build, human approval and private read-back remain unverified.
