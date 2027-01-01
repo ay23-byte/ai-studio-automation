@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -14,6 +14,7 @@ if __package__ in (None, ""):
 
 from core.audio_quality import inspect_narration
 from core.voice import synthesise
+from core.review_contract import write_json
 
 SAMPLES = {
     "general_shorts": (
@@ -40,11 +41,13 @@ CANDIDATES = (
 
 
 def render_candidate(pipeline: str, text: str, candidate: dict, root: Path) -> dict:
-    folder = root / pipeline / candidate["id"]
-    if folder.exists():
-        shutil.rmtree(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    os.environ.update({
+    if pipeline not in SAMPLES or candidate not in CANDIDATES:
+        raise ValueError("Select a configured audition and voice.")
+    parent = root / pipeline
+    parent.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix=candidate["id"] + "-", dir=parent))
+    options = {
+        "FREE_ONLY_MODE": "1",
         "TTS_ENGINE": candidate["engine"],
         "TTS_REQUIRE_ENGINE": candidate["engine"],
         "TTS_VOICE": candidate["tts_voice"],
@@ -61,12 +64,14 @@ def render_candidate(pipeline: str, text: str, candidate: dict, root: Path) -> d
         "ALLOW_CHATTERBOX_ON_CI": "true",
         "VOICE_COMPRESSOR_RATIO": "2.0",
         "VOICE_COMPRESSOR_MAKEUP_DB": "1.0",
-    })
+    }
+    previous = {key: os.environ.get(key) for key in options}
     started = time.perf_counter()
     row = {"pipeline": pipeline, "candidate": candidate["id"],
            "requested_engine": candidate["engine"], "requested_voice": candidate["voice"],
            "status": "failed"}
     try:
+        os.environ.update(options)
         audio, _ = synthesise(text, folder, language="hinglish", gender="male")
         report_path = folder / "narration_synthesis_report.json"
         report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -85,8 +90,14 @@ def render_candidate(pipeline: str, text: str, candidate: dict, root: Path) -> d
             "human_listening_review": "pending",
         })
     except Exception as exc:
-        row.update({"error": f"{type(exc).__name__}: {exc}",
+        row.update({"error": type(exc).__name__,
                     "runtime_seconds": round(time.perf_counter() - started, 2)})
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
     return row
 
 
@@ -118,9 +129,7 @@ def main(argv=None):
             "These are short representative auditions, not a guarantee of full-video performance.",
         ],
     }
-    (root / "audition_index.json").write_text(
-        json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    write_json(root / "audition_index.json", index)
     print(json.dumps(index, ensure_ascii=False, indent=2))
     if not any(row["status"] == "success" for row in rows):
         raise SystemExit("No actual narration candidate completed successfully.")

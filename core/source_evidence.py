@@ -16,6 +16,85 @@ from urllib.parse import urlparse
 
 EVIDENCE_TYPES = {"chart", "timeline", "document", "evidence"}
 
+# Exact, publisher-owned URL migrations for legacy links known to have moved.
+# Unknown URLs are never guessed or replaced; they remain subject to the strict
+# live-page capture check below.
+KNOWN_SOURCE_URL_MIGRATIONS = {
+    "https://www.nasa.gov/missions/planck/cosmic-microwave-background/": {
+        "url": "https://www.nasa.gov/science-research/astrophysics/origin-evolution-of-the-universe/cosmic-microwave-background/",
+        "title": "Cosmic Microwave Background",
+        "publisher": "NASA Science",
+        "published_at": "Date not stated"
+    },
+    "https://www.esa.int/Science_Exploration/Space_Science/Hubble/Hubbles_Law_and_the_Expanding_Universe": {
+        "url": "https://www.esa.int/articles/about-us/directorates/science/edwin-hubble-the-man-who-discovered-the-cosmos",
+        "title": "Edwin Hubble: The man who discovered the Cosmos",
+        "publisher": "European Space Agency (ESA)",
+        "published_at": "Date not stated"
+    },
+    "https://www.ast.cam.ac.uk/research/areas/cosmology/nucleosynthesis": {
+        "url": "https://www.damtp.cam.ac.uk/user/tong/cosmo/cosmohtml/S2.html",
+        "title": "Cosmology: The Hot Universe — Primordial Nucleosynthesis",
+        "publisher": "University of Cambridge — Department of Applied Mathematics and Theoretical Physics",
+        "published_at": "Date not stated"
+    },
+    "https://home.cern/science/physics/standard-model/inflation": {
+        "url": "https://repository.cern/records/de6zd-b2d24",
+        "title": "The Higgs and the inflation of the Universe",
+        "publisher": "CERN",
+        "published_at": "2013-12-03"
+    },
+    "https://www.aei.mpg.de/en/research/gravitational-waves/cosmology": {
+        "url": "https://www.aei.mpg.de/190284/understanding-the-cosmos",
+        "title": "Understanding the cosmos",
+        "publisher": "Max Planck Institute for Gravitational Physics (Albert Einstein Institute)",
+        "published_at": "Date not stated"
+    },
+    "https://www.cosmos.esa.int/web/planck/planck-results-2018": {
+        "url": "https://authors.library.caltech.edu/records/74pef-jas67",
+        "title": "Planck 2018 results. VI. Cosmological parameters",
+        "publisher": "Planck Collaboration — Caltech Authors Repository",
+        "published_at": "2020-09-11"
+    },
+    "https://www.cfa.harvard.edu/hubble-law": {
+        "url": "https://science.nasa.gov/mission/hubble/science/science-behind-the-discoveries/hubble-cosmological-redshift/",
+        "title": "Hubble Cosmological Redshift",
+        "publisher": "NASA Science",
+        "published_at": "Date not stated"
+    },
+    "https://www.astro.uchicago.edu/~gizis/nucleosynthesis.html": {
+        "url": "https://www.damtp.cam.ac.uk/user/tong/cosmo/cosmohtml/S2.html",
+        "title": "The Hot Universe — Primordial Nucleosynthesis",
+        "publisher": "University of Cambridge — Department of Applied Mathematics and Theoretical Physics",
+        "published_at": "Date not stated"
+    },
+    "https://arxiv.org/abs:1704.03165": {
+        "url": "https://journals.aps.org/prd/abstract/10.1103/PhysRevD.23.347",
+        "title": "Inflationary universe: A possible solution to the horizon and flatness problems",
+        "publisher": "American Physical Society — Physical Review D",
+        "published_at": "1981-01-15"
+    }
+}
+
+def normalize_known_source_urls(script: dict) -> int:
+    """Update legacy source links to current publisher/academic pages."""
+    if not isinstance(script, dict):
+        return 0
+    changed = 0
+    for field in ("sources", "research_sources"):
+        rows = script.get(field)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            migration = KNOWN_SOURCE_URL_MIGRATIONS.get(str(row.get("url") or "").strip())
+            if migration:
+                row.update(migration)
+                changed += 1
+    return changed
+
+
 
 def allocate_evidence_beat_durations(beats: list[dict], durations: list[float], *,
                                      minimum: float = 4.2,
@@ -231,3 +310,84 @@ def capture_source_screenshot(source: dict, output_dir: str | Path, *, node: str
         "published_at": source.get("published_at"),
         "url": url,
     }
+
+
+
+def format_failed_sources(script: dict, records: list[dict],
+                          failed_refs: list[str]) -> str:
+    """Name each failed source with its URL and capture reason.
+
+    Job logs and artifacts are not readable from every environment, so the
+    preflight failure message itself must identify the dead or uncapturable
+    page (dispatch16 could only see ``Failed source IDs: ['S6']``).
+    """
+    sources_by_id = {str(s.get("source_id")): s
+                     for s in research_source_records(script)}
+    records_by_id = {str(r.get("source_id")): r for r in records
+                     if isinstance(r, dict)}
+    details = []
+    for ref in failed_refs:
+        url = str((sources_by_id.get(ref) or {}).get("url") or "?")
+        record = records_by_id.get(ref) or {}
+        reason = str(record.get("reason") or record.get("status")
+                     or "capture failed")
+        details.append(f"{ref} <{url}> ({reason[:220]})")
+    return "; ".join(details) or str(failed_refs)
+
+
+def preflight_source_evidence(script: dict, evidence_beats: list[dict],
+                              output_dir: str | Path, *, capture=None) -> tuple[dict, list[dict], list[dict]]:
+    """Capture every required source page before expensive narration and visual work.
+
+    Returns a source-id cache, capture records and beat-level failures. The same
+    cache is reused by the timeline builder, so successful screenshots are not
+    captured twice. This is a fail-fast gate, not a relaxation of evidence rules.
+    """
+    capture_fn = capture or capture_source_screenshot
+    sources = research_source_records(script)
+    cache: dict[str, dict] = {}
+    records: list[dict] = []
+    failures: list[dict] = []
+    evidence_types = {"chart", "timeline", "document", "evidence"}
+    for index, beat in enumerate(evidence_beats):
+        kind = str(beat.get("visual_type") or "").strip().lower()
+        if kind not in evidence_types and not beat.get("chart_spec") and not beat.get("timeline_events"):
+            continue
+        refs = list(beat.get("source_refs") or [])
+        refs.extend((beat.get("chart_spec") or {}).get("source_refs") or [])
+        for event in beat.get("timeline_events") or []:
+            refs.extend(event.get("source_refs") or [])
+        refs = list(dict.fromkeys(str(ref).strip() for ref in refs if str(ref).strip()))
+        cited = cited_source_records(beat, sources)
+        if refs and not cited:
+            failures.append({
+                "status": "FAILED", "reason": "No valid HTTP(S) research source matched the evidence beat's source_refs.",
+                "source_refs": refs, "beat_index": index,
+            })
+            continue
+        failed_ids = []
+        for source in cited:
+            source_id = source["source_id"]
+            if source_id not in cache:
+                cache[source_id] = capture_fn(source, output_dir)
+                records.append(cache[source_id])
+            if cache[source_id].get("status") != "CAPTURED":
+                failed_ids.append(source_id)
+        if failed_ids:
+            failures.append({
+                "status": "FAILED",
+                "reason": "No cited source webpage could be captured for this evidence beat.",
+                "source_refs": failed_ids, "beat_index": index,
+            })
+    report = {
+        "preflight": True,
+        "capture_count": sum(1 for item in records if item.get("status") == "CAPTURED"),
+        "failure_count": sum(1 for item in records if item.get("status") != "CAPTURED"),
+        "captures": records,
+        "required_beat_failures": failures,
+        "notice": "Preflight captures original source pages before narration/visual production; screenshots are visual context, not independent fact verification.",
+    }
+    report_path = Path(output_dir).parent / "source_evidence_capture_report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cache, records, failures

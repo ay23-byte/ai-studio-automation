@@ -42,7 +42,7 @@ KIND = "news_short"
 SENSITIVE_TERMS = (
     "dead", "death", "deaths", "dies", "died", "killed", "kills", "murder", "murdered", "suicide",
     "rape", "raped", "assault", "molest", "abuse", "kidnap", "kidnapped", "stabbed", "shot", "shooting",
-    "blast", "bomb", "terror", "terrorist", "militant", "attack", "attacks", "war", "airstrike", "missile",
+    "blast", "bomb", "terror", "terrorist", "militant", "attack", "attacks", "war", "airstrike", "airstrikes", "air strike", "air strikes", "bombs", "bombing", "missile", "missiles",
     "riot", "riots", "communal", "lynch", "lynching", "mob", "hindu", "muslim", "christian", "sikh",
     "caste", "dalit", "mosque", "temple", "church", "blasphemy",
     "arrest", "arrested", "accused", "alleged", "allegedly", "fir", "chargesheet", "court", "verdict",
@@ -55,8 +55,11 @@ SENSITIVE_TERMS = (
 )
 _SENSITIVE = re.compile(r"(?<![a-z])(" + "|".join(map(re.escape, SENSITIVE_TERMS)) + r")(?![a-z])", re.I)
 
-ATTRIBUTION_MARKERS = ("according to", "reports", "reported", "as per", "ke mutabik", "ke anusaar",
-                       "ke anusar", "ki report", "के अनुसार", "के मुताबिक", "की रिपोर्ट")
+ATTRIBUTION_MARKERS = ("according to", "the available reporting says", "reports", "reported", "as per", "ke mutabik", "ke anusaar",
+                       "ke anusar", "ki report", "के अनुसार", "के मुताबिक", "के मुताबिक़", "की रिपोर्ट")
+_ATTRIBUTION = re.compile(
+    r"(?<![\wऀ-ॣ])(?:" + "|".join(re.escape(item) for item in ATTRIBUTION_MARKERS)
+    + r")(?![\wऀ-ॣ])", re.I)
 SENSATIONAL = re.compile(r"\b(shocking|you won'?t believe|exposed|destroyed|slams|sansani|breaking)\b", re.I)
 
 
@@ -92,6 +95,15 @@ def _source_url(item: dict) -> str:
     url = str(item.get("url") or "")
     host = (urlparse(url).hostname or "").lower()
     return "" if host.endswith("news.google.com") else url
+
+
+def _article_link(source: dict) -> str:
+    """Prefer the publisher's article permalink when the feed provides one."""
+    direct = source.get("url") or source.get("publisher_url") or ""
+    link = source.get("link") or ""
+    if urlparse(direct).path.strip("/"):
+        return direct
+    return link or direct
 
 
 def _clean_headline(title: str, publisher: str = "") -> str:
@@ -229,7 +241,7 @@ def select_story(candidates: list[dict], ledger: dedupe.Ledger | None = None,
             "youtube_trend_matches": result["youtube_trend_matches"],
             "sources": [{
                 "publisher": source["publisher"], "title": source["title"],
-                "url": source["link"] or source["url"],
+                "url": _article_link(source),
                 "published": source["published"], "tier": source["tier"],
                 "summary": source["text_snippet"],
             } for source in result["all_sources"]],
@@ -283,7 +295,23 @@ Return ONLY valid JSON:
 
 _LANGUAGE_RULES = {
     "english": "Natural spoken English for narration and captions.",
-    "hinglish": "Natural Indian newsroom Hinglish: write Hindi words in Devanagari and familiar English news, policy, business and technology terms, names and official terms in Latin script. Blend both naturally in the same sentence like a confident professional Indian news anchor. Avoid forced slang, meme language, stiff translations and excessive English.",
+    # The previous wording ("familiar English ... terms, names and official terms
+    # in Latin script") instructed exactly the shape the narration gate rejects:
+    # a lone Latin word inside a Hindi sentence. Every scheduled Hinglish news
+    # run from 52409056749 back was skipped on that rule and never produced a
+    # video, so the instruction now states the gate's actual contract.
+    "hinglish": (
+        "Natural Indian newsroom Hinglish. Hindi grammar and connectors in Devanagari. "
+        "English loanwords, technical terms, official names and abbreviations that sit "
+        "INSIDE a Hindi sentence are spelled in Devanagari (ओटीपी, यूपीआई, जीडीपी, नासा) and "
+        "never left as a single Latin word. Latin script is used only for a complete English "
+        "sentence or an English phrase of two or more words. Every spoken scene needs at "
+        "least two Hindi words in Devanagari and at least two English words in Latin script "
+        "(those English words come from whole phrases or sentences, never from a lone word). "
+        "Rhythm example: 'सरकार ने नया नियम लागू किया है। The new rule applies from next "
+        "month.' Blend both naturally like a confident professional Indian news anchor. "
+        "Avoid forced slang, meme language, stiff translations and excessive English."
+    ),
     "hindi": "Natural Devanagari Hindi narration; captions in the same language.",
 }
 
@@ -298,8 +326,55 @@ def _evidence_text(story: dict) -> str:
     return "\n".join(lines)
 
 
-def _numbers(text: str) -> set[str]:
-    return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", str(text or ""))}
+# Longest complete unit first. Speed must not be consumed as distance.
+_UNIT_GROUPS = {
+    "%": ("percent", "per cent", "प्रतिशत"),
+    "lakh": ("lakhs", "लाख"), "crore": ("crores", "करोड़"),
+    "thousand": ("हज़ार", "हजार"), "million": (), "billion": (), "trillion": (),
+    "km/h": ("km per hour", "kph", "kilometres per hour", "kilometers per hour",
+             "किलोमीटर प्रति घंटा"),
+    "km": ("kilometre", "kilometres", "kilometer", "kilometers", "किलोमीटर"),
+    "kg": ("kilogram", "kilograms", "किलोग्राम"),
+    "m": ("metre", "metres", "meter", "meters", "मीटर"),
+    "mm": ("millimetre", "millimetres", "millimeter", "millimeters", "मिलीमीटर"),
+}
+_UNIT_NAMES = {name: unit for unit, aliases in _UNIT_GROUPS.items() for name in (unit, *aliases)}
+_UNIT_PATTERN = "|".join(re.escape(name).replace(r"\ ", r"\s+")
+                         for name in sorted(_UNIT_NAMES, key=len, reverse=True))
+_QUANTITY = re.compile(
+    r"(?P<sign>(?<!\w)[−-])?(?P<currency>[₹$€£])?\s*(?P<number>\d+(?:,\d+)*(?:\.\d+)?)"
+    r"(?:\s*(?P<unit>%|(?:" + _UNIT_PATTERN + r")(?![\w\u0900-\u0963])))?", re.I)
+
+
+def _quantities(value):
+    for match in _QUANTITY.finditer(str(value or "")):
+        number = "".join(str(int(d)) if d.isdecimal() else d
+                         for d in match["number"].replace(",", ""))
+        unit = " ".join((match["unit"] or "").lower().split())
+        sign = "-" if match["sign"] else ""
+        yield sign + (match["currency"] or "") + number + _UNIT_NAMES.get(unit, unit)
+
+
+def _news_fields(script):
+    for name in ("title", "hook", "cta"):
+        yield name, str(script.get(name) or "")
+    for i, scene in enumerate(script.get("scenes") or [], 1):
+        if isinstance(scene, dict):
+            for name in ("say", "caption", "label"):
+                yield f"scene_{i}.{name}", str(scene.get(name) or "")
+
+
+def quantity_evidence(script, story):
+    """Match a complete quantity to one excerpt. This cannot verify its context."""
+    support = {}
+    for index, source in enumerate(story["sources"], 1):
+        # The writer sees at most 300 snippet characters. A publisher name
+        # or a number in another record cannot supply a unit.
+        for excerpt in (source.get("title"), str(source.get("text_snippet") or "")[:300]):
+            for quantity in _quantities(excerpt):
+                support.setdefault(quantity, set()).add(index)
+    return [{"field": field, "quantity": q, "source_indices": sorted(support.get(q, ()))}
+            for field, value in _news_fields(script) for q in dict.fromkeys(_quantities(value))]
 
 
 def validate_news_script(script: dict, story: dict, language: str = "english") -> list[str]:
@@ -308,18 +383,17 @@ def validate_news_script(script: dict, story: dict, language: str = "english") -
     problems = list(validate_shorts_script(script, language)["issues"])
     scenes = [s for s in script.get("scenes", []) if isinstance(s, dict)]
     spoken = " ".join(str(s.get("say") or "") for s in scenes)
-    everything = " ".join([spoken, str(script.get("title") or ""),
-                           " ".join(str(s.get("caption") or "") for s in scenes)])
+    everything = " ".join(value for _, value in _news_fields(script))
     lowered = spoken.lower()
     publishers = [str(s["publisher"]) for s in story["sources"] if s.get("publisher")]
-    if not any(marker in lowered for marker in ATTRIBUTION_MARKERS):
+    if not _ATTRIBUTION.search(" ".join(lowered.split())):
         problems.append("Narration never attributes the report to its sources.")
     if re.search(r"(?:https?://|www\.)|\b(?:[a-z0-9-]+\.)+(?:com|org|net|in|co|gov|edu)\b", spoken, re.I):
         problems.append("Narration contains a website URL or domain.")
-    evidence = " ".join(f"{s['title']} {s.get('text_snippet', '')}" for s in story["sources"])
-    invented = sorted(_numbers(everything) - _numbers(evidence))
+    invented = sorted({row["quantity"] for row in quantity_evidence(script, story)
+                       if not row["source_indices"]})
     if invented:
-        problems.append("Script contains numbers that are not in the sources: " + ", ".join(invented[:6]))
+        problems.append("Script contains numbers or units that are not in the sources: " + ", ".join(invented[:6]))
     if SENSATIONAL.search(everything):
         problems.append("Script uses sensational wording.")
     # Reject the formulaic fallback language that makes a bulletin sound like
@@ -355,24 +429,11 @@ def _publisher_mentioned(name: str, text: str) -> bool:
 
 def _concise_evidence_sentence(value: str, max_words: int = 16) -> str:
     """Keep fallback narration short without inventing or paraphrasing source facts."""
-    value = re.sub(r"\\s+", " ", str(value or "")).strip()
-    if not value:
-        return ""
-    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\\s+", value) if part.strip()]
-    candidate = next((part for part in sentences if len(part.split()) <= max_words), "")
-    if not candidate:
-        candidate = (sentences[0] if sentences else value)
-        words = candidate.split()
-        candidate = " ".join(words[:max_words]).rstrip(" ,;:") + "…"
-    return candidate
-
-
-def _bounded_narration(value: str, max_words: int = 22) -> str:
-    """Hard cap a generated fallback scene before it reaches content QA."""
-    words = str(value or "").split()
-    if len(words) <= max_words:
-        return " ".join(words)
-    return " ".join(words[:max_words]).rstrip(" ,;:") + "…"
+    value = re.sub(r"\s+", " ", str(value or "")).strip()
+    for part in re.split(r"(?<=[.!?])\s+", value):
+        if part and len(part.split()) <= max_words and not part.endswith(("…", "...")):
+            return part
+    return ""
 
 
 def template_script(story: dict) -> dict:
@@ -380,18 +441,22 @@ def template_script(story: dict) -> dict:
     sources = story["sources"]
     if not sources:
         raise NoPublishableStory("Template fallback has no corroborating sources.")
-    headline = _concise_evidence_sentence(story.get("headline", ""), max_words=18).rstrip(".…")
+    headline = _concise_evidence_sentence(story.get("headline", ""), max_words=20).rstrip(".")
     if not headline:
-        raise NoPublishableStory("Template fallback has no usable corroborated headline.")
-    detail = next((_concise_evidence_sentence(s.get("text_snippet", ""), 16) for s in sources
-                   if _concise_evidence_sentence(s.get("text_snippet", ""), 16)), "")
+        raise NoPublishableStory("Template fallback has no complete headline within the narration budget.")
+    detail = ""
+    for source in sources:
+        candidate = _concise_evidence_sentence(source.get("text_snippet", ""), 26)
+        if candidate and candidate.rstrip(".").casefold() != headline.casefold():
+            detail = candidate.rstrip(".") + "."
+            break
     scenes = [
-        {"say": _bounded_narration(f"{headline}. According to corroborating reports, this is the latest reported development.", 24),
+        {"say": f"According to corroborating reports, {headline}.",
          "label": "The lead",
          "image": "A restrained editorial visual directly illustrating the subject described in the verified headline",
          "keywords": ["editorial B-roll", "verified news subject"]},
-        {"say": _bounded_narration(f"One report adds this detail: {detail}" if detail else
-                                   "The available reports confirm the headline but provide no further detail.", 24),
+        {"say": (f"One report adds this detail. {detail}" if detail else
+                 "The headline is corroborated. The surrounding details still need separate confirmation."),
          "label": "The details",
          "image": "A close, factual illustrative visual related to the specific detail in the report",
          "keywords": ["news detail", "relevant subject B-roll"]},
@@ -408,9 +473,39 @@ def template_script(story: dict) -> dict:
          "image": "A minimal, professional newsroom closing shot without logos or fabricated event footage",
          "keywords": ["news bulletin close", "newsroom"]},
     ]
+    # A short headline can leave the bulletin below the narration floor.
+    # Prefer a distinct secondary report over padding or clipped sentences.
+    second = next((line for row in sources[1:]
+                   if (line := _concise_evidence_sentence(row.get("title", ""), 22))
+                   and line.rstrip(".").casefold() != headline.casefold()), "")
+    if second:
+        scenes[2]["say"] = "A separate report puts it this way. " + second.rstrip(".") + "."
     for scene in scenes:
         scene["caption"] = scene["say"]
-    return {"title": headline[:80], "hook": headline[:50], "category": "news", "scenes": scenes}
+    if len(sources) >= 2 and second and detail:
+        # Use the credited reports directly, without implying that stock
+        # footage depicts the event. Sort the chronology by publication date.
+        first, other = sources[0], next(row for row in sources[1:] if
+            _concise_evidence_sentence(row.get("title", ""), 22) == second)
+        for scene, text, report in zip(scenes, (headline, detail, second), (first, source, other)):
+            scene.update(visual_type="evidence", title=scene["label"], on_screen_text=text,
+                         source_label=report.get("publisher", ""), image=text)
+        for scene, layout, transition, sound in zip(
+                scenes, ("lead", "detail", "report", "", "credits"),
+                ("", "wipe", "whip_pan", "lens_blur", "dissolve"),
+                ("", "paper", "fast tracker", "tick", "deep hush")):
+            scene.update(bulletin_layout=layout, transition=transition, sfx=sound)
+        reports = sorted((first, other), key=lambda item: item.get("published") or "")
+        if all(row.get("published") for row in reports):
+            events = [{"date": row["published"][:10], "label": row.get("publisher", "")}
+                      for row in reports]
+            scenes[3].update(visual_type="timeline", title="Reporting timeline", timeline_events=events)
+        publishers = " • ".join(row.get("publisher", "") for row in reports)
+        scenes[4].update(visual_type="evidence", title="Source notes",
+                         image=f"Source notes listing the two reporting outlets {publishers}",
+                         on_screen_text=publishers,
+                         source_label="Links in description")
+    return {"title": headline, "hook": headline, "category": "news", "scenes": scenes}
 
 def _build_news_description(title: str, sources: list[dict]) -> str:
     """Build a YouTube description with all used sources listed at the very end."""
@@ -423,55 +518,101 @@ def _build_news_description(title: str, sources: list[dict]) -> str:
         seen_source_urls.add(source_url)
         publisher = str(source.get("publisher") or "Publisher").strip()
         source_title = str(source.get("title") or "Source report").strip()
-        source_lines.append(f"- {publisher} — {source_title}\\n  {source_url}")
-    sources_section = ("\\n\\nSources & Further Reading\\n" + "\\n".join(source_lines)
+        source_lines.append(f"- {publisher} — {source_title}\n  {source_url}")
+    sources_section = ("\n\nSources & Further Reading\n" + "\n".join(source_lines)
                        if source_lines else
-                       "\\n\\nSources & Further Reading\\nSource links were not available in the collected report metadata.")
+                       "\n\nSources & Further Reading\nSource links were not available in the collected report metadata.")
     base_description = (
-        f"{title}\\n\\n"
+        f"{title}\n\n"
         "A sourced news summary. Visuals are illustrative and do not show the actual event.")
     return base_description + sources_section
 
 
-def build_script(story: dict, language: str = "hinglish") -> dict:
+def build_script(story: dict, language: str = "hinglish", *,
+                 history: list[dict] | None = None) -> dict:
     """Write and validate the script; fails closed when it cannot be grounded."""
-    language = language if language in _LANGUAGE_RULES else "english"
-    attempts = max(1, int(os.getenv("NEWS_SCRIPT_ATTEMPTS", "2") or 2))
+    language = str(language).strip().lower()
+    if language not in _LANGUAGE_RULES:
+        raise ValueError("Unsupported news language. Choose english, hindi or hinglish.")
+    attempts = min(5, max(1, int(os.getenv("NEWS_SCRIPT_ATTEMPTS", "2") or 2)))
     prompt = NEWS_PROMPT.format(channel=cfg.CHANNEL_NAME, language_rule=_LANGUAGE_RULES[language],
                                 first_publisher=story["sources"][0]["publisher"],
                                 evidence=_evidence_text(story))
     request, last = prompt, "no attempt made"
     script = None
+    events = []
     try:
-        from core.script_engine import _ask_gemini, _parse
-        for _ in range(attempts):
+        from core.script_engine import _ask_gemini, _parse, _repair_shorts_scene_language
+        from core.content_qa import shorts_language_diagnostics
+        best_draft, best_remaining = None, None
+        for attempt in range(attempts):
+            if attempt:
+                events.append({"stage": "script", "strategy": f"redraft_{attempt}",
+                               "defect": "invalid previous draft", "outcome": "failed"})
             try:
-                candidate = _parse(_ask_gemini(request))
-            except ValueError as exc:
-                last = f"invalid JSON: {exc}"
+                candidate = _parse(_ask_gemini(request, model_offset=attempt) if attempt else _ask_gemini(request))
+            except ValueError:
+                last = "invalid JSON"
                 request = prompt + "\n\nYour previous answer was not valid JSON. Return ONLY the JSON object."
                 continue
+            except Exception as exc:
+                # A provider outage must not discard an earlier repairable draft.
+                last = type(exc).__name__
+                break
             problems = validate_news_script(candidate, story, language)
             if not problems:
+                if attempt:
+                    events[-1]["outcome"] = "repaired"
                 script = candidate
                 break
+            diagnostics = shorts_language_diagnostics(candidate, language)
+            remaining = len(diagnostics["invalid_scenes"])
+            if remaining and (best_remaining is None or remaining <= best_remaining):
+                best_draft, best_remaining = candidate, remaining
             last = "; ".join(problems)
             print(f"News script rejected: {last}")
             request = (prompt + "\n\nYour previous answer was rejected: " + last
                        + ". Fix every problem using ONLY the sources and return ONLY the corrected JSON.")
+        if script is None and best_draft is not None:
+            repaired = _repair_shorts_scene_language(
+                best_draft, language, story["headline"], "news",
+                audit=events, budget=(4 if language == "english" else 5) - len(events))
+            if repaired is not None:
+                candidate, _ = repaired
+                # Language repair is not a grounding exemption: validate again against the original sources.
+                problems = validate_news_script(candidate, story, language)
+                if not problems:
+                    script = candidate
+                else:
+                    last = "; ".join(problems)
     except Exception as exc:  # no model configured / every provider down
-        last = f"{type(exc).__name__}: {str(exc)[:200]}"
+        last = type(exc).__name__
+    for event in events:
+        if event["outcome"] == "pending_validation":
+            event["outcome"] = "repaired" if script is not None and event is events[-1] else "failed"
+    if history is not None:
+        history.extend(events)
     if script is None:
-        # Last-resort deterministic fallback; it must pass the same grounding and safety checks.
+        # The fallback has English narration only. A provider failure cannot
+        # authorize changing the requested language after targeted repair.
+        if language != "english":
+            raise NoPublishableStory(
+                f"No grounded news script could be written in {language} ({last}). "
+                "English template fallback cannot satisfy this language request."
+            )
         # Explicit false disables it, while an unset/blank setting enables safe recovery.
         fallback_setting = os.getenv("NEWS_TEMPLATE_FALLBACK")
         fallback_enabled = fallback_setting is None or fallback_setting.strip().lower() not in {"0", "false", "no", "off"}
         if fallback_enabled:
+            fallback = {"stage": "script", "strategy": "grounded_english_template",
+                        "defect": "no valid English draft", "outcome": "failed"}
+            if history is not None:
+                history.append(fallback)
             script = template_script(story)
-            language = "english"
             problems = validate_news_script(script, story, language)
             if problems:
                 raise NoPublishableStory("Template script failed grounding checks: " + "; ".join(problems))
+            fallback["outcome"] = "repaired"
             print("News script: using the model-free attributed template.")
         else:
             raise NoPublishableStory(f"No grounded news script could be written ({last}).")
@@ -480,7 +621,7 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
     script["language"] = language
     script["sources"] = [{"title": s.get("title") or "Source report",
                           "publisher": s.get("publisher") or "Publisher",
-                          "url": s.get("link") or s.get("url") or s.get("publisher_url"),
+                          "url": _article_link(s),
                           "published": s.get("published"), "tier": s.get("tier")}
                          for s in story["sources"]]
     script["description"] = _build_news_description(
@@ -548,18 +689,54 @@ def run(language: str | None = None, upload: bool = False, candidates: list[dict
         return {"status": "no_story", "candidate_count": len(fresh),
                 "reason": "No story was corroborated by eligible independent sources and safe to automate."}
 
-    script = build_script(story, language)
+    history: list[dict] = []
+    try:
+        script = build_script(story, language, history=history)
+    except Exception:
+        if history:
+            from tempfile import mkdtemp
+            attempt_dir = Path(mkdtemp(prefix="script-attempt-", dir=output_dir))
+            save_json(attempt_dir / "repair_history.json", history)
+        raise
     language = script.get("language", language)
     job_id = save_video(script["title"], KIND, language, "news", script, pipeline="daily_news_auto",
                         topic_key=dedupe.topic_key(story["headline"]),
                         source_ref=",".join(story["source_refs"][:20]))
     build_dir = cfg.BUILD_DIR / f"job_{job_id}"
-    build_dir.mkdir(parents=True, exist_ok=True)
-    (build_dir / "verification.json").write_text(json.dumps({
-        "status": "PASS", "method": "deterministic source-tier and independence gate",
-        "gate": story["gate"], "sources": story["sources"], "checked_at": _now().isoformat(),
-        "notice": "Automated source-tier corroboration only; the dedicated private-release gate independently checks script, render QA, MP4 geometry/duration, channel identity, and YouTube privacy read-back.",
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        build_dir.mkdir(parents=True, exist_ok=True)
+        if history:
+            history_path = build_dir / "repair_history.json"
+            if history_path.exists():
+                raise RuntimeError("Existing repair history for a new news job. Check the build directory.")
+            save_json(history_path, history)
+        from core.jobs import Checkpoint, stable_hash
+        checkpoint = Checkpoint(job_id, build_dir, content_type=KIND)
+        save_json(build_dir / "news_selection.json", story)
+        save_json(build_dir / "verification.json", {
+            "status": "PASS", "method": "deterministic source-tier and independence gate",
+            "quantity_evidence": quantity_evidence(script, story),
+            "gate": story["gate"], "sources": story["sources"], "checked_at": _now().isoformat(),
+            "notice": "Automated source-tier corroboration only; the dedicated private-release gate independently checks script, render QA, MP4 geometry/duration, channel identity, and YouTube privacy read-back.",
+        })
+        refs = ",".join(story["source_refs"][:20])
+        identity = stable_hash(job_id, KIND, dedupe.topic_key(story["headline"]), refs)
+        checkpoint.mark("research", "done", input_hash=identity,
+                        files=["news_selection.json", "verification.json"])
+        checkpoint.mark("script", "done", input_hash=stable_hash(identity, language, story),
+                        result=script)
+    except BaseException as exc:
+        try:
+            from core.db import update_video
+            update_video(job_id, status="failed", error=f"{type(exc).__name__}: {exc}"[:1000])
+        except Exception:
+            pass
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(job_id, exc, build_dir=build_dir, pipeline="daily_news_auto")
+        except Exception:
+            pass
+        raise
     video = build_shorts(script, job_id, language=language)
     _record_region(region_path, story["region"], story["headline"])
     # Record immediately so a later failure cannot cause the same story to be rebuilt.

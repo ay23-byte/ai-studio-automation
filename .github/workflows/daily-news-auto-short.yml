@@ -1,8 +1,7 @@
-name: 'Daily news Short — build for automatic PRIVATE release'
+name: 'Daily news Short — build and private release'
 # Build path: discover → source-tier/safety gates → script → render → QA package.
-# This job has no YouTube credentials. A separate workflow_run release job receives
-# credentials only after this exact build succeeds, then runs strict machine QA and
-# uploads PRIVATE only. Sensitive stories and any failed QA remain blocked.
+# The build never receives YouTube credentials or uploads. A separate, manually
+# approved release workflow requires human decisions for the exact package.
 on:
   workflow_dispatch:
     inputs:
@@ -34,7 +33,9 @@ env:
 jobs:
   news-short:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
+    outputs:
+      outcome: ${{ steps.result.outputs.outcome }}
     steps:
       - uses: actions/checkout@v7
 
@@ -62,25 +63,45 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do
             if python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt &&
-               python -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then break; fi
+               python -m venv "$RUNNER_TEMP/studio-animation" &&
+               "$RUNNER_TEMP/studio-animation/bin/python" -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then break; fi
             [ "$attempt" -lt 3 ] || { echo "::error::Python dependencies failed after 3 attempts."; exit 1; }
             sleep $((attempt * 10))
           done
 
-      # Hinglish uses Chatterbox multilingual so Hindi-script words and English
-      # technical terms can be code-switched phrase by phrase. Explicit English
-      # and Hindi selections retain their matching Edge neural voices.
-      - name: Install Chatterbox multilingual for Hinglish narration
-        if: ${{ inputs.language == 'hinglish' || github.event_name == 'schedule' }}
-        run: python -m pip install --retries 5 --timeout 120 chatterbox-tts
+      # Production speech stack (Chatterbox for English, qualified Edge voice
+      # for Hindi/Hinglish per CI-002 routing, Qwen ASR for Indic QA).
+      - name: Install production speech stack
+        run: bash scripts/ci/install_production_speech.sh
 
       - name: Preflight image provenance and licence checks
         run: python -m unittest discover -s tests -p "test_image_provenance.py" -v
 
+      - name: Validate pronunciation configuration
+        env:
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          raw = os.getenv("TTS_PRONUNCIATION_MAP", "").strip()
+          if not raw:
+              print("TTS_PRONUNCIATION_MAP: unset (no overrides)")
+              sys.exit(0)
+          try:
+              parsed = json.loads(raw)
+              if not isinstance(parsed, dict) or not all(
+                      isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()):
+                  raise ValueError("must be a JSON object mapping strings to strings")
+          except ValueError as exc:
+              print(f"FATAL: TTS_PRONUNCIATION_MAP is invalid ({exc}); expected an object such as " + '{"GPU": "G P U"}' + ".")
+              sys.exit(1)
+          print(f"TTS_PRONUNCIATION_MAP: {len(parsed)} entries")
+          PY
+
       - name: Restore duplicate ledger and seen-story cache
         run: python scripts/persist_state.py restore
 
-      - name: Select, write, render and prepare human review package
+      - name: Select, write, render and package the Short for release review
         id: news
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -88,7 +109,7 @@ jobs:
           NVIDIA_LLM_MODEL: ${{ vars.NVIDIA_LLM_MODEL }}
           NVIDIA_IMAGE_MODEL: ${{ vars.NVIDIA_IMAGE_MODEL }}
           NVIDIA_IMAGE_ENABLED: ${{ vars.NVIDIA_IMAGE_ENABLED || '0' }}
-          NVIDIA_TTS_ENABLED: ${{ (inputs.language || 'hinglish') == 'hinglish' && '0' || vars.NVIDIA_TTS_ENABLED || '0' }}
+          NVIDIA_TTS_ENABLED: "0"
           NVIDIA_TTS_MODEL: ${{ vars.NVIDIA_TTS_MODEL }}
           NVIDIA_TTS_VOICE: ${{ vars.NVIDIA_TTS_VOICE }}
           LLM_PROVIDER_ORDER: "groq,cerebras,openrouter,mistral,nvidia"
@@ -107,14 +128,19 @@ jobs:
           FOOTAGE_CONTACT: ${{ vars.FOOTAGE_CONTACT }}
           PV2_ANIMATION_MODE: "auto_strict"
           PV2_BLENDER_BACKEND: "bpy"
-          TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'hinglish' && 'chatterbox' || 'edge' }}
-          TTS_REQUIRE_ENGINE: ${{ (inputs.language || 'hinglish') == 'hinglish' && 'chatterbox' || 'edge' }}
+          EGL_PLATFORM: "surfaceless"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
+          TTS_REQUIRE_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (inputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
           CHATTERBOX_TORCH_INTEROP_THREADS: "1"
           CHATTERBOX_PLAYBACK_SPEED: "1.00"
-          TTS_VOICE: ${{ inputs.language == 'english' && 'en-IN-PrabhatNeural' || 'hi-IN-MadhurNeural' }}
-          TTS_PAUSE_SCALE: "1.0"
+          TTS_DELIVERY_PROFILE: "daily_news"
+          TTS_PAUSE_SCALE: "0.90"
           TTS_REJECT_ROBOTIC_FALLBACK: "1"
           TTS_RATE: "-2%"
           TTS_OPENING_RATE: "-3%"
@@ -125,16 +151,15 @@ jobs:
           SHORTS_SUBTITLE_LANGUAGE: "english"
           WANT_UPLOAD: "false"
           # The build job is credential-isolated. A separate release job uploads
-          # this exact artifact only after the machine-only newsroom release gate.
+          # this exact artifact only after an explicit human review.
           # No generic template fallback: if a newsroom-quality script cannot be
           # generated and validated, skip production rather than publish filler.
           BUILD_RECOVERY_ATTEMPTS: ${{ vars.BUILD_RECOVERY_ATTEMPTS || '1' }}
         shell: bash
         run: |
           set -euo pipefail
-          # Keep YouTube credentials out of the renderer. The downstream release job
-          # restores this exact run's database and files, then invokes the existing
-          # fail-closed daily-news release gate before any PRIVATE upload.
+          # The renderer has no YouTube credentials. A separate manual workflow
+          # requires human decisions for this exact review package before upload.
           python scripts/build_with_recovery.py -- python scripts/run_daily_news_short.py
 
       - name: Assemble the diagnostic and review package
@@ -153,6 +178,39 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           UPLOAD_REQUESTED: "false"
         run: python scripts/write_job_summary.py --pipeline news_short --artifact "news-short-auto-${GITHUB_RUN_ID}"
+
+      - name: Read the production outcome
+        id: result
+        run: |
+          python - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          outcome = json.loads(Path("output/run_report.json").read_text())["outcome"]
+          if outcome not in {"built", "skipped"}:
+              raise SystemExit(f"Unexpected news build outcome: {outcome}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"outcome={outcome}", file=output)
+          PYTHON
+
+      - name: Refuse to report success when a dispatch produced no video
+        # Run 52488738582 asked for an English News Short, skipped because no
+        # story met the corroboration bar, and concluded SUCCESS with no MP4.
+        # A scheduled run may legitimately skip; an explicit dispatch may not.
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && steps.result.outputs.outcome == 'skipped' }}
+        run: |
+          python - <<'PYTHON'
+          import json, pathlib
+          report = json.loads(pathlib.Path("output/run_report.json").read_text(encoding="utf-8"))
+          reason = str(report.get("skip_reason") or "no reason recorded").strip()
+          print("::error title=Daily news Short not produced::"
+                "workflow_dispatch asked for a News Short and the pipeline skipped: "
+                + reason
+                + ". A scheduled run may skip when no story clears the corroboration bar; "
+                  "an explicit dispatch may not report success without a video. Resolve the "
+                  "reason above and re-dispatch, or wait for the schedule and inspect the "
+                  "candidate list in the run summary.")
+          raise SystemExit(1)
+          PYTHON
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -175,86 +233,30 @@ jobs:
         run: python scripts/alert_on_failure.py --name "daily news Short"
 
 
-  # YouTube credentials are isolated to this dependent job. It consumes the
-  # exact artifact from the build above and uploads PRIVATE only after every
-  # existing daily-news machine gate passes.
+  # This job uploads nothing and holds no YouTube credentials. Once the build finishes,
+  # the separate "Automatic private release" workflow judges the package and uploads it
+  # privately when every automated check passes. This job only records that handoff, so
+  # the run summary does not tell an operator to do work that no longer exists.
   release:
-    name: Strict QA and automatic PRIVATE YouTube release
+    name: Hand the package to the automatic private release
     needs: news-short
-    if: ${{ needs.news-short.result == 'success' && github.ref == 'refs/heads/main' }}
+    if: ${{ needs.news-short.result == 'success' && needs.news-short.outputs.outcome == 'built' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
     permissions:
-      actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: requirements-ci.txt
-
-      - name: Install FFmpeg and release dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            for attempt in 1 2 3; do
-              if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update &&
-                 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends --fix-missing ffmpeg; then break; fi
-              [[ "$attempt" -lt 3 ]] || { echo "::error::FFmpeg/FFprobe installation failed after 3 attempts."; exit 1; }
-              sleep $((attempt * 10))
-            done
-          fi
-          command -v ffmpeg >/dev/null
-          command -v ffprobe >/dev/null
-          python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt
-
-      - name: Download the exact build artifact, including its job database
-        uses: actions/download-artifact@v8
-        with:
-          name: news-short-auto-${{ github.run_id }}
-          path: .
-
-      - name: Confirm this run produced a news job
-        run: |
-          set -euo pipefail
-          test -s db/studio.sqlite
-          if ! compgen -G "build/job_*/verification.json" >/dev/null; then
-            echo "No eligible news story was built in this run; no upload is needed."
-          fi
-
-      - name: Run fail-closed QA and upload PRIVATE to Engineering Physics
+      - name: Explain the automatic release handoff
         env:
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          YT_CHANNEL_ID: ${{ vars.YT_CHANNEL_ID }}
-          YT_CHANNEL_HANDLE: ${{ vars.YT_CHANNEL_HANDLE || '@engineeringphysics-n5g' }}
-          YT_CHANNEL_VERIFY: "1"
-          CHANNEL_NAME: "Engineering Physics"
-          PRIVACY: "private"
-          PUBLISH_AT_IST: ""
-          ALLOW_PUBLIC_PUBLISH: "0"
-        run: python scripts/release_news_private_artifact.py
-
-      - name: Preserve private-release evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: news-private-release-${{ github.run_id }}
-          path: |
-            build/job_*/automatic_private_release.json
-          if-no-files-found: warn
-          retention-days: 90
-
-      - name: Alert on release failure
-        if: failure()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: python scripts/alert_on_failure.py --name "daily news private release"
+          SOURCE_RUN_ID: ${{ github.run_id }}
+        run: |
+          {
+            echo "## AUTOMATIC_PRIVATE_RELEASE"
+            echo
+            echo "This build produced \`news-short-auto-$SOURCE_RUN_ID\`."
+            echo "The **Automatic private release** workflow now judges that package by itself:"
+            echo "artifact identity, rights evidence, automated QA, and a rendered review of the MP4."
+            echo "If every check passes it uploads the Short privately and verifies the YouTube read-back."
+            echo "If a check refuses, nothing is uploaded, this run stays green, and that release run names the check."
+            echo "No human review step is required."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -142,17 +142,19 @@ class RunDailyTests(_StateSandbox):
         self.write_queue([])
         with patch.object(run_daily, "_has_script_model", return_value=False), \
                 patch.object(run_daily, "build_shorts") as build, patch.object(run_daily, "send") as send:
-            self._run(["--format", "shorts"])
+            with self.assertRaisesRegex(ValueError, "No unused topic and no configured script provider"):
+                self._run(["--format", "shorts"])
         build.assert_not_called()
         self.assertIn("No unused topics", send.call_args.args[0])
 
     def test_empty_queue_generates_a_new_topic_instead_of_repeating(self):
         import run_daily
         self.write_queue([])
-        generated = {"title": "Bernoulli principle explained", "scenes": [{"say": "x"}]}
+        def generated(topic, *args, **kwargs):
+            return {"title": topic, "scenes": [{"say": "x"}]}
         with patch.object(run_daily, "_has_script_model", return_value=True), \
                 patch.object(topics, "propose_topics", return_value=[]), \
-                patch.object(run_daily, "generate_shorts_script", return_value=generated) as write, \
+                patch.object(run_daily, "generate_shorts_script", side_effect=generated) as write, \
                 patch.object(run_daily, "save_video", return_value=43), \
                 patch.object(run_daily, "build_shorts", return_value="o.mp4"), patch.object(run_daily, "send"):
             self._run(["--format", "shorts"])
@@ -276,10 +278,29 @@ class NewsAutoTests(_StateSandbox):
         story, _ = news_auto.select_story(CORROBORATED)
         with patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": ""}, clear=False):
             with patch("core.script_engine._ask_gemini", side_effect=RuntimeError("Gemini unavailable")):
-                script = news_auto.build_script(story, language="hinglish")
+                script = news_auto.build_script(story, language="english")
         self.assertEqual(script["language"], "english")
         self.assertEqual(news_auto.validate_news_script(script, story, "english"), [])
         self.assertEqual(len(script["scenes"]), 5)
+
+    def test_news_never_downgrades_the_requested_language(self):
+        story, _ = news_auto.select_story(CORROBORATED)
+        for language in ("hinglish", "hindi"):
+            for setting in ("", "1"):
+                with self.subTest(language=language, setting=setting), \
+                        patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": setting}), \
+                        patch("core.script_engine._ask_gemini", side_effect=RuntimeError("offline")), \
+                        patch.object(news_auto, "template_script", wraps=news_auto.template_script) as fallback:
+                    with self.assertRaisesRegex(news_auto.NoPublishableStory, language):
+                        news_auto.build_script(story, language)
+                    fallback.assert_not_called()
+
+    def test_unsupported_news_language_fails_before_generation(self):
+        story, _ = news_auto.select_story(CORROBORATED)
+        with patch("core.script_engine._ask_gemini", side_effect=RuntimeError("offline")) as model:
+            with self.assertRaisesRegex(ValueError, "language"):
+                news_auto.build_script(story, "unknown")
+            model.assert_not_called()
 
     def test_long_rss_summary_cannot_overflow_a_fallback_scene(self):
         story, _ = news_auto.select_story(CORROBORATED)
@@ -373,7 +394,7 @@ class NewsAutoTests(_StateSandbox):
     def test_run_builds_records_and_marks_story_seen(self):
         with patch("core.db.save_video", return_value=77), \
                 patch("core.pipeline.build_shorts", return_value="news.mp4") as build, \
-                patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": "1"}), \
+                patch.dict(os.environ, {"NEWS_TEMPLATE_FALLBACK": "1", "NEWS_LANGUAGE": "english"}), \
                 patch("core.script_engine._ask_gemini", side_effect=RuntimeError("no key")):
             result = news_auto.run(candidates=list(CORROBORATED))
             self.assertEqual(result["status"], "built")
@@ -413,6 +434,24 @@ class PersistStateTests(unittest.TestCase):
         merged = {e["key"]: e for e in persist_state.merge_ledgers(ours, theirs)["entries"]}
         self.assertEqual(set(merged), {"a", "b"})
         self.assertEqual(merged["a"]["youtube_id"], "yt1")  # proof of upload survives
+
+    def test_a_stale_runner_cannot_downgrade_a_recorded_upload(self):
+        from scripts import persist_state
+        uploaded = {"kind": "shorts", "key": "a", "title": "A", "status": "uploaded",
+                    "youtube_id": "yt1", "privacy_status": "private", "updated_at": "2026-01-01"}
+        stale = {"kind": "shorts", "key": "a", "title": "A", "status": "built", "updated_at": "2026-01-05"}
+        for ours, theirs in ((stale, uploaded), (uploaded, stale)):
+            with self.subTest(ours=ours["status"], theirs=theirs["status"]):
+                entry = persist_state.merge_ledgers(
+                    {"version": 1, "entries": [ours]}, {"version": 1, "entries": [theirs]})["entries"][0]
+                self.assertEqual(entry["status"], "uploaded")
+                self.assertEqual(entry["youtube_id"], "yt1")
+                self.assertEqual(entry["privacy_status"], "private")
+        # Merging the same state twice must stay deterministic, or every save would commit.
+        once = persist_state.merge_ledgers({"version": 1, "entries": [stale]},
+                                           {"version": 1, "entries": [uploaded]})
+        twice = persist_state.merge_ledgers({"version": 1, "entries": [uploaded]}, once)
+        self.assertEqual(json.dumps(once, sort_keys=True), json.dumps(twice, sort_keys=True))
 
     def test_seen_caches_are_unioned(self):
         from scripts import persist_state
@@ -508,7 +547,8 @@ class WorkflowHygieneTests(unittest.TestCase):
 
     def test_automatic_workflows_keep_private_upload_and_build_only_news_boundary(self):
         shorts = (ROOT / ".github" / "workflows" / "make_shorts.yml").read_text(encoding="utf-8")
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', shorts)
+        self.assertNotIn("YT_REFRESH_TOKEN", shorts)
+        self.assertIn("REVIEW_REQUIRED", shorts)
         self.assertNotIn("HEAD:main", shorts)
         self.assertIn("persist_state.py restore", shorts)
         self.assertIn("persist_state.py save", shorts)
@@ -521,9 +561,13 @@ class WorkflowHygieneTests(unittest.TestCase):
         release = news.split("\n  release:", 1)[1]
         self.assertNotIn("YT_REFRESH_TOKEN", build)
         self.assertNotIn("YT_CLIENT_SECRET", build)
-        self.assertIn("YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}", release)
-        self.assertIn('PRIVACY: "private"', release)
-        self.assertIn('ALLOW_PUBLIC_PUBLISH: "0"', release)
+        self.assertNotIn("YT_REFRESH_TOKEN", release)
+        # The build hands the package to the automatic release; it no longer asks a person
+        # to review first, and it no longer offers an "upload" input that means "remind me".
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", release)
+        self.assertIn("No human review step is required", release)
+        self.assertNotIn("REVIEW_REQUIRED", release)
+        self.assertNotIn("inputs.upload", news)
         self.assertIn("persist_state.py restore", news)
         self.assertIn("persist_state.py save", news)
 

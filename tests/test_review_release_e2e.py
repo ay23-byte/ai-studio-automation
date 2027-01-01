@@ -14,12 +14,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from core import review_contract as contract
 from scripts import release_review_package as release
 from scripts.apply_review_decisions import DecisionsRejected, apply_decisions
-from tests.review_package_fixture import FakeUploader, approve, have_ffmpeg, render_real_video
+from tests.review_package_fixture import (FakeUploader, approve, have_ffmpeg, render_real_video,
+                                          seal_documentary_render, seal_short_render)
 
 ROOT = Path(__file__).resolve().parents[1]
 SIDECAR = {"provider": "NASA", "page_url": "https://images.nasa.gov/details/PIA00001", "title": "Mars",
@@ -68,28 +70,38 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
         for index in range(2):
             name = f"img{index}.jpg"
             (self.build / name).write_bytes(b"jpeg-%d" % index)
-            (self.build / f"{name}.source.json").write_text(json.dumps(SIDECAR))
-            assets.append({"scene": index + 1, "file": name})
+            source = self.build / f"{name}.source.json"
+            source.write_text(json.dumps(SIDECAR))
+            assets.append({"scene": index + 1, "file": name, "sha256": contract.sha256_file(self.build / name),
+                           "source_sha256": contract.sha256_file(source)})
         (self.build / "asset_manifest.json").write_text(json.dumps({"assets": assets}))
         (self.build / "script.json").write_text(json.dumps(script))
         (self.build / "subs.ass").write_text("[Script Info]\n[Events]\n")
         (self.build / "quality_report.json").write_text(json.dumps({"status": "PASS", "score": 96}))
+        (self.build / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         (self.build / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural", "language": "english"}))
         if mode == "daily_news":
             (self.build / "verification.json").write_text(json.dumps({"status": "PASS", "sources": [
                 {"source_id": "N1", "title": "Mars study", "publisher": "Reuters", "url": "https://reuters.com/x"},
                 {"source_id": "N2", "title": "Mars study", "publisher": "AP", "url": "https://apnews.com/y"}]}))
+        (self.build / "scene_timing.json").write_text(json.dumps(
+            [{"scene": index + 1, "start": index * 2.0, "duration": 2.0} for index in range(2)]))
         render_real_video(self.output_root / "shorts_5.mp4", mode)
+        seal_short_render(self.build, script, self.output_root / "shorts_5.mp4", self.build / "subs.ass")
 
     def _documentary_build(self):
         media = self.build / "shot_0001.mp4"
         media.write_bytes(b"clip" * 64)
-        (self.build / "script.json").write_text(json.dumps({"title": "A test documentary", "description": "Test."}))
+        script = {"title": "A test documentary", "description": "Test.",
+                  "sections": [{"narration": "The probe left Earth in 1977."}]}
+        (self.build / "script.json").write_text(json.dumps(script))
         (self.build / "subs.ass").write_text("[Script Info]\n[Events]\n")
         (self.build / "credits.txt").write_text("Credits\nNASA/JPL, Public Domain\n")
         (self.build / "visual_review_report.json").write_text(json.dumps({"issues": [], "shots": [{
             "shot_id": "shot_0001", "media_path": str(media), "media_type": "video",
+            "media_build_relative": "shot_0001.mp4", "media_sha256": contract.sha256_file(media),
+            "sidecar_sha256": None,
             "narration": "The probe left Earth in 1977.", "visual_prompt": "A probe", "start_seconds": 0.0,
             "duration_seconds": 3.0, "sample_frames": [],
             "source": {"provider": "NASA", "page_url": SIDECAR["page_url"], "title": "Probe", "creator": "NASA/JPL"},
@@ -115,12 +127,14 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
                     "valid_source_ids": ["S1"], "traceability_status": "source_linked_pending_human_review"}]}}
         for name, data in reports.items():
             (self.build / name).write_text(json.dumps(data))
-        render_real_video(self.output_root / "longform_5.mp4", "longform")
+        video = self.output_root / "longform_5.mp4"
+        render_real_video(video, "longform")
+        seal_documentary_render(self.build, script, video, self.build / "subs.ass")
 
     # ---- the workflow steps -------------------------------------------------------
     def _package_like_a_workflow(self, mode):
         env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
-        env.update({"GITHUB_RUN_ID": "7001", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_STEP_SUMMARY": str(self.root / "s.md"),
+        env.update({"GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "7001", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_STEP_SUMMARY": str(self.root / "s.md"),
                     "AI_STUDIO_DB_PATH": str(self.root / "db.sqlite"), "AI_STUDIO_STATE_DIR": str(self.root / "state")})
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "package_build_for_review.py"), "--mode", mode,
@@ -165,6 +179,22 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
         self.assertEqual(upload["privacy_status"], "private")
         self.assertIn(f"AI-STUDIO-REVIEWED-SHA256:{sha}", upload["description"])
         self.assertEqual(contract.sha256_file(upload["video_path"]), sha)            # the reviewed bytes, not a copy
+
+        # The project certification command reuses the packaged file, real
+        # media checks and the decisions already exercised above.
+        from core import db, production_evidence, projects
+        contract.write_json(package / contract.DECISIONS_NAME, decisions)
+        with patch.object(db, "DB_PATH", self.root / "company.sqlite"):
+            db.init_db()
+            format = {"shortform": "shorts", "daily_news": "news_short", "longform": "longform"}[mode]
+            project = projects.create_project("Certification project", "Test topic", format, "english")
+            with db.transaction() as conn:
+                conn.execute("INSERT INTO videos(id,format,project_id,video_path) VALUES (5,?,?,?)",
+                             (format, project, str(package / "video.mp4")))
+            evidence = production_evidence.certify(project, 5, package, commit="a" * 40, run_id="7001")
+        self.assertEqual(evidence["status"], "artifact_review_passed", evidence["blocking"])
+        self.assertEqual(evidence["video_sha256"], sha)
+        self.assertEqual(evidence["youtube"]["status"], "not_checked")
         for name in ("release_report.json", "release_report.md", "youtube-upload-result.json"):
             self.assertTrue((self.root / "r1" / name).is_file(), name)
 

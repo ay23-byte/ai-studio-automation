@@ -6,6 +6,7 @@ underscore rather than a substitute for licensed commercial recordings.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from pathlib import Path
 
@@ -13,8 +14,23 @@ from core.ffmpeg_utils import ffmpeg_bin, render_timeout
 
 
 def narration_cleanup_filter() -> str:
-    """Conservative voice cleanup; preserve consonants, breaths and word tails."""
-    return "aresample=48000,highpass=f=75,lowpass=f=14500,afftdn=nf=-28:tn=1"
+    """Clean synthetic narration without FFT denoiser buffering or speech smearing.
+
+    Noisy stems are screened before mixing; regenerate them rather than
+    applying adaptive noise reduction to every already-mastered TTS stem.
+    """
+    return "aresample=48000,highpass=f=75,lowpass=f=14500"
+
+
+def fade_after_narration(narration_seconds: float, output_seconds: float) -> str:
+    """Fade the final mix only after the complete narration, not during its last words."""
+    try:
+        narration, output = float(narration_seconds), float(output_seconds)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Narration and output durations must be finite, with a positive final tail.") from exc
+    if not math.isfinite(narration) or not math.isfinite(output) or narration < 0 or output <= narration:
+        raise ValueError("Narration and output durations must be finite, with a positive final tail.")
+    return f"afade=t=out:st={narration:.6f}:d={output - narration:.6f}"
 
 
 def music_profile(topic: str = "", pipeline: str = "shorts") -> dict:
@@ -55,7 +71,7 @@ def music_profile(topic: str = "", pipeline: str = "shorts") -> dict:
 
 
 def create_original_music_bed(path: str | Path, duration: float, topic: str = "",
-                              pipeline: str = "shorts") -> tuple[Path, dict]:
+                              pipeline: str = "shorts", *, fade_edges: bool = True) -> tuple[Path, dict]:
     """Render a multi-layer original underscore with mood-specific harmony and pulse."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,12 +97,14 @@ def create_original_music_bed(path: str | Path, duration: float, topic: str = ""
             f"aformat=sample_fmts=fltp:channel_layouts=stereo[m{index}]"
         )
     labels = "".join(f"[m{i}]" for i in range(len(frequencies)))
+    envelope = (
+        "afade=t=in:st=0:d=1.5,"
+        f"afade=t=out:st={max(0.0, duration - 2.5):.3f}:d={min(2.5, duration):.3f},"
+    ) if fade_edges else ""
     filters.append(
         f"{labels}amix=inputs={len(frequencies)}:normalize=0,"
         "aecho=0.8:0.35:45|90:0.12|0.06,"
-        "afade=t=in:st=0:d=1.5,"
-        f"afade=t=out:st={max(0.0, duration - 2.5):.3f}:d={min(2.5, duration):.3f},"
-        "alimiter=limit=0.70[out]"
+        f"{envelope}alimiter=limit=0.70[out]"
     )
     subprocess.run(
         [ffmpeg_bin(), "-y", "-loglevel", "error", *inputs, "-filter_complex",
@@ -114,7 +132,7 @@ def write_audio_production_report(directory: str | Path, profile: dict, music_so
         },
         "music": {
             "source": music_source,
-            "licensing": "original_synthesised_instrumental" if music_source == "original_generated"
+            "licensing": "original_synthesised_instrumental" if str(music_source).startswith("original_generated")
                          else "caller_supplied_track_requires_licence_review",
             **profile,
         },

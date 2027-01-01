@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from core.voice import _pause_after, _prosody
+from core.voice import _pause_after, _playback_speed, _prosody
 
 
 class DocumentaryVoicePacingTests(unittest.TestCase):
@@ -32,6 +32,20 @@ class DocumentaryVoicePacingTests(unittest.TestCase):
             closing = _prosody(2, 3, "Final line.")
         self.assertEqual(opening[0], "+2%")
         self.assertEqual(closing[0], "+3%")
+
+    def test_documentary_profile_can_slow_chatterbox_below_previous_floor(self):
+        with patch.dict(os.environ, {"CHATTERBOX_PLAYBACK_SPEED": "0.90"}):
+            self.assertEqual(_playback_speed("chatterbox"), 0.90)
+
+    def test_chatterbox_playback_speed_is_bounded(self):
+        with patch.dict(os.environ, {"CHATTERBOX_PLAYBACK_SPEED": "0.50"}):
+            self.assertEqual(_playback_speed("chatterbox"), 0.85)
+        with patch.dict(os.environ, {"CHATTERBOX_PLAYBACK_SPEED": "1.50"}):
+            self.assertEqual(_playback_speed("chatterbox"), 1.10)
+
+    def test_non_chatterbox_speed_is_not_changed(self):
+        with patch.dict(os.environ, {"CHATTERBOX_PLAYBACK_SPEED": "0.90"}):
+            self.assertEqual(_playback_speed("edge"), 1.0)
 
 
 if __name__ == "__main__":

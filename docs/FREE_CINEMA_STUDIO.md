@@ -4,6 +4,22 @@ This milestone adapts the camera-control and cinematic-prompt workflow from
 [Open-Higgsfield-AI](https://github.com/Autom8AI/Open-Higgsfield-AI) without
 adopting its hosted MuAPI generation client.
 
+Two OpenHiggsfield-related upstreams serve different roles and must not be
+confused:
+
+* **Camera/prompt workflow adaptation** (this document,
+  `core/cinematic_shot_planner.py`): deterministic camera, lens, movement and
+  lighting settings adapted from `Autom8AI/Open-Higgsfield-AI`. No hosted
+  client is involved; export is prompt-only with `generation_performed: false`.
+* **Hosted-generation client contract** (`core/higgsfield_client.py`): a
+  request client pinned to the audited `wide-trace/open-higgsfield@b16a0efe`
+  snapshot. It is `paid_metered`, requires explicit authorization, and stays
+  disabled under the standing zero-expenditure policy (`config/providers/
+  approved_services.json`). Any runtime install of an upstream repository
+  (Docuframe, SadTalker) goes through `core/upstream_repository.py`, which
+  pins the exact commit and records provenance; see
+  `core/local_capabilities.py` for the unified availability report.
+
 ## What is included
 
 - Camera body, lens, focal length, aperture, shot size, movement, lighting and

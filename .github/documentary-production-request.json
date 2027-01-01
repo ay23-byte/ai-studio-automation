@@ -1,12 +1,13 @@
 {
-  "topic": "JAPAN: THE MIRACLE OF REBIRTH — How Japan Rose from the Ashes of World War II",
-  "category": "history",
+  "topic": "How the Hubble Space Telescope sees the universe",
+  "category": "science",
   "semantic_review": true,
-  "minutes": "18",
+  "minutes": "10",
   "language": "english",
-  "channel_profile": "standard",
+  "channel_profile": "beyond_science",
   "voice_gender": "male",
   "presenter_mode": "talking_avatar_auto",
   "visual_mode": "video_first",
-  "run_request_id": "japan-private-release-2026-11-19"
+  "run_request_id": "hubble-discovery-10min-review-2026-12-30",
+  "acceptance_cycle": "0"
 }
