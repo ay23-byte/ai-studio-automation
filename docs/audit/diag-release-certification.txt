@@ -1,0 +1,89 @@
+# Can the rendered review certify a daily Short?
+
+Generated: 2026-12-08T02:18:37Z for build run 47817243073
+Commit: 9878008 | model: unset | key: present
+
+packages found: 1 ['artifact/build/job_1/shared_review_package']
+
+## Review receipt
+{
+  "passed": [],
+  "error": "503 Server Error: Service Unavailable for url: https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+  "unverifiable_sources": null,
+  "unverifiable_rights_pages": {
+    "https://pixabay.com/photos/engineer-broadcast-4922416/": "Source returned HTTP 403; no captured provider record",
+    "https://pixabay.com/photos/graph-chart-pen-document-ink-5598156/": "Source returned HTTP 403; no captured provider record",
+    "https://pixabay.com/photos/planner-flatlay-calendar-schedule-4233904/": "Source returned HTTP 403; no captured provider record",
+    "https://pixabay.com/service/license-summary/": "Source returned HTTP 403; no captured provider record",
+    "https://pixabay.com/videos/id-308076/": "Source returned HTTP 403; no captured provider record"
+  },
+  "captured_rights_pages": null,
+  "source_tier_verification": {
+    "ok": true,
+    "reason": "two independent eligible sources including tier2"
+  }
+}
+
+## Per-scene verdicts and quote checks
+
+## Release evaluation with this receipt
+allowed: False | outcome: None
+automated_qa_passes: []
+- package: PASS :: Manifest schema v2 with job id, video hash and fingerprint.
+- artifact identity: BLOCKED :: Automated review requires the trusted mode, build run and commit.
+- automated QA: PASS :: The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW.
+- rights evidence: PASS :: Every asset has a recorded origin and, for source assets, an accepted licence.
+- automated review: BLOCKED :: qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; qa/audio.json is REVIEW. Automated release requires a definitive PASS.; qa/captions.json is REVIEW. Automated release requires a definitive PASS.; qa/assets.json is REVIEW. Automated release requires a definitive PASS.; This package needs an automated claim and source review report.; Rendered review did not pass assets, aud
+# Can the rendered review certify a daily Short?
+
+Generated: 2026-12-08T02:20:39Z for build run 47817243073
+Commit: abd9820 | model: unset | key: present
+
+packages found: 1 ['artifact/build/job_1/shared_review_package']
+
+## Review receipt
+{
+  "passed": [
+    "audio",
+    "captions"
+  ],
+  "error": null,
+  "review_models": [
+    "gemini-3.6-flash"
+  ],
+  "unverifiable_sources": null,
+  "unverifiable_rights_pages": {
+    "https://pixabay.com/photos/engineer-broadcast-4922416/": "Source returned HTTP 403; no captured provider record",
+    "https://pixabay.com/photos/graph-chart-pen-document-ink-5598156/": "Source returned HTTP 403; no captured provider record",
+    "https://pixabay.com/photos/planner-flatlay-calendar-schedule-4233904/": "Source returned HTTP 403; no captured provider record",
+    "https://pixabay.com/service/license-summary/": "Source returned HTTP 403; no captured provider record",
+    "https://pixabay.com/videos/id-308076/": "Source returned HTTP 403; no captured provider record"
+  },
+  "captured_rights_pages": null,
+  "source_tier_verification": {
+    "ok": true,
+    "reason": "two independent eligible sources including tier2"
+  }
+}
+
+## Per-scene verdicts and quote checks
+### clip at 0s (30.6s)
+- scene-01: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS
+  facts observation: Adani Enterprises plans to raise ₹1,000 crore via an NCD issue in the corporate bond market.
+- scene-02: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS
+  facts observation: The public issue opens on December 9 and closes on December 22, offering a yield of 9.25%.
+- scene-03: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS
+  facts observation: This is AEL's fourth public NCD issuance and has been rated AA with a Stable outlook.
+- scene-04: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=BLOCKED
+  facts observation: The narration falsely states that exact details on fund utilization are not available, whereas the report explicitly states that at least 75% will go toward debt repayment/interest
+- scene-05: semantic=PASS, audio=PASS, captions=PASS, assets=PASS, facts=PASS
+  facts observation: Standard sign-off statement for news update.
+
+## Release evaluation with this receipt
+allowed: False | outcome: None
+automated_qa_passes: ['audio', 'captions']
+- package: PASS :: Manifest schema v2 with job id, video hash and fingerprint.
+- artifact identity: BLOCKED :: Automated review requires the trusted mode, build run and commit.
+- automated QA: PASS :: The MP4 decodes, meets the delivery profile, and every QA report is PASS or REVIEW.
+- rights evidence: PASS :: Every asset has a recorded origin and, for source assets, an accepted licence.
+- automated review: BLOCKED :: qa/semantic.json is REVIEW. Automated release requires a definitive PASS.; qa/assets.json is REVIEW. Automated release requires a definitive PASS.; This package needs an automated claim and source review report.; Rendered review did not pass assets, facts, semantic. See the scene observations.

@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
@@ -17,6 +18,16 @@ class GeminiFailoverTests(unittest.TestCase):
             result = script_engine._ask_gemini("prompt")
         self.assertEqual(result, '{"title":"valid response"}')
         self.assertEqual([c.args[1] for c in call.call_args_list], ["primary", "fallback-a"])
+
+    def test_documentary_quality_retry_starts_with_the_next_configured_model(self):
+        failure = script_engine.GeminiRequestError("alternate", "Unavailable", status_code=503, retryable=True)
+        with (patch.object(script_engine, "GEMINI_MODEL", "primary"),
+              patch.object(script_engine, "GEMINI_FALLBACK_MODELS", ["alternate", "third"]),
+              patch.object(script_engine, "GEMINI_API_KEY", "test-key"),
+              patch.object(script_engine, "_ask_model", side_effect=[failure, '{"title":"valid"}']) as ask):
+            result = script_engine._ask_gemini("documentary rewrite", model_offset=1)
+        self.assertEqual(result, '{"title":"valid"}')
+        self.assertEqual([call.args[1] for call in ask.call_args_list], ["alternate", "third"])
 
     def test_non_retryable_auth_error_does_not_rotate_models(self):
         failure = script_engine.GeminiRequestError(
@@ -70,6 +81,9 @@ class GeminiFailoverTests(unittest.TestCase):
             target_words=1050,
             target_wpm=150,
             maximum_words=1071,
+            minimum_sections=script_engine._longform_minimum_sections(),
+            required_section_types=", ".join(
+                script_engine._longform_required_section_types()),
         )
         self.assertIn('"title"', prompt)
         self.assertIn('"sections"', prompt)
@@ -117,9 +131,9 @@ class GeminiFailoverTests(unittest.TestCase):
 
     def test_shorts_prompt_supports_english_hindi_and_hinglish(self):
         for language, expected in [
-            ("English", "natural English"),
+            ("English", "entire narration in Latin script only"),
             ("Hindi", "natural Hindi in Devanagari"),
-            ("Hinglish", "natural spoken Hindi-English code-mixing using Devanagari for Hindi words"),
+            ("Hinglish", "natural spoken Hindi-English code-mixing. Hindi grammar and connectors in Devanagari"),
         ]:
             prompt = script_engine.SHORTS_PROMPT.format(
                 topic="The science of black holes",
@@ -136,6 +150,15 @@ class GeminiFailoverTests(unittest.TestCase):
             self.assertIn('"scenes"', prompt)
             self.assertIn('"caption" is concise subtitle text in english', prompt)
 
+    def test_english_prompts_forbid_devanagari_explicitly(self):
+        # Run 51374106639: English Shorts script failed content QA twice for
+        # Devanagari narration. Both shared LANGUAGE paragraphs must state
+        # the Latin-only rule unconditionally, not only the appended style.
+        self.assertIn("never Devanagari, not even for names or technical terms",
+                      script_engine.SHORTS_PROMPT)
+        self.assertIn("never Devanagari, not even for names or technical terms",
+                      script_engine.LONGFORM_PROMPT)
+
     def test_hinglish_prompt_requires_both_scripts_in_every_scene(self):
         prompt = script_engine.SHORTS_PROMPT.format(
             topic="Metals feel colder than wood",
@@ -146,7 +169,8 @@ class GeminiFailoverTests(unittest.TestCase):
         )
         self.assertIn("Every scene's spoken", prompt)
         self.assertIn("at least two natural Hindi words in Devanagari", prompt)
-        self.assertIn("at least two English words/technical terms", prompt)
+        self.assertIn("at least one complete English sentence or multi-word English phrase", prompt)
+        self.assertIn("never drop a single Latin-script word", prompt)
 
     def test_shorts_generator_rejects_unknown_language(self):
         with self.assertRaisesRegex(ValueError, "english, hindi, hinglish"):
@@ -415,6 +439,23 @@ class LongformNarrationExpansionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "only 1 complete source records"):
             script_engine.validate_longform_research_quality(script)
 
+    def test_thin_dossier_error_includes_discovery_statistics(self):
+        """The failure annotation must show where research starved (no leads,
+        failed fetches, or a thin packet) — logs/artifacts are unreachable
+        from some environments (49720260104 diagnosis)."""
+        script = {
+            "sources": [{"source_id": "S1", "title": "One", "publisher": "P",
+                         "url": "https://p.example/r"}],
+            "claims": [{"claim_id": "C1", "text": "Fact", "source_ids": ["S1"],
+                        "evidence": "p2"}],
+            "_discovery_stats": {"domains": 2, "gdelt": 0, "leads": 4,
+                                 "pages": 2, "rounds": 3},
+        }
+        with self.assertRaisesRegex(
+                ValueError,
+                r"\[discovery: domains=2, gdelt=0, leads=4, pages=2, rounds=3\]"):
+            script_engine.validate_longform_research_quality(script)
+
     def test_longform_research_quality_gate_accepts_complete_traceable_dossier(self):
         sources = [
             {"source_id": f"S{i}", "title": f"Report {i}", "publisher": f"Publisher {i}",
@@ -434,7 +475,7 @@ class LongformNarrationExpansionTests(unittest.TestCase):
         self.assertEqual(result["research_quality"]["claim_coverage"], 1.0)
         self.assertTrue(result["research_quality"]["human_verification_required"])
 
-    def test_focused_repair_maps_six_missing_claims_without_rewriting_the_draft(self):
+    def test_focused_repair_rejects_unreviewed_additions_without_rewriting_the_draft(self):
         import json
 
         sources = [{"source_id": f"S{i}", "title": f"Report {i}", "publisher": f"Publisher {i}",
@@ -448,30 +489,61 @@ class LongformNarrationExpansionTests(unittest.TestCase):
                       "narration_anchor": f"observation number {i} in this chapter",
                       "text": f"New ledger entry for observation {i}", "claim_type": "fact",
                       "source_ids": [f"S{i}"], "evidence": f"Recorded measurement {i}"} for i in range(6)]
-        with (
-            patch.object(script_engine, "_ask_gemini", return_value=json.dumps({"additions": additions})) as ask,
-            patch.object(script_engine.gemini_policy, "last_usage", return_value=None),
-        ):
-            result = script_engine._complete_longform_claims(draft)
-        ask.assert_called_once()
-        self.assertEqual(result["research_quality"]["claim_count"], 15)
-        self.assertEqual(result["sources"], sources)
-        self.assertEqual(result["claims"][:9], claims)
-        for i, section in enumerate(result["sections"]):
-            self.assertEqual(section["narration"], sections[i]["narration"])
-            self.assertEqual(section["visuals"], sections[i]["visuals"])
-            self.assertEqual(section["claim_refs"], [f"C{i}", f"C{i + 9}"])
-            self.assertEqual(draft["sections"][i]["claim_refs"], [f"C{i}"])
-
-        for changed in ({"source_ids": ["invented"]}, {"narration_anchor": "Unspoken factual text"},
-                        {"claim_id": "C1"}, {"text": claims[0]["text"]}):
-            bad = [{**additions[0], **changed}, *additions[1:]]
-            with self.subTest(changed=changed), patch.object(
-                script_engine, "_ask_gemini", return_value=json.dumps({"additions": bad})
-            ), self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
-                script_engine._complete_longform_claims(draft)
-
+        from core.claim_repair import apply_response
+        before = json.dumps(draft, sort_keys=True)
+        for key in ("additions", "new_claims"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "human review"):
+                apply_response(draft, {key: additions}, {}, deficit=6)
+            self.assertEqual(json.dumps(draft, sort_keys=True), before)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShortsPackageCompletenessTests(unittest.TestCase):
+    """The Shorts script contract must carry the §23 package fields (run 51770558362 audit)."""
+
+    def test_shorts_prompt_contract_requests_description_and_sources(self):
+        self.assertIn('"description"', script_engine.SHORTS_PROMPT)
+        self.assertIn('"sources"', script_engine.SHORTS_PROMPT)
+        self.assertIn("Natural 2-3 sentence SEO description", script_engine.SHORTS_PROMPT)
+
+    def test_shorts_research_lookup_is_wired_and_non_fatal(self):
+        import json as _json
+        captured = {}
+
+        def fake_research(topic, **kwargs):
+            captured["topic"] = topic
+            return [{"title": "Japan GDP", "url": "https://example.com/j",
+                     "source": "example", "publisher": "Example", "date": "2026-12-25"}]
+
+        def fake_ask(request, **kwargs):
+            # The generator rotates the provider chain on each retry, so the
+            # double accepts the model_offset keyword it may be called with.
+            captured["request"] = request
+            raise ValueError("stop before network QA path")
+
+        with tempfile.TemporaryDirectory():
+            with patch.object(script_engine, "research_topic", side_effect=fake_research), \
+                 patch.object(script_engine, "_ask_gemini", side_effect=fake_ask):
+                with self.assertRaises(ValueError):
+                    script_engine.generate_shorts_script(
+                        "How Japan transformed itself into a global industrial powerhouse",
+                        category="history", language="hindi")
+        self.assertEqual(captured["topic"],
+                         "How Japan transformed itself into a global industrial powerhouse")
+        self.assertIn("SOURCES RULE", captured["request"])
+        self.assertIn("sources array from the research context", captured["request"])
+        self.assertIn("Japan GDP", captured["request"])
+
+    def test_shorts_research_failure_is_non_fatal(self):
+        def boom(topic, **kwargs):
+            raise OSError("offline")
+        with patch.object(script_engine, "research_topic", side_effect=boom), \
+             patch.object(script_engine, "_ask_gemini",
+                          side_effect=ValueError("stop before network QA path")):
+            # Must reach the script request (not die on the research lookup).
+            with self.assertRaises(ValueError) as ctx:
+                script_engine.generate_shorts_script("Test topic", category="science", language="english")
+            self.assertNotIn("offline", str(ctx.exception))

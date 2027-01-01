@@ -89,3 +89,10 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - Hash the registered job video and re-run the shared review contract against the matching package. Require real FFmpeg decoding and the existing human and technical review evidence. Emit a JSON receipt with the artifact hash, QA results and recorded provider identities.
 - Block live read-back when artifact or review checks fail. When explicitly requested, read the existing YouTube ID, require verified channel ownership, private unscheduled visibility, completed processing and one matching review marker. Do not create or change a YouTube video.
 - Test all three delivery modes with real local FFmpeg and use API fixtures for the remote branch. Record live production runs and recovery drills separately under issue #263 before declaring the whole platform production verified.
+
+## Project thumbnail composition
+
+- Compose a full title over a completed project image and export a decodable 1280 × 720 JPEG. A title that cannot fit fails before a file is saved.
+- Reopen a saved design and save a new version. Keep the earlier JPEG and record the parent version, source asset ID, checksum and attribution. Reject cross-project sources and modified background bytes.
+- Show a reduced-size preview and optional safe-area guide. The exported JPEG excludes the guide. Backups can restore saved versions from the asset catalog.
+- The composition uses images already acquired in Asset Studio. YouTube thumbnail selection and upload from this workspace require a subsequent publishing integration.
