@@ -475,6 +475,26 @@ class LongformNarrationExpansionTests(unittest.TestCase):
         self.assertEqual(result["research_quality"]["claim_coverage"], 1.0)
         self.assertTrue(result["research_quality"]["human_verification_required"])
 
+    def test_focused_repair_rejects_unreviewed_additions_without_rewriting_the_draft(self):
+        import json
+
+        sources = [{"source_id": f"S{i}", "title": f"Report {i}", "publisher": f"Publisher {i}",
+                    "url": f"https://publisher{i}.example/report"} for i in range(8)]
+        claims = [{"claim_id": f"C{i}", "text": f"Original documented fact {i}", "source_ids": ["S0"],
+                   "evidence": f"Report section {i}"} for i in range(9)]
+        sections = [{"narration": f"The documentary reports observation number {i} in this chapter.",
+                     "claim_refs": [f"C{i}"], "visuals": [{"source_refs": ["S0"]}]} for i in range(6)]
+        draft = {"sections": sections, "sources": sources, "claims": claims}
+        additions = [{"claim_id": f"C{i + 9}", "section_index": i,
+                      "narration_anchor": f"observation number {i} in this chapter",
+                      "text": f"New ledger entry for observation {i}", "claim_type": "fact",
+                      "source_ids": [f"S{i}"], "evidence": f"Recorded measurement {i}"} for i in range(6)]
+        from core.claim_repair import apply_response
+        before = json.dumps(draft, sort_keys=True)
+        for key in ("additions", "new_claims"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "human review"):
+                apply_response(draft, {key: additions}, {}, deficit=6)
+            self.assertEqual(json.dumps(draft, sort_keys=True), before)
 
 
 if __name__ == "__main__":
