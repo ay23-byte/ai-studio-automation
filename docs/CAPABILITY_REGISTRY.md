@@ -48,6 +48,12 @@ Pipelines: **NS** = Daily News Shorts, **GS** = General Shorts, **LD** = Long-fo
 | 6 | open-seo (DataForSEO contract) @ `0c8af8d2` | paid metered API | `core/seo_signals.py` | opt-in `STUDIO_TOPIC_RANKING=seo_editorial` via `core/topics.py` | unit tests only | **BLOCKED** | Disabled by operator decision (2026-12-24); no paid authorization granted. Correctly refuses under the cost cap. |
 | 7 | VoiceStudio | **AGPL-3.0**; default OmniVoice weights non-commercial; 0/94 registry entries commercial | — | — | no code in repository | **NOT IMPLEMENTED (dropped)** | Dropped by operator decision on licensing grounds. No vendored code, so no licence exposure. |
 
+## Provider diagnostics
+
+`python run.py doctor` now uses `core/service_registry.py` and `core/execution_profiles.py`
+to check configuration offline and count blocked services. Selecting a profile
+does not authorize spending. Provider dispatch still needs independent enforcement.
+
 ## Implemented but unreachable from production (audit 01 finding)
 
 AST + textual reachability scan over 309 production modules (`core`, `src`,
@@ -57,8 +63,6 @@ Streamlit loads them by filename convention.
 
 | Module | Consequence |
 | --- | --- |
-| `core/service_registry.py` | The "approved external services" registry (V2-REG-001) is never consulted at runtime. The paid-service policy is enforced only by `tests/test_zero_paid_provider_policy.py` and workflow env defaults, not by the registry code. |
-| `core/execution_profiles.py` | `LOCAL_CPU`/`LOCAL_GPU`/`FREE_CLOUD`/`AUTHORIZED_PAID` profiles (V2-EXEC-001) gate nothing at runtime; the claim "a paid provider is reachable only when AUTHORIZED_PAID is requested explicitly" holds today because no caller can reach a paid provider, not because the profile enforces it. |
 | `core/higgsfield_client.py` | See integration 3. |
 | `core/api_contracts.py` | Contract definitions with no consumer. |
 | `core/cinematic_renderer.py` | Documented in `docs/CINEMATIC_RENDERER.md`; no production caller (the active renderer is `core/editor_longform.py` + `core/render_join.py`). |
