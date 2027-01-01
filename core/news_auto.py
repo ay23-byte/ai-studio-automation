@@ -56,7 +56,10 @@ SENSITIVE_TERMS = (
 _SENSITIVE = re.compile(r"(?<![a-z])(" + "|".join(map(re.escape, SENSITIVE_TERMS)) + r")(?![a-z])", re.I)
 
 ATTRIBUTION_MARKERS = ("according to", "the available reporting says", "reports", "reported", "as per", "ke mutabik", "ke anusaar",
-                       "ke anusar", "ki report", "के अनुसार", "के मुताबिक", "की रिपोर्ट")
+                       "ke anusar", "ki report", "के अनुसार", "के मुताबिक", "के मुताबिक़", "की रिपोर्ट")
+_ATTRIBUTION = re.compile(
+    r"(?<![\wऀ-ॣ])(?:" + "|".join(re.escape(item) for item in ATTRIBUTION_MARKERS)
+    + r")(?![\wऀ-ॣ])", re.I)
 SENSATIONAL = re.compile(r"\b(shocking|you won'?t believe|exposed|destroyed|slams|sansani|breaking)\b", re.I)
 
 
@@ -323,21 +326,33 @@ def _evidence_text(story: dict) -> str:
     return "\n".join(lines)
 
 
+# Longest complete unit first. Speed must not be consumed as distance.
+_UNIT_GROUPS = {
+    "%": ("percent", "per cent", "प्रतिशत"),
+    "lakh": ("lakhs", "लाख"), "crore": ("crores", "करोड़"),
+    "thousand": ("हज़ार", "हजार"), "million": (), "billion": (), "trillion": (),
+    "km/h": ("km per hour", "kph", "kilometres per hour", "kilometers per hour",
+             "किलोमीटर प्रति घंटा"),
+    "km": ("kilometre", "kilometres", "kilometer", "kilometers", "किलोमीटर"),
+    "kg": ("kilogram", "kilograms", "किलोग्राम"),
+    "m": ("metre", "metres", "meter", "meters", "मीटर"),
+    "mm": ("millimetre", "millimetres", "millimeter", "millimeters", "मिलीमीटर"),
+}
+_UNIT_NAMES = {name: unit for unit, aliases in _UNIT_GROUPS.items() for name in (unit, *aliases)}
+_UNIT_PATTERN = "|".join(re.escape(name).replace(r"\ ", r"\s+")
+                         for name in sorted(_UNIT_NAMES, key=len, reverse=True))
 _QUANTITY = re.compile(
-    r"(?P<currency>[₹$€£])?\s*(?P<number>\d+(?:,\d+)*(?:\.\d+)?)"
-    r"(?:\s*(?P<unit>%|(?:per\s*cent|thousand|million|billion|trillion|lakhs?|crores?|"
-    r"kilomet(?:re|er)s?|km|kg|प्रतिशत|लाख|करोड़|हज़ार)(?![\w\u0900-\u0963])))?", re.I)
-_UNIT_NAMES = {"percent": "%", "प्रतिशत": "%", "lakhs": "lakh", "लाख": "lakh",
-               "crores": "crore", "करोड़": "crore", "हज़ार": "thousand",
-               "kilometre": "km", "kilometres": "km", "kilometer": "km", "kilometers": "km"}
+    r"(?P<sign>(?<!\w)[−-])?(?P<currency>[₹$€£])?\s*(?P<number>\d+(?:,\d+)*(?:\.\d+)?)"
+    r"(?:\s*(?P<unit>%|(?:" + _UNIT_PATTERN + r")(?![\w\u0900-\u0963])))?", re.I)
 
 
 def _quantities(value):
     for match in _QUANTITY.finditer(str(value or "")):
         number = "".join(str(int(d)) if d.isdecimal() else d
                          for d in match["number"].replace(",", ""))
-        unit = "".join((match["unit"] or "").lower().split())
-        yield (match["currency"] or "") + number + _UNIT_NAMES.get(unit, unit)
+        unit = " ".join((match["unit"] or "").lower().split())
+        sign = "-" if match["sign"] else ""
+        yield sign + (match["currency"] or "") + number + _UNIT_NAMES.get(unit, unit)
 
 
 def _news_fields(script):
@@ -371,7 +386,7 @@ def validate_news_script(script: dict, story: dict, language: str = "english") -
     everything = " ".join(value for _, value in _news_fields(script))
     lowered = spoken.lower()
     publishers = [str(s["publisher"]) for s in story["sources"] if s.get("publisher")]
-    if not any(marker in lowered for marker in ATTRIBUTION_MARKERS):
+    if not _ATTRIBUTION.search(" ".join(lowered.split())):
         problems.append("Narration never attributes the report to its sources.")
     if re.search(r"(?:https?://|www\.)|\b(?:[a-z0-9-]+\.)+(?:com|org|net|in|co|gov|edu)\b", spoken, re.I):
         problems.append("Narration contains a website URL or domain.")
@@ -513,7 +528,8 @@ def _build_news_description(title: str, sources: list[dict]) -> str:
     return base_description + sources_section
 
 
-def build_script(story: dict, language: str = "hinglish") -> dict:
+def build_script(story: dict, language: str = "hinglish", *,
+                 history: list[dict] | None = None) -> dict:
     """Write and validate the script; fails closed when it cannot be grounded."""
     language = str(language).strip().lower()
     if language not in _LANGUAGE_RULES:
@@ -524,19 +540,29 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
                                 evidence=_evidence_text(story))
     request, last = prompt, "no attempt made"
     script = None
+    events = []
     try:
         from core.script_engine import _ask_gemini, _parse, _repair_shorts_scene_language
         from core.content_qa import shorts_language_diagnostics
         best_draft, best_remaining = None, None
         for attempt in range(attempts):
+            if attempt:
+                events.append({"stage": "script", "strategy": f"redraft_{attempt}",
+                               "defect": "invalid previous draft", "outcome": "failed"})
             try:
                 candidate = _parse(_ask_gemini(request, model_offset=attempt) if attempt else _ask_gemini(request))
-            except ValueError as exc:
-                last = f"invalid JSON: {exc}"
+            except ValueError:
+                last = "invalid JSON"
                 request = prompt + "\n\nYour previous answer was not valid JSON. Return ONLY the JSON object."
                 continue
+            except Exception as exc:
+                # A provider outage must not discard an earlier repairable draft.
+                last = type(exc).__name__
+                break
             problems = validate_news_script(candidate, story, language)
             if not problems:
+                if attempt:
+                    events[-1]["outcome"] = "repaired"
                 script = candidate
                 break
             diagnostics = shorts_language_diagnostics(candidate, language)
@@ -548,7 +574,9 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
             request = (prompt + "\n\nYour previous answer was rejected: " + last
                        + ". Fix every problem using ONLY the sources and return ONLY the corrected JSON.")
         if script is None and best_draft is not None:
-            repaired = _repair_shorts_scene_language(best_draft, language, story["headline"], "news")
+            repaired = _repair_shorts_scene_language(
+                best_draft, language, story["headline"], "news",
+                audit=events, budget=(4 if language == "english" else 5) - len(events))
             if repaired is not None:
                 candidate, _ = repaired
                 # Language repair is not a grounding exemption: validate again against the original sources.
@@ -558,7 +586,12 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
                 else:
                     last = "; ".join(problems)
     except Exception as exc:  # no model configured / every provider down
-        last = f"{type(exc).__name__}: {str(exc)[:200]}"
+        last = type(exc).__name__
+    for event in events:
+        if event["outcome"] == "pending_validation":
+            event["outcome"] = "repaired" if script is not None and event is events[-1] else "failed"
+    if history is not None:
+        history.extend(events)
     if script is None:
         # The fallback has English narration only. A provider failure cannot
         # authorize changing the requested language after targeted repair.
@@ -571,10 +604,15 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
         fallback_setting = os.getenv("NEWS_TEMPLATE_FALLBACK")
         fallback_enabled = fallback_setting is None or fallback_setting.strip().lower() not in {"0", "false", "no", "off"}
         if fallback_enabled:
+            fallback = {"stage": "script", "strategy": "grounded_english_template",
+                        "defect": "no valid English draft", "outcome": "failed"}
+            if history is not None:
+                history.append(fallback)
             script = template_script(story)
             problems = validate_news_script(script, story, language)
             if problems:
                 raise NoPublishableStory("Template script failed grounding checks: " + "; ".join(problems))
+            fallback["outcome"] = "repaired"
             print("News script: using the model-free attributed template.")
         else:
             raise NoPublishableStory(f"No grounded news script could be written ({last}).")
@@ -651,7 +689,15 @@ def run(language: str | None = None, upload: bool = False, candidates: list[dict
         return {"status": "no_story", "candidate_count": len(fresh),
                 "reason": "No story was corroborated by eligible independent sources and safe to automate."}
 
-    script = build_script(story, language)
+    history: list[dict] = []
+    try:
+        script = build_script(story, language, history=history)
+    except Exception:
+        if history:
+            from tempfile import mkdtemp
+            attempt_dir = Path(mkdtemp(prefix="script-attempt-", dir=output_dir))
+            save_json(attempt_dir / "repair_history.json", history)
+        raise
     language = script.get("language", language)
     job_id = save_video(script["title"], KIND, language, "news", script, pipeline="daily_news_auto",
                         topic_key=dedupe.topic_key(story["headline"]),
@@ -659,6 +705,11 @@ def run(language: str | None = None, upload: bool = False, candidates: list[dict
     build_dir = cfg.BUILD_DIR / f"job_{job_id}"
     try:
         build_dir.mkdir(parents=True, exist_ok=True)
+        if history:
+            history_path = build_dir / "repair_history.json"
+            if history_path.exists():
+                raise RuntimeError("Existing repair history for a new news job. Check the build directory.")
+            save_json(history_path, history)
         from core.jobs import Checkpoint, stable_hash
         checkpoint = Checkpoint(job_id, build_dir, content_type=KIND)
         save_json(build_dir / "news_selection.json", story)
