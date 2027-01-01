@@ -439,7 +439,7 @@ def _run_context() -> dict:
 # ---------------------------------------------------------------------------
 def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None = None,
             artifact: str | None = None, upload_requested: bool | None = None,
-            build_root=None, upload_result=None, upload_failure=None) -> dict:
+            build_root=None, upload_result=None, upload_failure=None, delivery_review=False) -> dict:
     """Assemble the report.  ``job_status`` is the workflow job status so far
     (``success`` / ``failure`` / ``cancelled``); it decides between "skipped" and
     "failed" when no job was produced."""
@@ -561,6 +561,15 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
         "failure_reason": "; ".join(dict.fromkeys(reasons))[:1200] if reasons and outcome in {FAILED, UPLOAD_BLOCKED} else None,
         "skip_reason": None,
     })
+    if delivery_review:
+        try:
+            from core.delivery_review import review
+            video = Path(row["video_path"]) if output["exists"] else None
+            report["delivery_review"] = review(build_dir, video, script, report)
+        except Exception as exc:
+            # A defective auxiliary artifact must never hide the original failure.
+            report["delivery_review"] = {"error": type(exc).__name__, "human_review_required": True,
+                                         "actions": ["Delivery evidence unavailable. Inspect the job artifacts."]}
     _categorise(report)
     report["failure_report"] = _structured_failure_report(report, stages=stages, row=row)
     return report
@@ -741,6 +750,17 @@ def to_markdown(report: dict) -> str:
         lines += [f"| {_cell(item.get('stage'))} | {_cell(item.get('status'))} | "
                   f"{item.get('seconds') if item.get('seconds') is not None else ''} |" for item in stages]
         lines += ["", "</details>"]
+    review = report.get("delivery_review") or {}
+    if review:
+        lines += ["", "### Delivery review", ""]
+        video = review.get("video") or {}
+        if video.get("samples"):
+            lines.append(f"- {video['samples']} frame samples at {video['interval_seconds']}s intervals. "
+                         f"Stream start and end gaps are {video['start_gap_ms']} and {video['end_gap_ms']} ms.")
+            if video["repeat_pairs_seconds"]:
+                lines.append(f"- Similar sequences in seconds {video['repeat_pairs_seconds']}")
+        lines.extend(f"- {action}" for action in review.get("actions", []))
+        lines.append("Sampling cannot establish visual relevance or word-level synchronization.")
     lines += ["", "_Automatic checks do not certify factual accuracy, rights or visual quality; "
                   "a private upload still needs human review before it is made public._"]
     return "\n".join(lines) + "\n"

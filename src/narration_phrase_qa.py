@@ -46,6 +46,9 @@ _HOMORGANIC_NASALS = (
 # and vowel-length/phonetic accuracy is NOT certified. In particular do not
 # accept arbitrary u/uu substitutions or merge other words.
 _HINDI_LEXICAL_SPELLINGS = {
+    "सीजफायर": "सीज़फ़ायर", "ऑर्थोडॉक्स": "ओर्थोडॉक्स",
+    "डॉनल्ड": "डोनाल्ड", "फ़ोर्स": "फोर्स",
+    "अमरीका": "अमेरिका", "अमरीकी": "अमेरिकी", "बाजार": "बाज़ार",
     # Exact spelling pairs heard in the 30/31 December Shorts runs.
     "मंजूरी": "मंज़ूरी", "डिजाइन": "डिज़ाइन",
     # Exact spelling pairs from GS runs 52737600227 and 52956391743.
@@ -895,6 +898,10 @@ def score(expected, observed, *, language=None):
                            r"\1 \2 \3 \4", heard)
         # Only the common noun following the definite article. Keep proper
         # names (including astronaut surnames) distinct.
+        # This exact drag metaphor is homophonic. Do not collapse
+        # brake/break for other phrases, including instructions.
+        if re.search(r"\binvisible brake\b", expected, re.I):
+            heard = re.sub(r"\binvisible break\b", "invisible brake", heard, flags=re.I)
         if re.search(r"\bthe shepherd\b", expected):
             heard = re.sub(r"\bthe [Ss]hepard\b", "the shepherd", heard)
     if language in {"english", "hinglish", "hindi"} and re.search(

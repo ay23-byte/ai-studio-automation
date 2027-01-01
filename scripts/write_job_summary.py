@@ -43,7 +43,7 @@ def main(argv=None) -> int:
         from core import run_report
         report = run_report.collect(args.pipeline, args.job_id, job_status=args.job_status,
                                     artifact=args.artifact, upload_requested=_flag(args.upload_requested),
-                                    upload_result=args.upload_result, upload_failure=args.upload_failure)
+                                    upload_result=args.upload_result, upload_failure=args.upload_failure, delivery_review=True)
         markdown = run_report.to_markdown(report)
         saved = run_report.write(report, args.output)
         summary = os.getenv("GITHUB_STEP_SUMMARY")

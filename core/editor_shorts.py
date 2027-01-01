@@ -70,7 +70,18 @@ def _img_seg(src, idx, dur, bd, settings=None):
     z, x, y = still_motion_parameters(settings, idx, frames)
     pos = f"x='{x}':y='{y}'"
     base = [ffmpeg_bin(),"-y","-loglevel","error","-loop","1","-framerate","30","-t",f"{dur:.3f}","-i",str(src)]
-    if h/max(w,1) >= 1.5:
+    from core.explainer_cards import is_card
+    if h/max(w, 1) >= 1.5 and is_card(src):
+        # Slow eased zooms on a flat card quantize to the same pixels near
+        # the end. Track continuously inside the card's 9% text margins.
+        progress = f"min(1,t/{max(float(dur), 0.1):.4f})"
+        if idx % 2:
+            progress = f"(1-{progress})"
+        vf = (f"{RANGE}scale={W+90}:{H+160}:flags=lanczos,"
+              f"crop={W}:{H}:x='90*{progress}':y='160*{progress}':exact=1,"
+              "setsar=1,format=yuv420p")
+        _run(base + ["-vf", vf, "-an", *_enc(), str(out)])
+    elif h/max(w,1) >= 1.5:
         vf = (f"{RANGE}scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,"
               f"zoompan=z='{z}':{pos}:d=1:s={W}x{H}:fps=30,"
               "eq=brightness=-0.03:saturation=1.05,vignette=PI/7,format=yuv420p")
@@ -193,7 +204,13 @@ def _render(media, lens, cuts, voice, ass, total, out, bd, music, music_vol, sfx
         # The edit plan names its sounds; one track carries them all.
         from core.sound_effects import write_track
         inputs += ["-i",str(write_track(cues, T, bd/"sound_effects.wav"))]
-        afilt.append(f"[{idx}:a]{norm}[sfx]"); mix_in.append("[sfx]")
+        # Keep effects out of the vocal presence band and duck them
+        # independently from the ambient bed while the narrator speaks.
+        afilt.append("[va]asplit=2[dialogue][fxkey]")
+        mix_in[0] = "[dialogue]"
+        afilt.append(f"[{idx}:a]{norm},highpass=f=55,equalizer=f=2700:t=q:w=1:g=-3,"
+                     f"volume={sfx_vol}[fxbed]")
+        afilt.append("[fxbed][fxkey]sidechaincompress=threshold=0.04:ratio=4:attack=8:release=240[sfx]"); mix_in.append("[sfx]")
     elif sfx_vol > 0 and cuts and not any("sfx" in item for item in media):
         whoosh = bd/"whoosh.wav"; _whoosh(whoosh); inputs += ["-i",str(whoosh)]
         K = len(cuts)
