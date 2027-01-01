@@ -31,10 +31,36 @@ class VisualProviderQueryTests(unittest.TestCase):
     def test_image_libraries_receive_concise_scene_query_not_generation_wrapper(self):
         prompt = "Create a visual that directly illustrates this exact spoken narration. Spoken line: ..."
         query = "noise cancelling headphones sound wave interference"
+        # The whole chain is stubbed. Commons, Pixabay and Openverse are ordered by measured
+        # licence-page access, and a provider left live answers on the runner: that is what
+        # turned run 47842485006 red for a reason nobody had changed.
         with patch("core.images._cloudflare", return_value=False), \
-             patch("core.images._pixabay_image", return_value=True) as pixabay:
+             patch("core.images._commons_still", return_value=False), \
+             patch("core.images._pixabay_image", return_value=True) as pixabay, \
+             patch("core.images._openverse_still", return_value=False), \
+             patch("core.images._nvidia_flux_image", return_value=False), \
+             patch("core.images._pollinations", return_value=False):
             self.assertTrue(generate_image(prompt, "scene.jpg", search_query=query))
         pixabay.assert_called_once_with(query, "scene.jpg")
+
+    def test_long_scene_brief_is_compacted_to_subject_anchors(self):
+        from core.pipeline import _scene_search_brief
+        brief = _scene_search_brief(
+            {
+                "subject": "RMS Titanic lifeboat launch and evacuation of passengers",
+                "location": "North Atlantic Ocean near Newfoundland",
+                "time_period": "night of 14 April 1912 early twentieth century",
+            },
+            ["Titanic lifeboats launching", "passenger evacuation", "archival newsreel"],
+        )
+        tokens = brief.lower().split()
+        self.assertLessEqual(len(tokens), 12)
+        self.assertIn("titanic", tokens)
+        self.assertIn("lifeboat", tokens)
+        self.assertIn("north", tokens)
+        self.assertIn("atlantic", tokens)
+        self.assertNotIn("archival", tokens)
+        self.assertNotIn("twentieth", tokens)
 
     def test_clip_search_keeps_scene_brief_ahead_of_many_keywords(self):
         scene = "noise cancelling headphones sound wave interference"

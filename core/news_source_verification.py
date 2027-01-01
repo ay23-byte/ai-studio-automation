@@ -78,26 +78,16 @@ def _parse_date(value: str):
         return None
 
 
-def is_fresh(value, now=None):
-    published = _parse_date(value)
-    if not published or not re.search(r"(?:Z|[+-]\d{2}:?\d{2})$", str(value)):
-        return False
-    age = (now or datetime.now(timezone.utc)) - published
-    hours = _load(TRUSTED_PATH).get("freshness_hours", {}).get("breaking", 48)
-    return timedelta(0) <= age <= timedelta(hours=hours)
-
-
 def _wire_origin(source: dict, trusted: dict) -> str:
     text = " ".join(str(source.get(k, "")) for k in
                     ("origin", "wire", "text_snippet", "title")).lower()
     for marker in trusted.get("wire_markers", []):
-        if re.search(r"(?<!\w)" + re.escape(marker.lower()) + r"(?!\w)", text):
+        # Match wire bylines as words ("AP" also appears inside "Japan").
+        host_label = _host(source.get("url", "")).split(".")
+        if (re.search(r"(?<!\w)" + re.escape(marker.casefold()) + r"(?!\w)", text)
+                or marker.casefold() in host_label):
             return marker.lower()
-    host = _host(source.get("url", ""))
-    for domain in trusted.get("tier2_major", []) + trusted.get("tier3_specialist", []):
-        if _matches(host, [domain]):
-            return "own:" + ("bbc" if domain in {"bbc.co.uk", "bbc.com"} else domain)
-    return "own:" + host
+    return "own:" + _host(source.get("url", ""))
 
 
 def verify_fact_sources(fact: dict, sources: list[dict], *,
@@ -138,10 +128,19 @@ def verify_fact_sources(fact: dict, sources: list[dict], *,
         accepted.append({"source_id": str(source_id), "tier": tier,
                          "origin": _wire_origin(source, trusted),
                          "domain": _host(source.get("url", ""))})
-    origins = {s["origin"] for s in accepted}
     has_t1 = any(s["tier"] == "tier1" for s in accepted)
-    has_t2 = any(s["tier"] == "tier2" for s in accepted)
-    enough = has_t1 or (has_t2 and len(origins) >= 2)
+    def publisher(host):
+        if _matches(host, ["bbc.co.uk", "bbc.com"]):
+            return "bbc.com"
+        return next((domain for tier in ("tier2_major", "tier3_specialist")
+                     for domain in trusted.get(tier, []) if _matches(host, [domain])), host)
+
+    independent_pair = any(
+        first["tier"] == "tier2" and first["origin"] != second["origin"]
+        and publisher(first["domain"]) != publisher(second["domain"])
+        for first in accepted for second in accepted
+    )
+    enough = has_t1 or independent_pair
     reason = "tier1 primary source" if has_t1 else (
         "two independent eligible sources including tier2" if enough else
         "not enough independent eligible sources; require tier1 or two independent sources including tier2")

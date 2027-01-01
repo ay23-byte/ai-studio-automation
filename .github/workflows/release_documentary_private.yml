@@ -28,6 +28,11 @@ on:
         required: true
         default: false
         type: boolean
+      confirm_prior_attempts_checked:
+        description: "I checked prior attempts and YouTube Studio; no existing or unresolved upload"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -54,6 +59,7 @@ jobs:
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           VIDEO_SHA256: ${{ inputs.video_sha256 }}
           CONFIRM: ${{ inputs.confirm_private_upload }}
+          PRIOR_CHECKED: ${{ inputs.confirm_prior_attempts_checked }}
           DECISIONS_PATH: ${{ inputs.review_decisions_path }}
           HAS_DECISIONS: ${{ inputs.review_decisions != '' }}
         run: |
@@ -62,6 +68,7 @@ jobs:
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::source_run_id must be the numeric id of the build run (never 'latest')"; exit 1; }
           [[ "$VIDEO_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::video_sha256 must be the 64-character SHA-256 shown in the review dashboard"; exit 1; }
           [[ "$CONFIRM" == "true" ]] || { echo "::error::confirm_private_upload must be ticked; nothing was uploaded"; exit 1; }
+          [[ "$PRIOR_CHECKED" == "true" ]] || { echo "::error::Inspect earlier attempts and YouTube Studio before release; cross-runner retries are not deduplicated reliably"; exit 1; }
           if [[ "$HAS_DECISIONS" != "true" && -z "$DECISIONS_PATH" ]]; then
             echo "::error::Provide review_decisions (exported from the review dashboard) or review_decisions_path"; exit 1
           fi
@@ -89,13 +96,14 @@ jobs:
           set -euo pipefail
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             for attempt in 1 2 3; do
-              if sudo apt-get update && sudo apt-get install -y ffmpeg; then break; fi
+              if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update &&
+                 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends --fix-missing ffmpeg; then break; fi
               [[ "$attempt" -lt 3 ]] && sleep $((attempt * 15))
             done
           fi
           command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null \
             || { echo "::error::FFmpeg/FFprobe could not be installed; the video cannot be verified"; exit 1; }
-          python -m pip install -r requirements-ci.txt
+          python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt
 
       - name: Download the artifacts of exactly that run
         uses: actions/download-artifact@v8
@@ -150,8 +158,10 @@ jobs:
         run: |
           if [[ -f release-evidence/release_report.md ]]; then
             cat release-evidence/release_report.md >> "$GITHUB_STEP_SUMMARY"
+          elif [[ -f release-evidence/upload_intent.json ]]; then
+            echo "## Upload outcome unknown — inspect YouTube and the saved intent before retrying." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "## Release did not reach evaluation. Nothing was uploaded." >> "$GITHUB_STEP_SUMMARY"
+            echo "## Release did not produce a report. Inspect the logs before retrying." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Preserve the release evidence
@@ -163,6 +173,7 @@ jobs:
             release-evidence/release_report.json
             release-evidence/release_report.md
             release-evidence/youtube-upload-result.json
+            release-evidence/upload_intent.json
             release-evidence/review_decisions.input
           if-no-files-found: warn
           retention-days: 90

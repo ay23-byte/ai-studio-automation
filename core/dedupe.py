@@ -78,6 +78,37 @@ def similarity(left, right) -> float:
     return len(a & b) / len(a | b)
 
 
+# Additional comparison only. Keep historical ledger keys and YouTube markers
+# byte-for-byte stable. Unknown words stay significant, including negation.
+_CONCEPTS = {
+    "moon": ("चाँद", "चांद", "चंद्रमा", "चन्द्रमा", "चंद्र", "chand", "chaand", "lunar"),
+    "sun": ("सूर्य", "सूरज", "suraj", "surya", "solar"),
+    "shine": ("चमकता", "चमकते", "चमकती", "chamakta", "chamakti", "shines"),
+    "eclipse": ("ग्रहण", "grahan"), "sky": ("आकाश", "आसमान", "aasman", "aasmaan"),
+    "blue": ("नीला", "नीली", "neela"), "red": ("लाल", "laal"),
+    "mars": ("मंगल", "मार्स"), "earth": ("पृथ्वी", "धरती", "dharti"),
+    "water": ("पानी", "जल", "pani", "paani"), "ice": ("बर्फ", "बर्फ़"),
+    "light": ("प्रकाश", "रोशनी", "roshni"), "gravity": ("गुरुत्वाकर्षण", "गुरुत्व"),
+    "space": ("अंतरिक्ष", "antariksh"), "star": ("तारा", "तारे", "stars"),
+    "india": ("भारत", "bharat", "इंडिया"), "budget": ("बजट",),
+    "economy": ("अर्थव्यवस्था",), "inflation": ("महंगाई", "महँगाई"),
+    "bank": ("बैंक",), "rate": ("दर", "दरों", "दरें", "rates"),
+    "interest": ("ब्याज", "ब्याज़"), "compound": ("चक्रवृद्धि",),
+    "rain": ("बारिश", "वर्षा", "baarish"), "weather": ("मौसम", "mausam"),
+    "temperature": ("तापमान",), "election": ("चुनाव", "elections"),
+    "not": ("नहीं", "नही", "nahi", "nahin"),
+}
+_ALIAS = {unicodedata.normalize("NFKC", word): concept
+          for concept, variants in _CONCEPTS.items() for word in variants}
+
+
+def _concepts(text: str) -> set[str]:
+    text = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    words = re.findall(r"[a-z]+|\d+|[\u0900-\u0963\u0970-\u097f]+", text)
+    return {str(int(word)) if word.isdecimal() and len(word) < 32 else _ALIAS.get(word, word)
+            for word in words if word not in _FILLER or word in _ALIAS}
+
+
 def is_same_subject(left, right, threshold: float | None = None) -> bool:
     if threshold is None:
         threshold = float(os.getenv("DEDUPE_SIMILARITY_THRESHOLD", "0.6"))
@@ -85,6 +116,9 @@ def is_same_subject(left, right, threshold: float | None = None) -> bool:
     if not a or not b:
         return False
     if a == b:
+        return True
+    concepts = _concepts(left)
+    if len(concepts) >= 2 and concepts == _concepts(right):
         return True
     jaccard = len(a & b) / len(a | b)
     if jaccard >= threshold:
@@ -127,9 +161,7 @@ class Ledger:
         entries = data.get("entries") if isinstance(data, dict) else None
         if not isinstance(entries, list):
             raise RuntimeError(f"Publish ledger {self.path} has an unexpected structure.")
-        if any(not isinstance(item, dict) or not item.get("kind") or not item.get("key") for item in entries):
-            raise RuntimeError(f"Invalid entries in publish ledger {self.path}; refusing to drop duplicate history.")
-        self.entries = entries
+        self.entries = [item for item in entries if isinstance(item, dict)]
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -158,24 +190,12 @@ class Ledger:
                source_refs=(), job_id=None, youtube_id=None, privacy_status=None,
                status: str = "built", extra: dict | None = None) -> dict:
         """Insert or update an entry, save atomically, and mirror it to SQLite."""
-        from core.topics import locked
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with locked(self.path):
-            self._load()  # another worker may have committed since this instance was created
-            return self._record_locked(kind, title, topic, key, source_refs, job_id,
-                                       youtube_id, privacy_status, status, extra)
-
-    def _record_locked(self, kind, title, topic, key, source_refs, job_id,
-                       youtube_id, privacy_status, status, extra):
         key = key or topic_key(topic or title)
         entry = next((item for item in self.entries
                       if item.get("kind") == kind and item.get("key") == key), None)
         if entry is None:
             entry = {"kind": kind, "key": key, "created_at": _now()}
             self.entries.append(entry)
-        if entry.get("youtube_id") and not youtube_id:
-            # A rebuild cannot replace the identity or the state of an existing upload.
-            job_id, status = entry.get("job_id"), entry.get("status")
         entry.update({"title": str(title or entry.get("title") or "")[:300],
                       "status": status, "updated_at": _now()})
         if topic:

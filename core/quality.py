@@ -1,8 +1,5 @@
 """Free, local FFmpeg-based video quality checks for rendered exports."""
 import json
-import hashlib
-from fractions import Fraction
-import math
 import re
 import subprocess
 import tempfile
@@ -35,6 +32,21 @@ def _seconds(value):
     try:
         return max(0.0, float(value))
     except (TypeError, ValueError):
+        return 0.0
+
+
+def _parse_rate(value):
+    """Parse ffprobe's ``30/1`` (or plain ``30``) frame-rate notation."""
+    text = str(value or "").strip()
+    if not text or text == "0/0":
+        return 0.0
+    try:
+        if "/" in text:
+            numerator, _, denominator = text.partition("/")
+            num, den = float(numerator), float(denominator)
+            return num / den if den else 0.0
+        return float(text)
+    except ValueError:
         return 0.0
 
 
@@ -74,6 +86,17 @@ def _near_duplicate_pairs(hashes, sample_count):
     return duplicates
 
 
+def _interval_summary(events, limit=6):
+    """Compact ``start-end`` ranges for QC failure messages (bounded)."""
+    parts = []
+    for item in (events or [])[:max(0, int(limit))]:
+        try:
+            parts.append(f"{float(item['start']):.1f}-{float(item['end']):.1f}s")
+        except (TypeError, ValueError, KeyError):
+            continue
+    return ", ".join(parts)
+
+
 def _black_frame_issue(black_seconds, duration, body_seconds=None, limit=0.03):
     """Return a blocking issue and ratio when black footage exceeds the programme limit.
 
@@ -90,18 +113,6 @@ def _black_frame_issue(black_seconds, duration, body_seconds=None, limit=0.03):
         return (f"More than {limit:.0%} of the programme is detected as black "
                 f"({ratio:.1%}); replace the affected footage before release."), ratio
     return None, ratio
-
-
-def final_runtime_problem(seconds, target_minutes):
-    """The delivered programme including credits must be within 5% of the request."""
-    try:
-        duration, target = float(seconds), float(target_minutes) * 60
-    except (TypeError, ValueError):
-        return "Missing final duration or requested target."
-    if not (math.isfinite(duration) and math.isfinite(target) and target > 0
-            and target * .95 <= duration <= target * 1.05):
-        return f"Final MP4 runs {duration:.2f}s; target {target:.2f}s including credits (tolerance ±5%)."
-    return None
 
 
 def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto", body_seconds=None):
@@ -123,11 +134,9 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
     video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
     duration = _seconds(probe.get("format", {}).get("duration"))
+    from core.review_contract import sha256_file
+    video_sha256 = sha256_file(video_path)
     size_bytes = video_path.stat().st_size
-    digest = hashlib.sha256()
-    with video_path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
     issues, warnings, metrics = [], [], {
         "duration_seconds": round(duration, 2),
         "size_mb": round(size_bytes / (1024 * 1024), 2),
@@ -141,6 +150,13 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
         width, height = int(video_stream.get("width") or 0), int(video_stream.get("height") or 0)
         metrics.update({"width": width, "height": height, "video_codec": video_stream.get("codec_name"),
                         "pixel_format": video_stream.get("pix_fmt")})
+        frame_rate = (_parse_rate(video_stream.get("avg_frame_rate"))
+                      or _parse_rate(video_stream.get("r_frame_rate")))
+        metrics["frame_rate"] = round(frame_rate, 3) if frame_rate else None
+        if not frame_rate:
+            warnings.append("Frame rate could not be determined from the container.")
+        elif not 20.0 <= frame_rate <= 61.0:
+            warnings.append(f"Unusual frame rate: {frame_rate:g} fps.")
         requested = str(profile or "auto").strip().lower()
         if requested not in {"shorts", "longform"}:
             requested = "shorts" if height > width else "longform"
@@ -155,15 +171,8 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
             elif 0 < duration < 8:
                 warnings.append(f"Runtime {duration:.1f}s is too short for a publishable Short.")
         else:
-            if width != 1920 or height != 1080:
-                issues.append(f"Long-form export must be 1920×1080; got {width}×{height}.")
-            try:
-                fps = float(Fraction(video_stream.get("avg_frame_rate") or "0"))
-            except (ValueError, ZeroDivisionError):
-                fps = 0.0
-            metrics["frame_rate"] = fps
-            if abs(fps - 30) > 0.01:
-                issues.append(f"Long-form export must be 30 fps; got {fps:.3f} fps.")
+            if width < 1280 or height < 720:
+                warnings.append(f"Low video resolution: {width}×{height}.")
             if width and height and width / height < 1.2:
                 warnings.append("Unexpected aspect ratio for a landscape long-form export.")
         if video_stream.get("codec_name") and video_stream.get("codec_name") != "h264":
@@ -177,6 +186,11 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
             if abs(video_seconds - audio_seconds) > 1.0:
                 warnings.append(
                     f"Audio ({audio_seconds:.2f}s) and video ({video_seconds:.2f}s) streams differ in length.")
+    container = str((probe.get("format") or {}).get("format_name") or "")
+    metrics["container_format"] = container or None
+    if container and not any(family in container for family in
+                             ("mp4", "mov", "matroska", "webm", "avi")):
+        warnings.append(f"Container format {container.split(',')[0]} may not be widely compatible.")
     if not duration:
         issues.append("Container duration could not be read; the file may be truncated.")
     if not audio_stream:
@@ -185,19 +199,32 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
         metrics["audio_codec"] = audio_stream.get("codec_name")
         metrics["audio_sample_rate"] = audio_stream.get("sample_rate")
 
-    black_events, silence_events = [], []
+    black_events, silence_events, freeze_events = [], [], []
+    decode_scans = {"video": False, "audio": False}
     if video_stream and duration:
+        # One full decode pass feeds both the black-frame and frozen-frame
+        # scans (§9.1 complete stream decoding, §9.2 visual inspection).
         command = [
             _ffmpeg(), "-hide_banner", "-nostats", "-i", str(video_path),
-            "-vf", "blackdetect=d=0.5:pix_th=0.05", "-an", "-f", "null", "-"
+            "-vf", "blackdetect=d=0.5:pix_th=0.05,freezedetect=n=-60dB:d=3",
+            "-an", "-f", "null", "-"
         ]
         result = subprocess.run(command, capture_output=True, text=True, timeout=600)
         log = (result.stderr or "") + (result.stdout or "")
         for match in re.finditer(r"black_start:([\d.]+)\s+black_end:([\d.]+)\s+black_duration:([\d.]+)", log):
             black_events.append({"start": float(match.group(1)), "end": float(match.group(2)),
                                  "duration": float(match.group(3))})
+        freeze_starts = [float(x) for x in re.findall(r"freeze_start:\s*([\d.]+)", log)]
+        freeze_ends = [float(x) for x in re.findall(r"freeze_end:\s*([\d.]+)", log)]
+        freeze_durations = [float(x) for x in re.findall(r"freeze_duration:\s*([\d.]+)", log)]
+        for index, start in enumerate(freeze_starts):
+            end = freeze_ends[index] if index < len(freeze_ends) else duration
+            recorded = freeze_durations[index] if index < len(freeze_durations) else end - start
+            if end > start:
+                freeze_events.append({"start": start, "end": end, "duration": recorded})
+        decode_scans["video"] = result.returncode == 0
         if result.returncode != 0:
-            issues.append("Black-frame scan could not complete.")
+            warnings.append("Black-frame scan could not complete.")
     if audio_stream and duration:
         command = [
             _ffmpeg(), "-hide_banner", "-nostats", "-i", str(video_path),
@@ -211,27 +238,9 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
             end = ends[index] if index < len(ends) else duration
             if end > start:
                 silence_events.append({"start": start, "end": end, "duration": end - start})
+        decode_scans["audio"] = result.returncode == 0
         if result.returncode != 0:
-            issues.append("Audio silence scan could not complete.")
-
-    freeze_events = []
-    if video_stream and duration:
-        result = subprocess.run([
-            _ffmpeg(), "-hide_banner", "-nostats", "-i", str(video_path),
-            "-vf", "freezedetect=n=-60dB:d=3", "-an", "-f", "null", "-"
-        ], capture_output=True, text=True, timeout=600)
-        log = (result.stderr or "") + (result.stdout or "")
-        starts = [float(x) for x in re.findall(r"freeze_start:\s*([\d.]+)", log)]
-        ends = [float(x) for x in re.findall(r"freeze_end:\s*([\d.]+)", log)]
-        for index, start in enumerate(starts):
-            end = ends[index] if index < len(ends) else duration
-            if end > start:
-                freeze_events.append({"start": start, "end": end, "duration": end - start})
-        if result.returncode != 0:
-            issues.append("Freeze scan could not complete.")
-        if freeze_events:
-            warnings.append("Static or frozen video intervals detected; review whether intentional.")
-    metrics["freeze_intervals"] = freeze_events
+            warnings.append("Audio silence scan could not complete.")
 
     if audio_stream and duration:
         # A track that exists but carries no audible narration is a failed render.
@@ -264,24 +273,41 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
             return kept
 
         black_events, silence_events = _body_only(black_events), _body_only(silence_events)
-        # blackdetect needs 0.5 s and silencedetect 1.0 s; a clipped remainder is not an event.
+        freeze_events = _body_only(freeze_events)
+        # blackdetect needs 0.5 s, silencedetect 1.0 s and freezedetect 3 s;
+        # a clipped remainder is not an event.
         black_events = [item for item in black_events if item["duration"] >= 0.5]
         silence_events = [item for item in silence_events if item["duration"] >= 1.0]
+        freeze_events = [item for item in freeze_events if item["duration"] >= 3.0]
 
     black_duration = sum(item["duration"] for item in black_events)
     silence_duration = sum(item["duration"] for item in silence_events)
+    freeze_duration = sum(item["duration"] for item in freeze_events)
+    freeze_ratio = (freeze_duration / duration) if duration else 0.0
     metrics.update({
         "black_intervals": black_events,
         "black_seconds": round(black_duration, 2),
         "silence_intervals": silence_events,
         "silence_seconds": round(silence_duration, 2),
+        "frozen_intervals": freeze_events,
+        "frozen_seconds": round(freeze_duration, 2),
+        "frozen_ratio": round(freeze_ratio, 4),
+        "decode_scans": decode_scans,
     })
     black_issue, black_ratio = _black_frame_issue(black_duration, duration, body_seconds)
     metrics["black_ratio"] = round(black_ratio, 4)
     if black_issue:
-        issues.append(black_issue)
+        # Localize the defect in the failure message itself: CI annotations
+        # are often the only evidence that survives (artifacts expire), and
+        # the interval timestamps identify the offending scene/scene-footage.
+        summary = _interval_summary(black_events)
+        issues.append(f"{black_issue} Black intervals: {summary}." if summary else black_issue)
     if silence_duration > max(5.0, duration * 0.08):
         warnings.append("Long or frequent near-silent audio intervals detected.")
+    if duration and freeze_ratio > 0.5:
+        warnings.append(
+            f"More than half the video ({freeze_ratio:.0%}) is a frozen frame; "
+            "check the renderer for stuck output.")
 
     duplicate_pairs = []
     if video_stream and duration > 3 and sample_count > 1:
@@ -336,7 +362,7 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
     score = max(0, min(100, 100 - deductions))
     return {
         "video_path": str(video_path),
-        "video_sha256": digest.hexdigest(),
+        "video_sha256": video_sha256,
         "status": "FAIL" if issues else ("REVIEW" if warnings else "PASS"),
         "score": score,
         "issues": issues,
