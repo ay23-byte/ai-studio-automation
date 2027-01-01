@@ -122,6 +122,32 @@ def _news_resume_ready(row: dict, build: Path) -> bool:
         return False
 
 
+def revalidate_news_render(row: dict, build: Path, script: dict, language: str) -> None:
+    """A matching checkpoint proves identity, not continuing source eligibility."""
+    import json
+    from core import news_auto
+    from core.news_source_verification import verify_fact_sources
+
+    if not _news_resume_ready(row, build) or row.get("language") != language:
+        raise ValueError("News evidence or language changed. Please re-verify the story.")
+    if json.loads(row["script_json"]) != script:
+        raise ValueError("News script no longer matches its checkpoint. Please re-verify the story.")
+    story = json.loads((build / "news_selection.json").read_text(encoding="utf-8"))
+    receipt = json.loads((build / "verification.json").read_text(encoding="utf-8"))
+    sources = story.get("sources")
+    if (not isinstance(sources, list) or not sources or receipt.get("status") != "PASS"
+            or receipt.get("sources") != sources or receipt.get("gate") != story.get("gate")
+            or story.get("eligible") is not True or story.get("gate", {}).get("ok") is not True):
+        raise ValueError("Incomplete news verification. Please re-verify the story.")
+    ids = [source.get("source_id") for source in sources]
+    if not all(isinstance(key, str) and key for key in ids) or len(set(ids)) != len(ids):
+        raise ValueError("Missing or duplicated news source IDs. Please re-verify the story.")
+    result = verify_fact_sources({"fact": story["headline"], "source_ids": ids},
+                                 sources, breaking=True, now=news_auto._now())
+    if not result["ok"] or result["rejected"]:
+        raise ValueError("News sources expired or lost eligibility. Please re-verify the story.")
+
+
 def rebuild_guard(row: dict) -> tuple[bool, str]:
     """Do not overwrite completed/linked media or unresolved upload evidence."""
     from core import config as cfg
