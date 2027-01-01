@@ -45,6 +45,8 @@ Python 3.12.16 and FFmpeg 7.1.6. The test suites ran in separate worktrees of th
 
 ### Test findings
 
+The missing-Blender test failed on this host because it discovered Blender 4.3.2. Isolate the absent executable with a temporary path and retain the real configured CLI check separately. No renderer behavior changed. The capacity and protected manifest suites passed 28 tests and 71 subtests.
+
 - `tests/test_footage_engine.py:562` timed the entire scene acquisition, including the successful fast-provider path. Unittest measured 4.614 s and pytest measured 4.989 s against a 2.5 s ceiling. A focused `python -m pytest tests/test_footage_engine.py::EngineTests::test_provider_that_outlives_its_budget_is_left_behind -q` also failed at 5.356 s while the suites were active and at 2.659 s after both stopped. The assertion alone cannot isolate provider waiting from media processing or host load.
 - `tests/test_render_capacity.py:103` expected `None` from an actual engine probe. The host returned `Blender 4.3.2`, confirmed by `blender --version`. This test assumes an absent binary without isolating the probe.
 - Unittest skipped live speech and independent sync opt-ins, unavailable Remotion/browser dependencies and eSpeak cases. No filters were added to either baseline suite. All three local `test_review_release_e2e` cases and the v2 demo-source refusal test passed. They do not certify a live release.
