@@ -1,4 +1,5 @@
 """Create several readable 1280x720 YouTube thumbnail options."""
+import os
 import subprocess
 import textwrap
 from pathlib import Path
@@ -7,6 +8,13 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 from core.ffmpeg_utils import ffmpeg_bin, render_timeout
 
 SIZE = (1280, 720)
+SAFE_AREA = (64, 40, 1216, 680)
+STUDIO_STYLES = {
+    "bold": ("#101d35", "#ffd052"),
+    "cinematic": ("#150e22", "#efae8e"),
+    "minimal": ("#092021", "#7de1cc"),
+}
+TITLE_POSITIONS = ("top", "center", "bottom")
 
 
 def _font(size, bold=True, text=""):
@@ -28,7 +36,7 @@ def _source_frame(source: Path, work: Path):
     return source
 
 
-def _wrap(draw, text, font, max_width):
+def _wrap(draw, text, font, max_width, max_lines=3):
     words, lines, current = str(text or "New Video").split(), [], ""
     for word in words:
         test = f"{current} {word}".strip()
@@ -39,7 +47,35 @@ def _wrap(draw, text, font, max_width):
             current = test
     if current:
         lines.append(current)
-    return lines[:3]
+    return lines[:max_lines]
+
+
+def compose_project_thumbnail(background, title, *, style, position, bold):
+    """Return a 1280×720 composition, keeping the complete title inside the safe area."""
+    panel, accent = STUDIO_STYLES[style]
+    result = ImageOps.fit(ImageOps.exif_transpose(background).convert("RGB"), SIZE,
+                          method=Image.Resampling.LANCZOS)
+    layer = Image.new("RGBA", SIZE)
+    draw = ImageDraw.Draw(layer)
+    margin, inset, far, lower = SAFE_AREA
+    width = SIZE[0] - 2 * margin - 72
+    for size in range(92, 27, -4):
+        font = _font(size, bold, title)
+        lines = _wrap(draw, title, font, width, max_lines=None)
+        if len(lines) <= 3 and max(draw.textlength(line, font=font) for line in lines) <= width:
+            break
+    else:
+        raise ValueError("The title cannot fit. Shorten it or add spaces between long words.")
+
+    line_height = round(size * 1.23)
+    height = len(lines) * line_height + 64
+    top = {"top": inset, "center": (SIZE[1] - height) // 2, "bottom": lower - height}[position]
+    draw.rounded_rectangle((margin, top, far, top + height), radius=20, fill=panel + "e8")
+    draw.rounded_rectangle((margin + 32, top + 17, margin + 96, top + 23), radius=3, fill=accent)
+    for index, line in enumerate(lines):
+        draw.text((margin + 36, top + 40 + line_height * index), line, font=font,
+                  anchor="lt", fill="white")
+    return Image.alpha_composite(result.convert("RGBA"), layer).convert("RGB")
 
 
 def _render(base, title, channel, out, style):
@@ -73,8 +109,27 @@ def _render(base, title, channel, out, style):
     return Path(out)
 
 
-def generate_variants(source_path, title, output_dir, channel="AI Studio"):
-    """Return three thumbnail file paths: bold, cinematic and minimal."""
+def thumbnail_words(title, script=None):
+    """The short text a thumbnail carries: the script's packaging concept, else
+    words from the hook that the title does not already say, else the title's
+    first words. Two to four bold words, readable at phone size."""
+    concepts = ((script or {}).get("packaging") or {}).get("thumbnails") or []
+    for concept in concepts:
+        if isinstance(concept, dict) and str(concept.get("text") or "").strip():
+            return " ".join(str(concept["text"]).split()[:4])
+    title_words = [w for w in str(title or "").split() if w.strip(".,!?")]
+    hook = str((script or {}).get("hook") or "")
+    seen = {w.casefold().strip(".,!?") for w in title_words}
+    extra = [w for w in hook.split() if w.casefold().strip(".,!?") not in seen][:4]
+    words = extra or title_words
+    return " ".join(words[:4]) or "New Video"
+
+
+def generate_variants(source_path, title, output_dir, channel="AI Studio", script=None):
+    """Return three thumbnail file paths: bold, cinematic and minimal.
+
+    The words on the thumbnail come from ``thumbnail_words`` (the script's
+    packaging concept when present), never the full title."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     source = _source_frame(Path(source_path), output_dir)
@@ -83,7 +138,7 @@ def generate_variants(source_path, title, output_dir, channel="AI Studio"):
     with Image.open(source) as opened:
         base = ImageOps.fit(opened.convert("RGB"), SIZE, method=Image.Resampling.LANCZOS)
     return [
-        _render(base, title, channel, output_dir / f"thumbnail_{style}.jpg", style)
+        _render(base, thumbnail_words(title, script), channel, output_dir / f"thumbnail_{style}.jpg", style)
         for style in ("bold", "cinematic", "minimal")
     ]
 
@@ -108,7 +163,7 @@ def generate_topic_variants(title, script, output_dir, channel="AI Studio"):
         "minimal": "minimal elegant editorial composition, one clear symbolic object, uncluttered background",
     }
     outputs = []
-    provider_available = True
+    provider_available = os.getenv("STUDIO_LOCAL_THUMBNAILS", "").strip().lower() not in {"1", "true", "yes"}
     for style, direction in variants.items():
         background = output_dir / f"background_{style}.jpg"
         prompt = (
@@ -119,7 +174,7 @@ def generate_topic_variants(title, script, output_dir, channel="AI Studio"):
         )
         # One failed attempt means the provider is down or rate limited; do not
         # spend minutes retrying it for the remaining variants.
-        generated = provider_available and generate_image(prompt, background)
+        generated = provider_available and generate_image(prompt, background, search_query=str(title))
         provider_available = bool(generated)
         if generated:
             with Image.open(background) as opened:
@@ -130,5 +185,6 @@ def generate_topic_variants(title, script, output_dir, channel="AI Studio"):
             draw = ImageDraw.Draw(base)
             draw.ellipse((700, -180, 1450, 650), fill=(25, 70, 105))
             draw.ellipse((850, 120, 1320, 720), fill=(24, 42, 75))
-        outputs.append(_render(base, title, channel, output_dir / f"thumbnail_{style}.jpg", style))
+        outputs.append(_render(base, thumbnail_words(title, script), channel,
+                               output_dir / f"thumbnail_{style}.jpg", style))
     return outputs

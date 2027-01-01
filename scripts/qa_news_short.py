@@ -21,6 +21,20 @@ def _sample_video_frames(video, duration, output_dir):
     return samples
 
 def run(video, report_dir=None, manifest_path=None):
+    """Bind this run's QA results to the exact video and renderer manifest."""
+    from core.review_contract import sha256_file
+    video = Path(video)
+    manifest = Path(manifest_path) if manifest_path else video.parent / "production_manifest.json"
+    identity = {"video_sha256": sha256_file(video),
+                "renderer_manifest_sha256": sha256_file(manifest) if manifest.is_file() else None}
+    result = _run(video, report_dir, manifest_path, identity)
+    if (sha256_file(video) != identity["video_sha256"]
+            or (sha256_file(manifest) if manifest.is_file() else None) != identity["renderer_manifest_sha256"]):
+        raise ValueError("News video or renderer manifest changed during QA; run QA again.")
+    return {**result, **identity}
+
+
+def _run(video, report_dir=None, manifest_path=None, identity=None):
     video = Path(video)
     data = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
         "-show_format", "-of", "json", str(video)], text=True, timeout=120))
@@ -55,6 +69,11 @@ def run(video, report_dir=None, manifest_path=None):
             "human_review_required":True,"publication_ready":False}
     root = Path(report_dir) if report_dir else video.parent/"advanced_qa"
     root.mkdir(parents=True,exist_ok=True)
+
+    def write_bound_report(name, report):
+        from core.review_contract import write_json
+        write_json(root / name, {**report, **(identity or {})})
+
     from core.audio_quality import inspect_audio
     from core.visual_consistency import audit_visual_consistency
     semantic_manifest = Path(manifest_path) if manifest_path else video.parent/"production_manifest.json"
@@ -63,15 +82,14 @@ def run(video, report_dir=None, manifest_path=None):
         captions = audit_captions(semantic_manifest)
     else:
         captions = {"status":"REVIEW","reason":"No production manifest supplied; caption timing and narration alignment could not be audited.","human_review_required":True,"caption_alignment_verified":False}
-    (root/"caption_qa_report.json").write_text(json.dumps(captions,ensure_ascii=False,indent=2),encoding="utf-8")
+    write_bound_report("caption_qa_report.json", captions)
     if semantic_manifest.is_file():
         from core.news_short_scene_qa import audit_scene_footage
         scene_footage = audit_scene_footage(semantic_manifest, video, root)
     else:
         scene_footage = {"status":"REVIEW","reason":"No production manifest supplied; scene footage integrity could not be audited.",
                          "human_review_required":True,"publication_ready":False}
-    (root/"scene_footage_qa_report.json").write_text(
-        json.dumps(scene_footage,ensure_ascii=False,indent=2),encoding="utf-8")
+    write_bound_report("scene_footage_qa_report.json", scene_footage)
     if scene_footage.get("status") == "FAIL":
         errors.append("Per-scene footage integrity QA detected missing, black, or invalid-timing footage.")
     elif scene_footage.get("status") in {"REVIEW","NOT_RUN"}:
@@ -83,8 +101,7 @@ def run(video, report_dir=None, manifest_path=None):
         asset_provenance = {"status": "REVIEW",
                             "reason": "No production manifest supplied; scene-to-source provenance could not be audited.",
                             "human_review_required": True, "publication_ready": False}
-    (root/"scene_asset_provenance_report.json").write_text(
-        json.dumps(asset_provenance,ensure_ascii=False,indent=2),encoding="utf-8")
+    write_bound_report("scene_asset_provenance_report.json", asset_provenance)
     if asset_provenance.get("status") == "FAIL":
         errors.append("Scene-to-source provenance QA detected a missing, changed, or unlicensed asset record.")
     elif asset_provenance.get("status") in {"REVIEW","NOT_RUN"}:
@@ -96,8 +113,7 @@ def run(video, report_dir=None, manifest_path=None):
         presenter = {"status":"REVIEW","reason":"No production manifest supplied; presenter visibility could not be audited.",
                      "human_review_required":True,"presenter_visibility_verified":False,
                      "publication_ready":False}
-    (root/"presenter_visibility_report.json").write_text(
-        json.dumps(presenter,ensure_ascii=False,indent=2),encoding="utf-8")
+    write_bound_report("presenter_visibility_report.json", presenter)
     if presenter.get("status") == "FAIL":
         errors.append("3D presenter clip or final-frame visibility QA detected a blocking issue.")
     elif presenter.get("status") in {"REVIEW","NOT_RUN"}:
@@ -107,7 +123,7 @@ def run(video, report_dir=None, manifest_path=None):
     elif captions.get("status") in {"REVIEW","NOT_RUN"}:
         warnings.append("Caption timing/layout needs human review; see caption_qa_report.json.")
     audio = inspect_audio(video)
-    (root/"audio_quality_report.json").write_text(json.dumps(audio,ensure_ascii=False,indent=2),encoding="utf-8")
+    write_bound_report("audio_quality_report.json", audio)
     frames = _sample_video_frames(video,dur,root/"sample_frames")
     visual = audit_visual_consistency({"shots":[{"shot_id":f"sample_{i+1}","sample_frames":[p]}
         for i,p in enumerate(frames)]},root)
@@ -115,7 +131,7 @@ def run(video, report_dir=None, manifest_path=None):
     visual["sampling_method"] = "three evenly spaced frames at 15%, 50%, and 85% of the export"
     visual["semantic_match_verified"] = False
     visual["human_visual_review_required"] = True
-    (root/"visual_quality_report.json").write_text(json.dumps(visual,ensure_ascii=False,indent=2),encoding="utf-8")
+    write_bound_report("visual_quality_report.json", visual)
     # The renderer writes this manifest beside the review MP4. Legacy exports without
     # a manifest remain technically scannable, but semantic QA is explicitly not run.
     semantic_manifest = Path(manifest_path) if manifest_path else video.parent/"production_manifest.json"
@@ -124,7 +140,7 @@ def run(video, report_dir=None, manifest_path=None):
     if semantic_manifest.is_file():
         from core.news_semantic_qa import run_semantic_qa
         semantic = run_semantic_qa(video,semantic_manifest,root)
-    (root/"semantic_qa_report.json").write_text(json.dumps(semantic,ensure_ascii=False,indent=2),encoding="utf-8")
+    write_bound_report("semantic_qa_report.json", semantic)
     if semantic.get("status") == "FAIL":
         errors.append("Shot-to-narration semantic QA detected a mismatch or blocking error.")
     elif str(semantic.get("status","")).upper() in {"REVIEW","ERROR","UNAVAILABLE","NOT_RUN"} or str(semantic.get("status","")).lower() == "error":

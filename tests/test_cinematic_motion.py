@@ -23,3 +23,23 @@ class CinematicMotionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_eased_motion_expressions_decode_real_frames(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("ffmpeg"):
+        pytest.skip("FFmpeg required")
+    z, x, y = still_motion_parameters({"movement": "slow_push_in"}, 0, 30)
+    out = tmp_path / "camera.mp4"
+    # Actual FFmpeg evaluates the production motion expression on every frame.
+    vf = f"zoompan=z='{z}':x='{x}':y='{y}':d=30:s=320x180:fps=30"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc2=s=640x360:r=1:d=1", "-vf", vf,
+                    "-frames:v", "30", "-an", "-c:v", "libx264", str(out)],
+                   check=True, timeout=60)
+    from core.ffmpeg_utils import probe_streams
+    assert probe_streams(out)["duration_seconds"] >= 0.99
+    from src.visual_content_qa import inspect_render
+    result = inspect_render(out, expect_motion=True)
+    assert not result["is_static"]

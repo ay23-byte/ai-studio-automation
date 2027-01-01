@@ -13,14 +13,14 @@ Safety properties (see docs/ARCHITECTURE.md, "Database safety"):
 import json
 import os
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from core import config as _cfg
 from core.config import DB_PATH
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 10
 FORMAT_ALIASES = {"long": "longform", "short": "shorts", "news": "news_short"}
 
 _VIDEO_COLUMNS = {
@@ -40,6 +40,7 @@ _VIDEO_COLUMNS = {
     "attempts": "INTEGER NOT NULL DEFAULT 0",
     "updated_at": "TEXT",
     "uploaded_at": "TEXT",
+    "project_id": "INTEGER REFERENCES studio_projects(id)",
 }
 
 _UPDATABLE_VIDEO_FIELDS = {
@@ -94,6 +95,21 @@ def transaction():
         conn.close()
 
 
+def snapshot_database(target: Path) -> None:
+    """Copy the live database with SQLite's online backup API."""
+    source = _db_path()
+    if not source.is_file() or not source.stat().st_size:
+        raise FileNotFoundError("No studio database is available to back up.")
+    target.touch(mode=0o600, exist_ok=False)
+    try:
+        with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)) as src:
+            with closing(sqlite3.connect(str(target))) as dst:
+                src.backup(dst)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+
+
 def backup_database(reason="manual") -> Path | None:
     """Write a consistent timestamped copy of the database; never overwrites."""
     source = _db_path()
@@ -104,15 +120,7 @@ def backup_database(reason="manual") -> Path | None:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     safe_reason = "".join(ch if ch.isalnum() else "-" for ch in str(reason))[:40]
     target = backup_dir / f"{source.stem}-{stamp}-{safe_reason}{source.suffix}"
-    src = sqlite3.connect(str(source), timeout=30)
-    try:
-        dst = sqlite3.connect(str(target))
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-    finally:
-        src.close()
+    snapshot_database(target)
     # Keep the newest backups only; pruning touches backups, never the live file.
     keep = max(3, int(os.getenv("AI_STUDIO_DB_BACKUPS_KEEP", "20") or 20))
     backups = sorted(backup_dir.glob(f"{source.stem}-*{source.suffix}"))
@@ -136,11 +144,14 @@ def _needs_migration(conn) -> bool:
     tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not tables:
         return False  # brand-new file: nothing to protect
-    required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta"}
+    required = {"videos", "topics", "channel_profiles", "job_stages", "publish_ledger", "schema_meta", "studio_projects",
+                "project_plans", "project_plan_events", "script_revisions", "script_reviews", "project_assets", "timeline_versions",
+                "preview_jobs", "preview_job_events"}
     if not required.issubset(tables):
         return True
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
-    return not set(_VIDEO_COLUMNS).issubset(columns)
+    project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(studio_projects)")}
+    return "revision" not in project_columns or not set(_VIDEO_COLUMNS).issubset(columns)
 
 
 def init_db():
@@ -153,6 +164,92 @@ def init_db():
             backup_database("pre-migration")
             conn = get_conn()
         conn.executescript("""
+        BEGIN IMMEDIATE;
+        CREATE TABLE IF NOT EXISTS studio_projects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            format TEXT NOT NULL CHECK (format IN ('shorts', 'longform', 'news_short')),
+            language TEXT NOT NULL CHECK (language IN ('english', 'hindi', 'hinglish')),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            revision INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS project_plans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES studio_projects(id),
+            project_revision INTEGER NOT NULL,
+            request TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            format TEXT NOT NULL,
+            language TEXT NOT NULL,
+            target_minutes INTEGER,
+            operation TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('proposed','approved','running','completed','failed','cancelled')),
+            result_json TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS project_plan_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id INTEGER NOT NULL REFERENCES project_plans(id),
+            status TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS script_revisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id INTEGER NOT NULL REFERENCES project_plans(id),
+            version INTEGER NOT NULL,
+            script_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (plan_id, version)
+        );
+        CREATE TABLE IF NOT EXISTS script_reviews (
+            revision_id INTEGER NOT NULL REFERENCES script_revisions(id),
+            kind TEXT NOT NULL CHECK (kind IN ('sources', 'claims')),
+            item_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            notes TEXT NOT NULL,
+            reviewed_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (revision_id, kind, item_id)
+        );
+        CREATE TABLE IF NOT EXISTS project_assets (
+            id TEXT PRIMARY KEY,
+            project_id INTEGER NOT NULL REFERENCES studio_projects(id),
+            revision_id INTEGER REFERENCES script_revisions(id),
+            unit_index INTEGER,
+            provider TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('running','completed','failed')),
+            metadata_json TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS timeline_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL REFERENCES studio_projects(id),
+            version INTEGER NOT NULL,
+            timeline_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (project_id, version)
+        );
+        CREATE TABLE IF NOT EXISTS preview_jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timeline_id INTEGER NOT NULL REFERENCES timeline_versions(id),
+            status TEXT NOT NULL CHECK (status IN ('queued','running','completed','failed','cancelled')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            lease_token TEXT,
+            lease_until REAL,
+            cancel_requested INTEGER NOT NULL DEFAULT 0,
+            message TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS preview_job_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id INTEGER NOT NULL REFERENCES preview_jobs(id),
+            status TEXT NOT NULL,
+            message TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
         CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             created_at TEXT DEFAULT (datetime('now')),
@@ -194,12 +291,23 @@ def init_db():
         for name, definition in _VIDEO_COLUMNS.items():
             if name not in columns:
                 conn.execute(f"ALTER TABLE videos ADD COLUMN {name} {definition}")
-        conn.executescript("""
-        CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status);
-        CREATE INDEX IF NOT EXISTS idx_videos_topic_key ON videos(topic_key);
-        CREATE INDEX IF NOT EXISTS idx_videos_youtube_id ON videos(youtube_id);
-        CREATE INDEX IF NOT EXISTS idx_ledger_youtube ON publish_ledger(youtube_id);
-        """)
+        project_columns = {row["name"] for row in conn.execute("PRAGMA table_info(studio_projects)")}
+        if "revision" not in project_columns:
+            conn.execute("ALTER TABLE studio_projects ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+        for statement in (
+            "CREATE INDEX IF NOT EXISTS idx_preview_work ON preview_jobs(status, id)",
+            "CREATE INDEX IF NOT EXISTS idx_preview_timeline ON preview_jobs(timeline_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_preview_events ON preview_job_events(job_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_assets_project ON project_assets(project_id, created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_plans_project ON project_plans(project_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_plan_events ON project_plan_events(plan_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_videos_project ON videos(project_id, id)",
+            "CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status)",
+            "CREATE INDEX IF NOT EXISTS idx_videos_topic_key ON videos(topic_key)",
+            "CREATE INDEX IF NOT EXISTS idx_videos_youtube_id ON videos(youtube_id)",
+            "CREATE INDEX IF NOT EXISTS idx_ledger_youtube ON publish_ledger(youtube_id)",
+        ):
+            conn.execute(statement)
         conn.execute(
             "INSERT INTO schema_meta(key, value) VALUES('schema_version', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(SCHEMA_VERSION),))
@@ -249,14 +357,38 @@ def get_video(vid_id):
         conn.close()
 
 
-def list_videos(limit=100):
+_REVIEWABLE = """status IN ('done','needs_review','approved')
+    AND COALESCE(quality_status,'') != 'FAIL' AND TRIM(COALESCE(video_path,'')) != ''
+    AND TRIM(COALESCE(youtube_id,'')) = ''"""
+
+
+def dashboard_counts() -> dict[str, int]:
+    """Count all jobs independently of the current library page."""
+    with closing(get_conn()) as conn:
+        return dict(conn.execute(f"""
+            SELECT COUNT(*) AS total,
+                COUNT(CASE WHEN {_REVIEWABLE} AND approved=0 THEN 1 END) AS awaiting,
+                COUNT(CASE WHEN {_REVIEWABLE} AND approved=1 THEN 1 END) AS approved,
+                COUNT(CASE WHEN TRIM(COALESCE(youtube_id,'')) != '' THEN 1 END) AS uploaded
+            FROM videos""").fetchone())
+
+
+def dashboard_index(section: str) -> list[dict]:
+    predicate = {"approved": f"{_REVIEWABLE} AND approved=1",
+                 "scheduled": "TRIM(COALESCE(scheduled_at,'')) != ''"}[section]
+    with closing(get_conn()) as conn:
+        return [dict(row) for row in conn.execute(
+            f"SELECT id, title, format, status, scheduled_at FROM videos WHERE {predicate} ORDER BY id DESC")]
+
+
+def list_videos(limit=100, *, offset: int = 0):
     conn = get_conn()
     try:
         rows = conn.execute(
             """SELECT videos.*, channel_profiles.name AS channel_name
                FROM videos LEFT JOIN channel_profiles
                ON videos.channel_profile_id=channel_profiles.id
-               ORDER BY videos.created_at DESC, videos.id DESC LIMIT ?""", (limit,)
+               ORDER BY videos.created_at DESC, videos.id DESC LIMIT ? OFFSET ?""", (limit, offset)
         ).fetchall()
         return [dict(r) for r in rows]
     finally:

@@ -1,9 +1,7 @@
-"""Fail-closed automatic PRIVATE release for machine-verified daily-news Shorts.
+"""Fail-closed PRIVATE release for reviewed daily-news Shorts.
 
-This is intentionally separate from the human-reviewed release path used by
-standard Shorts and documentaries. It does not manufacture reviewer decisions:
-it permits daily-news auto-release only after the deterministic source, script,
-render, and technical gates all PASS. Visibility is hard-coded PRIVATE.
+Scheduled builds may prepare a review package, but machine checks cannot
+substitute for human approval of the exact video. Visibility is hard-coded PRIVATE.
 """
 from __future__ import annotations
 
@@ -16,6 +14,39 @@ from pathlib import Path
 
 class NewsAutoReleaseBlocked(RuntimeError):
     """A daily-news Short did not satisfy the automatic release contract."""
+
+
+def _quality_report_allows_private_release(quality: dict) -> tuple[bool, str]:
+    """Allow a bounded, explicitly permitted fallback share for PRIVATE review only.
+
+    The renderer changes an otherwise-PASS quality report to REVIEW whenever it
+    uses fallback cards, even when the fallback share is within its configured
+    maximum.  The same report sets upload_blocked only when that maximum is
+    exceeded.  Requiring status == PASS here contradicted that policy and
+    rejected valid, bounded review builds.
+    """
+    if quality.get("upload_blocked"):
+        return False, "The render quality report blocks upload because fallback visuals exceed the allowed share."
+    status = str(quality.get("status") or "").upper()
+    if status == "PASS":
+        return True, ""
+    if status != "REVIEW":
+        return False, f"Automatic release requires technical QA PASS or an explicitly permitted fallback REVIEW; got {quality.get('status')!r}."
+
+    fallback = quality.get("visual_fallback")
+    if not isinstance(fallback, dict) or str(fallback.get("status") or "").upper() != "PASS":
+        return False, "A REVIEW quality report is releasable only when its fallback-visual report explicitly passes the configured share limit."
+    try:
+        count = int(fallback["fallback_card_count"])
+        total = int(fallback["visual_count"])
+        maximum = float(fallback["max_share_allowed"])
+    except (KeyError, TypeError, ValueError):
+        return False, "Fallback-visual review evidence is incomplete or invalid."
+    if total <= 0 or count < 0 or count > total or not 0.0 <= maximum <= 1.0:
+        return False, "Fallback-visual review evidence contains invalid counts or limits."
+    if count / total > maximum + 1e-9:
+        return False, "Fallback-visual share exceeds its configured maximum."
+    return True, "Technical QA passed; bounded fallback visuals remain disclosed for human review."
 
 
 def _probe(video: Path) -> dict:
@@ -45,10 +76,27 @@ def _probe(video: Path) -> dict:
 
 
 def publish_news_job(job_id: int, *, wait: bool = True) -> dict:
-    """Upload one news job PRIVATE only after all automated gates pass."""
+    """Serialize review and private upload for this local news job."""
+    if type(job_id) is not int or job_id < 1:
+        raise ValueError("A positive integer job ID is required.")
+    from core import config as cfg
+    from core.upload_guard import ReviewPackageBusy, review_package_lock
+    from filelock import FileLock, Timeout
+    lock_dir = Path(cfg.BUILD_DIR) / ".upload-locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    package = Path(cfg.BUILD_DIR) / f"job_{job_id}" / "shared_review_package"
+    try:
+        with FileLock(str(lock_dir / f"job-{job_id}.lock"), timeout=0), review_package_lock(package):
+            return _publish_news_job_locked(job_id, wait=wait)
+    except (Timeout, ReviewPackageBusy) as exc:
+        raise NewsAutoReleaseBlocked("Another build or release for this job is already in progress.") from exc
+
+
+def _publish_news_job_locked(job_id: int, *, wait: bool = True) -> dict:
+    """Upload one news job PRIVATE only after human and automated gates pass."""
     from core import config as cfg, dedupe
     from core.db import get_video, update_video, record_stage
-    from core.publish import build_metadata, upload_marker
+    from core.publish import upload_marker
     from core.release_gate import evaluate
 
     row = get_video(job_id)
@@ -61,14 +109,14 @@ def publish_news_job(job_id: int, *, wait: bool = True) -> dict:
     if str(row.get("format") or "").lower() not in {"news_short", "daily_news", "daily-news"}:
         raise NewsAutoReleaseBlocked("Automatic private release is restricted to daily-news Shorts.")
 
-    # Reuse the shared gate's independent checks, but do not invent or waive a
-    # human review. The automatic path requires every non-human check to PASS.
-    gate = evaluate(row, build_dir)
-    checks = [item for item in gate.get("checks", []) if item.get("check") != "human_review"]
+    # Automation must not filter out or replace the exact-file human review.
+    gate = evaluate(row, build_dir, require_human_review=True)
+    checks = gate.get("checks") or []
     failed = [f"{item.get('check')}: {item.get('detail')}"
               for item in checks if item.get("status") != "PASS"]
-    if failed:
-        raise NewsAutoReleaseBlocked("Automated release checks did not all PASS: " + "; ".join(failed[:12]))
+    if gate.get("status") != "PASS" or failed:
+        reasons = failed or ["the shared release gate did not pass"]
+        raise NewsAutoReleaseBlocked("News release checks did not all PASS: " + "; ".join(reasons[:12]))
 
     verification_path = build_dir / "verification.json"
     try:
@@ -83,11 +131,9 @@ def publish_news_job(job_id: int, *, wait: bool = True) -> dict:
         quality = json.loads(quality_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise NewsAutoReleaseBlocked("The render quality report is missing or invalid.") from exc
-    if str(quality.get("status") or "").upper() != "PASS":
-        raise NewsAutoReleaseBlocked(
-            f"Automatic release requires technical QA PASS; got {quality.get('status')!r}.")
-    if quality.get("upload_blocked"):
-        raise NewsAutoReleaseBlocked("The render quality report blocks upload due to fallback visuals.")
+    allowed, reason = _quality_report_allows_private_release(quality)
+    if not allowed:
+        raise NewsAutoReleaseBlocked(reason)
     if quality.get("video_path") and Path(str(quality["video_path"])).name != video.name:
         raise NewsAutoReleaseBlocked("The quality report refers to a different MP4.")
 
@@ -110,7 +156,7 @@ def publish_news_job(job_id: int, *, wait: bool = True) -> dict:
             json.dumps(failure, ensure_ascii=False, indent=2), encoding="utf-8")
         record_stage(job_id, "upload", "failed", error=failure["error"])
         raise NewsAutoReleaseBlocked("YouTube channel verification failed: " + failure["error"]) from exc
-    if not channel.get("verified"):
+    if not channel.get("verified") or not channel.get("id"):
         failure = {"job_id": job_id, "status": "upload_failed", "privacy_verified": False,
                    "error": "YouTube channel identity is not verified."}
         (build_dir / "automatic_private_release.json").write_text(
@@ -128,30 +174,47 @@ def publish_news_job(job_id: int, *, wait: bool = True) -> dict:
         record_stage(job_id, "upload", "failed", error=failure["error"])
         raise NewsAutoReleaseBlocked(failure["error"])
 
-    metadata = build_metadata(row, script, build_dir)
+    reviewed = gate.get("human_review") or {}
+    digest, metadata = reviewed.get("video_sha256"), reviewed.get("publish")
+    if not digest or not isinstance(metadata, dict):
+        raise NewsAutoReleaseBlocked("The reviewed video hash and approved upload metadata are required.")
+    metadata = dict(metadata)
+    metadata["description"] = uploader.description_with_marker(
+        metadata["description"], f"AI-STUDIO-REVIEWED-SHA256:{digest}")
     marker = upload_marker(row)
+    expected_remote = {"title": metadata["title"],
+                       "description": uploader.description_with_marker(metadata["description"], marker),
+                       "tags": metadata["tags"], "categoryId": metadata["category_id"],
+                       "contains_synthetic": metadata["contains_synthetic"]}
+    from core.upload_guard import UploadIntent
+    intent = UploadIntent(build_dir, marker, digest)
+    existing_id = intent.begin(uploader.find_private_video_by_marker)
+    video_id = None
     try:
-        existing = uploader.find_private_video_by_marker(marker)
-        if existing:
-            video_id = existing
-            reused = True
-        else:
-            video_id = uploader.upload(
-                video, metadata["title"], metadata["description"], metadata["tags"],
-                category_id=metadata["category_id"], contains_synthetic=True,
-                privacy_status="private", disable_scheduling=True, marker=marker)
-            reused = False
+        existing = existing_id or uploader.find_private_video_by_marker(marker)
+        # upload() checks the existing video's metadata too; do not merely trust
+        # a matching marker from an earlier, possibly different review.
+        video_id = uploader.upload(
+            video, metadata["title"], metadata["description"], metadata["tags"],
+            category_id=metadata["category_id"], contains_synthetic=metadata["contains_synthetic"],
+            privacy_status="private", disable_scheduling=True, marker=marker, expected_sha256=digest,
+            expected_existing_id=existing)
+        intent.unverified(video_id)
+        reused = bool(existing)
     except Exception as exc:
-        failure = {"job_id": job_id, "status": "upload_failed", "privacy_verified": False,
+        uncertain_id = getattr(exc, "video_id", None) or video_id
+        intent.unverified(uncertain_id)
+        failure = {"job_id": job_id, "youtube_id": uncertain_id,
+                   "status": "verification_failed" if uncertain_id else "upload_failed", "privacy_verified": False,
                    "error": f"{type(exc).__name__}: {exc}"[:800]}
         (build_dir / "automatic_private_release.json").write_text(
             json.dumps(failure, ensure_ascii=False, indent=2), encoding="utf-8")
-        record_stage(job_id, "upload", "failed", error=failure["error"])
+        record_stage(job_id, "upload", "unverified" if uncertain_id else "failed", error=failure["error"])
         raise NewsAutoReleaseBlocked("YouTube upload request failed: " + failure["error"]) from exc
 
     try:
         processing = uploader.wait_processed(video_id) if wait else None
-        stored = uploader.get_video_status(video_id)
+        stored = uploader.get_video_release_snapshot(video_id)
     except Exception as exc:
         failure = {"job_id": job_id, "youtube_id": video_id, "status": "verification_failed",
                    "privacy_verified": False, "error": f"{type(exc).__name__}: {exc}"[:800]}
@@ -168,8 +231,11 @@ def publish_news_job(job_id: int, *, wait: bool = True) -> dict:
             problems.append(f"YouTube privacy read-back was {stored.get('privacy_status')!r}, not 'private'.")
         if stored.get("publish_at"):
             problems.append("YouTube returned a scheduled publish time; automatic release never schedules.")
+        if stored.get("upload_status") not in {"uploaded", "processed"}:
+            problems.append("YouTube did not confirm that the video was accepted.")
         if stored.get("channel_id") != channel.get("id"):
             problems.append("The uploaded video is not on the verified channel.")
+        problems.extend(uploader.release_metadata_problems(stored, expected_remote))
     if wait and processing != "ok":
         problems.append(f"YouTube processing status was {processing!r}, not 'ok'.")
     result = {
@@ -177,26 +243,30 @@ def publish_news_job(job_id: int, *, wait: bool = True) -> dict:
         "url": f"https://www.youtube.com/shorts/{video_id}",
         "privacy": stored.get("privacy_status"), "privacy_verified": not problems,
         "channel_id": stored.get("channel_id"), "channel_title": channel.get("title"),
-        "processing": processing, "reused_existing_upload": reused,
+        "processing": processing, "reused_existing_upload": reused, "video_sha256": digest,
         "video": {"file": video.name, "size_bytes": video.stat().st_size, **media},
         "automated_checks": {"release_gate": checks, "source_verification": "PASS",
-                             "technical_qa": "PASS", "script_qa": "PASS"},
+                             "technical_qa": quality.get("status"), "script_qa": "PASS"},
         "verification_problems": problems,
         "status": "verification_failed" if problems else "uploaded",
     }
-    (build_dir / "automatic_private_release.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    from core.review_contract import write_json
     if problems:
+        write_json(build_dir / "automatic_private_release.json", result)
+        write_json(build_dir / "upload_result.json", result)
         record_stage(job_id, "upload", "unverified", error="; ".join(problems)[:800])
         raise NewsAutoReleaseBlocked(
             "YouTube upload needs attention; it is not reported as verified: " + "; ".join(problems))
-    update_video(job_id, youtube_id=video_id, status="uploaded",
-                 privacy_status="private", uploaded_at=datetime.now(timezone.utc).isoformat(),
-                 error=None)
-    dedupe.Ledger().record(
-        "news_short", str(row.get("title") or metadata["title"]),
-        key=str(row.get("topic_key") or ""), job_id=job_id, youtube_id=video_id,
-        privacy_status="private", status="uploaded",
-        source_refs=[r for r in str(row.get("source_ref") or "").split(",") if r])
-    record_stage(job_id, "upload", "done", detail={"youtube_id": video_id, "privacy": "private"})
+    with intent.bookkeeping(video_id):
+        update_video(job_id, youtube_id=video_id, status="uploaded",
+                     privacy_status="private", uploaded_at=datetime.now(timezone.utc).isoformat(),
+                     error=None)
+        dedupe.Ledger().record(
+            "news_short", str(row.get("title") or metadata["title"]),
+            key=str(row.get("topic_key") or ""), job_id=job_id, youtube_id=video_id,
+            privacy_status="private", status="uploaded",
+            source_refs=[r for r in str(row.get("source_ref") or "").split(",") if r])
+        record_stage(job_id, "upload", "done", detail={"youtube_id": video_id, "privacy": "private"})
+        write_json(build_dir / "automatic_private_release.json", result)
+        write_json(build_dir / "upload_result.json", result)
     return {"status": "uploaded", **result}

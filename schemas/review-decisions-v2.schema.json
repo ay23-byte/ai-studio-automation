@@ -74,7 +74,8 @@
         "visual",
         "audio",
         "rights",
-        "disclosure"
+        "disclosure",
+        "metadata"
       ],
       "properties": {
         "editorial": {
@@ -118,6 +119,14 @@
             "approved",
             "rejected"
           ]
+        },
+        "metadata": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "description": "The reviewer inspected the exact title, description, tags, category and disclosure."
         }
       }
     },
@@ -200,7 +209,7 @@
           "decision": {
             "enum": [
               "pending",
-              "approved",
+              "verified",
               "rejected"
             ]
           },
@@ -225,7 +234,7 @@
           "decision": {
             "enum": [
               "pending",
-              "approved",
+              "reviewed",
               "rejected"
             ]
           },

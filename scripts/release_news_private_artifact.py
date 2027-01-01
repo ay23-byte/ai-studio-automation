@@ -1,6 +1,7 @@
 """Release the single daily-news Short produced by one exact build run."""
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -27,13 +28,7 @@ def main() -> int:
             candidates.append(job_id)
 
     if not candidates:
-        result = {"status": "skipped", "reason": "This run produced no eligible daily-news MP4; nothing to upload."}
-        print(json.dumps(result, indent=2))
-        summary = __import__("os").environ.get("GITHUB_STEP_SUMMARY")
-        if summary:
-            with open(summary, "a", encoding="utf-8") as handle:
-                handle.write("## Daily news private release\n\nNo eligible MP4 was produced. Nothing was uploaded.\n")
-        return 0
+        raise RuntimeError("The build reported a video, but its artifact contains no eligible daily-news MP4.")
     if len(candidates) != 1:
         raise RuntimeError(f"Expected exactly one daily-news job in this run's artifact; found {candidates}.")
 
@@ -50,6 +45,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
+        argparse.ArgumentParser(description=__doc__).parse_args()
         raise SystemExit(main())
     except Exception as exc:
         print(f"::error::Daily news private release failed: {type(exc).__name__}: {exc}")

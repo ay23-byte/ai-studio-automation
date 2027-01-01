@@ -43,7 +43,10 @@ class SchemaTests(unittest.TestCase):
         for mode in contract.MODES:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp) / "package"
-                manifest = make_package(root, mode)
+                research = {"sources": [{"source_id": "S1", "title": "Paper", "publisher": "Journal",
+                                           "url": "https://example.org/paper"}],
+                            "claims": [{"claim_id": "C1", "text": "A sourced claim.", "source_ids": ["S1"]}]}
+                manifest = make_package(root, mode, research=research)
                 self.assertEqual(self.errors("production-manifest-v2.schema.json", manifest), [])
                 template = json.loads((root / contract.TEMPLATE_NAME).read_text())
                 self.assertEqual(self.errors("review-decisions-v2.schema.json", template), [])
@@ -55,6 +58,28 @@ class SchemaTests(unittest.TestCase):
                     apply_decisions(root, path)
                 applied = json.loads((root / contract.MANIFEST_NAME).read_text())
                 self.assertEqual(self.errors("production-manifest-v2.schema.json", applied), [])
+
+    def test_new_evidence_and_metadata_confirmation_are_documented(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "package"
+            manifest = make_package(root)
+            decisions = approve(root)
+        for field in ("qa_sha256", "publish", "package_instance_id"):
+            broken = json.loads(json.dumps(manifest))
+            del broken[field]
+            self.assertTrue(self.errors("production-manifest-v2.schema.json", broken), field)
+        broken = json.loads(json.dumps(manifest))
+        del broken["captions"]["sha256"]
+        self.assertTrue(self.errors("production-manifest-v2.schema.json", broken))
+        del decisions["confirmations"]["metadata"]
+        self.assertTrue(self.errors("review-decisions-v2.schema.json", decisions))
+
+    def test_local_manifest_also_matches_schema_without_actions_context(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = make_package(Path(temp) / "package", environ={})
+        self.assertIn("-local", manifest["job_id"])
+        self.assertIsNone(manifest["source"]["workflow_run_id"])
+        self.assertEqual(self.errors("production-manifest-v2.schema.json", manifest), [])
 
     def test_schema_rejects_what_the_contract_rejects(self):
         with tempfile.TemporaryDirectory() as temp:
