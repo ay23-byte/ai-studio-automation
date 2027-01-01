@@ -192,25 +192,21 @@ def _exposure_summary(brightness_values: list[float], threshold: float = 12.0) -
 
 def inspect_visual_exposure(path, duration: float) -> dict:
     """Sample three points across a clip and reject footage with near-black exposure."""
-    import io
+    from tempfile import TemporaryDirectory
     from PIL import Image, ImageStat
+    from core.ffmpeg_utils import sample_footage_frames
 
     values = []
-    for fraction in (0.25, 0.5, 0.75):
-        timestamp = max(0.0, min(float(duration) * fraction, max(float(duration) - 0.1, 0.0)))
-        try:
-            result = subprocess.run(
-                [ffmpeg_bin(), "-v", "error", "-ss", f"{timestamp:.3f}", "-i", str(path),
-                 "-frames:v", "1", "-vf", "scale=160:90:force_original_aspect_ratio=decrease,setsar=1",
-                 "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=PROBE_TIMEOUT,
-            )
-            if result.returncode != 0 or not result.stdout:
-                return {"status": "unavailable", "reason": "could not decode exposure sample"}
-            with Image.open(io.BytesIO(result.stdout)) as frame:
-                values.append(float(ImageStat.Stat(frame.convert("L")).mean[0]))
-        except Exception as exc:
-            return {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"}
+    moments = [max(0.0, min(float(duration) * fraction, max(float(duration) - 0.1, 0.0)))
+               for fraction in (0.25, 0.5, 0.75)]
+    try:
+        with TemporaryDirectory(prefix="exposure_") as folder:
+            frames = sample_footage_frames(Path(path), moments, Path(folder), exposure=True)
+            for sample in frames:
+                with Image.open(sample) as frame:
+                    values.append(float(ImageStat.Stat(frame.convert("L")).mean[0]))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return {"status": "unavailable", "reason": f"{type(exc).__name__}: could not decode exposure sample"}
     return _exposure_summary(values)
 
 def validate_media(path, *, min_width: int | None = None, min_height: int | None = None,
