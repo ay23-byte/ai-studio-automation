@@ -70,7 +70,12 @@ def _runtime(tmp: Path, env_extra=None, authorized=True, cache=True, budget=None
         env["STUDIO_AUTHORIZE_HIGGSFIELD_VIDEO"] = "1"
         env["STUDIO_AUTHORIZE_HIGGSFIELD_IMAGE"] = "1"
     env.update(env_extra or {})
-    registry = hf.register(pr.ProviderRegistry())
+    # The fake HTTP platform has a fixed test tariff. Live specs stay unpriced.
+    from dataclasses import replace
+    specs = hf.register(pr.ProviderRegistry()).all()
+    registry = pr.ProviderRegistry(replace(spec, estimated_cost_usd=0.25) for spec in specs)
+    if budget is None:
+        budget = pr.RunBudget(max_cost_usd=1.0)
     cache_store = pr.ArtifactCache(tmp / "cache") if cache else None
     if cache_store:
         cache_store.root.mkdir(parents=True, exist_ok=True)
