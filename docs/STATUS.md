@@ -118,7 +118,7 @@ D-12 was measured by calling `scripts.release_review_package.main` with an empty
 
 ### F-08 · PARTIAL
 
-[F-08 repair evidence](status/F-08.md)
+[F-08 repair evidence](status/F-08.md) now covers retries across workers sharing a job directory. Paid production remains disabled by default.
 
 ## Hygiene and acceptance boundary
 
