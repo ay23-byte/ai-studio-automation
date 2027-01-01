@@ -35,6 +35,8 @@ import re
 import shutil
 import tempfile
 import threading
+import math
+from decimal import Decimal
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -303,9 +305,24 @@ class RunBudget:
         self._default = default_max_calls
         self.max_cost_usd = max_cost_usd
         self.calls: dict[str, int] = {}
+        self._lock = threading.Lock()
+        self._reserved = Decimal(0)
         self.cost_usd = 0.0
 
     def charge(self, spec: ProviderSpec) -> None:
+        with self._lock:
+            self._reserve(spec)
+
+    def _reserve(self, spec: ProviderSpec) -> None:
+        paid = spec.cost_class in PAID_COST_CLASSES
+        if paid and (self.max_cost_usd is None or self.max_cost_usd <= 0):
+            raise BudgetExceeded(spec.provider_id, "paid requests need a positive USD cap")
+        if self.max_cost_usd is not None and not math.isfinite(self.max_cost_usd):
+            raise BudgetExceeded(spec.provider_id, "invalid USD cap")
+        cost = spec.estimated_cost_usd
+        if cost is not None and (not math.isfinite(cost) or (paid and cost <= 0)):
+            raise BudgetExceeded(spec.provider_id, "invalid provider cost")
+        total = self._reserved + Decimal(str(cost or 0))
         limit = self._max_calls.get(spec.provider_id, self._default)
         used = self.calls.get(spec.provider_id, 0)
         if limit is not None and used >= limit:
@@ -313,11 +330,11 @@ class RunBudget:
         if self.max_cost_usd is not None:
             if spec.estimated_cost_usd is None:
                 raise BudgetExceeded(spec.provider_id, "unknown per-request cost under a cost cap")
-            if self.cost_usd + spec.estimated_cost_usd > self.max_cost_usd + 1e-9:
+            if total > Decimal(str(self.max_cost_usd)):
                 raise BudgetExceeded(spec.provider_id, f"cost cap {self.max_cost_usd:.4f} USD would be exceeded")
         self.calls[spec.provider_id] = used + 1
-        if spec.estimated_cost_usd:
-            self.cost_usd += spec.estimated_cost_usd
+        self._reserved = total
+        self.cost_usd = float(total)
 
     def snapshot(self) -> dict:
         return {"calls": dict(self.calls), "estimated_cost_usd": round(self.cost_usd, 6),
@@ -626,18 +643,18 @@ class ProviderRuntime:
                          breaker=breaker.snapshot())
             raise ProviderUnavailable(spec.provider_id, "circuit_open", "recovery probe not due")
 
-        try:
-            self.budget.charge(spec)
-        except BudgetExceeded as exc:
-            # A budget refusal is not a provider failure: free any half-open probe we reserved.
-            breaker.release_probe()
-            self._record(event="provider_call", provider_id=spec.provider_id, outcome="budget_exhausted",
-                         detail=exc.detail)
-            raise
-
         last_class, last_message = "unknown", ""
         attempt = 0
         for attempt in range(1, spec.max_attempts + 1):
+            try:
+                self.budget.charge(spec)
+            except BudgetExceeded as exc:
+                # A budget refusal is not a provider failure: free any half-open probe we reserved.
+                breaker.release_probe()
+                self._record(event="provider_call", provider_id=spec.provider_id, outcome="budget_exhausted",
+                             detail=exc.detail)
+                raise
+
             attempt_started = self._clock()
             try:
                 value = operation(dict(request), timeout=spec.timeout_seconds)

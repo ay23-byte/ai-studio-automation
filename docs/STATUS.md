@@ -59,7 +59,7 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | D-03 | PARTIAL | `core/content_qa.py` checks contiguous spoken runs in Shorts validation and diagnostics. Six words passed the helper and seven triggered it. Still need a GS run demonstrating rejection and subsequent compliant output. |
 | D-04 | PARTIAL | `shorts_language_diagnostics` rejected the all-English example below. `core/script_engine.py` calls `_repair_shorts_scene_language` with at most three rounds. LD validates chapter mixing separately. The simulated Hinglish render passed locally. No live proof of successful repair preserving valid scenes. |
 | D-05 | PARTIAL | Both current GS substitutions reproduced as REVIEW. Phrase 16 drops a nukta in “नज़ारा” → “नजारा”. Phrase 12 changes “कोन” → “कौन”, a possible meaning change. The earlier “ताक़त” → “ताकत” also returned REVIEW. Require independent audio evidence before accepting equivalences. Keep ambiguous cases in REVIEW. |
-| D-06 | PARTIAL | `core/news_auto.py` saves a job after selection and scripting, then calls `build_shorts`. `core/recovery.py` accepts `news_short` and reloads the saved script. No equivalent resume boundary found for selection or scripting. The simulated GS crash and resume test passed. NS mid-render recovery with unchanged narration hash remains unproved. |
+| D-06 | PARTIAL | `core/news_auto.py` saves a job after selection and scripting, then calls `build_shorts`. `core/recovery.py` accepts `news_short` and reloads the saved script. No equivalent resume boundary found for selection or scripting. The simulated GS crash and resume test passed. NS mid-render recovery with unchanged narration hash remains unproved. [D-06 repair evidence](status/D-06.md). |
 | D-07 | PARTIAL | `core/uploader.py` tracks intent and raises on local persistence errors. `core/publish.py` updates DB, ledger and stage separately after remote verification. `core/news_private_release.py` writes its result before DB and ledger updates. The mocked unknown-outcome test blocked retry without a remote marker. No proof of reconciliation after interrupted bookkeeping across fresh runners. Inspect remote state and intent before any retry. [D-07 repair evidence](status/D-07.md). |
 | D-08 | PARTIAL | `core/editing_defect_qa.py:flash_events` checks return to the previous luminance level and documents sampling limits. `core/pipeline.py` writes `scene_timing.json` but the detector does not consume it. The independent path in `src/visual_content_qa.py` also lacks that input. Both `tests/test_final_video_qa.py` controls passed locally, accepting a hard cut and rejecting one white frame. Production boundary evidence is still needed. [D-08 repair evidence](status/D-08.md). |
 | D-09 | ORPHANED | A tracked Python search for `cinematic_renderer` and `rae_probe` found only `tests/test_cinematic_renderer.py` and `tests/test_rae_probe.py`. No direct production imports found. This is a sample, not an exhaustive dynamic call graph. No retirement authorized. |
@@ -111,6 +111,10 @@ print(is_same_subject("Why does the moon shine", "चाँद क्यों �
 ```
 
 D-12 was measured by calling `scripts.release_review_package.main` with an empty temporary artifact root, `--automated-review --check-only --mode daily_news --source-run-id 1` and the baseline commit as `--build-commit`. No release credentials or upload confirmation were supplied.
+
+### F-08 · PARTIAL
+
+[F-08 repair evidence](status/F-08.md)
 
 ## Hygiene and acceptance boundary
 
