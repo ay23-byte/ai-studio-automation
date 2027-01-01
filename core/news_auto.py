@@ -515,8 +515,10 @@ def _build_news_description(title: str, sources: list[dict]) -> str:
 
 def build_script(story: dict, language: str = "hinglish") -> dict:
     """Write and validate the script; fails closed when it cannot be grounded."""
-    language = language if language in _LANGUAGE_RULES else "english"
-    attempts = max(1, int(os.getenv("NEWS_SCRIPT_ATTEMPTS", "2") or 2))
+    language = str(language).strip().lower()
+    if language not in _LANGUAGE_RULES:
+        raise ValueError("Unsupported news language. Choose english, hindi or hinglish.")
+    attempts = min(5, max(1, int(os.getenv("NEWS_SCRIPT_ATTEMPTS", "2") or 2)))
     prompt = NEWS_PROMPT.format(channel=cfg.CHANNEL_NAME, language_rule=_LANGUAGE_RULES[language],
                                 first_publisher=story["sources"][0]["publisher"],
                                 evidence=_evidence_text(story))
@@ -558,13 +560,18 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
     except Exception as exc:  # no model configured / every provider down
         last = f"{type(exc).__name__}: {str(exc)[:200]}"
     if script is None:
-        # Last-resort deterministic fallback; it must pass the same grounding and safety checks.
+        # The fallback has English narration only. A provider failure cannot
+        # authorize changing the requested language after targeted repair.
+        if language != "english":
+            raise NoPublishableStory(
+                f"No grounded news script could be written in {language} ({last}). "
+                "English template fallback cannot satisfy this language request."
+            )
         # Explicit false disables it, while an unset/blank setting enables safe recovery.
         fallback_setting = os.getenv("NEWS_TEMPLATE_FALLBACK")
         fallback_enabled = fallback_setting is None or fallback_setting.strip().lower() not in {"0", "false", "no", "off"}
         if fallback_enabled:
             script = template_script(story)
-            language = "english"
             problems = validate_news_script(script, story, language)
             if problems:
                 raise NoPublishableStory("Template script failed grounding checks: " + "; ".join(problems))
