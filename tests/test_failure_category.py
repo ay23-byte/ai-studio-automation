@@ -28,7 +28,7 @@ EXAMPLES = {
     "configuration": [
         "GEMINI_API_KEY is not set.",
         "GEMINI_API_KEY is required for documentary research and script generation.",
-        "minutes must be one of 18, 20, 22, 25, 28 or 30.",
+        "minutes must be one of 5, 10, 15, 18, 20, 22, 25, 28 or 30.",
         "The 3D engine packages: three is not installed in avatar_studio/node_modules. Run 'npm ci' first.",
     ],
     "provider_quota": ["Gemini returned HTTP 429 RESOURCE_EXHAUSTED for every model in the chain.",

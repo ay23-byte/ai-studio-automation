@@ -137,7 +137,7 @@ def verify_providers(output_dir, *, topic: str = "", only=None, providers=None, 
         selected = acquire(
             queries, clip, set(), scene_prompt=queries[0], providers=[provider],
             download=download or fs._download, relevance=fs._subject_relevance, min_relevance=fs.minimum_relevance(),
-            report=report, scene_label=provider.name)
+            report=report, scene_label=provider.name, scene_match=fs._scene_brief_match)
         entry = report.provider(provider.name)
         status, explanation = classify(entry)
         record = {"provider": provider.name, "status": status, "explanation": footage_report.redact(explanation),

@@ -26,7 +26,10 @@ permissions:
 jobs:
   unit-and-live-checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The full suite took 14+ minutes in run 52344172485 before the live
+    # search even started. Give each stage its own bounded budget so the
+    # job cannot silently cancel its provider check at the old 20 min cap.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -34,8 +37,12 @@ jobs:
           python-version: "3.11"
       - name: Install FFmpeg and test dependencies
         run: |
-          bash scripts/ci/install_apt_packages.sh ffmpeg
-          python -m pip install --upgrade pip requests Pillow numpy google-api-python-client edge-tts python-dotenv
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          # The full unittest discovery below imports more than footage adapters
+          # (including pytest, filelock and the API test client).
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+          python -m pip check
       - name: Run provider adapter unit tests
         run: python -m unittest tests.test_documentary_source_adapters -v
       - name: Run footage engine tests (offline providers, real FFmpeg clips)
@@ -43,6 +50,7 @@ jobs:
       - name: Run real FFmpeg media timeline integration test
         run: python -m unittest tests.test_media_timeline_integration -v
       - name: Run repository test suite
+        timeout-minutes: 22
         run: python -m unittest discover -s tests -v
       - name: Validate Python syntax
         run: python -m compileall -q core scripts tests
@@ -50,10 +58,11 @@ jobs:
       # It does not download or play anything. The download-and-probe check is the
       # manually run "Live footage provider verification" workflow.
       - name: Live read-only provider search checks
+        timeout-minutes: 15
         env:
           NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
-          DVIDS_API_REFERER: ${{ vars.DVIDS_API_REFERER }}
+          DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER || vars.DVIDS_API_REFERER }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}

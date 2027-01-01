@@ -201,7 +201,7 @@ log never record keys, and tests assert this for the new code paths.
 |---|---|
 | Local job store | SQLite (`core/db.py`), schema version 3, additive migrations that take a backup first, `busy_timeout` 30 s, transactions with rollback, optional WAL |
 | Cross-run state | JSON only (`publish_ledger.json`, topic queue, seen-story caches) merged onto the orphan branch `automation-state` by `scripts/persist_state.py`; never pushed to `main` |
-| **`automation-state` branch** | **Does not exist on GitHub yet.** No scheduled production run has completed since PR #198, so cross-run duplicate prevention is NOT VERIFIED live |
+| **`automation-state` branch** | *Updated 2026-12-04:* the branch exists (`ff3d98e`, `state: news run 47260462307`) and holds `state/publish_ledger.json` plus daily-news caches, so a news run has saved state. Duplicate prevention across runners still rests on that last successful save; a save that fails after an upload is not detected. The ledger's two recorded private uploads were not re-read from YouTube in this audit |
 | **`db/studio.sqlite` is tracked in Git** | It holds six historical job rows (ids 1–4 carry YouTube ids). CI fails if a test modifies it. The brief says a live SQLite file must not be committed; the same brief forbids deleting your data without authorization. **Decision needed from you:** export the six rows to JSON on the state branch and untrack the file, or keep it as a frozen record |
 | Concurrency | New tests: six parallel writers lose no rows; a failed transaction leaves nothing behind; eight concurrent claims of one topic produce one ledger row |
 | Backup and recovery | New tests: a backup restores a destroyed database; backups never overwrite each other; pruning never touches the live file |

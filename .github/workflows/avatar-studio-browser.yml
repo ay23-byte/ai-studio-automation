@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "20"
+      - name: Check the source screenshot renderer syntax
+        run: node --check avatar_studio/capture-source.mjs
       - name: Install Playwright Chromium
         run: |
           npm install --no-save playwright
@@ -64,7 +66,8 @@ jobs:
           python-version: "3.11"
       - name: Install FFmpeg, a speech synthesiser for the test narration, and NumPy
         run: |
-          bash scripts/ci/install_apt_packages.sh ffmpeg espeak-ng
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg espeak-ng
           pip install "numpy>=1.24"
       - name: Install the pinned browser packages
         working-directory: avatar_studio

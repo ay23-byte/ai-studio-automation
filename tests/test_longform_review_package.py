@@ -6,10 +6,19 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from core import review_contract as contract
 from scripts.package_longform_review import create_package, main
-from tests.review_package_fixture import approve, fake_media
+from tests.review_package_fixture import approve, fake_media, seal_documentary_render
+
+
+
+
+def _rebind(build, video):
+    """Re-seal the identity after a fixture intentionally edits render inputs."""
+    script = json.loads((build / "script.json").read_text(encoding="utf-8"))
+    seal_documentary_render(build, script, video, build / "subs.ass")
 
 
 class LongformReviewPackageTests(unittest.TestCase):
@@ -26,13 +35,16 @@ class LongformReviewPackageTests(unittest.TestCase):
         media.write_bytes(b"media" * 100)
         (build / "subs.ass").write_text("[Script Info]\n", encoding="utf-8")
         (build / "credits.txt").write_text("DOCUMENTARY SOURCE CREDITS\nTest credit, CC BY 4.0\n", encoding="utf-8")
-        (build / "script.json").write_text(json.dumps({"title": "Test documentary", "description": "About a test."}),
-                                           encoding="utf-8")
+        script = {"title": "Test documentary", "description": "About a test.",
+                  "sections": [{"narration": "A verified test narration."}]}
+        (build / "script.json").write_text(json.dumps(script), encoding="utf-8")
         (build / "release_metadata.json").write_text(json.dumps(
             {"title": "Test documentary", "description": "About a test.", "tags": ["history"]}), encoding="utf-8")
         (build / "visual_review_report.json").write_text(json.dumps({
             "shots": [{
                 "shot_id": "shot_0001", "media_path": str(media), "media_type": "video",
+                "media_build_relative": "shot.mp4", "media_sha256": contract.sha256_file(media),
+                "sidecar_sha256": None,
                 "narration": "A verified test narration.", "visual_prompt": "A test visual",
                 "start_seconds": 0.0, "duration_seconds": 6.0, "sample_frames": [],
                 "source": ({
@@ -62,6 +74,8 @@ class LongformReviewPackageTests(unittest.TestCase):
             "visual_consistency_report.json": consistency or {
                 "status": "PASS", "summary": {"fail_count": 0, "review_count": 0, "unavailable_count": 0}},
             "quality_report.json": quality or {"status": "PASS"},
+            "narration_synthesis_report.json": {"requested_engine": "edge", "actual_engine": "edge",
+                                                "voice": "test fixture", "language": "english"},
         }
         if audio:
             reports["audio_quality_report.json"] = {"status": audio}
@@ -77,6 +91,7 @@ class LongformReviewPackageTests(unittest.TestCase):
         video = self.root / "output" / "longform_42.mp4"
         video.parent.mkdir()
         video.write_bytes(b"video" * 30000)
+        seal_documentary_render(build, script, video, build / "subs.ass")
         return build, video
 
     def package(self, **kwargs):
@@ -88,6 +103,27 @@ class LongformReviewPackageTests(unittest.TestCase):
 
     def qa(self, root, name):
         return json.loads((root / "qa" / f"{name}.json").read_text())
+
+    def test_rebuild_preserves_uncertain_upload_and_obeys_shared_lock(self):
+        from core.upload_guard import review_package_lock
+
+        build, video = self._fixture()
+        with fake_media("longform"):
+            root = create_package(build, video, pipeline_job_id=42)
+            evidence = root / "upload_intent.json"
+            evidence.write_text('{"status":"unknown"}')
+            with self.assertRaisesRegex(ValueError, "release recovery evidence"):
+                create_package(build, video, pipeline_job_id=42)
+            self.assertEqual(evidence.read_text(), '{"status":"unknown"}')
+            evidence.unlink()
+            with review_package_lock(root):
+                with self.assertRaisesRegex(ValueError, "already in progress"):
+                    create_package(build, video, pipeline_job_id=42)
+        for unsafe in (self.root, build.parent, build, video.parent):
+            with self.subTest(unsafe=unsafe), self.assertRaisesRegex(ValueError, "dedicated"):
+                create_package(build, video, unsafe, pipeline_job_id=42)
+            self.assertTrue(video.is_file())
+            self.assertTrue((build / "licenses.csv").is_file())
 
     def test_creates_review_required_package_without_approving_anything(self):
         root, manifest, summary = self.package()
@@ -152,6 +188,29 @@ class LongformReviewPackageTests(unittest.TestCase):
                     self.assertIn(fragment, " ".join(report["failures"]))
                     self.assertFalse([item for item in report["failures"] if "audio channel" in item])
 
+
+    def test_editorial_visual_defects_block_technical_release_gate(self):
+        build, video = self._fixture()
+        visual_path = build / "visual_review_report.json"
+        visual = json.loads(visual_path.read_text(encoding="utf-8"))
+        visual["editorial_audit"] = {
+            "status": "FAIL",
+            "issues": [{
+                "level": "error", "shot": "shot_0001",
+                "code": "chart_without_data",
+                "message": "Chart has no structured labels and values.",
+            }],
+        }
+        visual_path.write_text(json.dumps(visual), encoding="utf-8")
+        _rebind(build, video)
+        with fake_media("longform"):
+            root = create_package(build, video, pipeline_job_id=42)
+        summary = json.loads((root / "package_summary.json").read_text(encoding="utf-8"))
+        technical = self.qa(root, "technical")
+        self.assertEqual(summary["status"], "FAIL")
+        self.assertEqual(technical["status"], "FAIL")
+        self.assertIn("Chart has no structured labels and values", " ".join(technical["failures"]))
+
     def test_quality_review_is_not_a_technical_failure_but_release_block_stays_blocking(self):
         root, _, summary = self.package(quality={
             "status": "REVIEW",
@@ -212,10 +271,99 @@ class LongformReviewPackageTests(unittest.TestCase):
         self.assertFalse(report["allowed"])
         self.assertIn("is unclear or not accepted", "\n".join(report["blocking"]))
 
+    def test_changed_media_or_provenance_and_unhashed_legacy_dossier_are_refused(self):
+        for index, change in enumerate(("media", "new_sidecar", "changed_sidecar", "missing_sidecar", "legacy")):
+            with self.subTest(change=change):
+                self.root = Path(self._temp.name) / f"tamper-{index}"
+                self.root.mkdir()
+                build, video = self._fixture()
+                media, report_path = build / "shot.mp4", build / "visual_review_report.json"
+                sidecar = Path(str(media) + ".source.json")
+                report = json.loads(report_path.read_text())
+                if change in {"changed_sidecar", "missing_sidecar"}:
+                    sidecar.write_text('{"provider":"original"}')
+                    report["shots"][0]["sidecar_sha256"] = contract.sha256_file(sidecar)
+                    report_path.write_text(json.dumps(report))
+                    _rebind(build, video)
+                with fake_media("longform"):
+                    package = create_package(build, video, pipeline_job_id=42)
+                previous = (package / "production_manifest.json").read_bytes()
+                if change == "media":
+                    media.write_bytes(b"changed")
+                elif change in {"new_sidecar", "changed_sidecar"}:
+                    sidecar.write_text('{"provider":"changed"}')
+                elif change == "missing_sidecar":
+                    sidecar.unlink()
+                else:
+                    report["shots"][0].pop("media_sha256")
+                    report_path.write_text(json.dumps(report))
+                with fake_media("longform"), self.assertRaises(ValueError):
+                    create_package(build, video, pipeline_job_id=42)
+                self.assertEqual((package / "production_manifest.json").read_bytes(), previous)
+
+    def test_changed_render_dossier_captions_rights_or_missing_identity_are_refused(self):
+        for index, change in enumerate(("video", "captions", "dossier", "licences", "credits", "missing", "interrupted")):
+            with self.subTest(change=change):
+                self.root = Path(self._temp.name) / f"identity-{index}"
+                self.root.mkdir()
+                build, video = self._fixture()
+                with fake_media("longform"):
+                    package = create_package(build, video, pipeline_job_id=42)
+                previous = (package / "production_manifest.json").read_bytes()
+                targets = {"video": video, "captions": build / "subs.ass",
+                           "dossier": build / "visual_review_report.json", "licences": build / "licenses.csv",
+                           "credits": build / "credits.txt"}
+                if change in targets:
+                    with targets[change].open("ab") as handle:
+                        handle.write(b" ")
+                elif change == "missing":
+                    (build / "documentary_render_identity.json").unlink()
+                else:
+                    contract.write_json(build / "documentary_render_identity.json",
+                                        {"schema_version": 1, "status": "rendering"})
+                with fake_media("longform"), self.assertRaises(ValueError):
+                    create_package(build, video, pipeline_job_id=42)
+                self.assertEqual((package / "production_manifest.json").read_bytes(), previous)
+
+    def test_copy_failure_preserves_the_existing_review_package(self):
+        build, video = self._fixture()
+        with fake_media("longform"):
+            package = create_package(build, video, pipeline_job_id=42)
+            previous = (package / "production_manifest.json").read_bytes()
+            with patch("scripts.package_longform_review.packaging.copy_into", side_effect=OSError("disk failure")):
+                with self.assertRaisesRegex(OSError, "disk failure"):
+                    create_package(build, video, pipeline_job_id=42)
+        self.assertEqual((package / "production_manifest.json").read_bytes(), previous)
+        self.assertFalse(list(package.parent.glob(f".{package.name}.staging-*")))
+
+    def test_traversal_unsafe_shot_id_and_tampered_preview_are_rejected(self):
+        for index, change in enumerate(("traversal", "unsafe_id", "preview")):
+            with self.subTest(change=change):
+                self.root = Path(self._temp.name) / f"boundary-{index}"
+                self.root.mkdir()
+                build, video = self._fixture()
+                report_path = build / "visual_review_report.json"
+                report = json.loads(report_path.read_text())
+                shot = report["shots"][0]
+                if change == "traversal":
+                    shot["media_build_relative"] = "../../outside.mp4"
+                elif change == "unsafe_id":
+                    shot["shot_id"] = "../../escape"
+                else:
+                    frame = build / "frame.jpg"
+                    frame.write_bytes(b"original-frame")
+                    shot["sample_frames"] = [str(frame)]
+                    shot["sample_frame_sha256"] = {str(frame.resolve()): contract.sha256_file(frame)}
+                    frame.write_bytes(b"changed-frame!")
+                report_path.write_text(json.dumps(report))
+                with fake_media("longform"), self.assertRaises(ValueError):
+                    create_package(build, video, pipeline_job_id=42)
+
     def test_missing_visual_media_fails_closed(self):
         build, video = self._fixture()
         report = json.loads((build / "visual_review_report.json").read_text())
         report["shots"][0]["media_path"] = str(build / "missing.mp4")
+        report["shots"][0]["media_build_relative"] = "missing.mp4"
         (build / "visual_review_report.json").write_text(json.dumps(report), encoding="utf-8")
         with self.assertRaisesRegex(FileNotFoundError, "media for shot_0001"):
             create_package(build, video)

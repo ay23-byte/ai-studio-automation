@@ -68,7 +68,8 @@ jobs:
 
       - name: Install FFmpeg and dependencies
         run: |
-          bash scripts/ci/install_apt_packages.sh ffmpeg
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
           python -m pip install --upgrade pip
           python -m pip install requests Pillow numpy python-dotenv
 
@@ -76,7 +77,7 @@ jobs:
         env:
           NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
-          DVIDS_API_REFERER: ${{ vars.DVIDS_API_REFERER }}
+          DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER || vars.DVIDS_API_REFERER }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}

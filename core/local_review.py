@@ -37,9 +37,11 @@ def package_dir(job_id, build_dir: Path | None = None) -> Path:
 def build_package(row: dict, build_dir: Path | None = None) -> dict:
     """Assemble (or rebuild) the review package of a finished local job.
 
-    Returns the package summary plus ``package_dir`` and ``dashboard``.  A
-    rebuilt package gets a new job id, so decisions made for an earlier package
-    no longer apply.  Nothing is uploaded.
+    Returns the package summary plus ``package_dir`` and ``dashboard``. A
+    rebuilt package has a fresh instance identity, so earlier decisions no
+    longer apply even when its pipeline job ID is unchanged. Rebuilds refuse to
+    overwrite release recovery evidence; preserve that package and use a new
+    output directory instead. Nothing is uploaded.
     """
     if not row:
         raise ReviewUnavailable("The job was not found in the database.")
@@ -101,10 +103,16 @@ def review_status(row: dict, build_dir: Path | None = None, *, decode: bool = Tr
     # The file that would be uploaded must be the file that was reviewed.
     report = contract.evaluate_release(root, decisions, expected_sha256=contract.sha256_file(video),
                                        expected_mode=mode, decode=decode)
+    source = report.get("source") if isinstance(report.get("source"), dict) else {}
+    if str(source.get("pipeline_job_id") or "") != str(job_id):
+        report["blocking"].append("Wrong local job: the reviewed package belongs to another pipeline job.")
+        report["allowed"] = False
     result.update({"ok": bool(report["allowed"]), "reviewer": report.get("reviewer"),
                    "blocking": list(report["blocking"]), "video_sha256": report.get("video_sha256"),
-                   "job_id": report.get("job_id")})
+                   "job_id": report.get("job_id"), "publish": None})
     if report["allowed"]:
+        # Evaluation validates the manifest and its fingerprint before this read.
+        result["publish"] = contract.approved_publish_metadata(contract.read_manifest(root))
         result["detail"] = f"every item approved by {report.get('reviewer')} for this exact file"
     else:
         shown = "; ".join(report["blocking"][:4])

@@ -2,9 +2,39 @@
 
 Automated Hindi/Hinglish YouTube video creator for **Shorts (9:16)** and **long-form videos (16:9)**. It generates scripts with Gemini, creates visuals, synthesizes narration with Chatterbox (with Edge TTS fallback when selected), renders videos with FFmpeg, and can upload them to YouTube.
 
+
+
+## GitHub Actions: generate a video (not just collect news)
+
+For a daily news Short, run [Daily news Short](.github/workflows/daily-news-auto-short.yml). Any run of it — the **scheduled** ones (08:15 and 19:15 IST) and a run you start by hand — builds, certifies and releases the Short privately by itself, with no human step. If certification refuses, the run stays green and names the check that failed. After inspecting the exact package and exporting decisions, use [Release approved Short (Private)](.github/workflows/release_shorts_private.yml) with that build's run ID and video SHA-256. The run summary records whether a video was built or the story was skipped.
+
+Do **not** use [Research queue — NO VIDEO](.github/workflows/daily-news-shorts.yml) when you need an MP4. That workflow only collects candidate headlines into a JSON/ZIP artifact; it never generates narration or renders video.
+
+Full instructions, artifact names, review and private-release steps: [GitHub Actions: start here](docs/GITHUB_ACTIONS_START_HERE.md).
+
 ## Operations quick reference
 
 Architecture, safety rules and recovery steps: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+Audit 01 root-cause report and the evidence-based capability registry (status of
+every pipeline stage and every external integration, including what is *not*
+wired): [`docs/REPOSITORY_AUDIT_01.md`](docs/REPOSITORY_AUDIT_01.md) and
+[`docs/CAPABILITY_REGISTRY.md`](docs/CAPABILITY_REGISTRY.md).
+Mission 04 audit of visual production, motion graphics and cinematic editing — measured
+baseline, executed sandbox capabilities, and the per-asset rendered-content gate:
+[`docs/REPOSITORY_AUDIT_04.md`](docs/REPOSITORY_AUDIT_04.md).
+Mission 05 audit of independent release QA — why the upload gate trusted the pipeline's own
+report, the five defects intentional broken renders found in the new validator, and the audio
+measurements that retired a metric: [`docs/REPOSITORY_AUDIT_05.md`](docs/REPOSITORY_AUDIT_05.md).
+Mission 06 audit of production self-recovery — the defect taxonomy and targeted repairs wired into the
+wrapper all three pipelines share, and the fourteen defects this mission had to find in it: nine that fault
+injection caught in the first draft (one of which let a deferred critical defect stay publishable), plus four
+found after merge by reading the shipped code against the loop it documents — including an unmeasured QA gate
+that reported `CLEAN` — and the contract test that now stops the picture and the code drifting apart:
+[`docs/REPOSITORY_AUDIT_06.md`](docs/REPOSITORY_AUDIT_06.md).
+Mission 03 audit of the narration and voice subsystem — measured baseline, per-item status,
+and the two places where the implementation was kept out of the way on purpose:
+[`docs/REPOSITORY_AUDIT_03.md`](docs/REPOSITORY_AUDIT_03.md).
 Current status and what still needs a live check: [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
 ```bash
@@ -67,6 +97,8 @@ brew install ffmpeg
 
 ## Quick start
 
+Fresh checkouts start with an empty job database. If upgrading from a checkout with tracked job history, close the dashboard and any builds, back up the `db` directory outside the checkout before updating, and restore it afterwards to retain that history.
+
 ### 1. Clone and install
 
 ```bash
@@ -126,7 +158,7 @@ python run.py shorts "Inflation kya hai" --category finance --voice-gender femal
 
 Create a long-form video:
 ```bash
-python run.py long "Mutual Fund explained" --category finance --minutes 7 --voice-gender male
+python run.py long "Mutual Fund explained" --category finance --minutes 12 --voice-gender male
 ```
 
 List generated video jobs:
@@ -134,7 +166,7 @@ List generated video jobs:
 python run.py list
 ```
 
-Upload a completed job. Every upload is private, and it is refused until a person has
+Upload a completed local job. This command requires that a person has
 reviewed that exact file:
 ```bash
 python run.py review --id 1          # writes build/job_1/shared_review_package/review_dashboard.html
@@ -148,14 +180,16 @@ and `run_daily.py` prepares the review package after the build; it no longer upl
 
 ## Local creator dashboard
 
-Install dependencies and launch the review dashboard:
+Run the dashboard from the repository root with Streamlit 1.36 or newer. Set `STUDIO_DASHBOARD_PASSWORD` in your local environment to a unique random password of at least 16 characters. Keep it out of version control. The server binds to 127.0.0.1 by default. Sessions expire after 30 minutes. Restart the server after rotating the password.
 
 ```powershell
 python -m pip install -r requirements.txt
 streamlit run dashboard.py
 ```
 
-The dashboard shows local video jobs, previews available local files, records approval decisions, uploads approved local videos as **private** and unscheduled, lets you (as an explicit, confirmed action) schedule an already-uploaded video for public release using India Standard Time, automatically generates three topic-based thumbnail options after rendering, can regenerate them from the title and script without a local MP4, saves a selected thumbnail, and can upload that thumbnail to an existing YouTube video. Configure `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, and `YT_REFRESH_TOKEN` in your local `.env` file to enable YouTube actions. The dashboard uses a local SQLite database created at runtime. GitHub Actions runners are ephemeral: their SQLite state is not persisted between runs or synced to your PC. Do not commit the database; use explicit export/import or a protected external database service if durable shared state is required.
+The dashboard previews local jobs and uploads reviewed videos as **private** and unscheduled. Content Calendar requires a separate per-video approval of the current YouTube metadata and exact public-release time. The dashboard can generate and select thumbnails; it changes a thumbnail only on an unscheduled private video and invalidates any earlier public approval. Inspect the thumbnail in YouTube Studio before approving it again. Configure `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, and `YT_REFRESH_TOKEN` in your local `.env` file to enable YouTube actions. The local SQLite database is not synced with ephemeral GitHub Actions runners; do not commit it. The sign-in is for a single local operator. Keep the dashboard off the public internet.
+
+Open **Projects** to save a creative brief and attach existing video jobs by Job ID. See the [implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) for the architecture and rollout.
 
 ## Visual editorial review (Milestone 19)
 
@@ -279,7 +313,7 @@ To enable cloud builds, open **GitHub → repository → Settings → Secrets an
 - `TELEGRAM_BOT_TOKEN` (optional)
 - `TELEGRAM_CHAT_ID` (optional)
 
-The Shorts workflow runs daily at 09:00 IST. Build workflows never upload: each run produces a review package as an Actions artifact. After you have reviewed it in the dashboard, the separate release workflow uploads that exact file as **private** and unscheduled. Publishing is done by you in YouTube Studio. See [docs/GITHUB_ACTIONS_START_HERE.md](docs/GITHUB_ACTIONS_START_HERE.md) and [docs/SHARED_REVIEW_PACKAGE.md](docs/SHARED_REVIEW_PACKAGE.md).
+The general Shorts workflow runs daily at 09:00 IST. Manual previews default to the built-in Chatterbox voice. For the private narrator, choose `private_reference` and give the Actions secret `CHATTERBOX_REFERENCE_TOKEN` read access to the repository containing `reference.wav`. Override its location with `CHATTERBOX_REFERENCE_REPO`. Scheduled Shorts use the built-in Chatterbox narrator unless the repository variable `GENERAL_SHORTS_VOICE=private_reference` explicitly selects the private voice. A scheduled run that cannot load its configured private voice reference records a warning and uses the built-in Chatterbox voice for the whole Short. A manual run that explicitly requests the private voice still stops if it cannot load the reference. The build produces a review package. Successful scheduled builds can enter the separate automatic private-release workflow when the package passes its evidence checks.
 
 ## Project structure
 
@@ -489,3 +523,56 @@ The certificate is an internal production checklist and artifact-integrity recor
 ## Universal free documentary production stack
 
 See [Universal Free Documentary Media Stack](docs/UNIVERSAL_FREE_DOCUMENTARY_MEDIA_STACK.md) for the provider-agnostic media strategy, free tools, licensing rules, visual QA workflow and limitations.
+
+### Project AI workspace
+
+From **Projects**, open a General Shorts or Documentary project and enter creative direction under **AI workspace**. **Plan script draft** saves the request and the current project brief. Review the topic and runtime, approve the plan, then select **Generate script draft**. This uses the existing configured script providers and editorial rules. A completed draft can be viewed and downloaded from its plan. Cancel a pending plan before generation or create a fresh plan after changing the brief.
+
+Open **Script Studio** to import a completed plan, create script versions, edit or reorder storyboard entries, and review source-to-claim links. The page exports JSON, text, Markdown and a revision-specific evidence dossier. Evidence notes recorded here belong to the draft. Release review still runs on the built artifact.
+
+### Asset Studio
+
+Open **Asset Studio** to request an image, find stock or archival footage, or audition a short narration. Select a saved Script Studio revision and storyboard entry to prefill the request and record its origin. The studio keeps the provider, asset hash and available attribution together with a playable preview. OpenVINO video is optional and uses a local exported model. Voice auditions use the selected neural engine and the configured pronunciation map.
+
+### Timeline previews
+
+Open **Timeline** in the dashboard. Arrange completed project images and video clips in the visual track, trim video with in points and lengths, and add optional narration and captions. Save a version before rendering. The resulting draft MP4 and numbered edit decisions can be downloaded. Older versions remain available. Preview exports are capped at 120 seconds and are separate from production release.
+
+### Background timeline previews
+
+Save a timeline and select **Queue preview**. In a separate terminal from the repository root, run `python -m scripts.preview_worker`. The dashboard and worker must use the same SQLite database and build directory. Use **Refresh status** to view progress and the finished MP4. `--once` processes at most one available preview. A running cancellation takes effect at the next render checkpoint. Interrupted attempts are recoverable after the five-minute lease expires and reuse completed visual segments.
+
+### Channel Studio
+
+Open **Channel Studio** to check a project job against its existing review package, preview the YouTube metadata, and confirm a private upload. The studio verifies the configured target channel and reads back the resulting video before it reports success. It also compares two equal analytics periods for that channel. Reports require configured YouTube read and analytics scopes.
+
+### Thumbnail Studio
+
+Choose a completed image from the project’s Asset Studio, including a generated image when available. Enter the title and choose a style, title position and font weight. **Render and save** creates a new thumbnail in the project asset catalog. Open an earlier design to revise it, check its layout at preview size and download the 1280 × 720 JPEG. Saved versions retain the background’s attribution and checksum. Review those rights before publishing a thumbnail.
+
+### Local backup and recovery drill
+
+Use a private destination directory and keep the resulting archive with your other project backups.
+
+```bash
+python -m scripts.studio_backup create /path/to/new-workspace.zip
+python -m scripts.studio_backup verify /path/to/new-workspace.zip
+python -m scripts.studio_backup restore /path/to/new-workspace.zip /path/to/new-drill-directory
+```
+
+The archive includes the SQLite database, completed Asset Studio files and available Timeline draft exports. Restore requires a new directory and verifies checksums and SQLite relationships before writing recovered files. The archive can contain private project data. Provider credentials, raw build and publishing artifacts, generated output folders and render caches are outside this backup's scope. Keep those separately if you need to recover a full production build.
+
+### Project release evidence
+
+The **Automatic private release** workflow evaluates successful scheduled builds on `main` for all three formats. It checks the originating build, the exact media and QA hashes, definitive automated QA, and recorded asset rights before loading YouTube credentials. For an eligible package, it reserves the video hash in GitHub and uses the same private-only uploader and read-back receipt as the manual release workflows. Set `AUTOMATIC_PRIVATE_RELEASE=off` to pause this route.
+
+Current production packages still emit `REVIEW` for some visual, audio, caption, or rights checks. A package with research claims or sources also needs automated evidence review that this workflow does not yet provide. The automatic route records these blockers and makes no upload attempt for such packages. It never creates human decisions or treats inconclusive QA as a pass. A reserved hash stops duplicate attempts across automatic runners. A crash after reservation requires reconciliation with the recorded GitHub evidence and YouTube before attempting the same file again.
+
+Run this read-only check against a project job and the review package for its exact MP4. Use the full commit SHA recorded at build time and include the workflow run ID when available.
+
+```bash
+python -m scripts.certify_studio_release --project-id 1 --job-id 7 \
+  --package-dir /path/to/review-package --commit BUILD_COMMIT_SHA --run-id RUN_ID
+```
+
+The JSON receipt records the linked project and build identity, video checksum, review outcome, and automated QA. Add `--live-readback` only when the job already has a YouTube video ID and the studio has credentials for the expected channel. That check requires a processed, private, unscheduled video and the expected reviewed-hash marker in its description. The marker checks release metadata rather than the bytes of YouTube's transcoded copy. A local pass does not establish live provider or YouTube behavior.

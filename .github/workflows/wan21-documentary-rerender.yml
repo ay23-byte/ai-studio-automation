@@ -62,9 +62,11 @@ jobs:
 
       - name: Install FFmpeg and Python dependencies
         run: |
-          bash scripts/ci/install_apt_packages.sh ffmpeg fonts-noto-core espeak-ng
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core espeak-ng
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
       - name: Restore original job and validate inputs
         env:
           JOB_ID: ${{ inputs.job_id }}
@@ -123,7 +125,7 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
-          DVIDS_API_REFERER: ${{ vars.DVIDS_API_REFERER }}
+          DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER || vars.DVIDS_API_REFERER }}
           NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           FREE_ONLY_MODE: "1"

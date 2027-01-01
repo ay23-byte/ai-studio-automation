@@ -1,17 +1,20 @@
-"""Operator notifications via optional channels, without third-party HTTP dependencies.
-
-Delivery failures are contained and logged; alerts must not mask pipeline failures.
-"""
+"""Operator notifications with requests optional and a stdlib fallback."""
 from __future__ import annotations
 
 import json
 import os
 import re
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+try:
+    import requests
+except ImportError:  # keep alerts working during failed dependency installs
+    requests = None
 
 from core.config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 
@@ -25,40 +28,49 @@ def _safe(text) -> str:
     return _SECRET.sub("[REDACTED]", str(text))
 
 
+def _stdlib_post(url, *, data=None, json_body=None, timeout=20):
+    if json_body is not None:
+        payload = json.dumps(json_body).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+    elif data is not None:
+        payload = urlencode(data).encode("utf-8")
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    else:
+        payload, headers = b"", {}
+    request = Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return response.status, dict(response.headers)
+    except HTTPError as exc:
+        return exc.code, dict(exc.headers or {})
+    except URLError as exc:
+        raise OSError(type(exc.reason).__name__) from exc
+
+
 def _post(name, url, attempts=3, **kwargs):
-    """POST using stdlib urllib; retry bounded network failures and HTTP 429/5xx."""
+    """POST with bounded retry on network errors, 429 and 5xx."""
     last = ""
     for attempt in range(max(1, attempts)):
+        delay = 2.0 * (attempt + 1)
         try:
-            payload = kwargs.get("json")
-            data = kwargs.get("data")
-            headers = dict(kwargs.get("headers") or {})
-            if payload is not None:
-                data = json.dumps(payload).encode("utf-8")
-                headers.setdefault("Content-Type", "application/json")
-            elif isinstance(data, dict):
-                from urllib.parse import urlencode
-                data = urlencode(data).encode("utf-8")
-                headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
-            request = urllib.request.Request(url, data=data, headers=headers, method="POST")
-            with urllib.request.urlopen(request, timeout=20) as response:
-                if 200 <= response.status < 300:
-                    return True
-                last = f"HTTP {response.status}"
-                if response.status != 429 and response.status < 500:
-                    break
-                delay = min(float(response.headers.get("Retry-After", "2")), 15.0)
-        except urllib.error.HTTPError as exc:
-            last = f"HTTP {exc.code}"
-            if exc.code != 429 and exc.code < 500:
+            if requests is not None:
+                response = requests.post(url, timeout=20, **kwargs)
+                status, headers = response.status_code, response.headers
+            else:
+                status, headers = _stdlib_post(
+                    url, timeout=20, data=kwargs.get("data"), json_body=kwargs.get("json")
+                )
+            if status < 300:
+                return True
+            last = f"HTTP {status}"
+            if status != 429 and status < 500:
                 break
             try:
-                delay = min(float(exc.headers.get("Retry-After", "2")), 15.0)
+                delay = min(float(headers.get("Retry-After", "")), 15.0)
             except (TypeError, ValueError):
-                delay = 2.0 * (attempt + 1)
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                pass
+        except Exception as exc:
             last = type(exc).__name__
-            delay = 2.0 * (attempt + 1)
         if attempt < attempts - 1:
             time.sleep(delay)
     print(f"{name} notification failed: {_safe(last)}")
@@ -92,7 +104,7 @@ def _level(msg: str) -> str:
 
 
 def send(msg: str, level: str | None = None) -> dict:
-    """Deliver a message to every configured channel and return per-channel results."""
+    """Deliver msg to every configured channel; returns per-channel results."""
     msg = str(msg)
     level = level or _level(msg)
     print("NOTIFY:", msg[:200])
@@ -133,7 +145,7 @@ def _run_url() -> str:
 
 
 def channels() -> dict:
-    """Report configured channels without exposing values."""
+    """Which channels are configured (presence only, never values)."""
     return {
         "telegram": bool(os.getenv("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN)
                          and os.getenv("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID)),
