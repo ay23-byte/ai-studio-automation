@@ -134,6 +134,8 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
     video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
     duration = _seconds(probe.get("format", {}).get("duration"))
+    from core.review_contract import sha256_file
+    video_sha256 = sha256_file(video_path)
     size_bytes = video_path.stat().st_size
     issues, warnings, metrics = [], [], {
         "duration_seconds": round(duration, 2),
@@ -360,6 +362,7 @@ def inspect_video(video_path, subtitle_path=None, sample_count=12, profile="auto
     score = max(0, min(100, 100 - deductions))
     return {
         "video_path": str(video_path),
+        "video_sha256": video_sha256,
         "status": "FAIL" if issues else ("REVIEW" if warnings else "PASS"),
         "score": score,
         "issues": issues,
