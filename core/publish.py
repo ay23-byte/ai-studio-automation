@@ -373,41 +373,41 @@ def _publish_job_locked(job_id: int, *, wait: bool = False, notify: bool = True,
         raise
 
     # Bookkeeping happens only after remote private verification has passed.
-    intent.verified(video_id)
-    update_video(job_id, youtube_id=video_id, status="uploaded", privacy_status=privacy,
-                 uploaded_at=_now(), error=None)
-    ledger.record(fmt, str(row.get("title") or metadata["title"]), key=str(row.get("topic_key") or ""), job_id=job_id,
-                  youtube_id=video_id, privacy_status=privacy, status="uploaded",
-                  source_refs=[r for r in str(row.get("source_ref") or "").split(",") if r])
-    record_stage(job_id, "upload", "done", detail={"youtube_id": video_id, "privacy": privacy})
+    from core.review_contract import write_json
+    with intent.bookkeeping(video_id):
+        update_video(job_id, youtube_id=video_id, status="uploaded", privacy_status=privacy,
+                     uploaded_at=_now(), error=None)
+        ledger.record(fmt, str(row.get("title") or metadata["title"]), key=str(row.get("topic_key") or ""), job_id=job_id,
+                      youtube_id=video_id, privacy_status=privacy, status="uploaded",
+                      source_refs=[r for r in str(row.get("source_ref") or "").split(",") if r])
+        record_stage(job_id, "upload", "done", detail={"youtube_id": video_id, "privacy": privacy})
 
-    warnings = []
-    if not privacy_verified:
-        warnings.append("privacy: the stored privacy status could not be read back from YouTube; "
-                        "confirm in YouTube Studio that the video is private")
-    thumbnail = row.get("thumb_path")
-    if not strict_private and thumbnail and Path(thumbnail).is_file():
-        # A database thumbnail is not necessarily the one in the review package.
-        # Do not silently change the reviewed upload's metadata after approval.
-        warnings.append("thumbnail: the local thumbnail was not applied because it was not bound to this review")
-    category = str(row.get("category") or "").lower()
-    playlist = PLAYLISTS.get(category, "{channel}").format(channel=cfg.CHANNEL_NAME)
-    if not strict_private and not _flag("SKIP_PLAYLIST"):
-        try:
-            uploader.add_to_playlist(video_id, playlist)
-        except Exception as exc:
-            warnings.append(f"playlist: {str(exc)[:160]}")
-    if not strict_private and _flag("POST_PINNED_COMMENT"):
-        warnings.append("comment: not posted because the review package did not approve a pinned comment")
-    url = _url(fmt, video_id)
-    result = {"job_id": job_id, "youtube_id": video_id, "url": url, "privacy": privacy,
-              "privacy_verified": privacy_verified,
-              "publish_at": publish_at, "status": "uploaded", "warnings": warnings,
-              "processing": processing, "title": metadata["title"], "video_sha256": reviewed_sha}
-    if channel and channel.get("id"):
-        result["channel_id"] = channel["id"]
-    (build_dir / "upload_result.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        warnings = []
+        if not privacy_verified:
+            warnings.append("privacy: the stored privacy status could not be read back from YouTube; "
+                            "confirm in YouTube Studio that the video is private")
+        thumbnail = row.get("thumb_path")
+        if not strict_private and thumbnail and Path(thumbnail).is_file():
+            # A database thumbnail is not necessarily the one in the review package.
+            # Do not silently change the reviewed upload's metadata after approval.
+            warnings.append("thumbnail: the local thumbnail was not applied because it was not bound to this review")
+        category = str(row.get("category") or "").lower()
+        playlist = PLAYLISTS.get(category, "{channel}").format(channel=cfg.CHANNEL_NAME)
+        if not strict_private and not _flag("SKIP_PLAYLIST"):
+            try:
+                uploader.add_to_playlist(video_id, playlist)
+            except Exception as exc:
+                warnings.append(f"playlist: {str(exc)[:160]}")
+        if not strict_private and _flag("POST_PINNED_COMMENT"):
+            warnings.append("comment: not posted because the review package did not approve a pinned comment")
+        url = _url(fmt, video_id)
+        result = {"job_id": job_id, "youtube_id": video_id, "url": url, "privacy": privacy,
+                  "privacy_verified": privacy_verified,
+                  "publish_at": publish_at, "status": "uploaded", "warnings": warnings,
+                  "processing": processing, "title": metadata["title"], "video_sha256": reviewed_sha}
+        if channel and channel.get("id"):
+            result["channel_id"] = channel["id"]
+        write_json(build_dir / "upload_result.json", result)
     for warning in warnings:
         print(f"WARNING: uploaded, but {warning}")
     if notify:

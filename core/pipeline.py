@@ -1410,7 +1410,11 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         raise ValueError("Every Shorts scene must contain non-empty narration in its say field.")
     cat = script.get("category", "")
     disclaimer = cat in ("finance", "markets", "money")
-    checkpoint = Checkpoint(job_id, bd, content_type="general_short")
+    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
+    if short_pipeline == "news":
+        checkpoint = Checkpoint(job_id, bd, content_type="news_short")
+    else:
+        checkpoint = Checkpoint(job_id, bd, content_type="general_short")
     (bd / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
     # Phase 7 (factual accuracy): Shorts claim-level traceability evidence.
     # Structurally invalid citations refuse the script before any narration;
@@ -1420,7 +1424,6 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
     # Resolve and persist one project-wide visual style bible shared by General
     # Shorts and Daily News Shorts (same architecture as build_longform).
     from core.visual_style_bible import resolve_style_bible
-    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
     _short_pd = script.get("project_details") if isinstance(script.get("project_details"), dict) else {}
     style_bible = resolve_style_bible(
         topic=str(script.get("title") or script.get("topic") or ""),
@@ -2017,9 +2020,9 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     from core.subtitle_translation import (
         documentary_subtitle_language, english_subtitle_report, translate_longform_subtitles,
     )
-    # English subtitles only: Hindi, Hinglish or as-spoken subtitles are refused here.
+    # Leave the implicit target to the channel policy. Explicit translations take priority.
     subtitle_target = documentary_subtitle_language(
-        subtitle_language or os.getenv("SUBTITLE_LANGUAGE", "english"))
+        subtitle_language or os.getenv("SUBTITLE_LANGUAGE"))
     translation_path = bd / "subtitle_translation.json"
 
     def _translate():
@@ -2073,9 +2076,12 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     presenter_image = os.getenv("PRESENTER_IMAGE", "assets/presenter/presenter_master.png")
     from core.presenter import require_grant
     auto_avatar = presenter_mode == "talking_avatar_auto"
+    avatar_directory = None
     if presenter_enabled and auto_avatar:
         from core.avatar_clip_generation import generate_chapter_avatar_clips
-        generate_chapter_avatar_clips(voice_path, sections, voice_gender, bd)
+        avatar_directory = generate_chapter_avatar_clips(voice_path, sections, voice_gender, bd)
+        if not isinstance(avatar_directory, Path) or not avatar_directory.is_dir():
+            raise RuntimeError("Missing automatic presenter render directory")
         presenter_mode = "talking_avatar"
     # Resolve ONE project-wide Visual Style Bible so every chapter slate, map,
     # chart, timeline, and context card shares a coherent visual identity.
@@ -2136,7 +2142,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             # Use one pre-rendered browser avatar clip per chapter. The editor
             # mutes source-video audio and keeps the continuous narration track.
             from core.talking_avatar import find_section_clip, probe_duration
-            avatar_clip = find_section_clip(i + 1)
+            avatar_clip = find_section_clip(i + 1, directory=avatar_directory)
             if avatar_clip is None:
                 raise FileNotFoundError(
                     f"Talking Avatar clip missing for chapter {i + 1}. "

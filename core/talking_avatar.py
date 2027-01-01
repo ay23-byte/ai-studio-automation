@@ -13,9 +13,9 @@ def clips_dir():
     return path if path.is_absolute() else ROOT / path
 
 
-def find_section_clip(section_index):
+def find_section_clip(section_index: int, *, directory: Path | None = None) -> Path | None:
     """Find the exact chapter clip, preferring MP4 then WebM."""
-    folder = clips_dir()
+    folder = clips_dir() if directory is None else directory
     for suffix in (".mp4", ".webm", ".mov"):
         candidate = folder / f"presenter_section_{int(section_index):02d}{suffix}"
         if candidate.is_file() and candidate.stat().st_size > 0:
