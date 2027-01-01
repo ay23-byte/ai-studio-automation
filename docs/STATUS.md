@@ -68,7 +68,7 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | D-12 | PARTIAL | An empty artifact directory returned exit 2 and “Expected exactly one review package in the source artifacts, found 0.” The check fails closed but gives no diagnostic path for missing artifacts versus an unsuccessful build. |
 | D-13 | PARTIAL | `core/news_auto.py:validate_news_script` checks source quantities, fixed attribution terms, 4–5 scenes and 55–120 words. The separate reviewed path in `core/news_short_production.py` accepts 4–6 scenes. No single-story restriction reproduced in these checks. Test varied topics and languages before changing policy. |
 | D-14 | BROKEN | `core/dedupe.py:is_same_subject` missed the translated title pair below. Shared source references or explicit keys may still catch a match. No reliable translation-independent refusal established. |
-| D-15 | BROKEN | `make_longform.yml` selects English. `core/subtitle_translation.py:documentary_subtitle_language("hindi")` raised ValueError under the default English-only policy. The optional `any` policy does not select narration language automatically. |
+| D-15 | BROKEN | `make_longform.yml` selects English. `core/subtitle_translation.py:documentary_subtitle_language("hindi")` raised ValueError under the default English-only policy. The optional `any` policy does not select narration language automatically. [D-15 repair evidence](status/D-15.md). |
 | D-16 | BLOCKED | `core/presenter.py` checks the image, model files and device but records a permission reminder. No enforced portrait grant or dedicated GPU worker was established on this path. Requires documented rights and a provisioned SadTalker host. Keep disabled pending proof. |
 
 ### P1

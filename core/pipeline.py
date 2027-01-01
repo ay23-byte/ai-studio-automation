@@ -2020,9 +2020,9 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     from core.subtitle_translation import (
         documentary_subtitle_language, english_subtitle_report, translate_longform_subtitles,
     )
-    # English subtitles only: Hindi, Hinglish or as-spoken subtitles are refused here.
+    # Leave the implicit target to the channel policy. Explicit translations take priority.
     subtitle_target = documentary_subtitle_language(
-        subtitle_language or os.getenv("SUBTITLE_LANGUAGE", "english"))
+        subtitle_language or os.getenv("SUBTITLE_LANGUAGE"))
     translation_path = bd / "subtitle_translation.json"
 
     def _translate():
