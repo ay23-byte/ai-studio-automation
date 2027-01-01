@@ -57,7 +57,13 @@ def _redact(value) -> str:
         from core.llm import redact
         text = redact(text)
     except Exception:
-        pass
+        # Minimal fallback if full redactor is unavailable.
+        import re as _re
+        text = _re.sub(r'(AIza[0-9A-Za-z_\-]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'(ya29\.[0-9A-Za-z_\-]+)', '[REDACTED]', text)
+        text = _re.sub(r'(sk-[0-9A-Za-z]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'(ghp_[0-9A-Za-z]{20,})', '[REDACTED]', text)
+        text = _re.sub(r'((?:Bearer|token|key|secret|password)=?\s*)[^\s,;]{8,}', r'\\1[REDACTED]', text, flags=_re.I)
     return text
 
 
@@ -311,6 +317,22 @@ def _upload_section(row: dict, build_dir: Path, gate: dict, quality: dict,
     return {"status": "not attempted"}
 
 
+def _recovery_blockers(build_dir: Path) -> list[dict]:
+    """Expose bounded, redacted diagnostics from post-render independent QA."""
+    path = build_dir / "recovery_report.json"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4_000_000:
+            return []
+    except OSError:
+        return []
+    rows = _load(path).get("remaining_blockers")
+    if not isinstance(rows, list):
+        return []
+    return [{name: _redact(str(item.get(name) or ""))[:limit]
+             for name, limit in (("class", 64), ("gate", 64), ("detail", 180))}
+            for item in rows[:5] if isinstance(item, dict) and item.get("class")]
+
+
 def _stages(build_dir: Path) -> list[dict]:
     checkpoint = _load(build_dir / "checkpoint.json")
     stages = checkpoint.get("stages") if isinstance(checkpoint.get("stages"), dict) else {}
@@ -452,6 +474,7 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
             "upload": {"status": "not attempted"},
         })
         _categorise(report)
+        report["failure_report"] = _structured_failure_report(report, stages=[], row=None)
         return report
 
     build_dir = build_root / f"job_{row.get('id')}"
@@ -491,6 +514,14 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
     else:
         outcome = BUILT
 
+    blockers = _recovery_blockers(build_dir) if outcome == FAILED and not failed_stages else []
+    if blockers:
+        message = "Independent QA blocked repair: " + " | ".join(
+            f"{item['class']} ({item['gate']}): {item['detail']}" for item in blockers)
+        repair = {"stage": "repair", "status": "failed", "error": message,
+                  "blockers": blockers, "seconds": None, "attempt": None}
+        stages.append(repair)
+        failed_stages.append(repair)
     reasons = []
     if row.get("error"):
         reasons.append(_redact(row["error"])[:700])
@@ -531,6 +562,7 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
         "skip_reason": None,
     })
     _categorise(report)
+    report["failure_report"] = _structured_failure_report(report, stages=stages, row=row)
     return report
 
 
@@ -546,6 +578,51 @@ def _categorise(report: dict) -> None:
     report["failure_category"] = found["category"]
     report["failure_category_label"] = found["label"]
     report["failure_action"] = found["action"]
+
+def _structured_failure_report(report: dict, *, stages: list[dict] | None = None, row: dict | None = None) -> dict | None:
+    """Mission §4.6: structured failure diagnostics for run reports (sanitized)."""
+    outcome = report.get("outcome")
+    if outcome not in {FAILED, UPLOAD_BLOCKED}:
+        return None
+    stages = list(stages or [])
+    done_statuses = {"done", "completed", "passed", "ok", "skipped"}
+    failed_statuses = {"failed", "error"}
+    running_statuses = {"running", "in_progress"}
+    done = [s for s in stages if str(s.get("status") or "").lower() in done_statuses]
+    failed = [s for s in stages if str(s.get("status") or "").lower() in failed_statuses]
+    running = [s for s in stages if str(s.get("status") or "").lower() in running_statuses]
+    failed_stage = None
+    if failed:
+        failed_stage = failed[-1].get("stage")
+    elif running:
+        failed_stage = running[-1].get("stage")
+    elif row and str(row.get("status") or "") in {"failed", "building"}:
+        failed_stage = "unknown"
+    last_checkpoint = done[-1].get("stage") if done else None
+    retry_count = 0
+    for s in stages:
+        try:
+            attempt = int(s.get("attempt") or 0)
+        except (TypeError, ValueError):
+            attempt = 0
+        if attempt > 1:
+            retry_count = max(retry_count, attempt - 1)
+    category = report.get("failure_category") or "unknown"
+    non_recoverable = {"editorial_rejection", "licensing", "configuration", "authentication"}
+    recoverable = category not in non_recoverable and failed_stage != "repair"
+    return {
+        "status": "FAILED",
+        "failed_stage": failed_stage,
+        "error_category": category,
+        "probable_cause": (report.get("failure_reason") or "")[:500] or None,
+        "retry_count": retry_count,
+        "recoverable": recoverable,
+        "last_valid_checkpoint": last_checkpoint,
+        "suggested_action": report.get("failure_action"),
+        "job_id": report.get("job_id"),
+        "pipeline": report.get("pipeline"),
+        "outcome": outcome,
+    }
 
 
 def _fmt_duration(seconds) -> str:

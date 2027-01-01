@@ -127,6 +127,125 @@ def has_filter(name: str) -> bool:
     return False
 
 
+@functools.lru_cache(maxsize=None)
+def has_encoder(name: str) -> bool:
+    """True when the installed FFmpeg build lists the named video encoder."""
+    try:
+        result = subprocess.run(
+            [ffmpeg_bin(), "-hide_banner", "-encoders"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    for line in (result.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == name:
+            return True
+    return False
+
+
+def _probe_hardware_encoder(name: str) -> bool:
+    """Run a tiny 1-frame encode to prove a hardware encoder actually works here."""
+    if not has_encoder(name):
+        return False
+    if name == "h264_qsv":
+        cmd = [
+            ffmpeg_bin(), "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=128x128:r=30:d=0.1",
+            "-frames:v", "1", "-c:v", "h264_qsv", "-pix_fmt", "nv12",
+            "-f", "null", "-",
+        ]
+    elif name == "h264_vaapi":
+        device = os.getenv("VAAPI_DEVICE", "/dev/dri/renderD128").strip() or "/dev/dri/renderD128"
+        if not Path(device).exists():
+            return False
+        cmd = [
+            ffmpeg_bin(), "-hide_banner", "-loglevel", "error",
+            "-vaapi_device", device,
+            "-f", "lavfi", "-i", "color=c=black:s=128x128:r=30:d=0.1",
+            "-vf", "format=nv12,hwupload",
+            "-frames:v", "1", "-c:v", "h264_vaapi",
+            "-f", "null", "-",
+        ]
+    else:
+        return True
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        return res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def resolve_video_encoder(requested: str | None = None, *, probe: bool = True) -> str:
+    """Resolve the active H.264 encoder (default ``libx264``; opt-in Intel GPU).
+
+    ``VIDEO_ENCODER`` accepts:
+      * ``libx264`` (default — deterministic CPU software encoding used in CI)
+      * ``h264_qsv`` (Intel QuickSync — e.g. Iris Xe on Windows/Linux)
+      * ``h264_vaapi`` (Linux Intel VAAPI; validated via ``VAAPI_DEVICE``)
+      * ``auto`` (prefers working ``h264_qsv``, then ``libx264``)
+
+    If a requested hardware encoder is unavailable or fails its 1-frame probe,
+    safely falls back to ``libx264`` instead of failing mid-render.
+    """
+    choice = (requested if requested is not None else os.getenv("VIDEO_ENCODER", "libx264")).strip().lower()
+    if choice in {"", "libx264", "cpu", "software"}:
+        return "libx264"
+    if choice == "auto":
+        if (not probe and has_encoder("h264_qsv")) or (probe and _probe_hardware_encoder("h264_qsv")):
+            return "h264_qsv"
+        return "libx264"
+    if choice in {"h264_qsv", "h264_vaapi"}:
+        ok = _probe_hardware_encoder(choice) if probe else has_encoder(choice)
+        if ok:
+            return choice
+        print(f"WARNING: VIDEO_ENCODER={choice} is unavailable on this host; falling back to libx264.")
+        return "libx264"
+    print(f"WARNING: unrecognized VIDEO_ENCODER='{choice}'; falling back to libx264.")
+    return "libx264"
+
+
+def vaapi_input_args() -> list[str]:
+    """Input flags required before ``-i`` when explicitly encoding with ``h264_vaapi``."""
+    device = os.getenv("VAAPI_DEVICE", "/dev/dri/renderD128").strip() or "/dev/dri/renderD128"
+    return ["-vaapi_device", device]
+
+
+def video_encoder_args(
+    default_args: list[str],
+    *,
+    requested: str | None = None,
+    preset: str = "fast",
+    quality: int = 20,
+    fps: int = 30,
+    timescale: int = 15360,
+    probe: bool = True,
+) -> list[str]:
+    """Return FFmpeg video-encoder arguments honoring ``VIDEO_ENCODER``.
+
+    Returns ``list(default_args)`` unchanged when ``libx264`` is selected so CI
+    and existing segment-cache hashes remain bit-for-bit stable.
+    For ``h264_qsv`` (Intel Iris Xe QuickSync), emits ``nv12``-compatible args
+    that plug directly into standard ``yuv420p`` filter graphs without needing
+    ``hwupload``. Because ``h264_vaapi`` requires graph-level ``hwupload`` and
+    ``-vaapi_device`` input flags, callers using generic ``yuv420p`` graphs fall
+    back to ``default_args`` unless using :func:`vaapi_input_args` directly.
+    """
+    enc = resolve_video_encoder(requested, probe=probe)
+    if enc == "h264_qsv":
+        qsv_preset = os.getenv("QSV_PRESET", "balanced").strip().lower() or "balanced"
+        return [
+            "-c:v", "h264_qsv", "-preset", qsv_preset,
+            "-global_quality", str(int(quality)),
+            "-profile:v", "high", "-pix_fmt", "nv12",
+            "-r", str(int(fps)), "-video_track_timescale", str(int(timescale)),
+        ]
+    if enc == "h264_vaapi":
+        # Safe guard: VAAPI requires caller-managed -vaapi_device + format=nv12,hwupload.
+        print("WARNING: h264_vaapi requires explicit vaapi_input_args()+hwupload; using libx264 for this graph.")
+    return list(default_args)
+
+
 def xfade_supported() -> bool:
     if os.getenv("FFMPEG_DISABLE_XFADE", "").strip().lower() in {"1", "true", "yes"}:
         return False

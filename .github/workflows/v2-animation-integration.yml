@@ -121,7 +121,11 @@ jobs:
           command -v ffmpeg
           command -v ffprobe
       - name: Install both renderers and test dependencies
-        run: python -m pip install --retries 5 --timeout 60 'manim==0.19.0' 'bpy==4.2.23' 'pytest>=8,<10' 'Pillow>=10'
+        run: python -m pip install --retries 5 --timeout 60 'manim==0.19.0' 'bpy==4.2.23' 'pytest>=8,<10' 'Pillow>=10' 'filelock>=3.13,<4'
+      # The v2 publisher locks its ledger even when QA blocks an upload. Check
+      # this before spending minutes on real renders in the fallback test.
+      - name: Check offline pipeline locking dependency
+        run: python -c 'import filelock'
       - name: Run full-pipeline fallback without Cosmos or upload credentials
         env:
           PV2_TEST_REAL_ANIMATIONS: '1'
@@ -140,6 +144,25 @@ jobs:
           print("Confirmed: no Cosmos credential and no upload permission in this test process.")
           PY
           python -m pytest tests/test_v2_real_animation.py -q -k real_automatic_animations_in_full_demo_pipeline 2>&1 | tee pipeline-fallback-test.log
+      - name: Report fallback test failure on the run page
+        if: failure()
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('pipeline-fallback-test.log')
+          if path.is_file():
+              try:
+                  from core.llm import redact
+                  text = redact(path.read_text(encoding='utf-8', errors='replace')[-10000:])
+              except Exception:
+                  print('Fallback detail could not be redacted; inspect the diagnostic artifact.')
+              else:
+                  text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print(f'::warning title=V2 fallback test detail::{text}')
+          else:
+              print('No fallback test log was produced; inspect the earlier installation step.')
+          PY
       - name: Upload fallback render diagnostics
         if: always()
         uses: actions/upload-artifact@v6

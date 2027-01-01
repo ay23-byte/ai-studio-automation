@@ -21,7 +21,7 @@ custom         ``LLM_FALLBACK_BASE_URL``   ``LLM_FALLBACK_MODEL``
 
 Nothing here is required, nothing is paid by default, and no key is ever logged.
 Model IDs change over time: every default can be overridden, and an unknown
-model triggers discovery through the provider's ``/models`` endpoint.
+model (except a pinned Ollama selection) triggers discovery through the provider's ``/models`` endpoint.
 """
 from __future__ import annotations
 
@@ -100,6 +100,10 @@ def _provider_config(name: str) -> dict | None:
     if not spec:
         return None
     base_url = spec.get("base_url") or os.getenv(spec.get("base_url_env", ""), "").strip()
+    if name == "ollama" and base_url:
+        from urllib.parse import urlsplit
+        if urlsplit(base_url).path in {"", "/"}:
+            base_url = base_url.rstrip("/") + "/v1"
     if not base_url:
         return None
     key = os.getenv(spec["key_env"], "").strip() if spec.get("key_env") else ""
@@ -180,6 +184,9 @@ def _post_chat(config: dict, model: str, prompt: str, *, json_mode: bool,
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
+    if config["name"] == "ollama" and model.lower().startswith("qwen3:"):
+        # Request JSON without the model's optional reasoning preamble.
+        body["messages"][0]["content"] = prompt + "\n/no_think"
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     name = config["name"]
@@ -246,7 +253,7 @@ def complete(config: dict, prompt: str, *, json_mode: bool = True, temperature: 
             if exc.status_code == 400 and json_supported and "response_format" in message:
                 json_supported = False  # provider/model without JSON mode
                 continue
-            if exc.status_code in {400, 404} and not discovered and (
+            if config["name"] != "ollama" and exc.status_code in {400, 404} and not discovered and (
                     "model" in message or exc.status_code == 404):
                 discovered = True
                 candidates = [m for m in _chat_models(config) if m != model]

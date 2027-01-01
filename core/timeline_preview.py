@@ -45,7 +45,7 @@ def _srt_time(frames: int) -> str:
 def _visual(cache: Path, directory: Path, media: tuple[dict, Path], clip: dict,
             width: int, height: int) -> tuple[Path, bool]:
     asset, source = media
-    kind = asset_studio.PROVIDERS[asset["provider"]][1]
+    kind = asset_studio.ASSET_TYPES[asset["provider"]][1]
     key = stable_hash("preview-v1", asset["media"]["sha256"], kind, clip["start_frame"], clip["frames"], width, height)
     destination = cache / f"{key}.mp4"
     if destination.is_file() and destination.stat().st_size > 0:

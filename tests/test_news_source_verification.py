@@ -28,16 +28,35 @@ class NewsSourceVerificationTests(unittest.TestCase):
                                      now=NOW, trusted=TRUSTED)
         self.assertTrue(result["ok"])
 
+    def test_bbc_domains_are_one_publisher(self):
+        result = verify_fact_sources({"source_ids": ["a", "b"]},
+            [self.source("a", "www.bbc.com"), self.source("b", "bbc.co.uk")],
+            now=NOW, trusted=dict(TRUSTED, tier2_major=["bbc.com", "bbc.co.uk"]))
+        self.assertFalse(result["ok"])
+
     def test_two_independent_tier_two_sources_pass(self):
         result = verify_fact_sources({"source_ids": ["a", "b"]},
             [self.source("a", "reuters.com"), self.source("b", "thehindu.com")],
             now=NOW, trusted=TRUSTED)
         self.assertTrue(result["ok"])
 
+    def test_wire_marker_inside_headline_word_is_not_a_byline(self):
+        trusted = {**TRUSTED, "wire_markers": ["AP"]}
+        sources = [self.source("a", "reuters.com", title="Japan opens terminal"),
+                   self.source("b", "thehindu.com", title="Japan port opens")]
+        self.assertTrue(verify_fact_sources({"source_ids": ["a", "b"]}, sources,
+                                            now=NOW, trusted=trusted)["ok"])
+
     def test_same_wire_counts_once(self):
         result = verify_fact_sources({"source_ids": ["a", "b"]},
             [self.source("a", "reuters.com", "Reuters"),
              self.source("b", "thehindu.com", "Reuters")], now=NOW, trusted=TRUSTED)
+        self.assertFalse(result["ok"])
+
+    def test_different_bylines_on_the_same_publisher_do_not_corroborate(self):
+        sources = [self.source("a", "thehindu.com", "Reuters"),
+                   self.source("b", "business.thehindu.com")]
+        result = verify_fact_sources({"source_ids": ["a", "b"]}, sources, now=NOW, trusted=TRUSTED)
         self.assertFalse(result["ok"])
 
     def test_social_and_unknown_never_confirm(self):

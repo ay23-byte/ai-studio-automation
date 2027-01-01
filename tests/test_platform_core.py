@@ -127,6 +127,16 @@ class SubtitleExportTests(unittest.TestCase):
         self.assertTrue(vtt.startswith("WEBVTT"))
         self.assertIn("00:00:01.500 --> 00:00:03.250", vtt)
 
+    def test_non_finite_timings_are_dropped_not_crashed(self):
+        # NaN/inf timings used to reach the clock writer and raise mid-render.
+        rows = [(0.0, float("nan"), "NaN row"), (float("inf"), 2.0, "Inf row"),
+                (0.0, 1.0, "Good row")]
+        cues = subtitles_export.split_cues(rows)
+        self.assertEqual([text for _s, _e, text in cues], ["Good row"])
+        srt = subtitles_export.to_srt(rows)
+        self.assertIn("Good row", srt)
+        self.assertNotIn("NaN row", srt)
+
     def test_long_cues_are_split(self):
         cues = subtitles_export.split_cues([(0.0, 12.0, "word " * 60)], max_chars=60, max_seconds=4.0)
         self.assertGreater(len(cues), 2)
@@ -182,7 +192,7 @@ class CheckpointTests(unittest.TestCase):
             def resume():
                 checkpoint = jobs.Checkpoint(902, root, mirror_to_db=False)
                 return checkpoint.run("visual", create, input_hash="scene-1",
-                                      output_files=lambda result: [result["path"]])
+                                      files_from_result=lambda result: [result["path"]])
 
             resume()
             resume()
@@ -197,8 +207,12 @@ class CheckpointTests(unittest.TestCase):
             root = Path(tmp)
             checkpoint = jobs.Checkpoint(902, root, mirror_to_db=False)
             checkpoint.mark("visual", "done", input_hash="scene-1", result={"path": "missing.mp4"})
-            result = checkpoint.run("visual", lambda: {"path": "rebuilt.mp4"}, input_hash="scene-1",
-                                    output_files=lambda item: [item["path"]])
+            def rebuild() -> dict:
+                (root / "rebuilt.mp4").write_bytes(b"fresh")
+                return {"path": "rebuilt.mp4"}
+
+            result = checkpoint.run("visual", rebuild, input_hash="scene-1",
+                                    files_from_result=lambda item: [item["path"]])
             self.assertEqual(result["path"], "rebuilt.mp4")
 
     def test_failure_is_recorded_and_retried(self):
@@ -288,12 +302,12 @@ class ContentQaTests(unittest.TestCase):
             content_qa.assert_shorts_script({"scenes": []})
 
     def test_wrong_script_for_language_fails(self):
-        hindi = _script(say="यह ऊर्जा के बारे में एक सरल और साफ़ व्याख्या है जो सबको समझ आएगी")
+        hindi = _script(say="यह ऊर्जा के बारे में एक सरल और साफ़ व्याख्या है जो सबको समझ आएगी। This simple explanation helps everyone understand.")
         self.assertEqual(content_qa.validate_shorts_script(hindi, "english")["status"], "FAIL")
         self.assertNotEqual(content_qa.validate_shorts_script(hindi, "hindi")["status"], "FAIL")
 
     def test_natural_hinglish_allows_and_requires_both_scripts(self):
-        mixed = _script(say="आज हम इस technology को समझेंगे और इसका real world impact देखेंगे")
+        mixed = _script(say="आज हम इस तकनीक को समझेंगे और इसका असली दुनिया पर प्रभाव देखेंगे। Today we study its real world impact.")
         roman_only = _script(say="Aaj hum is technology ko samjhenge aur iska real world impact dekhenge")
         english_only = _script(say="Today we will understand this technology and its real world impact")
         self.assertNotEqual(content_qa.validate_shorts_script(mixed, "hinglish")["status"], "FAIL")

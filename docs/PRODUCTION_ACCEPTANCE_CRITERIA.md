@@ -90,8 +90,9 @@ Record evidence against a commit and the exact input and output artifacts. Use N
 - Block live read-back when artifact or review checks fail. When explicitly requested, read the existing YouTube ID, require verified channel ownership, private unscheduled visibility, completed processing and one matching review marker. Do not create or change a YouTube video.
 - Test all three delivery modes with real local FFmpeg and use API fixtures for the remote branch. Record live production runs and recovery drills separately under issue #263 before declaring the whole platform production verified.
 
-## Build checkpoint integrity
+## Project thumbnail composition
 
-- New checkpoints record SHA-256 for declared output files. Resuming an unfinished build reuses intact output, including visuals saved in nested folders, and regenerates missing or changed output.
-- Older checkpoints retain their original file-existence checks. A completed, approved or YouTube-linked job requires a new job ID for another render.
-- Verify recovery on an isolated local job. Live provider reuse and recovery after a hosted runner is lost still require production evidence.
+- Compose a full title over a completed project image and export a decodable 1280 × 720 JPEG. A title that cannot fit fails before a file is saved.
+- Reopen a saved design and save a new version. Keep the earlier JPEG and record the parent version, source asset ID, checksum and attribution. Reject cross-project sources and modified background bytes.
+- Show a reduced-size preview and optional safe-area guide. The exported JPEG excludes the guide. Backups can restore saved versions from the asset catalog.
+- The composition uses images already acquired in Asset Studio. YouTube thumbnail selection and upload from this workspace require a subsequent publishing integration.

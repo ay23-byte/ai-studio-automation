@@ -50,7 +50,9 @@ def problems_with(run: dict, *, repository: str, mode: str, ref: str | None, run
     if actual_repo.lower() != repository.lower():
         problems.append(f"The run belongs to {actual_repo or 'an unknown repository'}, not {repository}.")
     head_repo = str((run.get("head_repository") or {}).get("full_name") or "")
-    if head_repo and head_repo.lower() != repository.lower():
+    if not head_repo:
+        problems.append("The source run's head repository is unknown; refusing the artifact.")
+    elif head_repo.lower() != repository.lower():
         problems.append(f"The run built code from a fork ({head_repo}).")
     path = str(run.get("path") or "").split("@")[0]
     if path not in BUILD_WORKFLOWS[mode]:
@@ -73,12 +75,24 @@ def problems_with(run: dict, *, repository: str, mode: str, ref: str | None, run
             problems.append("The pull_request run has no associated pull-request metadata; refusing it.")
         elif not ref:
             problems.append("A release ref is required to validate the pull-request base branch.")
-        elif not any(str((pr.get("base") or {}).get("ref") or "") == ref
-                     and str(((pr.get("head") or {}).get("repo") or {}).get("full_name") or "").lower()
-                     == repository.lower()
-                     for pr in pull_requests):
-            problems.append(f"The pull_request build does not come from this repository targeting release "
-                            f"branch {ref!r}; refusing the artifact.")
+        else:
+            # The Actions run API's nested pull-request repo objects normally
+            # contain id/name/url, *not* full_name. Compare immutable repository
+            # IDs instead of silently rejecting real same-repository PR builds.
+            repo_id = str((run.get("repository") or {}).get("id") or "")
+            head_id = str((run.get("head_repository") or {}).get("id") or "")
+            def same_repository_pr(pr):
+                if not isinstance(pr, dict) or not repo_id.isdigit() or head_id != repo_id:
+                    return False
+                base = pr.get("base") or {}
+                head = pr.get("head") or {}
+                return (str(base.get("ref") or "") == ref
+                        and str((base.get("repo") or {}).get("id") or "") == repo_id
+                        and str((head.get("repo") or {}).get("id") or "") == repo_id
+                        and str(head.get("ref") or "") == str(run.get("head_branch") or ""))
+            if not any(same_repository_pr(pr) for pr in pull_requests):
+                problems.append(f"The pull_request build does not come from this repository targeting release "
+                                f"branch {ref!r}; refusing the artifact.")
     elif ref and str(run.get("head_branch") or "") != ref:
         problems.append(f"The build ran on branch {run.get('head_branch')!r} but this release runs on {ref!r}. "
                         "Build and release must use the same branch.")

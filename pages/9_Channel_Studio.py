@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 import streamlit as st
 
-from core import analytics, channel_studio, config, projects
+from core import analytics, asset_studio, channel_studio, config, projects
 from core.publish import DuplicateUpload
 from core.release_gate import ReleaseBlocked
 
@@ -48,6 +48,23 @@ with release_tab:
                         st.error("Could not read the video on the configured YouTube channel.")
                     else:
                         st.json(status)
+                thumbnails = {
+                    item["id"]: item["prompt"] or item["id"][:8]
+                    for item in asset_studio.list_assets(project_id, provider="thumbnail")
+                    if item["status"] == "completed"
+                }
+                if thumbnails:
+                    selected = st.selectbox("Project thumbnail", list(thumbnails),
+                                            format_func=thumbnails.get, key=f"thumbnail_{job_id}",
+                                            index=None, placeholder="Choose a saved thumbnail")
+                    if st.button("Apply to private video", key=f"apply_thumbnail_{job_id}",
+                                 disabled=selected is None):
+                        try:
+                            channel_studio.apply_project_thumbnail(project_id, job_id, selected)
+                        except Exception:
+                            st.error("Could not apply the thumbnail. Check the saved export and that the video is private and unscheduled.")
+                        else:
+                            st.success("YouTube accepted the thumbnail change.")
             else:
                 check_key = f"channel_preflight_{project_id}_{job_id}"
                 if st.button("Check private release", key=f"channel_check_{job_id}"):
