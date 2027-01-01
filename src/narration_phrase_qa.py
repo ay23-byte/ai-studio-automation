@@ -46,6 +46,11 @@ _HOMORGANIC_NASALS = (
 # and vowel-length/phonetic accuracy is NOT certified. In particular do not
 # accept arbitrary u/uu substitutions or merge other words.
 _HINDI_LEXICAL_SPELLINGS = {
+    # Exact spelling pairs from GS runs 52737600227 and 52956391743.
+    # Keep vowel changes (कोन/कौन, पैड/पेड) and other nukta pairs distinct.
+    "मुफ़्त": "मुफ्त",
+    "ताक़त": "ताकत",
+    "नज़ारा": "नजारा",
     "उष्मा": "ऊष्मा",
     "साफ़": "साफ",
     # Qwen drops the nukta in running speech (probe 51152484170: नज़र heard as नजर;
@@ -1392,13 +1397,14 @@ def spoken_number_span(text, language="hinglish") -> tuple:
     normalized = _canonical_digit_tokens(str(text or ""))
     tokenize = _hindi_tokens if language in {"hindi", "hinglish"} else tokens
     groups = [tokenize(clause) for clause in _NUMBER_BREAK.split(normalized)]
-    words = [word for group in groups for word in group]
-    return max((_number_width(group, language) for group in groups if group), default=0), words
+    longest = max((_longest_number(group, language) for group in groups if group),
+                  key=len, default=[])
+    return len(longest), longest
 
 
-def _number_width(words: list[str], language: str) -> int:
+def _longest_number(words: list[str], language: str) -> list[str]:
     """Measure the widest numeric span before canonicalization collapses it."""
-    widest = 0
+    longest: list[str] = []
     parsers = [(_ENGLISH_NUMBER_WORDS, _ENGLISH_NUMBER_SCALES, "hundred",
                 {"minus", "negative"}, "point", None)]
     if language in {"hindi", "hinglish"}:
@@ -1414,8 +1420,9 @@ def _number_width(words: list[str], language: str) -> int:
             if candidate and candidate[1] - index > span:
                 parsed, span = candidate, candidate[1] - index
         if span:
-            widest = max(widest, span)
+            if span > len(longest):
+                longest = words[index:index + span]
             index += span
         else:
             index += 1
-    return widest
+    return longest
