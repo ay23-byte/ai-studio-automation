@@ -272,7 +272,7 @@
     "core/footage_engine.py": "b32e02721c758035537ba3870ce90f840ff0903a90089c1d0f9ab0a369f359b9",
     "core/footage_licence.py": "9a2f0ac1c791dd42205a9ad486535f905ccfaf49c2ff54f66651249c92121f13",
     "core/footage_report.py": "f998649be059339db3c8a9f763eddf03c2ae82ce352e55642b05c7bd24472f74",
-    "core/footage_sources.py": "1274422fc9a1497abbbeaf8b2417ae0a24e2567c4d3b5fc89b4592d878c4e625",
+    "core/footage_sources.py": "3135a8ac9370b89a9867fda2fa23a54ef6c0ea1aa2be28494d6bc53dab05920b",
     "core/footage_validation.py": "d44307173da5b6f8865b98ecbc2dc1e5501671eaac74b12630fb9e6a4e7d4d9a",
     "core/gemini.py": "5cd797a682f028c21b1fa5d93221c96fd79193fd6a0e31912f25a17e42056aae",
     "core/generation_diagnostics.py": "121cfade92bcd1b2be5ae2bdbab38c0fe0de26849c1c95f01c2d27a263afe691",
