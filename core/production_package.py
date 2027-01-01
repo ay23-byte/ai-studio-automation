@@ -15,6 +15,7 @@ missing packaging, are listed as open items for a person to clear.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -818,9 +819,15 @@ def build_reproducibility_manifest(
         "audio_quality_report.json",
         "audio_production_report.json",
         "production_package.json",
+        "production_manifest.json",
+        "review_manifest.json",
+        "release_metadata.json",
         "production_scorecard.json",
+        "package_audit.json",
         "research_verification.json",
         "narration_qa.json",
+        "captions.srt",
+        "captions.vtt",
         "final.mp4",
         "review_short.mp4",
     ]
@@ -952,6 +959,8 @@ def write_package_scorecard(build_dir, **overrides) -> dict:
         "narration_qa": _load_first_json(root, "narration_qa.json", "qa/narration_qa.json"),
         "semantic_qa": _load_first_json(root, "semantic_qa.json", "qa/advanced_qa/semantic_qa_report.json"),
         "sync_qa": _load_first_json(root, "sync_qa.json", "qa/sync_qa.json"),
+        "editing_defects": _load_first_json(
+            root, "editing_defect_qa.json", "qa/editing_defect_qa.json"),
         "claim_report": _load_first_json(root, "research_verification.json", "claim_report.json"),
         "audio_report": _load_first_json(
             root,
@@ -973,8 +982,117 @@ def write_package_scorecard(build_dir, **overrides) -> dict:
     return scorecard
 
 
-def write_package(build_dir, script, kind, timings=None, total=None) -> dict:
-    """Build the package and write its JSON, Markdown, scorecard, and reproducibility manifest."""
+def audit_output_package(build_dir, final_video=None) -> dict:
+    """Audit a build directory against all 15 required §23 output-package items.
+
+    ``final_video`` is the rendered MP4, which the pipeline writes to the output folder rather than
+    the build folder. Strictly honesty-first: never marks a missing or empty artifact as present.
+    """
+    root = Path(build_dir)
+
+    def _external_nonempty(path) -> bool:
+        if not path:
+            return False
+        candidate = Path(path)
+        return candidate.is_file() and not candidate.is_symlink() and candidate.stat().st_size > 0
+
+    def _has_file(*rels: str) -> bool:
+        for rel in rels:
+            cand = root / rel
+            if cand.is_file() and not cand.is_symlink() and cand.stat().st_size > 0:
+                return True
+        return False
+
+    def _has_glob(pattern: str) -> bool:
+        return any(p.is_file() and not p.is_symlink() and p.stat().st_size > 0 for p in root.glob(pattern))
+
+    meta_sources = []
+    for rel in (
+        "release_metadata.json",
+        "production_manifest.json",
+        "production_package.json",
+        "script.json",
+        "review_manifest.json",
+    ):
+        loaded = _load_optional_json(root / rel)
+        if isinstance(loaded, dict):
+            meta_sources.append(loaded)
+            packaging = loaded.get("packaging")
+            if isinstance(packaging, dict):
+                meta_sources.append(packaging)
+
+    def _has_meta(*keys: str) -> bool:
+        for src in meta_sources:
+            for k in keys:
+                v = src.get(k)
+                if isinstance(v, str) and v.strip():
+                    return True
+                if isinstance(v, (list, dict)) and len(v) > 0:
+                    return True
+        return False
+
+    checks = {
+        "final_mp4": _has_file("final.mp4", "review_short.mp4") or _external_nonempty(final_video),
+        "srt_subtitles": (
+            _has_glob("*.srt")
+            or _has_glob("subtitles/*.srt")
+            or _has_glob("captions/*.srt")
+        ),
+        "vtt_subtitles": (
+            _has_glob("*.vtt")
+            or _has_glob("subtitles/*.vtt")
+            or _has_glob("captions/*.vtt")
+        ),
+        "thumbnail": (
+            _has_glob("thumbnails/*.jpg")
+            or _has_glob("thumbnails/*.png")
+            or _has_file("thumbnail.jpg", "thumbnail.png")
+        ),
+        "title": _has_meta("title"),
+        "description": _has_meta("description"),
+        "hashtags": _has_meta("hashtags", "tags"),
+        "source_citations": _has_meta("sources", "citations") or _has_file("research_verification.json", "research_verification_report.json", "sources.json"),
+        "chapter_timestamps": _has_meta("chapters", "chapter_timestamps") or _has_file("edit_decision_list.json"),
+        "asset_licensing_manifest": _has_file("licenses.csv", "asset_licensing_report.json"),
+        "research_dossier": _has_file("research_verification.json", "research_verification_report.json", "research_dossier.json"),
+        "narration_qa_report": _has_file(
+            "narration_qa.json",
+            "qa/narration_qa.json",
+            "audio_quality_report.json",
+            "qa/audio_quality_report.json",
+            "qa/advanced_qa/audio_quality_report.json",
+        ),
+        "visual_qa_report": _has_file("quality_report.json", "qa/technical.json", "visual_review_report.json"),
+        "production_scorecard": _has_file("production_scorecard.json"),
+        "reproducibility_manifest": _has_file("reproducibility_manifest.json"),
+    }
+    present = [k for k, ok in checks.items() if ok]
+    missing = [k for k, ok in checks.items() if not ok]
+    return {
+        "schema_version": 1,
+        "total_items": len(checks),
+        "present_count": len(present),
+        "missing_count": len(missing),
+        "present": present,
+        "missing": missing,
+        "checks": checks,
+        "complete": not missing,
+    }
+
+
+def write_package_audit(build_dir, final_video=None) -> dict:
+    """Audit ``build_dir`` against §23 and persist ``package_audit.json``."""
+    root = Path(build_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    report = audit_output_package(root, final_video=final_video)
+    (root / "package_audit.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return report
+
+
+def write_package(build_dir, script, kind, timings=None, total=None, final_video=None) -> dict:
+    """Build the package and write its JSON, Markdown, scorecard, reproducibility manifest, and §23 audit."""
     pkg = build_package(script, kind, timings=timings, total=total)
     root = Path(build_dir)
     root.mkdir(parents=True, exist_ok=True)
@@ -982,4 +1100,27 @@ def write_package(build_dir, script, kind, timings=None, total=None) -> dict:
     (root / "production_package.md").write_text(render_markdown(pkg), encoding="utf-8")
     write_package_scorecard(root)
     write_reproducibility_manifest(root, script, kind)
+    write_package_audit(root, final_video=final_video)
     return pkg
+
+
+def write_final_package(build_dir, script, kind, video_path, timings=None, total=None) -> dict | None:
+    """Package a finished build, but only when ``video_path`` is a probed, non-empty video.
+
+    Packaging before render would audit a video that does not exist yet and record a stale
+    ``package_audit.json``. Returns ``None`` and writes nothing when no valid video exists.
+    """
+    from core import ffmpeg_utils  # local import keeps this module importable without ffmpeg
+
+    if not video_path:
+        return None
+    video = Path(video_path)
+    if not video.is_file() or video.stat().st_size == 0:
+        return None
+    try:
+        seconds = float(ffmpeg_utils.probe_duration(video))
+    except Exception:
+        return None
+    if not math.isfinite(seconds) or seconds <= 0:
+        return None
+    return write_package(build_dir, script, kind, timings=timings, total=total, final_video=video)

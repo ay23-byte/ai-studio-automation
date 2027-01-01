@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,6 +15,161 @@ from core.ffmpeg_utils import ffmpeg_bin, probe_streams
 def _run(args):
     return subprocess.run([ffmpeg_bin(),"-nostdin","-hide_banner","-nostats","-xerror",*args],
                           capture_output=True,text=True,check=True,timeout=600)
+
+
+# --------------------------------------------------------------------- de-essing
+# Mission 03 item 20 asked for de-essing; FFmpeg ships no de-esser, so the cut is
+# built from its parametric EQ. Two decisions matter here:
+#
+# * It is measured, not assumed. A narrow 5-9 kHz cut removes air and intelligibility
+#   from a voice that does not need it, so the filter is only emitted when the
+#   sibilant band is actually loud relative to the speech band. This mirrors the
+#   "noise reduction when necessary" wording of the same item.
+# * It is reported. sibilance_before/after land in the mastering report, so a later
+#   reviewer can see the condition was real and the treatment worked, instead of
+#   trusting that a filter string was present.
+SIBILANT_BAND = (5000, 9000)        # where /s/, /sh/ and /f/ energy concentrates
+SPEECH_BAND = (75, 14500)           # the band the renderer already keeps
+# Relative level at which treatment starts. A voice whose 5-9 kHz band sits far
+# below the speech band is smooth and must be left alone; one that sits close to it
+# is harsh. Calibrated against the band-limited proxies in
+# tests/test_narration_mastering.py, not against this studio's published corpus, so
+# it is env-tunable (STUDIO_DEESS_THRESHOLD_DB) and the gap is recorded in
+# docs/engineering_ledger.md rather than presented as validated.
+DEFAULT_SIBILANCE_THRESHOLD_DB = -15.0
+MAX_DE_ESSENTIAL_CUT_DB = 7.0
+# volumedetect floors out near -91 dB; anything at or below this is silence, and a
+# ratio between two floors says nothing about the voice.
+MIN_SIGNAL_DB = -80.0
+
+
+def _deess_threshold() -> float:
+    """Configurable sibilance threshold; a bad value falls back to the shipped one."""
+    raw = os.getenv("STUDIO_DEESS_THRESHOLD_DB", "").strip()
+    if not raw:
+        return DEFAULT_SIBILANCE_THRESHOLD_DB
+    try:
+        return float(raw)
+    except ValueError:
+        return DEFAULT_SIBILANCE_THRESHOLD_DB
+
+
+def _mean_volume_db(path, *, band=None, start=None, seconds=None):
+    """Mean level of a file, optionally band-limited, via volumedetect."""
+    chain = ""
+    if band:
+        low, high = band
+        chain = f"highpass=f={low},lowpass=f={high},"
+    seek = [] if not start else ["-ss", str(start)]
+    trimmed = [] if not seconds else ["-t", str(seconds)]
+    result = _run([*seek, "-i", str(path), *trimmed, "-map", "0:a:0",
+                   "-af", f"{chain}volumedetect", "-f", "null", "-"])
+    import re as _re
+    match = _re.search(r"mean_volume:\s*(-?[\d.]+)\s*dB", result.stderr or "")
+    if not match:
+        raise ValueError("volumedetect produced no mean_volume reading")
+    return float(match.group(1))
+
+
+def _deess_enabled() -> bool:
+    """Whether to spend passes on sibilance at all.
+
+    Off by default. De-essing changes the sound of a voice, and this studio's
+    mastering envelope was qualified by PN-003/PN-012 against listening review, so
+    enabling it for every render is an audio decision, not a merge side effect --
+    the same reasoning PN-009 used to ship the narration gate opt-in. The
+    implementation, measurement and reporting are complete; set STUDIO_DEESS=1 to
+    activate after a listening check.
+    """
+    return os.getenv("STUDIO_DEESS", "").strip().lower() in {"1", "true", "yes"}
+
+
+def measure_sibilance(path, *, window_seconds: float = 45.0) -> dict:
+    """Relative level of the sibilant band against the full speech band, in dB.
+
+    A negative number: -4.0 means the 5-9 kHz band sits only 4 dB below the whole
+    speech band, which is a harsh or lisping voice; -20 means it is well below it,
+    which is a normal or dull one. Comparing the two bands instead of quoting an
+    absolute level is what makes the measurement usable across loudness targets.
+    """
+    # Sample a bounded window instead of the whole file. Long-form narration runs to
+    # half an hour, and two extra full decodes per master would make an optional
+    # quality check cost more than the mastering pass it feeds.
+    start = 0.0
+    try:
+        duration = float(probe_streams(path).get("duration_seconds") or 0.0)
+    except Exception:
+        duration = 0.0
+    if duration > window_seconds:
+        start = max(0.0, round((duration - window_seconds) / 2.0, 3))
+    band = _mean_volume_db(path, band=SIBILANT_BAND, start=start, seconds=window_seconds)
+    full = _mean_volume_db(path, band=SPEECH_BAND, start=start, seconds=window_seconds)
+    if not all(math.isfinite(value) for value in (band, full)):
+        raise ValueError("Sibilance measurement produced a non-finite level")
+    if full <= MIN_SIGNAL_DB:
+        # Both bands sit at the encoder noise floor, so their ratio is meaningless:
+        # a digital-silence file measures 0.0 dB relative, which reads as the most
+        # sibilant signal possible and would take the maximum cut. A ratio is only
+        # evidence when there is a signal to compare.
+        raise ValueError(f"no usable signal to measure (speech band at {full} dB)")
+    return {"sibilant_band_db": round(band, 3), "speech_band_db": round(full, 3),
+            "relative_sibilance_db": round(band - full, 3),
+            "band_hz": [SIBILANT_BAND[0], SIBILANT_BAND[1]],
+            "sampled_start_seconds": start, "sampled_seconds": window_seconds}
+
+
+def deess_filter(relative_db, *, threshold_db: float | None = None,
+                 max_cut_db: float = MAX_DE_ESSENTIAL_CUT_DB) -> tuple[str, float]:
+    """The de-essing filter for a measured voice, or an empty string when unneeded.
+
+    The cut scales with how far the measurement exceeds the threshold, so a
+    borderline voice gets a gentle touch and an extreme one gets more, capped so a
+    bad measurement cannot mute the whole top end.
+    """
+    # Closer to 0 dB means *more* sibilant: the band is nearly as loud as the whole
+    # speech range. Treatment therefore starts when the reading rises to or above
+    # the threshold, and the amount scales with how far above it it went. (The
+    # inverse comparison applies the maximum cut to the smoothest voices, which is
+    # how an unmeasured implementation dulls every narration it touches.)
+    if threshold_db is None:
+        # Resolved here rather than at the call site so no caller can silently
+        # measure against a different threshold than the one it reports.
+        threshold_db = _deess_threshold()
+    excess = float(relative_db) - float(threshold_db)
+    if excess <= 0:
+        return "", 0.0
+    cut = min(max_cut_db, round(excess * 0.8, 1))
+    return (f"equalizer=f=6500:t=q:w=1.6:g=-{cut},"
+            f"equalizer=f=8200:t=q:w=1.8:g=-{round(cut * 0.7, 1)}"), cut
+
+
+def de_ess(path) -> tuple[str, dict]:
+    """Return the de-essing filter for a narration file, and the report rows for it.
+
+    Single place where the enable flag, the measurement, the threshold and the
+    failure policy meet, so a caller cannot apply a cut without also recording why.
+    A measurement failure never changes the sound and never fails an otherwise
+    accepted render -- it is recorded, because a silently skipped quality step is
+    the class of defect this mission exists to remove.
+    """
+    if not _deess_enabled():
+        return "", {"de_essing": {"applied": False, "cut_db": 0.0,
+                                  "reason": "disabled: set STUDIO_DEESS=1 after a listening check"}}
+    try:
+        before = measure_sibilance(path)
+        chain, cut = deess_filter(before["relative_sibilance_db"])
+        return chain, {
+            "sibilance_before": before,
+            "sibilance_threshold_db": _deess_threshold(),
+            "de_essing": {
+                "applied": bool(chain), "cut_db": cut,
+                "reason": (f"measured sibilance {before['relative_sibilance_db']} dB reaches the "
+                           f"{_deess_threshold()} dB threshold" if chain
+                           else "measurement is within threshold; no top-end removed")}}
+    except Exception as exc:
+        return "", {"de_essing": {"applied": False, "cut_db": 0.0,
+                                  "reason": f"sibilance could not be measured: "
+                                            f"{type(exc).__name__}: {str(exc)[:120]}"}}
 
 
 def _digest(path):
@@ -108,6 +264,12 @@ def master(narration,destination,*,music=None,chapters=None,target=-16.,peak=-1.
             candidate=root/"candidate.wav"
             # Conservative speech-band EQ and compression; do not pretend to repair clipped audio.
             voice="aresample=48000,highpass=f=75,equalizer=f=250:t=q:w=1:g=-1.5,acompressor=threshold=-20dB:ratio=2.2:attack=15:release=150"
+            # De-ess only a voice that measures as sibilant (item 20: "noise reduction
+            # when necessary"). Measured on the raw narration, before any EQ, so the
+            # reading describes the performance rather than this filter chain's own work.
+            deess, deess_report = de_ess(narration)
+            voice = f"{voice},{deess}" if deess else voice
+            report.update(deess_report)
             if music is None:
                 _run(["-y","-i",str(narration),"-map","0:a:0","-af",voice,"-ac","1","-c:a","pcm_f32le",str(pre)])
             else:

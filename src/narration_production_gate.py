@@ -19,6 +19,45 @@ def digest(path):
         return hashlib.file_digest(stream,"sha256").hexdigest()
 
 
+def _phrase_qa_samples(result,unresolved,*,limit=10):
+    """Compact expected/observed evidence per unresolved phrase."""
+    samples=[]
+    for entry in result.get("history",[]):
+        if entry.get("phrase_index") not in unresolved or len(samples)>=limit:
+            continue
+        checked=[a for a in entry.get("attempts",[]) if "qa" in a]
+        if not checked:
+            continue
+        rows=checked[-1]["qa"].get("phrases",[])
+        if not rows:
+            continue
+        expected=str(rows[0].get("expected_transcript",""))[:120]
+        observed=str(rows[0].get("observed_transcript",""))[:120]
+        if expected or observed:
+            # Truncated transcripts hide the differing tokens in
+            # long-form phrases (run 51496880318); append the first
+            # alignment edits so the annotation pinpoints the diff.
+            edits=[]
+            for edit in (rows[0].get("edits") or [])[:4]:
+                edits.append(f"{edit.get('kind')}:{str(edit.get('expected',''))[:24]!r}->{str(edit.get('observed',''))[:24]!r}")
+            suffix=f" edits={edits}" if edits else ""
+            samples.append(f"[{entry['phrase_index']}] expected={expected!r} observed={observed!r}{suffix}")
+    return samples
+
+
+def _emit_phrase_annotations(samples):
+    """One ::error workflow command per unresolved-phrase sample.
+
+    Printed inside the failing step, these become check-run annotations
+    retrievable from the checks API without downloading job logs. Each is
+    bounded well under GitHub's 1024-character annotation cap and the total
+    stays far below the 50-annotations-per-run limit.
+    """
+    for sample in samples:
+        text=sample.replace("%","%25").replace("\r"," ").replace("\n"," ")
+        print(f"::error title=Narration phrase QA::{text[:900]}", flush=True)
+
+
 def _english_clause_parts(sentences):
     """Use the written pause after a substantial introductory clause.
 
@@ -239,6 +278,63 @@ class NarrationGate:
     def _write(self):
         (self.root/"gate.json").write_text(json.dumps(self.report,indent=2,allow_nan=False),encoding="utf-8")
 
+    def publish_report(self):
+        """Mirror the verdict to the path production consumers already look for.
+
+        Audit 01 found this report orphaned twice over. `self.root` is a
+        randomized temp directory (`mkdtemp(prefix="narration-qa-")`), while
+        `core/production_package.py:959` loads `narration_qa.json` /
+        `qa/narration_qa.json` and `scripts/ci/persist_build_evidence.py` ships
+        that name — so nothing ever wrote it, `natural_voiceover` scored
+        "unmeasured: no narration QA report provided" on every build (15 of 100
+        points forfeited by an artefact that did exist), and the only live record
+        of the gate that blocked six days of General Shorts builds was a temp
+        directory nobody read.
+
+        The second mismatch is vocabulary: this gate reports `TECHNICAL_PASS` and
+        speaker `MATCH`, but `_score_natural_voiceover` accepts only
+        PASS/REVIEW/FAIL and halves the score for any speaker status that is not
+        "PASS". Publishing the raw report would therefore have registered a
+        passing gate as unmeasured, and a MATCHING speaker as a penalty. Both are
+        translated here, never invented: each mapped value is guarded by the
+        raise that already makes it unreachable in a failing build, and the
+        original tokens plus the pre-repair unresolved indices stay in the payload
+        so the audit trail is complete.
+        """
+        build_dir = self.root.parent
+        lexical = self.report.get("repair_status")
+        technical = self.report.get("status")
+        # A returned gate is, by construction of repair_phrases/finalize, a gate
+        # whose accepted phrases each verified word_error_rate == 0
+        # (src/narration_phrase_repair.py:107-108) with speaker MATCH and
+        # mastering TECHNICAL_PASS; anything else raised before this point.
+        passed = lexical == "PASS" and technical == "TECHNICAL_PASS" \
+            and self.report.get("speaker_status") == "MATCH" \
+            and self.report.get("mastering_status") == "TECHNICAL_PASS" \
+            and not self.report.get("unresolved_phrase_indices") \
+            and not self.report.get("uninspected_phrase_count")
+        summary = dict(self.report)
+        summary.update({
+            "status": "PASS" if passed else ("REVIEW" if lexical in {"PASS", "REVIEW"} else "FAIL"),
+            "word_error_rate": 0.0 if passed else None,
+            "word_error_rate_basis": ("accepted_phrases_verified_zeroWER" if passed
+                                      else "not_estimated"),
+            # `_score_natural_voiceover` reads `speaker_status` FIRST and halves
+            # the category for anything that is not "PASS", so the contract field
+            # has to live under that name; the gate's own token is kept beside it.
+            "speaker_status": "PASS" if self.report.get("speaker_status") == "MATCH"
+                              else (self.report.get("speaker_status") or "REVIEW"),
+            "speaker_gate_status": self.report.get("speaker_status"),
+            "technical_status": technical,
+            "lexical_gate_status": lexical,
+            "human_listening_review_required": True,
+            "published_from": str(self.root/"gate.json"),
+        })
+        destination = build_dir/"qa"/"narration_qa.json"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(json.dumps(summary, indent=2, allow_nan=False), encoding="utf-8")
+        return destination
+
     def repair_phrases(self,wavs,sentences):
         from core.voice import _chatterbox_spoken_text, _chatterbox_language_id, _synth_chatterbox, _chatterbox_phrase_signature
         # Compare ASR to the intended spoken text, not to unexpanded acronyms.
@@ -345,34 +441,18 @@ class NarrationGate:
         self.report["uninspected_phrase_count"]=len(result.get("uninspected",[]))
         self._write()
         if result["status"]!="PASS":
-            # Bounded evidence for the first unresolved phrases, so a failed
-            # build's annotation names what the independent decoder heard
-            # instead of only the failing positions. The gate still fails.
-            detail=""
+            # Bounded, retrievable evidence: one ::error workflow command per
+            # unresolved phrase, each inside GitHub's 1024-character
+            # annotation cap. A single combined annotation truncates
+            # (run 51569346868: only samples [0]/[6] of six unresolved
+            # phrases survived in the check-run output, and job logs sit on
+            # the blocked log host). The gate still fails.
             unresolved=self.report['unresolved_phrase_indices']
-            samples=[]
-            for entry in result.get("history",[]):
-                if entry.get("phrase_index") not in unresolved or len(samples)>=3:
-                    continue
-                checked=[a for a in entry.get("attempts",[]) if "qa" in a]
-                if not checked:
-                    continue
-                rows=checked[-1]["qa"].get("phrases",[])
-                if not rows:
-                    continue
-                expected=str(rows[0].get("expected_transcript",""))[:70]
-                observed=str(rows[0].get("observed_transcript",""))[:70]
-                if expected or observed:
-                    # Truncated transcripts hide the differing tokens in
-                    # long-form phrases (run 51496880318); append the first
-                    # alignment edits so the annotation pinpoints the diff.
-                    edits=[]
-                    for edit in (rows[0].get("edits") or [])[:3]:
-                        edits.append(f"{edit.get('kind')}:{str(edit.get('expected',''))[:24]!r}->{str(edit.get('observed',''))[:24]!r}")
-                    suffix=f" edits={edits}" if edits else ""
-                    samples.append(f"[{entry['phrase_index']}] expected={expected!r} observed={observed!r}{suffix}")
+            samples=_phrase_qa_samples(result,unresolved,limit=10)
+            _emit_phrase_annotations(samples)
+            detail=""
             if samples:
-                detail="; unresolved_samples: " + "; ".join(samples)
+                detail="; unresolved_samples: " + "; ".join(samples[:2])
             raise ValueError(f"Independent narration phrase QA failed: unresolved={self.report['unresolved_phrase_indices']}, "
                              f"uninspected={self.report['uninspected_phrase_count']}{detail}")
         ready=self.root/"repair"/"accepted"
@@ -414,4 +494,7 @@ class NarrationGate:
         self.report["status"]="TECHNICAL_PASS"
         self.report["audio_sha256"]=digest(output)
         self._write()
+        # Last step: publish only once every check above has passed, so the
+        # scorecard can never observe a verdict the gate did not actually grant.
+        self.publish_report()
         return output

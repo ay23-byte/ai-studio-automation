@@ -411,6 +411,120 @@ class PhraseQATests(unittest.TestCase):
         self.assertEqual(score("यह 17,000 मील प्रति घंटा है।",
                                "यह सत्रह हज़ार मील प्रति घंटा है।", language="hindi")["status"], "PASS")
 
+    def test_spoken_percentage_aligns_with_authored_sign(self):
+        # Batch B2 spoken forms: authored "12%" is voiced "twelve percent".
+        # The canonical stream carries the percent word on both sides; a
+        # different value or a dropped percent word still fails closed.
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was twelve percent this year.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was 12 percent this year.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 10.25% of exports.",
+                               "Growth was ten point two five percent of exports.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was 13 percent this year.",
+                               language="english")["status"], "REVIEW")
+        self.assertEqual(score("Growth was 12% this year.",
+                               "Growth was twelve this year.",
+                               language="english")["status"], "REVIEW")
+
+    def test_run51757557640_japan_loanword_respellings(self):
+        # Japan-build loanwords (run 51757557640, check-run 160004827467,
+        # unresolved [4,6,8]): the decoder respells English loanwords to its
+        # conventional Devanagari. Exact-lexeme pairs only; native
+        # retroflex/dental contrasts (टोल/तोल) stay REVIEW.
+        self.assertEqual(score("लेकिन फिर उन्होंने एक अनोखी फिलॉसफी अपनाई जिसे कइज़ेन कहा गया।",
+                               "लेकिन फिर उन्होंने एक अनोखी फिलासफी अपनाई जिसे कैजेन कहा गया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("फैक्ट्री में अगर एक छोटा सा डिफ़ेक्ट भी दिखता, तो असेंबली लाइन तुरंत रुक जाती थी।",
+                               "फैक्ट्री में अगर एक छोटा सा डिफेक्ट भी दिखता, तो असेंबली लाइन तुरंत रुक जाती थी।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("टोयोटा ने इन्वेंट्री और वेस्ट को खत्म करने के लिए नया सिस्टम बनाया।",
+                               "तोयोटा ने इन्वेंट्री और वेस्ट को खत्म करने के लिए नया सिस्टम बनाया।",
+                               language="hindi")["status"], "PASS")
+        # Native retroflex/dental lexical contrast is never folded.
+        self.assertEqual(score("टोल मिला।", "तोल मिला।", language="hindi")["status"], "REVIEW")
+
+    def test_run51761077898_designs_quality_and_year_words(self):
+        # Second Japan dispatch (run 51761077898, unresolved [8,16]): nukta
+        # drop in "designs", "quality" respelling, and the Hindi year-words
+        # construction "उन्नीस सौ अस्सी" heard as digits "1980" (one
+        # placeholder both sides). A different year still fails closed.
+        self.assertEqual(score("जापानी इंजीनियरों ने वेस्टर्न डिज़ाइन्स को गहराई से समझा।",
+                               "जापानी इंजीनियरों ने वेस्टर्न डिजाइन्स को गहराई से समझा।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ अस्सी तक, 'मेड इन जापान' का मतलब बेहतरीन क्वॉलिटी बन गया।",
+                               "1980 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ अस्सी तक, 'मेड इन जापान' का मतलब बेहतरीन क्वॉलिटी बन गया।",
+                               "1990 तक मेड इन जापान का मतलब बेहतरीन क्वालिटी बन गया।",
+                               language="hindi")["status"], "REVIEW")
+
+    def test_run51774232892_scheduled_main_nukta_nasal(self):
+        # Scheduled main build 51774232892 (unresolved [2,8,16]): the same
+        # systematic decoder classes on a fresh daily topic — optional-nukta
+        # plain spellings (raftaar, resonance) and one anusvara drop
+        # (jhonkon). A distinct-lexeme contrast stays REVIEW.
+        self.assertEqual(score("हवा की रफ़्तार बहुत ज़्यादा नहीं थी।",
+                               "हवा की रफ्तार बहुत ज़्यादा नहीं थी।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("हवा की झोंकों ने ब्रिज की फ्रीक्वेंसी के साथ तालमेल बिठा लिया।",
+                               "हवा की झोकों ने ब्रिज की फ्रीक्वेंसी के साथ तालमेल बिठा लिया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("आज इंजीनियर्स हर पुल को रेज़ोनेंस से बचाने के लिए टेस्ट करते हैं।",
+                               "आज इंजीनियर्स हर पुल को रेजोनेंस से बचाने के लिए टेस्ट करते हैं।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("सच्चा राज़ खुला।", "सच्चा राज खुला।", language="hindi")["status"], "REVIEW")
+
+    def test_run51767288482_giant_glide_respelling(self):
+        # Fourth Japan dispatch (run 51767288482, unresolved [0]): "giant"
+        # जायंट heard जाइंट; the year construction उन्नीस सौ पैंतालीस heard
+        # 1945 aligned already (one num1945 placeholder both sides).
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जायंट कैसे बन गया?",
+                               "1945 में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जाइंट कैसे बन गया?",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जायंट कैसे बन गया?",
+                               "1955 में पूरी तरह तबाह हो चुका देश, सिर्फ चार दशकों में ग्लोबल जाइंट कैसे बन गया?",
+                               language="hindi")["status"], "REVIEW")
+
+    def test_run51764554734_optional_nukta_lexemes(self):
+        # Third Japan dispatch (run 51764554734, unresolved [2,6,8]): the
+        # qualified voice keeps the diacritic, the decoder writes the plain
+        # spelling of the same optional-nukta lexeme. Distinct-lexeme pairs
+        # (राज़/राज, क़मर/कमर) stay REVIEW.
+        self.assertEqual(score("उनके पास न कोयला था, न लोहा, सिर्फ़ राख और बिखरे हुए कारख़ाने बचे थे।",
+                               "उनके पास न कोयला था न लोहा, सिर्फ राख और बिखरे हुए कारखाने बचे थे।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("हर रोज़ हर मशीन पर एक छोटा सा वैज्ञानिक सुधार, जिसे कायज़न कहा गया।",
+                               "हर रोज़ हर मशीन पर एक छोटा सा वैज्ञानिक सुधार, जिसे कायजन कहा गया,",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("टोयोटा ने गोदामों में बेकार पड़े फालतू सामान की बर्बादी को पूरी तरह ख़त्म किया।",
+                               "तोयोटा ने गोदामों में बेकार पड़े फालतू सामान की बर्बादी को पूरी तरह खत्म किया।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("असली राज़ है।", "असली राज है।", language="hindi")["status"], "REVIEW")
+
+    def test_run51569346868_panchhi_decoder_respelling(self):
+        # पंछी heard पंची (scheduled build 51569346868, check-run
+        # 159391277423: unresolved [0,6,10,12,14,19], substitution
+        # पंछी->पंची in samples [0]/[6]/[10]). One lexeme ("bird") whose
+        # plain respelling the decoder writes systematically; exact form
+        # only. A global aspiration fold stays forbidden because aspiration
+        # contrasts elsewhere (चाल/छाल) are distinct lexemes, and a
+        # translation of the word stays REVIEW.
+        self.assertEqual(score("कभी सोचा है पंछी हाई वोल्टेज तारों पर बिना झटके के कैसे बैठते हैं?",
+                               "कभी सोचा है पंची हाई वोल्टेज तारों पर बिना झटके के कैसे बैठते हैं?",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("जब पंछी एक तार पर होता है, उसके दोनों पैर समान वोल्टेज पर होते हैं।",
+                               "जब पंची एक तार पर होता है, उसके दोनों पैर समान वोल्टेज पर होते हैं।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("मेटल वायर पंछी के शरीर से बिजली का बहुत बेहतर कंडक्टर है।",
+                               "मेटल वायर पंची के शरीर से बिजली का बहुत बेहतर कंडक्टर है।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("यह चाल नई है।", "यह छाल नई है।", language="hindi")["status"], "REVIEW")
+
     def test_run51505754545_cylinder_loanword_vowel(self):
         # सिलिंडरों heard सिलेंडरों (run 51505754545): loanword "cylinder"
         # vowel alternation िं->ें. Native िं/ें contrasts outside the seeded
@@ -791,3 +905,483 @@ class PhraseQATests(unittest.TestCase):
                 self.assertEqual(set(c.kwargs),{"language","condition_on_previous_text","beam_size"})
             self.assertEqual(_recognition_language("air के पाठ में","hinglish"),"hi")
             self.assertEqual(_recognition_language("air moves","hinglish"),"en")
+
+
+class LocalWordBoundaryReconciliationTests(unittest.TestCase):
+    """Audit 01 / RC-5: a phantom boundary edit must not push a phrase out of
+    the bounded secondary-recognizer rescue and block a correct build.
+
+    Run 51935037411 phrase [6]: expected "इनमें" was heard as "इन में".
+    word_boundary_v1 only fires when the ENTIRE phrase's canonical character
+    streams match, so the one blocker in the same phrase (पॉज़िटिव) disabled it,
+    and the traceback reported the decoder's re-segmentation as an *extra spoken
+    word* on top of the single real difference. Three edits put the phrase past
+    bounded_rescue's len(edits) <= 2 bound, so the independent recognizer was
+    never consulted and a correct Hindi build failed.
+
+    The boundary tests below isolate the rule from the lexical seed, using an
+    unseeded variant (ज़रूरी) so the phrase still has a real edit to rescue.
+    """
+
+    EXPECTED = "इनके बीच का फासला कम करना ज़रूरी है वरना गड़बड़।"
+    HEARD = "इन के बीच का फासला कम करना जरूरी है वरना गड़बड़।"
+
+    def test_segmentation_artifacts_collapse_to_the_single_real_edit(self):
+        row = score(self.EXPECTED, self.HEARD, language="hindi")
+        self.assertEqual(len(row["edits"]), 1, row["edits"])
+        self.assertEqual(row["edits"][0]["kind"], "substitution")
+        self.assertEqual(row["edits"][0]["expected"], "ज़रूरी")
+        self.assertEqual(row["edits"][0]["observed"], "जरूरी")
+        # The phantom word must never be reported as extra spoken content.
+        self.assertEqual(row["extra_words"], 0)
+        self.assertEqual(row["missing_words"], 0)
+        self.assertTrue(any(e["policy"] == "local_word_boundary_v2"
+                            for e in row["lexical_boundary_equivalences"]))
+        # Raw transcripts are retained, never rewritten.
+        self.assertEqual(row["observed_transcript"], self.HEARD)
+
+    def test_collapse_bring_the_phrase_inside_the_rescue_bound(self):
+        from src.narration_secondary_asr import bounded_rescue
+        row = score(self.EXPECTED, self.HEARD, language="hindi")
+        self.assertLessEqual(len(row["edits"]), 2,
+                             "a bounded disagreement must reach the independent recognizer")
+        self.assertGreaterEqual(row["expected_words"], 5)
+        blind = dict(row, status="PASS", word_error_rate=0.0, edits=[])
+        self.assertEqual(bounded_rescue(row, blind), ("PASS", "bounded_secondary_rescue_v1"))
+
+    def test_a_real_edit_still_blocks_without_secondary_confirmation(self):
+        """Collapsing noise must not turn a genuine defect into a pass: the
+        secondary has to agree, and a disagreeing secondary keeps REVIEW."""
+        from src.narration_secondary_asr import bounded_rescue
+        row = score(self.EXPECTED, self.HEARD, language="hindi")
+        self.assertEqual(row["status"], "REVIEW")
+        self.assertFalse(row["phonetic_accuracy_verified"])
+        disagreeing = dict(row, status="REVIEW", word_error_rate=0.4,
+                           edits=[{"kind": "missing", "reference_index": 0, "expected": "x"}])
+        self.assertEqual(bounded_rescue(row, disagreeing),
+                         ("REVIEW", "bounded_secondary_rescue_not_met"))
+
+    def test_both_decoders_sharing_a_convention_gap_cannot_be_rescued(self):
+        """Documented structural limit (run 51935037411): bounded_rescue demands
+        the secondary transcribe the authored spelling verbatim, so a systematic
+        nukta convention that both Hindi recognizers share is unrescuable and must
+        be attested in the lexicon instead. This test pins that reasoning so the
+        seeding is not mistaken for a redundant change."""
+        from src.narration_secondary_asr import bounded_rescue
+        exp = "गरम क़ॉफी पीने का समय अब आ गया है।"
+        heard = "गरम कॉफी पीने का समय अब आ गया है।"
+        row = score(exp, heard, language="hindi")
+        # These two assertions pin the fixture's premise: क़ॉफी must stay
+        # unattested in the lexicon, otherwise the phrase PASSes outright, no
+        # rescue is consulted, and this test would prove nothing.
+        self.assertEqual(row["status"], "REVIEW")
+        self.assertEqual(len(row["edits"]), 1)
+        # A second decoder hearing the same audio shares the convention, so it
+        # reports the same single edit and can never be the "WER=0, no edits"
+        # witness bounded_rescue requires.
+        secondary = score(exp, heard, language="hindi")
+        self.assertEqual(bounded_rescue(row, secondary),
+                         ("REVIEW", "bounded_secondary_rescue_not_met"))
+        # Only a decoder that spells the authored form can confirm; the same
+        # phrase does rescue in that case, which is why the bound is the fix.
+        blind = dict(row, status="PASS", word_error_rate=0.0, edits=[])
+        self.assertEqual(bounded_rescue(row, blind),
+                         ("PASS", "bounded_secondary_rescue_v1"))
+
+    def test_ci_phrase_six_now_passes_without_needing_a_rescue(self):
+        """End-to-end regression for run 51935037411 phrases [6], [8] and [16]:
+        the nukta convention is attested and the boundary reconciled, so the
+        primary gate clears them outright."""
+        for expected, heard in (
+            ("इनमें एक सिरा पॉज़िटिव और दूसरा सिरा नेगेटिव चार्ज रखता है।",
+             "इन में एक सिरा पॉजिटिव और दूसरा सिरा नेगेटिव चार्ज रखता है।"),
+            ("ओवन का मैग्नेट्रॉन तेज़ी से बदलता इलेक्ट्रिक फ़ील्ड पैदा करता है।",
+             "ओवन का मैग्नेट्रॉन तेजी से बदलता इलेक्ट्रिक फील्ड पैदा करता है।"),
+            ("अगर खाना बिल्कुल सूखा या बर्फ़ जैसा जमा हो तो वह तैर सकता है।",
+             "अगर खाना बिल्कुल सूखा या बर्फ जैसा जमा हो तो वह तैर सकता है।"),
+        ):
+            with self.subTest(expected=expected[:12]):
+                row = score(expected, heard, language="hindi")
+                self.assertEqual(row["status"], "PASS", row["edits"])
+                self.assertEqual(row["word_error_rate"], 0.0)
+                self.assertEqual(row["edits"], [])
+
+    def test_infinitive_ergative_split_stays_review(self):
+        """The ने guard is why a naive local rule is unsafe: जाँचने vs जांच ने has
+        an identical character stream after the anusvara fold yet is a
+        grammatical ambiguity, not a segmentation artifact."""
+        for expected, observed in (("जाँचने", "जांच ने"),
+                                   ("आगे पढ़ने योग्य है", "आगे पढ़ ने योग्य है")):
+            with self.subTest(expected=expected):
+                row = score(expected, observed, language="hindi")
+                self.assertEqual(row["status"], "REVIEW")
+                self.assertFalse(any(e["policy"] == "local_word_boundary_v2"
+                                     for e in row["lexical_boundary_equivalences"]))
+
+    def test_nasal_and_vowel_contrasts_are_never_collapsed(self):
+        for expected, observed in (("सके", "सकें"), ("ऊर्जा", "उर्जा"),
+                                   ("जाए", "जाएं"), ("कुल", "कूल")):
+            with self.subTest(pair=(expected, observed)):
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
+
+    def test_seeded_variants_never_imply_global_nukta_folding(self):
+        """Adding फ़ील्ड/बर्फ़/पॉज़िटिव must not smuggle in a general rule:
+        राज़/राज and क़मर/कमर are different words and stay REVIEW."""
+        for expected, observed in (("राज़", "राज"), ("क़मर", "कमर"),
+                                   ("उसे राज़ मिला", "उसे राज मिला")):
+            with self.subTest(pair=(expected, observed)):
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
+
+    def test_dropped_and_added_words_survive(self):
+        dropped = score("The balance between gravity and speed keeps them up.",
+                        "The balance between gravity and speed keeps them.",
+                        language="english")
+        self.assertEqual(dropped["status"], "REVIEW")
+        self.assertIn("missing", [e["kind"] for e in dropped["edits"]])
+        added = score("Coils store energy.", "Coils also store energy.", language="english")
+        self.assertEqual(added["status"], "REVIEW")
+        self.assertIn("extra", [e["kind"] for e in added["edits"]])
+
+    def test_whole_phrase_policy_keeps_precedence(self):
+        """Pure re-segmentation with no other difference must still be owned by
+        word_boundary_v1, unchanged."""
+        row = score("They are in a state of continuous freefall.",
+                    "They are in a state of continuous free fall.", language="english")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+        self.assertEqual(row["word_error_rate"], 0.0)
+        self.assertTrue(any(e["policy"] == "word_boundary_v1"
+                            for e in row["lexical_boundary_equivalences"]))
+        self.assertFalse(any(e["policy"] == "local_word_boundary_v2"
+                             for e in row["lexical_boundary_equivalences"]))
+
+
+class SpokenNumberBoundaryTests(unittest.TestCase):
+    """RC-10: adjacent numbers must not accumulate into one invented value.
+
+    ``tokens()`` keeps only letters, marks and numbers, so by the time the spoken
+    number parser runs, "fifteen, nineteen forty-five" is the flat sequence
+    15 19 40 5. Unconditional accumulation turned that into 79 while the authored
+    digits "15, 1945" became 1960 -- a *correct* narration reported as defective,
+    and (because the merge was symmetric) a genuinely wrong number able to agree
+    with itself. Grammar now decides whether a value continues a number.
+    """
+
+    def test_run_rc10_comma_separated_date_is_not_merged(self):
+        self.assertEqual(score("On August 15, 1945, the treaty was signed.",
+                               "On August fifteen, nineteen forty-five, the treaty was signed.",
+                               language="english")["status"], "PASS")
+
+    def test_two_plain_numbers_do_not_sum(self):
+        self.assertEqual(score("Compare 15 and 19 degrees.",
+                               "Compare fifteen and nineteen degrees.",
+                               language="english")["status"], "PASS")
+
+    def test_range_hyphen_is_a_range_not_a_negative(self):
+        self.assertEqual(score("Years 1945-1947 were hard.",
+                               "Years 1945 1947 were hard.", language="english")["status"], "PASS")
+        self.assertEqual(score("Years 1945-1947 were hard.",
+                               "Years nineteen forty-five nineteen forty-seven were hard.",
+                               language="english")["status"], "PASS")
+
+    def test_true_negative_is_still_a_negative(self):
+        self.assertEqual(score("Temperature fell to -31 degrees.",
+                               "Temperature fell to minus thirty one degrees.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("Temperature fell to -31 degrees.",
+                               "Temperature fell to 31 degrees.", language="english")["status"], "REVIEW")
+
+    def test_designation_hyphen_is_unchanged(self):
+        self.assertEqual(score("The STS-31 mission flew.", "The STS 31 mission flew.",
+                               language="english")["status"], "PASS")
+
+    def test_wrong_values_still_fail_closed(self):
+        # The whole point of canonicalizing is that a wrong number must not pass.
+        for expected, observed in [
+            ("The year 1945 ended it.", "The year 1946 ended it."),
+            ("In nineteen ninety it launched.", "In 1999 it launched."),
+            ("Years 1945-1947.", "Years 1945-1948."),
+            ("moving at seventeen thousand miles", "moving at eighteen thousand miles"),
+            ("On August 15, 1945, it ended.", "On August 16, 1945, it ended."),
+            ("On August 15, 1945, it ended.", "On August fifteen, nineteen forty-six, it ended."),
+        ]:
+            with self.subTest(expected=expected):
+                self.assertEqual(score(expected, observed, language="english")["status"], "REVIEW")
+
+    def test_legitimate_number_forms_still_compose(self):
+        for expected, observed in [
+            ("He is twenty-one years old.", "He is 21 years old."),
+            ("The mission in twenty twenty four changed.", "The mission in 2024 changed."),
+            ("In nineteen ninety the telescope launched.", "In 1990 the telescope launched."),
+            ("Apollo landed in two thousand twenty four.", "Apollo landed in 2024."),
+            ("moving at 17,000 miles per hour", "moving at seventeen thousand miles per hour"),
+            ("Growth was 10.25% of exports.", "Growth was ten point two five percent of exports."),
+            ("Temperature fell to minus thirty one degrees.", "Temperature fell to -31 degrees."),
+        ]:
+            with self.subTest(expected=expected):
+                self.assertEqual(score(expected, observed, language="english")["status"], "PASS")
+
+    def test_hindi_number_grammar_is_preserved(self):
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में तबाही हुई।",
+                               "1945 में तबाही हुई।", language="hindi")["status"], "PASS")
+        self.assertEqual(score("उन्नीस सौ पैंतालीस में तबाही हुई।",
+                               "1955 में तबाही हुई।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("यह तेरह सौ करोड़ है।", "यह 1300 करोड़ है।",
+                               language="hindi")["status"], "PASS")
+
+    def test_digit_placeholder_after_a_value_starts_a_new_number(self):
+        # Documented reason the branch exists: "1300 करोड़" must canonicalize like
+        # "तेरह सौ करोड़". That holds because the digit comes first; a second digit
+        # run is a separate number, which is what produced the invented num3892.
+        self.assertEqual(score("यह 1300 करोड़ है।", "यह तेरह सौ करोड़ है।",
+                               language="hindi")["status"], "PASS")
+        self.assertEqual(score("Counts 1945 1947 only.", "Counts 1945 and 1947 only.",
+                               language="english")["status"], "REVIEW")
+
+
+class HindiNumberLexiconSpellingTests(unittest.TestCase):
+    """Run 52292959111: one Decoder nasal convention must not split a number.
+
+    The authored phrase spoke एक हजार तीन सौ तैंतीस as "तेरह सौ तैंतीस" (1333).
+    The independent recognizer wrote the anusvara of तैंतीस as a bare homorganic
+    nasal (तैनतीस). The number lexicon did not recognise that spelling, so the
+    spoken number split into num1300 plus an unrecognised word — reported as a
+    phantom `extra` token plus a value substitution against its own correct
+    narration, which failed the build twice and blocked the whole Short.
+    """
+
+    def test_run52292959111_nasal_variant_of_a_compound_number(self):
+        expected = "यहाँ इस्तेमाल होता है सीज़ियम तेरह सौ तैंतीस एटम का।"
+        observed = "यहाँ इस्तेमाल होता है सीसियम तेरह सौ तैनतीस एटम का"
+        row = score(expected, observed, language="hindi")
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual(row["edits"], [])
+        self.assertEqual(score(expected, observed, language="hinglish")["status"], "PASS")
+
+    def test_nasal_variant_never_equates_two_different_values(self):
+        expected = "यहाँ इस्तेमाल होता है सीज़ियम तेरह सौ तैंतीस एटम का।"
+        for wrong in ("चौंतीस", "पैंतीस", "उनतीस", "तैनतीस नहीं"):
+            with self.subTest(wrong=wrong):
+                observed = "यहाँ इस्तेमाल होता है सीसियम तेरह सौ " + wrong + " एटम का"
+                self.assertEqual(score(expected, observed, language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("नौ लोग आए।", "नब्बे लोग आए।", language="hindi")["status"], "REVIEW")
+        self.assertEqual(score("उन्नीस गाड़ियाँ।", "उनतीस गाड़ियाँ।", language="hindi")["status"],
+                         "REVIEW")
+
+    def test_lexicon_keys_are_collision_free(self):
+        # Two distinct number words sharing one key would silently equate two
+        # spoken values, so the module asserts uniqueness at import time. This
+        # pins that guarantee for the nasal fold.
+        from src.narration_phrase_qa import (  # noqa: PLC0415 - asserted here only
+            _HINDI_NUMBER_KEYS, _HINDI_NUMBER_WORDS, _HINDI_NUMBER_SCALES,
+            _number_word_key,
+        )
+        seen = {}
+        for word in list(_HINDI_NUMBER_WORDS) + list(_HINDI_NUMBER_SCALES) + ["सौ"]:
+            key = _number_word_key(word)
+            seen.setdefault(key, set()).add(word)
+            self.assertEqual(_HINDI_NUMBER_KEYS[key], word)
+        self.assertTrue(all(len(words) == 1 for words in seen.values()))
+
+    def test_compound_hundred_plus_unit_composes_in_english_too(self):
+        # Same class of bug on the English side: "one hundred twenty-five" was
+        # read as num120 + five, so a correctly spoken 125 never matched "125".
+        self.assertEqual(score("It is one hundred twenty five apples.",
+                               "It is 125 apples.", language="english")["status"], "PASS")
+        self.assertEqual(score("It is one hundred twenty five apples.",
+                               "It is 135 apples.", language="english")["status"], "REVIEW")
+
+
+class EnglishNumberWithAndTests(unittest.TestCase):
+    """"and" inside a spoken number is a connective, not a terminator.
+
+    Run 52452061074: the script said "nine billion one hundred and ninety-two
+    million six hundred and thirty-one thousand seven hundred and seventy",
+    the recognizer heard the digits and wrote 9,192,631,770 — the same value.
+    The parser stopped at each "and", producing num9000000100 "and" num92000600
+    "and" num31700 "and" num70, so a correctly narrated figure was reported as
+    three missing numbers and two dropped words. British and Indian English put
+    "and" inside numbers, which is precisely how this narration is written.
+    """
+
+    def _canon(self, text):
+        from src.narration_phrase_qa import (_canonical_digit_tokens,
+                                             _canonical_number_tokens, tokens)
+        return _canonical_number_tokens(tokens(_canonical_digit_tokens(text)), "english")
+
+    def test_british_style_compound_number_is_one_value(self):
+        self.assertEqual(
+            self._canon("nine billion one hundred and ninety-two million six "
+                        "hundred and thirty-one thousand seven hundred and "
+                        "seventy vibrations"),
+            ["num9192631770", "vibrations"])
+
+    def test_simple_hundreds_with_and(self):
+        self.assertEqual(self._canon("one hundred and twenty five atoms"),
+                         ["num125", "atoms"])
+        self.assertEqual(self._canon("two thousand and twenty four"), ["num2024"])
+        self.assertEqual(self._canon("a hundred and five"), ["a", "num105"])
+
+    def test_and_between_two_numbers_is_still_a_word(self):
+        # No scale word before the connective: these are two numbers joined by
+        # an ordinary "and", and merging them would invent a value.
+        self.assertEqual(self._canon("two and three"), ["num2", "and", "num3"])
+        self.assertEqual(self._canon("one hundred and twenty people and five cars"),
+                         ["num120", "people", "and", "num5", "cars"])
+
+
+class LeadingUnitHundredsReadingTests(unittest.TestCase):
+    """"one thirty three" is 133, the way the recognizer writes it.
+
+    Run 52459932531: the script said "Enter the caesium one thirty three atom",
+    the recognizer wrote "caesium-133", and the gate reported the number as
+    missing because the parser read "one" and "thirty three" as two numbers.
+    A leading unit word announces a three-digit reading, exactly as 11-19
+    already did for years ("nineteen ninety" = 1990).
+    """
+
+    def _canon(self, text):
+        from src.narration_phrase_qa import _canonical_number_tokens, tokens
+        return _canonical_number_tokens(tokens(text), "english")
+
+    def test_unit_tens_unit_is_one_three_digit_value(self):
+        self.assertEqual(self._canon("one thirty three atom"), ["num133", "atom"])
+        self.assertEqual(self._canon("three forty five"), ["num345"])
+
+    def test_existing_year_reading_still_works(self):
+        self.assertEqual(self._canon("nineteen ninety"), ["num1990"])
+        self.assertEqual(self._canon("fifteen nineteen forty-five"),
+                         ["num15", "num1945"])
+
+    def test_adjacent_numbers_are_not_merged(self):
+        # Two number phrases separated by a clause boundary still stay apart.
+        self.assertEqual(self._canon("nine billion one hundred and ninety-two million"),
+                         ["num9192000000"])
+
+
+class EnglishSameLexemeSpellingTests(unittest.TestCase):
+    """British spellings the decoder normalises to US spelling (run 52466861741).
+
+    The script is written in British English and `faster-whisper-large-v3`
+    writes US spelling, so "caesium" was reported as a substitution of
+    "cesium" and "unshakeable" of "unshakable" — the same word twice, on audio
+    that was correct. Folding is symmetric, so a word always still matches
+    itself; the fold must not merge two genuinely different words.
+    """
+
+    def _score(self, expected, observed):
+        from src.narration_phrase_qa import score
+        return score(expected, observed, language="english")
+
+    def test_element_and_suffix_pairs_are_the_same_word(self):
+        self.assertEqual(self._score(
+            "Why caesium? Because it is everywhere.",
+            "Why cesium? Because it is everywhere.")["status"], "PASS")
+        self.assertEqual(self._score(
+            "We need something unshakeable.",
+            "We need something unshakable.")["status"], "PASS")
+        self.assertEqual(self._score(
+            "The paediatric ward was quiet.",
+            "The pediatric ward was quiet.")["status"], "PASS")
+
+    def test_short_vowel_words_are_not_folded(self):
+        # "ee" is a different word shape: folding it would let a real
+        # substitution pass (beet/bet, need/ned, week/wek).
+        self.assertEqual(self._score("We could bet on it.",
+                                     "We could beet on it.")["status"], "REVIEW")
+        self.assertEqual(self._score("The need is clear.",
+                                     "The ned is clear.")["status"], "REVIEW")
+        from src.narration_phrase_qa import _english_spelling_fold
+        self.assertEqual(_english_spelling_fold("agreeable"), "agreeable")
+        self.assertEqual(_english_spelling_fold("need"), "need")
+
+    def test_a_real_substitution_still_fails(self):
+        self.assertEqual(self._score("The caesium atom is heavy.",
+                                     "The sodium atom is heavy.")["status"], "REVIEW")
+
+
+class BritishOurSpellingTests(unittest.TestCase):
+    """-our -> -or, without ever merging "four" onto "for".
+
+    News run 52475312355 was one phrase from a video:
+      expected="... attributed in part to an unfavourable base effect."
+      observed="... attributed in part to an unfavorable  base effect."
+      edits=["substitution:'unfavourable'->'unfavorable'"]
+    Same lexeme, British and American spelling — the recognizer writes US.
+    """
+
+    def test_our_suffixes_fold(self):
+        from src.narration_phrase_qa import _english_spelling_fold
+        for british, american in (("unfavourable", "unfavorable"), ("colour", "color"),
+                                  ("favour", "favor"), ("favourite", "favorite"),
+                                  ("neighbourhood", "neighborhood")):
+            self.assertEqual(_english_spelling_fold(british), american)
+
+    def test_four_never_collapses_onto_for(self):
+        from src.narration_phrase_qa import _english_spelling_fold, score
+        for word in ("four", "hour", "your", "tour", "pour", "sour", "yourself"):
+            self.assertEqual(_english_spelling_fold(word), word)
+        # The value matters: "four hours" may never be satisfied by "for hours".
+        self.assertEqual(score("We waited for four hours.", "We waited for 4 hours.",
+                               language="english")["status"], "PASS")
+        self.assertEqual(score("We waited four hours.", "We waited for hours.",
+                               language="english")["status"], "REVIEW")
+
+
+class DecoderSplitNumberTests(unittest.TestCase):
+    """One spoken number heard as two adjacent numbers.
+
+    Run 52475297056:
+      expected="Enter the caesium-133 atom, a silver metal ..."
+      observed="Enter the cesium-13-3 atom, a silver metal ..."
+      edits=["extra:''->'num13'", "substitution:'num133'->'num3'"]
+    """
+
+    def _score(self, expected, observed):
+        from src.narration_phrase_qa import score
+        return score(expected, observed, language="english")
+
+    def test_a_split_number_rejoins_only_to_the_scripted_value(self):
+        self.assertEqual(self._score(
+            "Enter the caesium-133 atom, a silver metal.",
+            "Enter the cesium-13-3 atom, a silver metal.")["status"], "PASS")
+
+    def test_an_invented_value_still_fails(self):
+        # 13 + 4 does not concatenate to 133, so nothing is merged.
+        self.assertEqual(self._score(
+            "Enter the caesium-133 atom.", "Enter the cesium-13-4 atom.")["status"],
+            "REVIEW")
+        # Two genuinely separate numbers are never merged into a third.
+        self.assertEqual(self._score(
+            "There were 120 and 5 of them.", "There were 125 of them.")["status"],
+            "REVIEW")
+
+
+class AcronymLetterSpellingTests(unittest.TestCase):
+    """Run 52519953340 [6]: "GPS" said as a word, heard as "GPA's".
+
+      expected="... your GPS map would miscalculate your physical location ..."
+      observed="... your GPA's map would miscalculate your physical location ..."
+      edits=["extra:''->'gpa'", "substitution:'gps'->'s'"]
+
+    GPS is spoken letter by letter; the curated letter-spelling set (STS) is the
+    mechanism, and the QA side compares the letter tokens exactly.
+    """
+
+    def test_curated_acronyms_are_spelled_and_others_are_not(self):
+        import os
+        from unittest.mock import patch
+        from core.voice import _expand_script_acronyms
+        with patch.dict(os.environ, {"TTS_ACRONYM_LETTER_SPELLING": "1"}):
+            self.assertEqual(_expand_script_acronyms("your GPS map"), "your G P S map")
+            self.assertEqual(_expand_script_acronyms("NASA and USA"), "NASA and USA")
+        with patch.dict(os.environ, {"TTS_ACRONYM_LETTER_SPELLING": ""}):
+            self.assertEqual(_expand_script_acronyms("your GPS map"), "your GPS map")
+
+    def test_letter_spelled_acronym_verifies_exactly(self):
+        # The spoken text is what the gate compares against, so the letter form
+        # must match a decoder that writes the letters.
+        from src.narration_phrase_qa import score
+        self.assertEqual(score("your G P S map would miscalculate",
+                               "your G P S map would miscalculate",
+                               language="english")["status"], "PASS")

@@ -51,7 +51,14 @@ def provider_status() -> dict:
         chatterbox = importlib.util.find_spec("chatterbox") is not None
     except (ImportError, ValueError):
         chatterbox = False
+    try:
+        kokoro = (importlib.util.find_spec("kokoro_onnx") is not None
+                  and all(Path(os.getenv(k, "")).is_file()
+                          for k in ("KOKORO_MODEL_PATH", "KOKORO_VOICES_PATH")))
+    except (ImportError, ValueError, OSError):
+        kokoro = False
     return {
+        "kokoro": kokoro,
         "edge": edge_tts is not None,
         "nvidia_magpie": bool(os.getenv("NVIDIA_API_KEY", "").strip()),
         "chatterbox": chatterbox,
@@ -231,12 +238,83 @@ def parse_pronunciation_map(raw=None):
     return mapping
 
 
-def _apply_pronunciation_map(text, mapping=None):
-    """Apply optional user-defined word/phrase pronunciation substitutions."""
+def _voice_licensing_record(engine, reported_voice):
+    """Resolve and assess the voice identity a build is about to publish with.
+
+    Mission 03 items 25/26. Observational by default: the release gate is where an
+    unauthorized engine blocks. Recording it here means the digest, installed model
+    version and authorization state travel with the narration report instead of
+    being reconstructed (or lost) at publish time.
+    """
+    try:
+        from src.voice_licensing import assessment, resolve
+        reference = _chatterbox_reference_audio() if engine == "chatterbox" else None
+        identity = resolve(engine, voice=reported_voice, reference_path=reference)
+        return {**identity, **assessment(identity)}
+    except Exception as exc:  # pragma: no cover - observability must not break a render
+        return {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+
+
+def _delivery_intent_rows(chunks, language):
+    """Name the delivery intent each phrase resolves to, for the narration report.
+
+    Mission 03 item 9. Observational by design: this records how the engine is
+    already behaving (and which declared profiles are inert) without altering a
+    single rate, pitch or pause value. The certified delivery envelope was
+    qualified by PN-003/PN-012 against listening review; changing how a channel
+    sounds is a separate, audibly verified decision, not a side effect of a report.
+    """
+    try:
+        from src.narration_delivery import resolve
+        profile = os.getenv("TTS_DELIVERY_PROFILE", "balanced")
+        rows = []
+        total = len(chunks)
+        for index, chunk in enumerate(chunks):
+            row = resolve(str(chunk), profile=profile, position=index, total=total)
+            rows.append({"cue": row["cue"], "intent": row["intent"],
+                         "declared_profile": row["declared_profile"],
+                         "declared_profile_acoustic": row["declared_profile_acoustic"]})
+        return rows
+    except Exception as exc:  # pragma: no cover - observability must not break a render
+        return [{"error": f"{type(exc).__name__}: {str(exc)[:120]}"}]
+
+
+def shipped_pronunciation_map(language=None, overrides=None):
+    """Effective spoken-form mapping for a language.
+
+    Layer order is deliberate and deterministic: the repository's categorized lexicon
+    (``config/pronunciation_lexicon.json``) first, then ``TTS_PRONUNCIATION_MAP`` so a
+    channel can correct a word without a code change, then in-code ``overrides`` for a
+    single build. A malformed lexicon raises instead of quietly synthesizing with no
+    vocabulary -- the same fail-early rule ``parse_pronunciation_map`` uses, because a
+    pronunciation dictionary that silently disappears produces exactly the
+    mispronunciation this mission exists to eliminate. ``PRONUNCIATION_LEXICON=off`` is
+    the explicit opt-out, and it is recorded in the report rather than hidden.
+    """
+    mapping = {}
+    disabled = os.getenv("PRONUNCIATION_LEXICON", "").strip().lower() in {"off", "0", "false", "none"}
+    if language and not disabled:
+        from src.pronunciation_lexicon import resolve_map
+        mapping = resolve_map(str(language).strip().lower(), data=None)
+    for source, spoken in parse_pronunciation_map().items():
+        mapping[source] = spoken
+    for source, spoken in (overrides or {}).items():
+        if isinstance(source, str) and isinstance(spoken, str) and source.strip() and spoken.strip():
+            mapping[source.strip()] = spoken.strip()
+    return mapping
+
+
+def _apply_pronunciation_map(text, mapping=None, language=None):
+    """Apply word/phrase pronunciation substitutions.
+
+    With no explicit ``mapping`` the shipped lexicon for ``language`` is used, plus
+    ``TTS_PRONUNCIATION_MAP`` (see ``shipped_pronunciation_map``). Callers that pass a
+    mapping keep the historical tolerant behaviour.
+    """
     if mapping is None:
         # Env configuration is strict: invalid JSON fails before synthesis
         # (see parse_pronunciation_map / doctor / production_session).
-        mapping = parse_pronunciation_map()
+        mapping = shipped_pronunciation_map(language)
     elif isinstance(mapping, dict):
         # Explicit in-code mappings stay tolerant: entries that are not
         # string->string are skipped, never applied half-parsed.
@@ -307,6 +385,39 @@ def _pause_after(chunk):
     return round(base * scale, 3)
 
 
+def _spread(name, default, low, high):
+    """Bounded, env-tunable variation width; invalid or non-finite means default."""
+    raw = os.getenv(name, "").strip()
+    try:
+        value = float(raw) if raw else default
+    except ValueError:
+        return default
+    if not math.isfinite(value):
+        return default
+    return max(low, min(high, value))
+
+
+def _blend_delivery(baseline, suggestion, spread, unit):
+    """Configured baseline plus a bounded contextual delta.
+
+    Explicit TTS_RATE/TTS_PITCH settings become the delivery baseline under
+    the contextual profile instead of suppressing contextual delivery (the
+    confirmed production prosody defect). The contextual suggestion is
+    applied as a delta clamped to ``spread`` units around the baseline, so
+    the configured anchor always stays audible. An unparseable baseline is
+    passed through unchanged so behaviour matches the previous raw passthrough.
+    """
+    try:
+        base = float(re.sub(r"[^0-9.+-]", "", str(baseline)))
+        sugg = float(re.sub(r"[^0-9.+-]", "", str(suggestion)))
+    except ValueError:
+        return baseline
+    if not (math.isfinite(base) and math.isfinite(sugg)):
+        return baseline
+    delta = max(-spread, min(spread, sugg - base))
+    return f"{int(round(base + delta)):+d}{unit}"
+
+
 def _prosody(i, n, sentence):
     """Edge phrase delivery controls, not word-level emphasis or emotion."""
     rate, pitch = os.getenv("TTS_RATE", "+3%"), os.getenv("TTS_PITCH", "+0Hz")
@@ -321,8 +432,22 @@ def _prosody(i, n, sentence):
     profile = os.getenv("TTS_PROSODY_PROFILE", "").strip().lower()
     if profile == "contextual":
         _, _, suggested_rate, suggested_pitch, _ = _contextual_delivery(sentence)
+        if os.getenv("TTS_FIXED_DELIVERY", "").strip() == "1":
+            # Intentionally flat delivery: explicit settings used exactly as
+            # configured (the PN-015/PN-016 qualified envelope stays exact).
+            return rate, os.getenv("TTS_PITCH") or pitch
         explicit_rate = any(os.getenv(key) for key in ("TTS_RATE", "TTS_OPENING_RATE" if i == 0 else "TTS_CLOSING_RATE" if i == n - 1 else "TTS_RATE"))
-        return (rate if explicit_rate else suggested_rate, os.getenv("TTS_PITCH") or suggested_pitch)
+        baseline_rate = rate if explicit_rate else suggested_rate
+        baseline_pitch = os.getenv("TTS_PITCH") or suggested_pitch
+        if explicit_rate:
+            baseline_rate = _blend_delivery(
+                baseline_rate, suggested_rate,
+                _spread("TTS_CONTEXTUAL_RATE_SPREAD", 3.0, 0.0, 6.0), "%")
+        if os.getenv("TTS_PITCH"):
+            baseline_pitch = _blend_delivery(
+                baseline_pitch, suggested_pitch,
+                _spread("TTS_CONTEXTUAL_PITCH_SPREAD", 2.0, 0.0, 4.0), "Hz")
+        return baseline_rate, baseline_pitch
     if profile != "documentary":
         return rate, pitch
     # Explicit provider settings retain priority; only adjust default delivery.
@@ -346,6 +471,11 @@ async def _synth_edge(text, voice, rate, pitch, path):
     # Edge TTS occasionally returns NoAudioReceived during transient service/network
     # failures. Retry before giving up so one temporary response does not kill a build.
     last_error = None
+    # Opt-in deterministic English spoken forms (Batch B2); authored text,
+    # captions and the gate's expected transcript are unchanged, and the
+    # exact score still decides (digits and number words canonicalize equal).
+    if not voice.startswith("hi-IN-"):
+        text = _english_spoken_forms(text)
     # Opt-in, contrast-qualified spoken input only. Preserve authored text,
     # report hashes, captions and the exact oral/nasal lexical distinction.
     policy=os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip()
@@ -747,7 +877,55 @@ _HINDI_LOANWORD_PATTERN = re.compile(
     + r"|[A-Za-z]+", re.IGNORECASE)
 
 
+def _english_spoken_forms(text):
+    """Opt-in deterministic English spoken forms (Batch B2), authored text untouched.
+
+    Uses core.spoken_numbers (numbers, thousands separators, decimals,
+    percentages, four-digit years). The independent phrase QA canonicalizes
+    digits and number words on both sides, so the spoken form never changes
+    the lexical verdict. Percentages are the live defect class this fixes:
+    a voice reading "12%" as bare "twelve" loses the percent word.
+    """
+    if os.getenv("TTS_ENGLISH_SPOKEN_FORMS", "").strip() != "1":
+        return _expand_script_acronyms(text)
+    from core.spoken_numbers import normalise_numbers
+    return _expand_script_acronyms(normalise_numbers(text))
+
+
+# Letter-spelled acronym delivery (Batch B4 evidence: run 51581237334 —
+# the long-form build heard the script acronym STS realized as the word
+# "stets"). Acronyms the engine reads letter-by-letter are deterministic;
+# word-realized ones are not, and the decoder writes what it hears.
+# Word-pronounced acronyms (NASA, NATO, ...) must never be spelled out,
+# so expansion is restricted to a curated attested set, seeded exactly
+# like the Devanagari lexicon. Authored scripts, captions and the gate's
+# expected transcript are unchanged; the QA acronym rules
+# (_script_acronyms one-letter drop, letter-run fold) cover the decoder
+# noise on the letter-spelled audio.
+_ACRONYM_LETTER_SPELLINGS = {
+    "STS": "S T S",
+    # Run 52519953340 [6]: "your GPS map would miscalculate your physical
+    # location" was spoken as the word "gips" and the recognizer wrote
+    # "GPA's". GPS is said letter by letter in English, and the QA side already
+    # compares the letter tokens exactly.
+    "GPS": "G P S",
+}
+
+
+def _expand_script_acronyms(text):
+    """Opt-in deterministic letter-spelling for curated script acronyms."""
+    if os.getenv("TTS_ACRONYM_LETTER_SPELLING", "").strip() != "1":
+        return text
+    def replace(match):
+        word = match[0]
+        spelled = _ACRONYM_LETTER_SPELLINGS.get(word)
+        return spelled if spelled else word
+    return re.sub(r"\b[A-Z]{2,6}\b", replace, str(text or ""))
+
+
 def _chatterbox_spoken_text(text, language_id):
+    if language_id == "en":
+        return _english_spoken_forms(text)
     if language_id != "hi":
         return text
     import unicodedata
@@ -1264,7 +1442,16 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     else:
         paced = _paced_chunks(text, language=language, breaks=breaks)
         original_chunks, authored = [chunk for chunk, _ in paced], [pause for _, pause in paced]
-    sentences = [_apply_pronunciation_map(chunk) for chunk in original_chunks]
+    pronunciation_map = shipped_pronunciation_map(language)
+    sentences = [_apply_pronunciation_map(chunk, pronunciation_map) for chunk in original_chunks]
+    # Record which authored forms were substituted, so the pronunciation report shows
+    # what the voice was actually asked to say instead of only what was configured.
+    from src.pronunciation_lexicon import applied_entries as _applied_entries, summary as _lexicon_summary
+    pronunciation_applied = {}
+    if pronunciation_map:
+        for chunk in original_chunks:
+            for hit in _applied_entries(chunk, pronunciation_map):
+                pronunciation_applied[hit["written"]] = hit["spoken"]
     if not sentences:
         raise ValueError("No narration text was provided.")
     # Pause after the phrase that was just spoken (not the next phrase).
@@ -1282,6 +1469,9 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
         if selected_tts_model != "magpie-tts-multilingual":
             raise VoiceProviderUnavailable(f"Unsupported NVIDIA_TTS_MODEL: {selected_tts_model}")
         requested_engine = "nvidia_magpie"
+    required = os.getenv("TTS_REQUIRE_ENGINE", "").strip().lower()
+    if "kokoro" in {required, requested_engine} and required and required != requested_engine:
+        raise VoiceProviderUnavailable(f"Required engine {required} conflicts with {requested_engine}")
     engine = requested_engine
     fallback_reason = None
     require_requested_engine = (os.getenv("TTS_REQUIRE_ENGINE", "").strip().lower() == requested_engine
@@ -1299,7 +1489,14 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     # Provider cascade: requested engine -> multiple Edge voices -> offline espeak-ng.
     # A transient network outage must not abort a documentary after script generation.
     magpie_voice = None
-    if engine == "nvidia_magpie":
+    if engine == "kokoro":
+        from core.kokoro_local import review_identity, speak
+        try:
+            identity = review_identity(language, gender)
+            wavs, kokoro_voice = speak(sentences, language, gender, build_dir, _to_wav)
+        except Exception as exc:
+            raise VoiceProviderUnavailable(f"Local Kokoro synthesis failed: {exc}") from exc
+    elif engine == "nvidia_magpie":
         try:
             wavs, magpie_voice = _synth_all_magpie(sentences, language, gender, build_dir)
         except Exception as magpie_exc:
@@ -1410,6 +1607,7 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     # this adapter; the gender argument does not select or clone a male/female voice.
     # Report that honestly instead of showing the unrelated legacy Edge voice name.
     reported_voice = (
+        kokoro_voice if engine == "kokoro" else
         (_LAST_EDGE_VOICE or pick_voice(language, gender)) if engine == "edge"
         else (magpie_voice if engine == "nvidia_magpie"
               else ("Chatterbox multilingual default speaker" if engine == "chatterbox"
@@ -1430,6 +1628,15 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
                               and _LAST_EDGE_VOICE != pick_voice(language, gender)),
         "providers_available": provider_status(),
         "language": language,
+        "voice_licensing": _voice_licensing_record(engine, reported_voice),
+        **({"kokoro_identity": identity} if engine == "kokoro" else {}),
+        "delivery_intents": _delivery_intent_rows(original_chunks, language),
+        "pronunciation_map_entries": len(pronunciation_map),
+        "pronunciation_applied": pronunciation_applied,
+        "pronunciation_lexicon": (_lexicon_summary(str(language).strip().lower())
+                                  if language and pronunciation_map else None),
+        "pronunciation_lexicon_state": ("disabled" if os.getenv("PRONUNCIATION_LEXICON", "").strip().lower()
+                                        in {"off", "0", "false", "none"} else "shipped"),
         "hindi_pronunciation_policy": os.getenv("STUDIO_HINDI_TTS_PRONUNCIATION_POLICY","").strip() if engine=="edge" and language in {"hindi","hinglish"} else None,
         "hinglish_edge_policy": os.getenv("STUDIO_HINGLISH_EDGE_POLICY") if engine=="edge" and language=="hinglish" else None,
         "chatterbox_phrase_languages": list(_LAST_CHATTERBOX_LANGUAGES),

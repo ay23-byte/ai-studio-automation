@@ -95,7 +95,7 @@ def load_job(spec_path):
             raise ValueError("Original Shorts requires general_short; news and science have separate review requirements")
         if set(inputs) != {"reviewed_script"} or set(options) != {"language", "voice_gender"}:
             raise ValueError("Original Shorts requires reviewed_script, language and voice_gender")
-        if options["language"] not in ("english", "hindi") or options["voice_gender"] not in ("male", "female"):
+        if options["language"] not in ("english", "hindi", "hinglish") or options["voice_gender"] not in ("male", "female"):
             raise ValueError("Unsupported Shorts voice configuration")
         script_path = _relative(root, inputs["reviewed_script"])
         if not script_path.is_file() or script_path.stat().st_size > 100000:

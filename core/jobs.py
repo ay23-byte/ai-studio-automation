@@ -47,14 +47,27 @@ def _result_digest(value: Any) -> str:
 
 
 class Checkpoint:
-    """Per-job stage ledger stored next to the build artefacts."""
+    """Per-job stage ledger stored next to the build artefacts.
 
-    def __init__(self, job_id, build_dir, mirror_to_db: bool = True):
+    Mission 02: this class is the repository's canonical stage engine. Every
+    record it accepts is additionally projected onto the shared stage contract
+    (:mod:`src.production_v2.stages`), so all three pipelines emit one vocabulary
+    and one structured event stream instead of the four names production used to
+    write (``voice``/``subtitles``/``render``/``quality``) versus the seven v2
+    wrote. Projection is strictly observational: like the database mirror below,
+    it can never fail a render.
+    """
+
+    def __init__(self, job_id, build_dir, mirror_to_db: bool = True, *,
+                 content_type: str | None = None, ledger: bool = True):
         self.job_id = job_id
         self.build_dir = Path(build_dir)
         self.build_dir.mkdir(parents=True, exist_ok=True)
         self.path = self.build_dir / CHECKPOINT_NAME
         self.mirror_to_db = mirror_to_db
+        self.content_type = content_type or os.getenv("STUDIO_CONTENT_TYPE", "") or "general_short"
+        self._ledger_enabled = ledger
+        self._ledger_instance = None
         self.data = {"job_id": job_id, "created_at": _now(), "stages": {}}
         if self.path.is_file():
             try:
@@ -183,7 +196,62 @@ class Checkpoint:
         self.data["stages"][stage] = record
         self._save()
         self._mirror(stage, record)
+        self._project(stage, record)
         return record
+
+    # ------------------------------------------------------------ v2 ledger
+    @property
+    def ledger(self):
+        """The shared stage contract for this build, created on first use."""
+        if not self._ledger_enabled:
+            return None
+        if self._ledger_instance is None:
+            try:
+                from src.production_v2.stages import StageLedger
+                self._ledger_instance = StageLedger(
+                    self.build_dir, run_id=str(self.job_id or self.build_dir.name),
+                    content_type=self.content_type)
+            except Exception as exc:  # observability must never fail a render
+                print(f"WARNING: stage ledger unavailable: {exc}")
+                self._ledger_instance = False
+        return self._ledger_instance or None
+
+    def _project(self, stage: str, record: dict) -> None:
+        """Mirror one checkpoint record onto the canonical stage contract."""
+        if not self._ledger_enabled:
+            return
+        ledger = self.ledger
+        if ledger is None:
+            return
+        try:
+            status = str(record.get("status") or "unknown")
+            if status in {"reused", "restored"}:
+                ledger.reused(stage, files=len(record.get("files") or ()),
+                              duration_seconds=record.get("duration_seconds"))
+            elif status == "running":
+                ledger._log("start", stage=stage, attempt=record.get("attempt"))
+            else:
+                ledger.record(stage, status,
+                              duration_seconds=record.get("duration_seconds"),
+                              input_hash=record.get("input_hash"),
+                              files=len(record.get("files") or ()),
+                              error=record.get("error"))
+        except Exception as exc:  # never break a build over telemetry
+            print(f"WARNING: could not project stage '{stage}': {exc}")
+
+    def finalize(self, overall_status: str = "success") -> dict:
+        """Shared fail-closed finalization (mission item 14)."""
+        ledger = self.ledger
+        if ledger is None:
+            return {"schema": "production_finalization_v1", "final_status": overall_status,
+                    "blockers": [], "note": "stage ledger disabled"}
+        verdict = ledger.finalize(overall_status=overall_status)
+        # A stage that never reached the checkpoint at all still has to be
+        # visible, so reconcile against the records already stored here.
+        for name, stored in (self.data.get("stages") or {}).items():
+            if stored.get("status") == "done" and not ledger.is_done(name):
+                ledger.record(name, "done", reconciled_from="checkpoint")
+        return verdict
 
     def run(self, stage: str, fn: Callable[[], Any], *, input_hash: str | None = None,
             files=(), to_result: Callable[[Any], Any] | None = None,

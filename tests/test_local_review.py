@@ -51,8 +51,10 @@ class _Sandbox(unittest.TestCase):
         job_dir = self.build / f"job_{job_id}"
         job_dir.mkdir()
         video = self.output / f"shorts_{job_id}.mp4"
-        if real_video:
-            render_real_video(video, "shortform")
+        if real_video or have_ffmpeg():
+            # A decodable file, not 60 KB of NULs: the release gate now re-measures the artifact
+            # independently (Mission 05), so a placeholder video is correctly rejected as corrupt.
+            render_real_video(video, "shortform", seconds=2 if not real_video else 3)
         else:
             video.write_bytes(b"\0" * 60_000)
         assets = []
@@ -67,8 +69,14 @@ class _Sandbox(unittest.TestCase):
         (job_dir / "script.json").write_text(json.dumps(script))
         (job_dir / "subs.ass").write_text("[Script Info]\n[Events]\n")
         (job_dir / "quality_report.json").write_text(json.dumps(
-            {"video_path": str(video), "status": "PASS", "score": 95, "issues": []}))
+            {"video_path": str(video), "video_sha256": contract.sha256_file(video),
+             "status": "PASS", "score": 95, "issues": []}))
         (job_dir / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
+        # Production builds always run the §23 output-package audit before the
+        # release gate; the fixture mirrors that (write_package_audit).
+        (job_dir / "package_audit.json").write_text(json.dumps({
+            "total_items": 15, "present_count": 15, "missing_count": 0,
+            "missing": [], "complete": True}))
         (job_dir / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural", "language": "english"}))
         (job_dir / "scene_timing.json").write_text(json.dumps(
@@ -148,7 +156,11 @@ class ReviewStatusTests(_Sandbox):
         job_id = self.make_job()
         self.build_package(job_id)
         self.save_decisions(job_id)
-        Path(self.row(job_id)["video_path"]).write_bytes(b"\1" * 60_000)      # a new render of the same job
+        rendered = Path(self.row(job_id)["video_path"])
+        if have_ffmpeg():
+            render_real_video(rendered, "shortform", seconds=4)   # a new render of the same job
+        else:
+            rendered.write_bytes(b"\1" * 60_000)
         state = self.status(job_id)
         self.assertFalse(state["ok"])
         self.assertIn("artifact identity", " ".join(state["blocking"]))
@@ -438,3 +450,76 @@ class RealMediaLocalReviewTests(_Sandbox):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VoiceAuthorizationGateTests(_Sandbox):
+    """Mission 03 items 25/26: the release gate must be able to refuse a voice.
+
+    A build that records no licensing evidence passes today only because the
+    strict flag is off; the moment a channel declares that published voices must
+    be attributable, that same build must block. An unauthorized engine blocks
+    either way, and an unreviewed licence surfaces as a visible WARN rather than a
+    silent PASS or a false hardening.
+    """
+
+    def _report(self, job_id, **fields):
+        path = self.build / f"job_{job_id}" / "narration_synthesis_report.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload.update(fields)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return path
+
+    def _check(self, report, name):
+        return next((row for row in report["checks"] if row["check"] == name), None)
+
+    def test_missing_record_passes_only_because_the_flag_is_off(self):
+        job_id = self.make_job()
+        report = self.gate(job_id)
+        row = self._check(report, "voice_authorization")
+        self.assertIsNotNone(row, "the gate no longer evaluates voice authorization")
+        self.assertEqual(row["status"], "PASS")
+        self.assertIn("no voice licensing record", row["detail"])
+
+    def test_missing_record_blocks_when_attribution_is_required(self):
+        job_id = self.make_job()
+        with patch.dict(os.environ, {"STUDIO_REQUIRE_LICENSED_VOICE": "1"}):
+            report = self.gate(job_id)
+        row = self._check(report, "voice_authorization")
+        self.assertEqual(row["status"], "FAIL")
+        self.assertTrue(any("voice_authorization" in item for item in report["blocking"]),
+                        report["blocking"])
+        self.assertEqual(report["status"], "BLOCKED")
+
+    def test_unauthorized_engine_blocks_regardless_of_the_flag(self):
+        job_id = self.make_job()
+        self._report(job_id, voice_licensing={
+            "engine": "clone-a-service", "status": "UNAUTHORIZED", "blocking": True,
+            "reasons": ["engine is not present in the voice licensing register",
+                        "mission 03 item 26 forbids paid providers"]})
+        report = self.gate(job_id)
+        row = self._check(report, "voice_authorization")
+        self.assertEqual(row["status"], "FAIL")
+        self.assertIn("not present in the voice licensing register", row["detail"])
+        self.assertIsNone(self._check(report, "voice_license_reviewed"))
+
+    def test_unreviewed_licence_passes_the_gate_but_stays_visible(self):
+        job_id = self.make_job()
+        self._report(job_id, voice_licensing={
+            "engine": "chatterbox", "status": "UNVERIFIED", "blocking": False,
+            "reasons": ["licence for engine 'chatterbox' has not been reviewed"]})
+        report = self.gate(job_id)
+        self.assertEqual(self._check(report, "voice_authorization")["status"], "PASS")
+        finding = self._check(report, "voice_license_reviewed")
+        self.assertIsNotNone(finding, "the unreviewed licence was hidden")
+        self.assertEqual(finding["status"], "WARN")
+        self.assertIn("not been reviewed", finding["detail"])
+
+    def test_authorized_voice_clears_both_checks(self):
+        job_id = self.make_job()
+        self._report(job_id, voice_licensing={
+            "engine": "edge", "catalogue_voice": "en-GB-RyanNeural", "status": "AUTHORIZED",
+            "blocking": False, "reasons": []})
+        report = self.gate(job_id)
+        self.assertEqual(self._check(report, "voice_authorization")["status"], "PASS")
+        self.assertIn("authorized", self._check(report, "voice_authorization")["detail"])
+        self.assertIsNone(self._check(report, "voice_license_reviewed"))

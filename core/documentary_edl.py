@@ -92,6 +92,7 @@ def build_edit_decision_list(
     )
     durations = []
     sentence_anchors = []
+    passage_end = {}
     for scene_id, shot in ordered:
         start = max(0.0, float(shot.get("_start", 0.0) or 0.0))
         duration = max(0.0, float(shot.get("_dur", 0.0) or 0.0))
@@ -145,7 +146,18 @@ def build_edit_decision_list(
             ),
         })
         durations.append(end - start)
-        sentence_anchors.append((chapter_idx, anchor.casefold()))
+        # A short cue identifies the beat. Only count a longer passage when
+        # supplied explicitly and bound to the chapter in narration order.
+        passage = str(shot.get("narration_passage") or "").strip()
+        if passage:
+            chapter_text = str(section.get("narration") or "")
+            pos = chapter_text.find(passage, passage_end.get(chapter_idx, 0))
+            if (not anchor or not passage.startswith(anchor) or pos < 0
+                    or chapter_text.count(passage) != 1 or kind == "chapter_title"):
+                raise ValueError(f"Scene {scene_id}: invalid or ambiguous narration_passage")
+            passage_end[chapter_idx] = pos + len(passage)
+            timeline[-1]["narration_passage"] = passage
+        sentence_anchors.append((chapter_idx, (passage or anchor).casefold()))
 
     # Sentence coverage is only asserted when a matching anchor is present.
     unmatched_sentences = []
@@ -211,7 +223,7 @@ def build_edit_decision_list(
         "Word-level visual triggers are not certified without word-level narration timestamps.",
         "Visual semantic truth, source authenticity, licensing and contradiction checks require human review.",
         "Music and SFX cues are EDL instructions; this planner does not independently create or license audio assets.",
-        "The current renderer still mixes one continuous music bed; per-chapter cue automation requires a separate audio-renderer upgrade.",
+        "Chapter music cues use synthesized per-chapter beds with duration-preserving crossfades in editor_longform; licensed commercial recordings still require human rights review.",
     ]
     return {
         "pacing_profile": profile,

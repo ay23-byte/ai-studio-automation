@@ -32,12 +32,13 @@ EXPECTED_SECRETS = {
     "DISCORD_WEBHOOK_URL", "DVIDS_API_KEY", "DVIDS_API_REFERER", "EUROPEANA_API_KEY",
     "GEMINI_API_KEY", "GITHUB_MODELS_TOKEN", "GITHUB_TOKEN", "GROQ_API_KEY", "KAGGLE_API_TOKEN", "KAGGLE_KEY",
     "KAGGLE_USERNAME", "MISTRAL_API_KEY", "NARA_API_KEY", "NASA_API_KEY", "NVIDIA_API_KEY",
-    "OPENROUTER_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET", "PIXABAY_API_KEY",
-    "REPLICATE_API_TOKEN", "SLACK_WEBHOOK_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
+    "OPENALEX_API_KEY", "OPENROUTER_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET", "PIXABAY_API_KEY",
+    "REPLICATE_API_TOKEN", "SLACK_WEBHOOK_URL", "SMITHSONIAN_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
     "YOUTUBE_API_KEY", "YOUTUBE_DATA_API_KEY", "YT_API_KEY", "YT_CLIENT_ID",
     "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN",
 }
 EXPECTED_VARIABLES = {
+    "STUDIO_RESEARCH_CATALOGS",  # Optional public research leads only.
     "AUTOMATIC_PRIVATE_RELEASE",
     "CHATTERBOX_REFERENCE_REPO", "GENERAL_SHORTS_VOICE", "TTS_PRONUNCIATION_MAP",
     "BUILD_RECOVERY_ATTEMPTS",
@@ -127,6 +128,25 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
                 differences.append(section)
         self.assertEqual(self.manifest, generated, "Protected manifest differs in: " + "; ".join(differences))
 
+    REMEDIATION = (
+        "This guard is intentional: a protected surface change must be an explicit,"
+        " reviewed decision. To accept the change, run"
+        " `python scripts/audit/generate_protected_manifest.py` and commit"
+        " `docs/audit/protected-workflow-manifest.json` in the same pull request, so"
+        " the diff shows exactly which production behaviour moved. Branch pushes listed"
+        " in .github/workflows/regenerate-protected-manifest.yml get this automatically;"
+        " any other branch can run it with 'gh workflow run"
+        " regenerate-protected-manifest.yml -f branch=<branch>'."
+    )
+
+    def _drift(self, section: str) -> tuple[list[str], list[str]]:
+        """Return (missing_or_removed, hash-changed) for one manifest section."""
+        recorded = self.manifest[section]
+        missing = [relative for relative in recorded if not (ROOT / relative).is_file()]
+        changed = [relative for relative, digest in sorted(recorded.items())
+                   if (ROOT / relative).is_file() and _sha(ROOT / relative) != digest]
+        return missing, changed
+
     def test_protected_workflow_file_set_and_hashes_are_unchanged(self):
         expected_paths = {str(p.relative_to(ROOT))
                           for p in (ROOT / ".github" / "workflows").glob("*.yml")
@@ -134,15 +154,27 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         expected_paths |= {str(p.relative_to(ROOT))
                            for p in (ROOT / ".github").iterdir() if p.is_file()}
         self.assertEqual(set(self.manifest["immutable_files"]), expected_paths)
-        for relative, digest in self.manifest["immutable_files"].items():
-            self.assertTrue((ROOT / relative).is_file(), f"protected file disappeared: {relative}")
-            self.assertEqual(_sha(ROOT / relative), digest, f"protected file changed: {relative}")
+        missing, changed = self._drift("immutable_files")
+        self.assertFalse(missing, "protected file disappeared: " + ", ".join(missing))
+        self.assertFalse(changed,
+                         "protected workflow/config file changed: " + ", ".join(changed)
+                         + ". " + self.REMEDIATION)
 
     def test_monitored_production_modules_are_unchanged(self):
         self.assertGreater(len(self.manifest["monitored_files"]), 100)
-        for relative, digest in self.manifest["monitored_files"].items():
-            self.assertTrue((ROOT / relative).is_file(), f"production module disappeared: {relative}")
-            self.assertEqual(_sha(ROOT / relative), digest, f"production module changed: {relative}")
+        for gate in ("src/visual_content_qa.py", "src/final_video_qa.py",
+                     "src/scene_repair.py", "src/render_capacity.py"):
+            self.assertIn(gate, self.manifest["monitored_files"])
+        missing, changed = self._drift("monitored_files")
+        # Report every drifted module at once: failing on the first one made a
+        # routine change look like a single mystery edit and gave no way to act
+        # on it, which is how pull requests ended up stuck red (audit 01).
+        self.assertFalse(missing, "production module disappeared: " + ", ".join(missing))
+        self.assertFalse(changed,
+                         f"{len(changed)} monitored production module(s) changed: "
+                         + ", ".join(changed[:40])
+                         + (" ..." if len(changed) > 40 else "")
+                         + ". " + self.REMEDIATION)
 
     def test_schedules_are_exactly_the_baseline_schedules(self):
         self.assertEqual(self.manifest["schedules"], EXPECTED_SCHEDULES)
@@ -158,7 +190,16 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         # resource-exhaustion-drill.yml is the A01-A12 real-render
         # resource-exhaustion drill (unscheduled, no secrets, artifact upload only).
         # PN-010 adds one explicitly audited, unscheduled, artifact-only test.
-        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 49)
+        # phase8-acceptance.yml is the Phase 8 matrix workflow (unscheduled,
+        # dispatch-only; reads stock-provider secrets like production news).
+        self.assertEqual(self.manifest["invariants"]["protected_workflow_count"], 51)
+        renderer = self.manifest["workflows"]["renderer-provisioning.yml"]
+        self.assertEqual(renderer["schedules"], [])
+        self.assertEqual(set(renderer["triggers"]), {"workflow_dispatch", "pull_request"})
+        self.assertEqual(renderer["secrets"], [])
+        self.assertEqual(renderer["variables"], [])
+        self.assertEqual(renderer["upload_lines"], [])
+        self.assertEqual(renderer["artifact_names"], ["renderer-smoke"])
         smoke = self.manifest["workflows"]["narration-live-smoke.yml"]
         self.assertEqual(smoke["schedules"], [])
         self.assertEqual(set(smoke["triggers"]), {"workflow_dispatch", "pull_request"})
@@ -255,6 +296,14 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(self.manifest["secrets"], sorted(self.manifest["secrets"]))
         self.assertEqual(self.manifest["variables"], sorted(self.manifest["variables"]))
 
+    def test_documentary_discovery_secrets_are_scoped_to_longform(self):
+        # PR #612 adds two optional discovery credentials; no publishing or
+        # other production workflow may receive them.
+        for secret in ("OPENALEX_API_KEY", "SMITHSONIAN_API_KEY"):
+            actual = {name for name, workflow in self.manifest["workflows"].items()
+                      if secret in workflow["secrets"]}
+            self.assertEqual(actual, {"make_longform.yml"})
+
     def test_critical_workflow_triggers_are_unchanged(self):
         for name, triggers in EXPECTED_TRIGGERS.items():
             with self.subTest(workflow=name):
@@ -263,8 +312,13 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
     def test_dispatch_inputs_are_still_present(self):
         expected = {
             "make_shorts.yml": {"topic", "category", "channel_profile", "language", "narration_voice", "upload", "force"},
+            # acceptance_cycle was added for the production-acceptance matrix (Mission 07): twelve of the 24
+            # matrix cases are documentary durations, so a dispatched build must be able to declare itself an
+            # acceptance cycle. It is a bounded choice defaulting to "0", which records no case at all, and it
+            # grants no release authority -- scheduled and ad-hoc builds cannot advance an acceptance streak.
             "make_longform.yml": {"topic", "category", "semantic_review", "minutes", "language",
-                                  "channel_profile", "voice_gender", "presenter_mode", "visual_mode"},
+                                  "channel_profile", "voice_gender", "presenter_mode", "visual_mode",
+                                  "acceptance_cycle"},
             # The news build no longer offers an "upload" input: every run of it is judged
             # and released by the automatic path, so there is nothing to request.
             "daily-news-auto-short.yml": {"language"},
