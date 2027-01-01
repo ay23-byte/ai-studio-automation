@@ -357,3 +357,28 @@ def concat_chain(input_count: int, out_label: str = "vcat") -> str:
     """Hard-cut concat filter chain for builds without ``xfade``."""
     inputs = "".join(f"[{index}:v]" for index in range(input_count))
     return f"{inputs}concat=n={input_count}:v=1:a=0[{out_label}]"
+
+
+def sample_footage_frames(path: Path, moments: list[float], folder: Path, *,
+                          exposure: bool = False) -> list[Path]:
+    """Seek independently to the three audit positions in one bounded process."""
+    if len(moments) != 3:
+        raise ValueError("Footage inspection requires exactly three sample positions")
+    command = [ffmpeg_bin(), "-nostdin", "-v", "error", "-y", "-filter_threads", "1"]
+    for moment in moments:
+        command.extend(["-threads", "1", "-ss", f"{moment:.3f}", "-i", str(path)])
+    frames = []
+    for index in range(len(moments)):
+        target = folder / f"sample_{index}.{'png' if exposure else 'jpg'}"
+        command.extend(["-map", f"{index}:v:0", "-frames:v", "1", "-threads", "1"])
+        if exposure:
+            command.extend(["-vf", "scale=160:90:force_original_aspect_ratio=decrease,setsar=1"])
+        else:
+            command.extend(["-q:v", "3"])
+        command.extend(["-update", "1", str(target)])
+        frames.append(target)
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.PIPE, timeout=PROBE_TIMEOUT)
+    if not all(frame.is_file() and frame.stat().st_size for frame in frames):
+        raise ValueError("FFmpeg did not return every required footage sample")
+    return frames
