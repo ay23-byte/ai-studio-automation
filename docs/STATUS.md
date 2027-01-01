@@ -16,6 +16,13 @@ The pending news exception therefore understates the scope. The owner needs to d
 
 ## Observed runs
 
+### D-05 · Independent inspection failures · PARTIAL
+
+[Run 53061453199](https://github.com/ay23-byte/ai-studio-automation/actions/runs/53061453199) synthesized 31 English phrases in the five-minute case. The repair artifact recorded TypeError on the first attempt for all 31, with no lexical results. The English one-minute job installed PyAV 18.1.1 and the five-minute job installed 19.2.0. The evidence does not establish causality.
+
+Inspection exceptions now record the attempt, selected module locations and decoder package versions. They remain unresolved and cannot certify audio. An injected exception first reproduced missing stage information. The phrase, duration, diagnostic and manifest selection then passed 152 tests and 289 subtests. A repeat on the speech host is required.
+
+
 | Pipeline | Evidence | Interpretation |
 | --- | --- | --- |
 | NS | [Scheduled build 52943129146](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52943129146) at the baseline failed. Two recovery blockers remained, zero repaired. The release handoff was skipped. | **BROKEN** for this run. The timing repair lacked scenes or a measured duration. Independent QA could not verify artifact binding. The final alert reported an unclassified failure. The [successful collection run](https://github.com/ay23-byte/ai-studio-automation/actions/runs/52942161336) only collected candidates. |
