@@ -173,7 +173,7 @@ def _release_package_locked(package_dir, decisions, expected_sha256, confirm_pri
                "YT_CHANNEL_HANDLE / YT_CHANNEL_VERIFY). A release needs a verified channel; nothing was uploaded.")
     upload.update({"channel_id": channel.get("id"), "channel_title": channel.get("title"),
                    "channel_handle": channel.get("handle")})
-    from core.upload_guard import UploadIntent
+    from core.upload_guard import UploadIntent, UploadReconciliationRequired
     # The intent belongs to the package, not the caller-selected report path:
     # changing --report-dir must not erase an earlier uncertain outcome.
     intent = UploadIntent(root, marker, digest)
@@ -224,7 +224,10 @@ def _release_package_locked(package_dir, decisions, expected_sha256, confirm_pri
                    "title": title[:100], "file": manifest["video"]["file"], "sha256": digest,
                    "size_bytes": video.stat().st_size})
     report["outcome"] = "uploaded_unverified"
-    _write_report(report_dir, report)  # the id survives even if verification crashes
+    try:
+        _write_report(report_dir, report)
+    except OSError as exc:
+        raise ReleaseUnverified("Upload exists but its report could not be saved. Reconcile before retrying.") from exc
 
     problems = []
     try:
@@ -253,27 +256,53 @@ def _release_package_locked(package_dir, decisions, expected_sha256, confirm_pri
     if upload.get("processing_status") != "ok":
         problems.append(f"YouTube processing status: {upload.get('processing_status')}.")
     upload["verification_problems"] = problems
-    report["outcome"] = "uploaded_private_verified" if not problems else "uploaded_unverified"
     report["completed_at"] = contract.now_iso()
-    _write_report(report_dir, report)
-    # Kept for tools that read the earlier result file name.
-    contract.write_json(report_dir / "youtube-upload-result.json", {
+    receipt = {
         "video_id": video_id, "url": upload["url"], "privacy_status": stored.get("privacy_status"),
         "privacy_verified": not problems, "channel_id": stored.get("channel_id"),
         "job_id": report.get("job_id"), "mode": report.get("mode"), "sha256": digest,
-        "source_run_id": source_run_id, "reused_existing_upload": upload["reused_existing_upload"]})
+        "source_run_id": source_run_id, "reused_existing_upload": upload["reused_existing_upload"]}
     if problems:
+        try:
+            _write_report(report_dir, report)
+            contract.write_json(report_dir / "youtube-upload-result.json", receipt)
+        except OSError as exc:
+            raise ReleaseUnverified("Upload verification and evidence persistence failed. Reconcile manually.") from exc
         raise ReleaseUnverified("The video was uploaded but verification failed; check it in YouTube Studio now: "
                                 + " ".join(problems))
-    intent.verified(video_id)
-    preserve_intent()
     try:
-        manifest["upload"] = {"status": "uploaded_private", "video_id": video_id, "privacy_status": "private",
-                              "channel_id": stored.get("channel_id"), "uploaded_at": report["completed_at"]}
-        contract.write_json(root / contract.MANIFEST_NAME, manifest)
-    except OSError:
-        pass
+        with intent.bookkeeping(video_id):
+            preserve_intent()
+            manifest["upload"] = {"status": "uploaded_private", "video_id": video_id, "privacy_status": "private",
+                                  "channel_id": stored.get("channel_id"), "uploaded_at": report["completed_at"]}
+            contract.write_json(root / contract.MANIFEST_NAME, manifest)
+            contract.write_json(report_dir / "youtube-upload-result.json", receipt)
+            report["outcome"] = "uploaded_private_verified"
+            _write_report(report_dir, report)
+        preserve_intent()
+    except (UploadReconciliationRequired, OSError) as exc:
+        report["outcome"] = "uploaded_state_incomplete"
+        report["refusal"] = "Private upload exists. Reconcile local records before retrying."
+        try:
+            _write_report(report_dir, report)
+        except OSError as report_error:
+            raise ReleaseUnverified(report["refusal"] + " The failure report also could not be saved.") from report_error
+        raise ReleaseUnverified(report["refusal"]) from exc
     return report
+
+
+def _missing_package_hint(root: Path) -> str:
+    """Name the next diagnostic step without echoing untrusted artifact content."""
+    names = {"video.mp4", contract.MANIFEST_NAME, "run_report.json", "package_summary.json"}
+    found = {p.name for p in root.rglob("*") if p.name in names and not p.is_symlink() and p.is_file()}
+    if "video.mp4" in found or contract.MANIFEST_NAME in found:
+        return ("Check that video.mp4 and a valid schema-v2 production_manifest.json with a supported "
+                "mode are in the same package directory. Rebuild an incomplete package before release.")
+    if found:
+        return ("Inspect run_report.json or package_summary.json for a skipped or failed build. "
+                "Download the review artifact from a successful video build.")
+    return ("Check the source run ID and download its extracted review artifact. "
+            "A research queue or diagnostics alone cannot be released.")
 
 
 def main(argv=None) -> int:
@@ -307,6 +336,8 @@ def main(argv=None) -> int:
         packages = contract.find_packages(args.artifact_root)
         if len(packages) != 1:
             reason = f"Expected exactly one review package in the source artifacts, found {len(packages)}."
+            reason += " " + (_missing_package_hint(Path(args.artifact_root)) if not packages
+                             else "Select only the reviewed artifact for the intended source run.")
             if args.report_dir:
                 destination = Path(args.report_dir)
                 destination.mkdir(parents=True, exist_ok=True)
