@@ -1,0 +1,70 @@
+name: Resource exhaustion drill (real render)
+
+# A01-A12 / §4.7 acceptance evidence: a REAL production-style FFmpeg render
+# is driven against a deliberately tiny filesystem until it runs out of space
+# mid-encode, then the fail-closed chain is asserted: no usable artifact, the
+# disk preflight refuses the exhausted volume, and the identical render
+# succeeds on a healthy volume. Dispatch-only; never uploads anything.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: studio-reliability-drill
+  cancel-in-progress: false
+
+jobs:
+  exhaustion-drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s sudo apt-get -o Acquire::Retries=3 update
+          timeout 180s sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt -r requirements-dev.txt
+      - name: Prepare a 64 MiB constrained filesystem
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo dd if=/dev/zero of=/tmp/exhaustion-drill.img bs=1M count=64 status=none
+          sudo mkfs.ext4 -F -q /tmp/exhaustion-drill.img
+          sudo mkdir -p /mnt/exhaustion-drill
+          sudo mount -o loop /tmp/exhaustion-drill.img /mnt/exhaustion-drill
+          sudo chmod 0777 /mnt/exhaustion-drill
+          df -h /mnt/exhaustion-drill
+      - name: Run the real render until ENOSPC and assert the fail-closed chain
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/drill_resource_exhaustion.py --work-dir /mnt/exhaustion-drill --seconds 900 | tee drill-report.json
+          python -c "import json,sys; r=json.load(open('drill-report.json')); sys.exit(0 if r.get('status')=='PASS' else 1)"
+      - name: Cleanup
+        if: always()
+        shell: bash
+        run: |
+          sudo umount /mnt/exhaustion-drill || true
+          sudo rm -f /tmp/exhaustion-drill.img || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: resource-exhaustion-drill
+          path: drill-report.json
+          if-no-files-found: warn

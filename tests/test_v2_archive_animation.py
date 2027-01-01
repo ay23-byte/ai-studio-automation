@@ -34,6 +34,7 @@ class ArchiveAnimationTests(unittest.TestCase):
             self.assertEqual(record.media_type, "video")
             self.assertEqual(record.creator, "Alice")
             self.assertIn("CC BY 4.0", record.attribution_text)
+            self.assertEqual(record.license_url, "https://creativecommons.org/licenses/by/4.0/")
             self.assertEqual(len(record.sha256), 64)
             self.assertTrue(AssetLibrary().add(record).eligible)
 
@@ -58,7 +59,8 @@ class ArchiveAnimationTests(unittest.TestCase):
             manifest = root / "visuals.json"
             manifest.write_text(json.dumps({"s": {"type": "manim_wave", "reviewed": True}}))
             config = V2Config.from_env({"PV2_VISUAL_MANIFEST": str(manifest)})
-            def render(cmd, timeout):
+            def render(cmd, timeout, env):
+                self.assertEqual(env["PV2_TARGET_FRAMES"], "180")
                 self.assertIn("manim", cmd)
                 output = Path(cmd[cmd.index("--media_dir") + 1]) / "videos" / "WaveIllustration.mp4"
                 output.parent.mkdir(parents=True)
@@ -79,7 +81,8 @@ class ArchiveAnimationTests(unittest.TestCase):
             def render(cmd, timeout):
                 if "--background" in cmd:
                     prefix = Path(cmd[cmd.index("--output") + 1])
-                    for i in range(1, 5):
+                    self.assertEqual(cmd[cmd.index("--frames") + 1], "6")
+                    for i in range(1, 7):
                         prefix.with_name(prefix.name + f"{i:04d}.png").write_bytes(b"frame")
                 else:
                     Path(cmd[-1]).write_bytes(b"video")

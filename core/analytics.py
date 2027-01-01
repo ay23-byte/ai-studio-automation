@@ -94,3 +94,39 @@ def get_video_titles(video_ids):
         for item in response.get("items", []):
             titles[item["id"]] = item.get("snippet", {}).get("title", item["id"])
     return titles
+
+
+_PERIOD_METRICS = (
+    "views", "estimatedMinutesWatched", "averageViewDuration", "subscribersGained", "likes", "comments",
+)
+
+
+def compare_channel_periods(start_date: date, end_date: date) -> dict:
+    """Compare authoritative aggregate rows for two equally long periods."""
+    from core.uploader import verify_channel
+
+    days = (end_date - start_date).days + 1
+    if not 1 <= days <= 366 or end_date >= date.today():
+        raise ValueError("Choose 1–366 completed reporting days.")
+    if start_date.toordinal() <= days:
+        raise ValueError("Choose a range with a preceding comparison period.")
+    prior_start = start_date - timedelta(days=days)
+    prior_end = start_date - timedelta(days=1)
+    youtube, analytics = _services()
+    channel = verify_channel(yt=youtube, force=True)
+    if not channel.get("verified") or not channel.get("id"):
+        raise RuntimeError("Configure and verify the expected YouTube channel before reading analytics.")
+
+    def period(start, end):
+        response = analytics.reports().query(
+            ids=f'channel=={channel["id"]}', startDate=start.isoformat(), endDate=end.isoformat(),
+            metrics=",".join(_PERIOD_METRICS),
+        ).execute()
+        columns = [column["name"] for column in response.get("columnHeaders", [])]
+        rows = response.get("rows") or []
+        scores = dict(zip(columns, rows[0])) if rows else {}
+        return {"start": start.isoformat(), "end": end.isoformat(), "has_data": bool(rows),
+                "metrics": {name: scores.get(name) for name in _PERIOD_METRICS}}
+
+    return {"channel_id": channel["id"], "channel_title": channel.get("title") or channel["id"],
+            "current": period(start_date, end_date), "previous": period(prior_start, prior_end)}

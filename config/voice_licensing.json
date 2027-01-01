@@ -1,0 +1,52 @@
+{
+  "schema": "voice_licensing_register_v1",
+  "version": "1.0.0",
+  "notice": "Mission 03 items 25 and 26. A register of the voice engines this studio is allowed to publish with, and what is actually known about each one. It follows the convention already used by config/providers/approved_services.json: an unreviewed licence is recorded as unreviewed rather than assumed compliant, because a compliance field that defaults to 'yes' is worse than an honest gap. resolve() blocks publication only on 'unauthorized'; 'unreviewed' is surfaced as a finding a human must see.",
+  "authorization_values": ["authorized", "unreviewed", "unauthorized"],
+  "engines": {
+    "chatterbox": {
+      "display_name": "Chatterbox (Resemble AI) local multilingual TTS",
+      "package": "chatterbox-tts",
+      "pinned_version": "0.1.7",
+      "cost_class": "local",
+      "authorization": "unreviewed",
+      "review_basis": "Installed from PyPI in CI (narration-live-smoke.yml) and requirements files. The model's weights licence and the provenance of the speaker sample bundled with the package have not been reviewed in this repository, and no reference audio is tracked in git.",
+      "reference_audio_policy": "optional; when CHATTERBOX_REFERENCE_AUDIO_PATH is unset the package's own bundled speaker is used and the build records the constant 'default-speaker' instead of a content digest",
+      "clone_risk": "Voice-conditioned generation always imitates a reference speaker. Using the bundled speaker is a clone of an unattributed person; supplying a channel-owned recording is the authorized path.",
+      "required_evidence": ["reference audio sha256", "speaker consent record", "model weights licence terms reviewed on a date"]
+    },
+    "edge": {
+      "display_name": "Microsoft Edge neural voices",
+      "package": "edge-tts",
+      "pinned_version": null,
+      "cost_class": "free",
+      "authorization": "authorized",
+      "review_basis": "First-party published voices supplied by the platform under its own terms of service; no cloning is involved because a named catalogue voice is selected. Routing decisions live in core/voice.py pick_voice and make_shorts.yml.",
+      "reference_audio_policy": "not applicable; no reference audio is used",
+      "clone_risk": "none: fixed catalogue voices only",
+      "required_evidence": ["catalogue voice name recorded in the build report"]
+    },
+    "nvidia": {
+      "display_name": "NVIDIA TTS",
+      "package": "NVIDIA_TTS (remote API)",
+      "pinned_version": null,
+      "cost_class": "free_quota",
+      "authorization": "unreviewed",
+      "review_basis": "Enabled only when NVIDIA_TTS_ENABLED is set (core/voice.py policy list). Terms of service have not been reviewed in this repository, so publication on this engine is not certified.",
+      "reference_audio_policy": "not configured",
+      "clone_risk": "unknown pending terms review",
+      "required_evidence": ["terms reviewed on a date", "voice list licence"]
+    },
+    "groq": {
+      "display_name": "Groq Play-TTS",
+      "package": "groq",
+      "pinned_version": null,
+      "cost_class": "paid_metered",
+      "authorization": "unauthorized",
+      "review_basis": "Paid metered provider. Mission 03 item 26 forbids paid providers, and core/provider_runtime.py already requires explicit authorization for any paid cost class; recorded here so the narration path cannot drift into it unnoticed.",
+      "reference_audio_policy": "not configured",
+      "clone_risk": "unknown",
+      "required_evidence": ["explicit authorization", "paid provider approval"]
+    }
+  }
+}

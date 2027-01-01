@@ -16,24 +16,64 @@ concurrency:
 jobs:
   unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The pytest step now runs the real-ffmpeg e2e renders (shorts + news) of
+    # the editing-defect chain; 20 minutes cancelled the job mid-suite.
+    timeout-minutes: 35
+    env:
+      # Unit tests never depend on discovery network access. Adapter tests mock
+      # HTTP and explicitly enable discovery; live production remains enabled.
+      DOCUMENTARY_INDEPENDENT_DISCOVERY: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      # The test job is isolated from ffmpeg-smoke. Install both tools here so
+      # media tests actually run, using pinned binaries if apt mirrors stall.
+      - name: Install FFmpeg and FFprobe
+        timeout-minutes: 5
+        shell: bash
+        run: bash scripts/ci/install_media_tools.sh
       - name: Install lightweight test dependencies
         run: python -m pip install -r requirements-ci.txt -r requirements-dev.txt
       - name: Compile all Python modules
         run: python -m compileall -q core run.py run_daily.py get_refresh_tokens.py dashboard.py pages scripts tests
       - name: Run automated unit tests
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee unittest.log
+      - name: Annotate unittest failures
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^(FAIL|ERROR):" unittest.log | head -40 | while read -r line; do
+            echo "::error::unittest $line"
+          done
+          # Logs are not retrievable from this CI's artifact host in some
+          # environments; emit the first traceback with the annotation so a
+          # failing error is diagnosable from the checks API alone.
+          context=$(grep -A 40 -E "^(ERROR|FAIL):" unittest.log | head -60 | sed -z 's/\n/%0A/g' || true)
+          if [[ -n "$context" ]]; then echo "::error title=unittest failure context::$context"; fi
       # 22 pytest-style tests were never collected by unittest and silently
       # never ran in CI; pytest runs both styles.
       - name: Run the complete test suite (pytest collects function-style tests too)
-        run: python -m pytest tests -q
-      - name: Verify the tracked database was not modified by tests
-        run: git diff --exit-code -- db/studio.sqlite
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest tests -q 2>&1 | tee pytest-full.log
+      - name: Annotate pytest failures
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^FAILED|^ERROR" pytest-full.log | head -40 | while read -r line; do
+            echo "::error::pytest $line"
+          done
+      - name: Verify the runtime database stays untracked
+        run: test -z "$(git ls-files -- db/studio.sqlite)"
 
   # The scheduled news-collection workflow installs only requests + Pillow.
   # Run 43305710825 failed there because a module imported an optional voice
@@ -118,10 +158,10 @@ jobs:
         run: python -m pip install -r requirements-ci.txt -r requirements-dev.txt
       - name: Run end-to-end Shorts render test (offline, real FFmpeg)
         run: python -m pytest tests/test_e2e_shorts_render.py -q
-      # Documentary, standard Short and news Short: package -> review -> private release
-      # (fake uploader), with real FFmpeg and the packaging step run the way a workflow runs it.
-      - name: Run the review-and-release path for all three modes (real FFmpeg, no upload)
-        run: python -m pytest tests/test_review_release_e2e.py tests/test_local_review.py -q -rs
+      # Documentary, standard Short, news Short and v2: package -> review -> private release
+      # (fake uploaders), with real FFmpeg. V2 narration and QA are test fixtures.
+      - name: Run the review-and-release paths (real FFmpeg, no upload)
+        run: python -m pytest tests/test_review_release_e2e.py tests/test_local_review.py tests/test_v2_real_review_e2e.py -q -rs
       - name: Run cinematic FFmpeg render smoke tests
         run: python -m unittest discover -s tests -p 'test_cinematic_ffmpeg_render.py' -v
       - name: Run release certification FFmpeg smoke test
@@ -132,3 +172,64 @@ jobs:
       # -rs lists any skipped test, so a missing FFmpeg cannot pass unnoticed here.
       - name: Run footage engine tests (offline providers, real FFmpeg clips)
         run: python -m pytest tests/test_footage_engine.py tests/test_documentary_source_adapters.py -q -rs
+
+  # No release credentials. Limit real model downloads to changes to the adapter.
+  production-speech:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [english, hindi, hinglish]
+    env:
+      STUDIO_SMOKE_LANGUAGE: ${{ matrix.language }}
+      CHATTERBOX_DEVICE: cpu
+      CHATTERBOX_TORCH_THREADS: "4"
+      ALLOW_CHATTERBOX_ON_CI: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check production speech inputs on this PR
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          paths=$(git diff --name-only HEAD^1 HEAD -- core/production_speech.py tools/production_speech_smoke.py scripts/ci/install_production_speech.sh)
+          if [[ -n "$paths" ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-python@v7
+        if: steps.changes.outputs.run == 'true'
+        with:
+          python-version: "3.11"
+      - name: Prepare production speech and Manim
+        if: steps.changes.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg libcairo2-dev libpango1.0-dev pkg-config fonts-dejavu-core fonts-noto-core
+          python -m venv "$RUNNER_TEMP/studio-animation"
+          "$RUNNER_TEMP/studio-animation/bin/python" -m pip install manim==0.19.0
+          bash scripts/ci/install_production_speech.sh
+      - name: Render and inspect controlled speech fixture
+        if: steps.changes.outputs.run == 'true'
+        run: python -m tools.production_speech_smoke
+      - name: Preserve technical review evidence
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: production-speech-${{ matrix.language }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            speech-check/render.mp4
+            speech-check/technical.json
+            speech-check/captions.*
+            speech-check/voice_timings.json
+            speech-check/narration_synthesis_report.json
+            speech-check/scientific_animations/**/*.source.json
+            speech-check/narration-qa-*/**/*.json

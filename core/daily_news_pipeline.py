@@ -1,5 +1,6 @@
 """Daily news Shorts research queue. Discovery is not verification."""
 from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor
 import hashlib, json, os, re, math
 from datetime import datetime, timezone
 from pathlib import Path
@@ -179,16 +180,20 @@ def collect_feed(url, timeout=20):
 def collect_candidates(feeds=None, limit_per_feed=35):
     found, errors, feed_health = [], [], []
     configured_feeds = list(FEEDS if feeds is None else feeds)
-    for url in configured_feeds:
-        try:
-            rows = collect_feed(url)[:limit_per_feed]
-            found.extend(rows)
-            feed_health.append({'feed': url, 'status': 'ok', 'candidate_count': len(rows)})
-        except Exception as exc:
-            error = {'feed': url, 'error': str(exc)[:300]}
-            errors.append(error)
-            feed_health.append({'feed': url, 'status': 'error', 'candidate_count': 0,
-                                'error': error['error']})
+    # Preserve configured priority for duplicate stories even when a later
+    # publisher responds first. Slow feeds previously blocked every other feed.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        pending = [(url, pool.submit(collect_feed, url)) for url in configured_feeds]
+        for url, future in pending:
+            try:
+                rows = future.result()[:limit_per_feed]
+                found.extend(rows)
+                feed_health.append({'feed': url, 'status': 'ok', 'candidate_count': len(rows)})
+            except Exception as exc:
+                error = {'feed': url, 'error': str(exc)[:300]}
+                errors.append(error)
+                feed_health.append({'feed': url, 'status': 'error', 'candidate_count': 0,
+                                    'error': error['error']})
     unique, seen = [], set()
     for item in found:
         if item['id'] not in seen:

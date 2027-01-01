@@ -326,8 +326,15 @@ def _video_dimensions(path):
 
 
 def clip_size_limit_mb():
-    """Largest file fetched for one scene: ``FOOTAGE_MAX_CLIP_MB`` (250)."""
-    return max(1.0, _env_number("FOOTAGE_MAX_CLIP_MB", 250))
+    """Largest file fetched for one scene: ``FOOTAGE_MAX_CLIP_MB`` (450 MB by default).
+
+    Large archival files are often legitimate, high-quality sources. The 450 MB
+    per-clip ceiling allows more of them through while remaining bounded; the
+    shared downloader still enforces its global byte and wall-clock limits.
+    Set FOOTAGE_MAX_CLIP_MB lower for constrained runners or higher only when
+    the repository-wide MAX_VIDEO_DOWNLOAD_MB limit is also intentionally raised.
+    """
+    return max(1.0, _env_number("FOOTAGE_MAX_CLIP_MB", 450))
 
 
 def _secure_url(url):
@@ -1330,6 +1337,51 @@ def _subject_relevance(query, metadata):
     return score if subject & found else 0.0
 
 
+# Words a shot brief uses to describe the *kind* of picture wanted ("replace the frame with
+# actual footage of ..."). They say nothing about the subject, so they must not count as
+# something a candidate has to mention.
+_BRIEF_FILLER = frozenset({
+    "actual", "authentic", "frame", "replace", "show", "shows", "showing", "depict", "depicts",
+    "depicting", "image", "images", "picture", "pictures", "photo", "photos", "shot", "shots",
+    "scene", "scenes", "current", "featuring", "include", "including", "must", "should",
+    "prefer", "use", "using", "instead", "close", "wide",
+})
+
+
+def _salient_tokens(value) -> set[str]:
+    """Subject words only: no articles, no boilerplate, no "kind of footage" words."""
+    return _tokens(value) - _GENERIC_QUERY_WORDS - _BRIEF_FILLER
+
+
+# A shot brief is a sentence, a stock title is a phrase. The check asks how many of the
+# brief's specific subjects (naming, place, period, action) the candidate names, so the
+# requirement is capped: a long brief must not be harder to satisfy than a short one.
+_MAX_BRIEF_SUBJECTS = 6
+
+
+def _scene_brief_match(brief, metadata):
+    """How much of what the shot brief demands the candidate's own record mentions.
+
+    ``_metadata_relevance`` divides by the length of the *text being matched*, which is the
+    right question for a short search query and the wrong one for a shot brief: a 25-word
+    brief compared against a 6-word stock title tops out near 0.24, under the 0.30 floor, so
+    every candidate was refused as "scene brief match below 0.30" (documentary run
+    47511275321: 271 candidates found for one scene, 0 eligible; 1 of 55 scenes got footage).
+
+    Measured against the brief's salient subjects instead, with the requirement capped at
+    ``_MAX_BRIEF_SUBJECTS`` so a verbose brief is not penalised for its length. A clip that
+    only shares boilerplate ("authentic", "footage", "the scene") still scores zero, and a
+    cleanroom brief still refuses a beach clip.
+    """
+    wanted = _salient_tokens(brief)
+    if not wanted:
+        return 0.0
+    found = set()
+    for field in ("title", "description", "tags", "creator"):
+        found |= _salient_tokens(metadata.get(field))
+    return min(1.0, len(wanted & found) / min(len(wanted), _MAX_BRIEF_SUBJECTS))
+
+
 def minimum_relevance():
     """Lowest text relevance accepted for an archive result: ``FOOTAGE_MIN_RELEVANCE`` (0.25)."""
     return min(1.0, max(0.0, _env_number("FOOTAGE_MIN_RELEVANCE", 0.25)))
@@ -1354,14 +1406,22 @@ def _expanded_queries(keywords, scene_prompt=""):
     context = " ".join(values)
     context_tokens = _tokens(context)
     expansions = (
-        (r"\b(?:earth'?s?\s+)?magnetic\s+field(?:\s+reversal)?|\bgeomagnetic\s+(?:field|reversal|excursion)|\bmagnetic\s+pole", ["Earth magnetic field", "geomagnetic field lines", "Earth magnetic poles", "magnetosphere solar wind"]),
-        (r"\bmagnetosphere\b|\bsolar\s+wind\b", ["magnetosphere Earth", "solar wind magnetic field"]),
-        (r"\b(?:earthquake|tectonic|fault|plate\s+tectonics)\b", ["tectonic plates", "earthquake geology", "fault line"]),
-        (r"\b(?:volcano|volcanic|magma|lava)\b", ["volcano eruption", "magma chamber", "lava flow"]),
-        (r"\b(?:ocean|sea|marine|underwater)\b", ["ocean underwater", "marine life", "ocean waves"]),
-        (r"\b(?:glacier|ice\s+sheet|polar|arctic|antarctic)\b", ["glacier ice", "polar ice"]),
-        (r"\b(?:semiconductor|chip|lithography|wafer)\b", ["semiconductor fabrication", "silicon wafer cleanroom"]),
-        (r"\b(?:nuclear|reactor|radiation)\b", ["nuclear power plant", "radiation laboratory"]),
+        (r"\b(?:earth'?s?\s+)?magnetic\s+field(?:\s+reversal)?|\bgeomagnetic\s+(?:field|reversal|excursion)|\bmagnetic\s+pole",
+         ["Earth magnetic field", "geomagnetic field lines", "Earth magnetic poles", "magnetosphere solar wind"]),
+        (r"\bmagnetosphere\b|\bsolar\s+wind\b",
+         ["magnetosphere Earth", "solar wind magnetic field", "solar flare Sun"]),
+        (r"\b(?:earthquake|tectonic|fault|plate\s+tectonics)\b",
+         ["tectonic plates", "earthquake geology", "fault line"]),
+        (r"\b(?:volcano|volcanic|magma|lava)\b",
+         ["volcano eruption", "magma chamber", "lava flow"]),
+        (r"\b(?:ocean|sea|marine|underwater)\b",
+         ["ocean underwater", "marine life", "ocean waves"]),
+        (r"\b(?:glacier|ice\s+sheet|polar|arctic|antarctic)\b",
+         ["glacier ice", "polar ice"]),
+        (r"\b(?:semiconductor|chip|lithography|wafer)\b",
+         ["semiconductor fabrication", "silicon wafer cleanroom"]),
+        (r"\b(?:nuclear|reactor|radiation)\b",
+         ["nuclear power plant", "radiation laboratory"]),
     )
     for pattern, additions in expansions:
         if re.search(pattern, context, re.I):
@@ -1377,11 +1437,15 @@ def _expanded_queries(keywords, scene_prompt=""):
             if specific not in values:
                 values.append(specific)
     if _is_archival_video_request(keywords, scene_prompt):
-        base = next((str(item).strip() for item in (keywords or []) if re.search(r"chernobyl|apollo|moon landing|saturn v", str(item), re.I)), str(scene_prompt or "").strip())
+        base = next((str(item).strip() for item in (keywords or [])
+                     if re.search(r"chernobyl|apollo|moon landing|saturn v", str(item), re.I)),
+                    str(scene_prompt or "").strip())
         if re.search(r"chernobyl", base, re.I):
-            additions = ["Chernobyl 1986 disaster film", "Chernobyl nuclear accident 1986 evacuation", "Pripyat 1986 Soviet newsreel", "Chernobyl nuclear power plant 1986"]
+            additions = ["Chernobyl 1986 disaster film", "Chernobyl nuclear accident 1986 evacuation",
+                         "Pripyat 1986 Soviet newsreel", "Chernobyl nuclear power plant 1986"]
         elif re.search(r"apollo|moon landing|saturn v", base, re.I):
-            additions = ["Apollo 11 1969 NASA launch film", "Saturn V Apollo 11 launch 1969", "Apollo 11 lunar landing 1969 footage", "Apollo 11 mission control 1969"]
+            additions = ["Apollo 11 1969 NASA launch film", "Saturn V Apollo 11 launch 1969",
+                         "Apollo 11 lunar landing 1969 footage", "Apollo 11 mission control 1969"]
         else:
             additions = [f"{base} historical film", f"{base} newsreel"]
         for query in additions:
@@ -1572,7 +1636,15 @@ def fetch_documentary_clip(keywords, path, used_ids=None, scene_prompt="", *,
     if _local_library_clip(keywords, path, used_ids, scene_prompt, report, label):
         return True
 
-    providers = archive_providers(context) + list(extra_providers or [])
+    # Licensed stock must never substitute for a request for genuine archival footage.
+    local = {}
+    if not archival_request:
+        from core.vecteezy_imports import configured_provider
+        from core.project_media import configured_providers
+        for provider, copier in [configured_provider(report), *configured_providers(report)]:
+            if provider:
+                local[provider.name] = (provider, copier)
+    providers = [p for p, _ in local.values()] + archive_providers(context) + list(extra_providers or [])
 
     def prepare(metadata, _score, _query):
         metadata["date_accessed"] = metadata.get("date_accessed") or date.today().isoformat()
@@ -1584,12 +1656,14 @@ def fetch_documentary_clip(keywords, path, used_ids=None, scene_prompt="", *,
         return _subject_relevance(query, metadata)
 
     def download(url, target, metadata):
+        if metadata.get("provider") in local:
+            return local[metadata["provider"]][1](url, target, metadata)
         return _download(url, target, metadata)
 
     return acquire(
         _expanded_queries(keywords, scene_prompt), path, used_ids, scene_prompt=scene_prompt,
         providers=providers, download=download, relevance=relevance, min_relevance=minimum_relevance(),
-        report=report, scene_label=label, prepare=prepare,
+        report=report, scene_label=label, prepare=prepare, scene_match=_scene_brief_match,
     )
 
 

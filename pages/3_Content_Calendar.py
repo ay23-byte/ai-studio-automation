@@ -3,7 +3,7 @@ import streamlit as st
 from datetime import date, datetime, time, timedelta, timezone
 
 from core.db import list_videos, update_video
-from core.scheduler import apply_planned_schedules, IST
+from core.scheduler import IST
 
 st.set_page_config(page_title="Content Calendar", page_icon="🗓️", layout="wide")
 st.title("🗓️ Content Calendar & Auto Scheduler")
@@ -98,31 +98,60 @@ for item in planned:
             st.rerun()
 
 st.divider()
-st.subheader("Apply saved schedules to YouTube")
-st.warning("This action changes YouTube visibility scheduling. Only approved, already-uploaded videos with a saved future slot are eligible. Drafts and unuploaded jobs remain in the calendar.")
-bulk_confirmed = st.checkbox(
-    "I have reviewed every eligible video and authorise making them PUBLIC at their saved times.",
-    key="confirm_bulk_public")
-if st.button("🚀 Schedule all eligible videos on YouTube", type="primary", disabled=not bulk_confirmed):
+st.subheader("Approve and schedule one exact video")
+st.warning("Public scheduling requires a separate human decision for each exact video, its current YouTube metadata, and its saved time. Changing any of these requires a new approval.")
+eligible = [r for r in rows if r.get("planned_publish_at") and r.get("approved")
+            and r.get("youtube_id") and not r.get("scheduled_at")]
+if not eligible:
+    st.info("No approved, privately uploaded jobs have a saved publishing slot.")
+else:
+    labels = [f"#{r['id']} · {r.get('title') or 'Untitled'}" for r in eligible]
+    label = st.selectbox("Video to inspect", labels, key="public_schedule_job")
+    item = eligible[labels.index(label)]
+    job_id = int(item["id"])
+    key = f"public_snapshot_{job_id}"
     try:
-        from functools import partial
-        from core.uploader import schedule_video
-        # The checkbox above is the explicit human authorisation the uploader requires.
-        results = apply_planned_schedules(
-            rows, partial(schedule_video, authorized=True), update_video,
-            now=datetime.now(timezone.utc))
-        if not results:
-            st.info("No approved, uploaded videos are ready to schedule.")
-        for result in results:
-            if result["status"] == "scheduled":
-                st.success(f"Job #{result['id']} scheduled for {result['scheduled_at']}.")
-            elif result["status"] == "too_soon":
-                st.warning(f"Job #{result['id']}: selected time is less than 15 minutes away.")
-            elif result["status"] == "already_scheduled":
-                st.info(f"Job #{result['id']} is already scheduled.")
-            else:
-                st.error(f"Job #{result['id']} failed: {result.get('error')}")
-    except Exception as exc:
-        st.error(f"Could not access YouTube scheduling: {exc}")
+        moment = datetime.fromisoformat(item["planned_publish_at"])
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=IST)
+    except (TypeError, ValueError):
+        moment = None
+        st.error("The saved publishing time is invalid; remove the slot and plan it again.")
+    if st.button("Inspect exact video and YouTube metadata", disabled=moment is None):
+        try:
+            from core.public_release import prepare
+            st.session_state[key] = prepare(job_id, moment)
+            st.session_state[f"public_confirm_{job_id}"] = False
+        except Exception as exc:
+            st.session_state.pop(key, None)
+            st.error(f"Cannot prepare public approval: {exc}")
+    prepared = st.session_state.get(key)
+    if prepared and moment is not None:
+        snapshot = prepared["snapshot"]
+        st.write(f"YouTube video: {snapshot['youtube_id']} · Channel: {snapshot['channel_id']}")
+        st.write(f"Scheduled UTC: {snapshot['publish_at_utc']}")
+        st.caption("SHA-256 of the reviewed local video")
+        st.code(snapshot["video_sha256"])
+        st.json(snapshot["metadata"])
+        st.write(f"YouTube synthetic-media disclosure: {snapshot.get('contains_synthetic')}")
+        st.caption("YouTube returns thumbnail URLs, not an image checksum. Inspect the current thumbnail in YouTube Studio; external edits can invalidate this review without changing its URL.")
+        reviewer = st.text_input("Reviewer name", key=f"public_reviewer_{job_id}")
+        notes = st.text_area("Approval notes (at least 20 characters)", key=f"public_notes_{job_id}")
+        confirmed = st.checkbox("I reviewed this exact video and the metadata above and approve PUBLIC release at the shown time.",
+                                key=f"public_confirm_{job_id}")
+        if st.button("Approve and schedule this video", type="primary", disabled=not confirmed):
+            try:
+                from core.public_release import approve
+                from core.uploader import schedule_video
+                approve(job_id, moment, prepared["snapshot_sha256"], reviewer=reviewer, notes=notes)
+                # The uploader re-checks the video, metadata, channel and approval
+                # immediately before the write and reads the schedule back.
+                schedule_video(item["youtube_id"], moment, job_id=job_id)
+                update_video(job_id, status="scheduled", scheduled_at=moment.isoformat(), privacy_status="private")
+                st.session_state.pop(key, None)
+                st.success("YouTube confirmed the requested schedule for this reviewed video.")
+            except Exception as exc:
+                st.error(f"Public scheduling was not confirmed: {exc}")
+                st.caption("If the request reached YouTube, inspect its status there before retrying.")
 
 st.caption("Scheduling uses your connected YouTube OAuth account and YouTube's native scheduled-publishing feature. This page does not run unattended in the background; you must open it and apply the saved schedule. The local database is separate from GitHub Actions' database unless you sync it.")

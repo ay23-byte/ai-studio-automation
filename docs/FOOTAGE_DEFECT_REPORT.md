@@ -110,3 +110,52 @@ failure pass.
   selected an unrelated user upload marked public domain. This is not fixed.
 - Nobody has looked at the downloaded clips. Relevance is word matching against
   the provider's text; whether a clip shows what its title says was not checked.
+
+## Defects 30 and 31: the two that starved the 2026-12-05 Japan trial
+
+Both were found by reading the annotations of the real runs, not by guessing.
+
+### 30. The shot-brief check could not be passed, however good the clip was
+
+`acquire()` compares each candidate with the shot brief. The comparison divided the number
+of matched words by the number of words **in the brief**, so a six-word stock title against a
+twenty-five-word brief topped out near 0.24 — under the 0.30 floor. Every candidate was
+refused for a reason that had nothing to do with the candidate.
+
+Measured on run `47511275321` (Japan, 18 min): `54 scenes got no footage`; one scene searched
+`271 candidates, 0 eligible`; the dominant reason in the report was
+`scene brief match below 0.30`. One of fifty-five scenes got footage, and the film that these
+scenes filled is therefore mostly generated graphics rather than documentary material.
+
+Fixed by measuring the brief's *salient subjects* (naming, place, period, action — boilerplate
+such as "authentic footage of the scene" excluded) and capping the requirement at six subjects
+so a long brief is not penalised for its length. A cleanroom brief still refuses a beach clip;
+a clip that shares only boilerplate still scores zero. A refusal now reports the score it
+measured (`best scene brief match 0.12`) instead of only the floor it missed.
+
+Source: `core/footage_sources._scene_brief_match`, wired through
+`core/footage_engine.acquire(scene_match=...)`. Tests: `tests/test_footage_scene_brief.py`.
+
+### 31. Visual screening judged the first frame of every clip
+
+Before asking the visual model whether a clip matches the brief, the engine extracted one
+frame at offset zero. Stock and archival clips very often open on a fade, a slate or a title
+card, so the model was asked whether a black rectangle was about the Pacific blockade. The
+runs record the outcome repeatedly: `candidate vision mismatch (0.00)` for DVIDS, Europeana
+and Pixabay candidates whose own catalogue records named the right subject.
+
+Fixed by sampling three frames at 15%, 50% and 85% of the clip and giving all of them to the
+model. The verdict rule is unchanged (`match` and at least 0.72). The change tightens as well
+as widens: a clip that opens on its subject and then cuts away is now caught rather than
+passed.
+
+Source: `core/footage_engine._candidate_frames`. Tests: `tests/test_footage_vision_frames.py`.
+
+### What these two do not fix
+
+The other reasons in that run's report are provider facts, not defects: Coverr answered
+`HTTP 403` for the key, NARA restricts most of its catalogue (`Restricted - Possibly`),
+Library of Congress items mostly predate no publication date the rule accepts, and
+Internet Archive items are below the 640x360 floor. Those need keys and catalogue choices,
+not code. The narration voice also fell back to the Chatterbox default speaker although a
+male voice was requested; that is separate from footage and is not fixed here.
