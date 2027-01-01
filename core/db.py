@@ -357,14 +357,38 @@ def get_video(vid_id):
         conn.close()
 
 
-def list_videos(limit=100):
+_REVIEWABLE = """status IN ('done','needs_review','approved')
+    AND COALESCE(quality_status,'') != 'FAIL' AND TRIM(COALESCE(video_path,'')) != ''
+    AND TRIM(COALESCE(youtube_id,'')) = ''"""
+
+
+def dashboard_counts() -> dict[str, int]:
+    """Count all jobs independently of the current library page."""
+    with closing(get_conn()) as conn:
+        return dict(conn.execute(f"""
+            SELECT COUNT(*) AS total,
+                COUNT(CASE WHEN {_REVIEWABLE} AND approved=0 THEN 1 END) AS awaiting,
+                COUNT(CASE WHEN {_REVIEWABLE} AND approved=1 THEN 1 END) AS approved,
+                COUNT(CASE WHEN TRIM(COALESCE(youtube_id,'')) != '' THEN 1 END) AS uploaded
+            FROM videos""").fetchone())
+
+
+def dashboard_index(section: str) -> list[dict]:
+    predicate = {"approved": f"{_REVIEWABLE} AND approved=1",
+                 "scheduled": "TRIM(COALESCE(scheduled_at,'')) != ''"}[section]
+    with closing(get_conn()) as conn:
+        return [dict(row) for row in conn.execute(
+            f"SELECT id, title, format, status, scheduled_at FROM videos WHERE {predicate} ORDER BY id DESC")]
+
+
+def list_videos(limit=100, *, offset: int = 0):
     conn = get_conn()
     try:
         rows = conn.execute(
             """SELECT videos.*, channel_profiles.name AS channel_name
                FROM videos LEFT JOIN channel_profiles
                ON videos.channel_profile_id=channel_profiles.id
-               ORDER BY videos.created_at DESC, videos.id DESC LIMIT ?""", (limit,)
+               ORDER BY videos.created_at DESC, videos.id DESC LIMIT ? OFFSET ?""", (limit, offset)
         ).fetchall()
         return [dict(r) for r in rows]
     finally:
