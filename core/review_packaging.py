@@ -178,6 +178,18 @@ def describe_asset(metadata: dict, *, prompt: str = "", licence_row: dict | None
         rights["rights_basis"] = str(metadata["rights_basis"])[:600]
     if metadata.get("terms_reviewed") is True:
         rights["terms_reviewed"] = True
+    from core.project_media import BY_NAME
+    if provider == "Vecteezy" or provider.casefold() in BY_NAME:
+        # Keep the exact project-scoped receipt bound to the review manifest.
+        # The generic attribution/URL fields alone cannot prove free-use scope.
+        for field in ("asset_id", "title", "project_id", "license_reference", "reviewer",
+                      "media_sha256", "page_url", "licence_url", "date_accessed",
+                      "attribution_text", "free_license_confirmed", "commercial_use_allowed",
+                      "modification_allowed", "attribution_required", "project_usage_confirmed",
+                      "editorial_only", "ai_generated", "creator", "releases_checked",
+                      "third_party_rights_flag", "written_permission_ref", "federal_work_confirmed"):
+            if field in metadata:
+                rights[field] = metadata[field]
     # Some providers refuse the release runner's request for their licence page. For those,
     # the build's own provider record is captured and hashed into the manifest, so the
     # review can confirm the licence it recorded without reading a page it cannot reach.

@@ -318,8 +318,18 @@ jobs:
           # render-gate refusals (§6.8 visual repair diagnosis).
           for qr in build/job_*/quality_report.json; do
             if [ -f "$qr" ]; then
-              summary=$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); m=r.get("metrics",{}); print(r.get("status"), "black:", m.get("black_intervals"), "seconds:", m.get("black_seconds"), "score:", r.get("score"))' "$qr" 2>/dev/null | tr "\n" " ")
+              summary=$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); m=r.get("metrics",{}); print(r.get("status"), "black:", m.get("black_intervals"), "seconds:", m.get("black_seconds"), "score:", r.get("score"), "issues:", r.get("issues"), "warnings:", r.get("warnings"))' "$qr" 2>/dev/null | tr "\n" " " | head -c 1400)
               echo "::error::quality_report $qr: $summary"
+            fi
+          done
+          # The review-package summary carries the exact structural gate
+          # failures (status FAIL + errors list) behind a refused release.
+          while IFS= read -r ps; do
+            [ -n "$ps" ] && echo "::error::package_summary $ps: $(head -c 1400 "$ps" | tr '\n' ' ')"
+          done < <(find build/unified_shorts -name package_summary.json 2>/dev/null)
+          for rs in build/job_*/review_status.json; do
+            if [ -f "$rs" ]; then
+              echo "::error::review_status $rs: $(head -c 700 "$rs" | tr '\n' ' ')"
             fi
           done
           # Scene timing and shot plan reveal which scene and media file sit

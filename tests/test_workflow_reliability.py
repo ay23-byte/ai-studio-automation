@@ -66,6 +66,12 @@ class ActionVersionTests(unittest.TestCase):
         # The existing live provider search remains a separate, later check.
         live = next(block for block in steps if "python -m scripts.check_footage_sources_live" in block)
         self.assertLess(steps.index(suite), steps.index(live))
+        # The 20-minute job timed out after the suite passed (2937 tests);
+        # reserve explicit time for both checks rather than silently cancelling
+        # the live search. The install and adapter tests have remaining headroom.
+        self.assertIn("timeout-minutes: 45", job)
+        self.assertIn("timeout-minutes: 22", suite)
+        self.assertIn("timeout-minutes: 15", live)
 
     def test_v2_real_fallback_installs_and_preflights_ledger_lock_dependency(self):
         job = _job_block(_text("v2-animation-integration.yml"), "pipeline-fallback-smoke")
@@ -773,3 +779,137 @@ class DailyNewsAutomaticPrivateReleaseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordedFailureTailTests(unittest.TestCase):
+    """Run 52479622110: "[Unclassified] No failure detail was recorded".
+
+    The build output held the reason; the job row did not. Recovery classified
+    the recovering job's own missing inputs (verification_gap, sync_defect)
+    instead of the real cause. The log tail is now handed to the classifier and
+    annotated when the job carries no error text.
+    """
+
+    def test_tail_is_compact_and_keeps_the_last_lines(self):
+        from scripts.build_with_recovery import _failure_tail
+        text = "\n".join(f"line{i}" for i in range(12))
+        self.assertEqual(_failure_tail(text, lines=3), "line9 | line10 | line11")
+
+    def test_empty_output_degrades_to_an_empty_string(self):
+        from scripts.build_with_recovery import _failure_tail
+        self.assertEqual(_failure_tail(""), "")
+        self.assertEqual(_failure_tail(None), "")
+
+
+class NewsSkipIsNotSuccessTests(unittest.TestCase):
+    """Run 52488738582: an English dispatch skipped and concluded SUCCESS.
+
+    "No story was corroborated by eligible independent sources" is a legitimate
+    outcome for the schedule, but a dispatch that asks for a video and produces
+    none must not be green — that is how the Daily News pipeline went days
+    without output while every run looked healthy.
+    """
+
+    def test_dispatch_guard_is_wired(self):
+        workflow = open(".github/workflows/daily-news-auto-short.yml", encoding="utf-8").read()
+        self.assertIn("Refuse to report success when a dispatch produced no video", workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch'", workflow)
+        self.assertIn("steps.result.outputs.outcome == 'skipped'", workflow)
+        self.assertIn("::error title=Daily news Short not produced::", workflow)
+        # The guard reads the recorded reason, so the annotation is actionable.
+        self.assertIn("skip_reason", workflow)
+
+
+class PackageCertificationHandoffTests(unittest.TestCase):
+    """Run 52501938797: a complete MP4 failed certification it could not measure.
+
+    The package audit listed final_mp4, captions, QA report and scorecard, and
+    narration QA measured WER 0.000, yet the run failed with
+
+      unresolved verification_gap: independent QA could not evaluate the
+      mandatory gate 'artifact_binding'
+
+    The manifest that binds the bytes is written by the packaging step, which
+    runs after the build step. Certification therefore moves to that step — and
+    is never dropped.
+    """
+
+    def _report(self, rows):
+        return {"remaining_blockers": rows}
+
+    def test_binding_gap_without_a_package_is_deferred(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            job.mkdir()
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap",
+                                    "detail": "independent QA could not evaluate the mandatory gate "
+                                              "'artifact_binding'"}])
+            self.assertTrue(_awaiting_package(report, artifact))
+
+    def test_any_other_blocker_still_fails_here(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            job.mkdir()
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            mixed = self._report([{"class": "verification_gap", "detail": "artifact_binding"},
+                                  {"class": "sync_defect", "detail": "no scene list"}])
+            self.assertFalse(_awaiting_package(mixed, artifact))
+            only_sync = self._report([{"class": "sync_defect", "detail": "no scene list"}])
+            self.assertFalse(_awaiting_package(only_sync, artifact))
+
+    def test_an_existing_package_is_never_deferred(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            (job / "shared_review_package").mkdir(parents=True)
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap", "detail": "artifact_binding"}])
+            self.assertFalse(_awaiting_package(report, artifact))
+
+    def test_output_render_cannot_hide_existing_package_in_job_directory(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "build" / "job_5"
+            (job / "shared_review_package").mkdir(parents=True)
+            video = Path(tmp) / "output" / "shorts_5.mp4"
+            video.parent.mkdir()
+            video.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap", "detail": "artifact_binding"}])
+            report["package_dir"] = str(job)
+            self.assertFalse(_awaiting_package(report, video))
+
+    def test_packaging_enforces_the_gates_it_can_measure(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from scripts import package_build_for_review as packager
+        with tempfile.TemporaryDirectory() as tmp:
+            build, video = Path(tmp) / "job_1", Path(tmp) / "shorts_1.mp4"
+            build.mkdir()
+            video.write_bytes(b"video")
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa",
+                       return_value={"status": "FAIL",
+                                     "blocking_failures": ["artifact_binding: no SHA-256 recorded"]}):
+                self.assertEqual(packager._certify_package(build, video), 2)
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa",
+                       return_value={"status": "UNAVAILABLE", "error": "no renderable artifact"}):
+                self.assertEqual(packager._certify_package(build, video), 1)
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa", return_value={"status": "PASS"}):
+                self.assertEqual(packager._certify_package(build, video), 0)

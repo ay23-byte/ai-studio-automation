@@ -263,6 +263,15 @@ jobs:
         if: success()
         run: python scripts/package_build_for_review.py --mode shortform
 
+      # CI artifacts and logs are not retrievable from every environment; the
+      # automation-state branch is. Persist the bounded, secret-scanned JSON
+      # evidence (script, word timings, narration gate, package audit,
+      # scorecard, repro manifest) so builds are auditable without artifact
+      # downloads. Runs before the state save so one commit carries both.
+      - name: Persist build evidence to the automation-state branch
+        if: always()
+        run: python scripts/ci/persist_build_evidence.py --pipeline shorts
+
       - name: Persist duplicate ledger to the automation-state branch
         if: always()
         env:

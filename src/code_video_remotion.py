@@ -7,14 +7,14 @@ import shutil
 import tempfile
 
 from core.code_video_v3 import validate
-from src.code_video_isolation import run_bounded_command
+from src.code_video_isolation import isolation_timeout, run_bounded_command
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "motion_graphics"
 KINDS = {"text", "bars", "timeline", "diagram"}
 FPS = 24
 
-def composition_props(scene, vertical=False, *, words=None, style_bible=None):
+def composition_props(scene, vertical=False, *, words=None, style_bible=None, sync_events=None):
     validate(scene)
     if scene["kind"] not in KINDS:
         raise ValueError("Unsupported Remotion scene kind")
@@ -50,10 +50,20 @@ def composition_props(scene, vertical=False, *, words=None, style_bible=None):
             timed.append({"startFrame": first, "endFrame": last, "text": label})
             previous = end
         props["words"] = timed
+    if sync_events is not None:
+        if "words" not in props:
+            raise ValueError("Sync events require scene-local word timings")
+        from src.narration_visual_events import validate_events
+        # Declarative, bounded narration->element bindings: the renderer
+        # reveals each element at the frame its explaining word starts,
+        # instead of a fixed decorative stagger.
+        props["syncEvents"] = [
+            {"label": row["label"], "wordIndex": row["word_index"]}
+            for row in validate_events(sync_events)]
     return props
 
-def render_remotion(scene, output, *, vertical=False, words=None):
-    props = composition_props(scene, vertical, words=words)
+def render_remotion(scene, output, *, vertical=False, words=None, sync_events=None):
+    props = composition_props(scene, vertical, words=words, sync_events=sync_events)
     cli = PROJECT / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
     node = shutil.which("node")
     if not node or not cli.is_file():
@@ -65,7 +75,7 @@ def render_remotion(scene, output, *, vertical=False, words=None):
         props_file = Path(directory) / "props.json"
         props_file.write_text(json.dumps(props, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         target = Path(directory) / "render.mp4"
-        run_bounded_command([node, str(cli), "render", str(PROJECT / "index.jsx"), "StudioMotion", str(target), "--props=" + str(props_file), "--codec=h264", "--muted", "--concurrency=1"], timeout=min(900, max(120, int(scene["seconds"] * 15))), env=env, cwd=PROJECT)
+        run_bounded_command([node, str(cli), "render", str(PROJECT / "index.jsx"), "StudioMotion", str(target), "--props=" + str(props_file), "--codec=h264", "--muted", "--concurrency=1"], timeout=isolation_timeout(min(900, max(120, int(scene["seconds"] * 15)))), env=env, cwd=PROJECT)
         if not target.is_file() or target.stat().st_size < 1000:
             raise RuntimeError("Remotion produced no usable output")
         os.replace(target, output)

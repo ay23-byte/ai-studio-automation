@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-24",
-  "baseline_commit": "a799b172bbb5d9dbe51a2adfab22b9e5d23de59e (Merge PR #573)",
+  "baseline_commit": "4177758e5b3e1e02dd475ad542484cdda927a9ed (Merge PR #574)",
   "branch": "arena/6e6115bb-ai-studio-automation",
   "controls": {
     "no_skip_as_pass": true,
@@ -94,7 +94,8 @@
   "narration_state": {
     "PN-015": "Repeated multilingual live acceptance: 3 sequential fresh runs x (en,hi,hinglish), strict lexical/speaker/mastering gates, tools/repeated_narration_smoke.py. Status at end of PRODUCTION_COMPLETION_LEDGER.md: IMPLEMENTED / LIVE REPEATS PENDING (baseline single run verified: run 50523231349, artifact hashes matched). Workflow narration-live-smoke.yml is pull_request(path-filtered)+workflow_dispatch. No run on current head b2c3b6d yet (runs listed: latest 50587152170 on 3b928b2 2026-12-20). VERIFY by triggering workflow_dispatch on main/new head.",
     "PN-016": "Full-duration 18-case matrix (en,hi,hinglish x 1/5/10/15/20/30 min), exact gates: duration 90-110%, immutable hashes, lexical QA, speaker ECAPA, mastering -14 LUFS target family (existing internal target per ledger history), true peak <=-1 dBTP. Run 51021699138 on head 59cf26a: SUCCESS, all 15 longer cases + 3 preflight passes, aggregate pass - per gh pr checks 551 = 32 pass 0 fail, run conclusion success. This is genuine real-audio verification for PN-016 at 59cf26a. Ledger text in repo still says PENDING (stale). Status here: VERIFIED at 59cf26a pending main-head re-confirm (run 51075008346 validate is main-head, duration matrix is PR-triggered; a main-head duration run requires dispatch).",
-    "daily_shorts_phrase_qa_failure": "see recent_ci_failures_main[0]"
+    "daily_shorts_phrase_qa_failure": "see recent_ci_failures_main[0]",
+    "V3-B-NUM-001": "Batch B2 (2026-12-25): core/spoken_numbers.py wired into the synthesis input of qualified English builds via TTS_ENGLISH_SPOKEN_FORMS (core/voice.py Chatterbox spoken-text hook with cache-signature tracking, Edge English path) and enabled for English production sessions (core/production_speech.py). Phrase QA canonicalizes authored % into the word percent (values still fail closed). Smoke fixture gains 84/12% for the live round trip in the production-speech (english) job. Dates/ordinals/currency remain documented gaps."
   },
   "skip_inventory_local_suite": {
     "command": "pytest tests -q -rs (venv, /home/user/tools/bin on PATH)",
@@ -170,7 +171,7 @@
       "implementation_status": "IMPLEMENTED",
       "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Recovered from merged PR #531. Note: D2 pinned flat rate -6%/+0Hz in production_session edge policy for envelope stability.",
+      "blockers": "Recovered from merged PR #531. Since 2026-12-25 the production -6%/+0Hz values in production_session act as the delivery baseline under the contextual profile (bounded contextual variation in core/voice.py:_prosody); the flat envelope stays available via TTS_FIXED_DELIVERY=1. Live verification of the varied envelope pending CI.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
@@ -300,7 +301,7 @@
       "implementation_status": "IMPLEMENTED",
       "integration_status": "INTEGRATED",
       "verification_status": "NOT_STARTED",
-      "blockers": "Recovered from merged PR #543. Production session pins flat -6%/+0Hz per D2 until contextual envelope is separately verified.",
+      "blockers": "Recovered from PR #543. Confirmed defect fixed 2026-12-25: explicit TTS_RATE/TTS_PITCH previously suppressed contextual delivery entirely (flat-by-suppression in production). core/voice.py:_prosody now blends the configured baseline with a bounded contextual delta (+/-3 points rate / +/-2 Hz, tunable via TTS_CONTEXTUAL_RATE_SPREAD/TTS_CONTEXTUAL_PITCH_SPREAD); TTS_FIXED_DELIVERY=1 preserves the intentionally flat envelope. Unit-verified across default/explicit-rate/explicit-pitch/documentary/contextual/opening/closing/single-phrase/language combinations. Live varied-envelope verification pending CI.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
@@ -380,7 +381,7 @@
       "implementation_status": "PARTIAL",
       "integration_status": "PARTIAL",
       "verification_status": "NOT_STARTED",
-      "blockers": "Updated through c9f25e7 (PRs #560-#564 merged). Phrase-QA defect register D20-D35 closed on main: loanword skeleton folds (फैराडे/कॉइल/सिलिंडर/मैगनेट families), हिंदी number lexicon incl. 53 variants and English-number parsing in Hindi mode (2.45), comma-grouped digits (17,000), English year-style parsing (nineteen ninety=1990), designation hyphens (STS-31), acronym letter-drop, possessive-clitic excess both directions, US-spelling folds (fibres/travelling/kilometres), कहा-passive idiom equivalence, Hindi Shorts Devanagari corrective prompt (D28), long-form structure diagnostics (D23). Declined fail-closed: मुड़ती/मूर्ति and शियर/शीर्ष different-word misdecodes (bounded secondary-ASR rescue only). Successes on current heads: duration matrix 51376416811; Hindi probes 51513822877 and 51537063486; main Hinglish Shorts 51418389947 and Daily News Hinglish 51427486750 (@9c5be26). Long-form structure+research gates pass; English Long-form QA run 51533969360 pending. VERIFIED still requires 3 consecutive real successes per pipeline (Shorts/Daily News/Long-form) x en/hi/hinglish on unchanged commit.",
+      "blockers": "Updated through 4177758e: PRs #560-#569, #571 (51564937858 SUCCESS), #573 (51568571051 SUCCESS), and #574 (6/6 CI, 51569205527) merged. Scheduled Daily News Short 51555523774 SUCCESS and Automatic private release 51557935855 SUCCESS. Scheduled General Shorts 51569346868 (on a799b172) failed at step 14 Build Shorts video: Hindi phrase QA unresolved=[0,6,10,12,14,19] substitution:'पंछी'->'पंची' (retrieved from check-run 159391277423 annotations; full job logs egress-blocked). 2026-12-25: lexeme pair पंछी/पंची seeded (exact form, aspiration contrast चाल/छाल guard tested) and the gate now emits one ::error annotation per unresolved phrase, each under GitHub's 1024-char cap (the previous combined annotation truncated at sample [6]). VERIFIED needs 3x3 consecutive real successes x all 3 pipelines x en/hi/hinglish.",
       "evidence_links": [],
       "related_files": [],
       "related_PRs": [
@@ -392,8 +393,8 @@
         "563",
         "564"
       ],
-      "last_updated_commit": "a799b172",
-      "notes": "PRs #560-#569, #571 (main validate 51564937858 SUCCESS), and #573 (6/6 CI, run 51565393174, merged a799b172) are merged. Open PR #570 (D36) and draft PR #572 (visual resilience) left untouched."
+      "last_updated_commit": "4177758e",
+      "notes": "PRs #560-#569, #571 (main validate 51564937858 SUCCESS), #573 (main validate 51568571051 SUCCESS, merged a799b172), and #574 (6/6 CI 51569205527, merged 4177758e) are merged. New scheduled failure 51569346868 (1. Daily general Shorts on a799b172, step 14 Build Shorts video): Hindi phrase QA unresolved=[0,6,10,12,14,19] substitution 'पंछी'->'पंची' (left to avoid overlap with open PR #570 D36). Draft PR #572 (visual resilience) left untouched."
     },
     {
       "id": "CI-003",
@@ -849,23 +850,24 @@
       },
       {
         "id": "V2-SB-ANIM-001",
-        "title": "Storyboard beats emit canonical animation_capability_id from 36-capability registry (§10 & §13)",
+        "title": "Storyboard beats emit validated canonical animation_capability_id from 36-capability registry (§10 & §13)",
         "status": "INTEGRATED",
         "files": [
           "core/documentary_storyboard.py",
           "tests/test_storyboard_and_package_audit.py"
         ],
-        "evidence": "Maps map/chart/timeline/document/archival/diagram beats to ANIM-* IDs; honors explicit overrides"
+        "evidence": "Maps map/chart/timeline/document/archival/diagram beats to ANIM-* IDs; rejects unknown explicit IDs with ValueError"
       },
       {
         "id": "V2-PKG-AUDIT-001",
-        "title": "Honest 15-item §23 output-package completeness auditor",
-        "status": "IMPLEMENTED",
+        "title": "Honest 15-item §23 output-package completeness auditor wired into write_package and Daily News",
+        "status": "INTEGRATED",
         "files": [
           "core/production_package.py",
+          "core/news_short_production.py",
           "tests/test_storyboard_and_package_audit.py"
         ],
-        "evidence": "audit_output_package(build_dir) checks all 15 required deliverables strictly without fabricating missing items"
+        "evidence": "Merges metadata across manifests without shadowing, checks nested caption sidecars, rejects mix-only report as narration QA, persists package_audit.json after repro manifest"
       },
       {
         "id": "V2-RUNBOOK-001",
@@ -875,6 +877,292 @@
           "docs/BLOCKER_RESOLUTION_RUNBOOK.md"
         ],
         "evidence": "Aligned with core/health.py blocker_class taxonomy and scripts/acceptance_matrix_report.py"
+      },
+      {
+        "id": "V2-NSP-REPRO-001",
+        "title": "Daily News emits secret-free reproducibility_manifest.json and package_audit.json (§14 & §23)",
+        "status": "INTEGRATED",
+        "files": [
+          "core/news_short_production.py",
+          "core/production_package.py"
+        ],
+        "evidence": "Hashes production_manifest.json, captions.ass, voice.wav, licence csv, and credits file after render, then writes package_audit.json"
+      },
+      {
+        "id": "V2-PROV-001",
+        "title": "Shared provider runtime: specs, authorization gate before cache, retry/backoff with classification, circuit breaker, run budgets, redaction, corrupt-cache eviction (unit-tested only; no production caller yet)",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_runtime.py"
+        ]
+      },
+      {
+        "id": "V2-HF-001",
+        "title": "OpenHiggsfield adapter pinned to upstream b16a0ef: generated catalog (38 models), plan_request, submit/poll/download with magic-byte validation and provenance sidecars; post-submission failures never retried. Unit-tested against a fake platform only; no live paid run",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/higgsfield_client.py",
+          "tests/test_higgsfield_client.py",
+          "config/providers/higgsfield_catalog.json",
+          "scripts/providers/extract_higgsfield_catalog.ts"
+        ]
+      },
+      {
+        "id": "V2-SEO-001",
+        "title": "DataForSEO search-volume adapter pinned to open-seo 0c8af8d (India 2356, 20000 envelope+task checks, unmeasured is not zero, renormalized topic ranking, fail-closed cost cap). Unit-tested only; no paid request made",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/seo_signals.py",
+          "tests/test_seo_signals.py"
+        ]
+      },
+      {
+        "id": "V2-AUTH-PAID-001",
+        "title": "Paid generation (OpenHiggsfield) and paid search data (DataForSEO) are registered but disabled. User decision 2026-12-24: keep both disabled; no paid authorization granted. Enablement requires STUDIO_AUTHORIZE_<PROVIDER_ID>=1 plus the user's own credential and a later explicit decision.",
+        "status": "BLOCKED",
+        "files": [
+          "core/provider_runtime.py",
+          "core/seo_signals.py"
+        ]
+      },
+      {
+        "id": "V2-LIC-VS-001",
+        "title": "VoiceStudio: DROPPED by user decision (2026-12-24). Upstream is AGPL-3.0 and its default OmniVoice weights are non-commercial; 0 of 94 registry entries are marked commercial. Batch B continues with Chatterbox, Edge TTS, Whisper and the Qwen3 ASR gate. No VoiceStudio code is vendored or installed.",
+        "status": "DROPPED",
+        "files": []
+      },
+      {
+        "id": "V2-PKG-GATE-001",
+        "title": "Packaging runs only after a finished, probed video exists. Previously `write_package` ran before render in `build_shorts` and `build_longform`, so `package_audit.json` was written before `final.mp4` existed and never refreshed. Now `write_final_package` runs post-render, and the §23 audit accepts the rendered MP4 path. Narration timings are captured at the original call sites, because `build_longform` reassigns `timings` later. Unit-tested with real ffmpeg output; not yet exercised by a full production render",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/production_package.py",
+          "core/pipeline.py",
+          "tests/test_final_package_gate.py",
+          "tests/test_shorts_style_bible_integration.py"
+        ]
+      },
+      {
+        "id": "V2-DUP-QUEUE-001",
+        "title": "Queued topics whose generated script title repeats earlier work are checked before build. Each duplicate is recorded as skipped_duplicate and the next eligible queued topic is tried, bounded to 3 scripts. Previously only fresh topics were checked. Unit-tested; 3 of 4 new tests fail on the pre-change code. Not yet exercised by a live run",
+        "status": "IMPLEMENTED",
+        "files": [
+          "run_daily.py",
+          "tests/test_daily_production_outcome.py"
+        ]
+      },
+      {
+        "id": "V2-MANIM-001",
+        "title": "Manim Community Edition (Phase 5) BLOCKED in this sandbox. pip install manim fails building pycairo: no libcairo, no cairo headers, no pkg-config. No binary wheel exists for pycairo or manimpango. apt archive (archive.ubuntu.com) is unreachable; only github, npm and pypi are allowed. Needs a runner or host with libcairo2-dev and pkg-config",
+        "status": "BLOCKED",
+        "files": []
+      },
+      {
+        "id": "V2-BLENDER-001",
+        "title": "Blender Python (Phase 5) BLOCKED: blender not installed and the download host (blender.org) is not on the sandbox allow list",
+        "status": "BLOCKED",
+        "files": []
+      },
+      {
+        "id": "V2-EXEC-001",
+        "title": "Execution profiles (LOCAL_CPU default, LOCAL_GPU, FREE_CLOUD, AUTHORIZED_PAID): a paid provider is reachable only when AUTHORIZED_PAID is requested explicitly; unit-tested in tests/test_execution_profiles.py",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/execution_profiles.py",
+          "tests/test_execution_profiles.py"
+        ]
+      },
+      {
+        "id": "V2-REG-001",
+        "title": "Approved external-service registry (API-001): validates service id, env-var NAMES only, https endpoints, terms review and permitted use; seed file lists DataForSEO and OpenHiggsfield, both paid and disabled. Terms are not verified and the OpenHiggsfield endpoint is not pinned.",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/service_registry.py",
+          "config/providers/approved_services.json",
+          "tests/test_service_registry.py"
+        ]
+      },
+      {
+        "id": "V2-RAE-001",
+        "title": "Reverse API Engineer (kalil0321/reverse-api-engineer, MIT, pinned 0.19.0 at 6330142): assessed. Wheel installs from PyPI and runs --json-schema-version. Engineering-time tool only; not integrated, not in the production path, no network use by the studio.",
+        "status": "NOT_STARTED",
+        "files": []
+      },
+      {
+        "id": "V2-SEO-WIRE-001",
+        "title": "SEO editorial ranking wired into topic selection, opt-in via STUDIO_TOPIC_RANKING=seo_editorial. Default file_order is unchanged. Editorial signals only; no paid call. Ties keep file order; duplicate check still runs. Unit-tested; not yet exercised by a live run",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/topics.py",
+          "core/seo_signals.py",
+          "tests/test_topic_ranking.py"
+        ]
+      },
+      {
+        "id": "V2-DEDUP-001",
+        "title": "Provider runtime single-flight deduplication: concurrent identical requests share one in-flight call (joined calls charge no budget; failures shared; authorization gates still apply; sequential repeats are not coalesced, the artifact cache owns reuse). Unit-tested with threads; the join window uses a 0.3 s pause and is not a deterministic proof",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_dedupe.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-002",
+        "title": "Authorized API contract inspection, offline: sanitize_har removes credentials, cookies, secret-looking query values and keeps response bodies as shape only; endpoint inventory. Works on any HAR, not only Reverse API Engineer output. Unit-tested with a fake capture containing secrets",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-004",
+        "title": "Response schema validation: fail-closed validator for the JSON-Schema subset providers use (unknown keywords rejected; bool is not integer). Contract breach raises InvalidOutput and is not retried. Unit-tested",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-010",
+        "title": "Contract-change detection: value-free shape fingerprint and added/removed/retyped path report. Unit-tested; no production contract is yet recorded against a live provider",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-011",
+        "title": "Credential protection in captures: authorization, cookie, token, key headers and secret query values redacted; URL userinfo stripped; response values never stored. Tested end to end against a fake capture",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/api_contracts.py",
+          "tests/test_api_contracts.py"
+        ]
+      },
+      {
+        "id": "V3-A-RAE-001",
+        "title": "Reverse API Engineer optional probe: reports not_installed / broken / version_mismatch / ready against pinned 0.19.0 (schema 1). Verified ready against the PyPI wheel installed in an isolated venv. Tests enforce that no production module imports or references it and no requirements file pins it",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/rae_probe.py",
+          "tests/test_rae_probe.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-003",
+        "title": "Reviewed client generation: NOT STARTED. Generated clients are not yet produced or reviewed. Requires an authorized target API and a review step before any generated code is used",
+        "status": "NOT_STARTED",
+        "files": []
+      },
+      {
+        "id": "V3-A-API-005",
+        "title": "API health monitoring: availability() reports ready / not_authorized / missing_configuration / circuit_open. Regression fix: reporting read a stale OPEN state after the reset timeout; it now uses a read-only would_allow() and never consumes the recovery probe. Tests in tests/test_provider_api_regressions.py",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_api_regressions.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-006",
+        "title": "Provider failover: call_first skips an open or unauthorized provider and serves from the next capable one; all-unavailable reports every reason. End-to-end tests through call()",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_api_regressions.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-007",
+        "title": "Rate-limit handling: RateLimited retry_after is honored before retry; retries bounded by max_attempts. End-to-end tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_api_regressions.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-008",
+        "title": "Response caching: artifact cache hits skip the operation, corrupt entries are evicted, authorization is checked before cache lookup. Covered by existing runtime tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_runtime.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-009",
+        "title": "Circuit-breaker recovery: half-open probe after reset timeout closes the circuit on success and reopens it on failure; a single probe at a time. End-to-end tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_api_regressions.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-012",
+        "title": "Data provenance: CallResult carries provider, version, signature and cache provenance; secrets are never recorded. Covered by existing runtime tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_runtime.py"
+        ]
+      },
+      {
+        "id": "V3-A-API-013",
+        "title": "Shared pipeline integration: NOT STARTED. The runtime is used by the Higgsfield and SEO adapters only. The production pipelines (narration, visuals, research) do not route through it yet",
+        "status": "NOT_STARTED",
+        "files": []
+      },
+      {
+        "id": "V3-A-API-015",
+        "title": "Provider diagnostics: write_diagnostics records redacted attempt and availability events. Covered by existing runtime tests",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/provider_runtime.py",
+          "tests/test_provider_runtime.py"
+        ]
+      },
+      {
+        "id": "V3-A-AUDIT-001",
+        "title": "Phase 0 audit, make_shorts: BLOCKED. Failing step 'Build Shorts video' in make_shorts.yml; repeated failures on arena/ac2f4408 (12:04, 10:49, 10:34, 10:18, 09:58, 09:22, 09:12, 08:41 UTC) and on main (scheduled 10:50 and 08:04 UTC, both before the 6987978 merge). Job logs and the run artifact are on the blocked blob host, so the cause is not diagnosed. No rerun until a diagnosis exists",
+        "status": "BLOCKED",
+        "files": [
+          "docs/engineering_ledger.json"
+        ]
+      },
+      {
+        "id": "V3-B-VS-001",
+        "title": "VoiceStudio narration adapter: DROPPED by user decision. No adapter, no vendored code, no install.",
+        "status": "DROPPED",
+        "files": []
+      },
+      {
+        "id": "V3-B-NUM-001",
+        "title": "Spoken forms for numbers, years, decimals, percentages (English). Pure library; deterministic; ambiguous forms left unchanged (ranges, alphanumerics, Indian grouping). NOT wired into the narration path: changing synthesized text changes the ASR comparison target, so wiring needs live PN-015/PN-016-style verification first. Unit-tested (15 tests), including a guard that fails if production imports it",
+        "status": "IMPLEMENTED",
+        "files": [
+          "core/spoken_numbers.py",
+          "tests/test_spoken_numbers.py"
+        ]
+      },
+      {
+        "id": "V3-B-AUDIT-001",
+        "title": "Batch B audit of existing narration. Verified historically (PN-015/PN-016 live runs): phrase-level independent ASR (faster-whisper for English; Qwen3 ASR for Hindi/Hinglish), bounded phrase repair (<=3 attempts, 4 for Hindi Edge), speaker match, two-pass loudness and true-peak mastering, pronunciation-map strict JSON validation. Confirmed gap: no English number, date or acronym normalisation before synthesis (digits pass to the engine unchanged). Suspected gap: English acronyms are not expanded (Hindi loanwords are mapped in _chatterbox_spoken_text). Not verified here: live TTS and ASR (engines and network unavailable in this sandbox)",
+        "status": "IN_PROGRESS",
+        "files": [
+          "core/voice.py",
+          "core/production_speech.py",
+          "src/narration_production_gate.py",
+          "src/narration_phrase_qa.py",
+          "core/audio_quality.py",
+          "core/spoken_numbers.py"
+        ]
       }
     ]
   }

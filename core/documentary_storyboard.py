@@ -104,6 +104,12 @@ def enrich_visual_beat(beat: dict, category: str = "general") -> dict:
         guardrails["archival"] = ("Prefer genuine, dated archival film or period photographs from an identifiable archive. " "Record the item page, creator/holding institution, date or date range, rights statement and required credit. " "Do not label a modern reenactment or AI image as archival.")
     context = "; ".join(part for part in (subject, location, period) if part)
     explicit_cap = str(item.get("animation_capability_id") or "").strip().upper()
+    if explicit_cap:
+        from core.animation_registry import CAPABILITIES_BY_ID
+        if explicit_cap not in CAPABILITIES_BY_ID:
+            raise ValueError(
+                f"Unknown animation_capability_id {explicit_cap!r}; expected a registered ANIM-01..ANIM-36 ID."
+            )
     cap_id = explicit_cap or _CAPABILITY_BY_VISUAL_TYPE.get(kind)
     item.update({
         "visual_type": kind,

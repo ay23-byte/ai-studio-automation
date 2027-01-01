@@ -86,6 +86,48 @@ def _checkpoint_visual_files(path, build_dir=None):
     return files
 
 
+def _documentary_graphic(checkpoint, shot, duration, folder, scene, style):
+    """Re-use a native shot only if the exact clip and its sidecar are intact."""
+    import hashlib
+
+    from core import graphic_scenes
+    from core.jobs import resume_enabled
+
+    def render(directory):
+        return graphic_scenes.render_graphic_scene(shot, duration, directory, scene, style=style)
+
+    kind = str(shot.get("visual_type") or "").lower()
+    if (kind not in graphic_scenes._SUPPORTED_KINDS or kind == "map"
+            or os.getenv("STUDIO_MOTION_ENGINE", "native") != "native"):
+        return render(folder)
+    sources = ("graphic_scenes.py", "fonts.py", "visual_style_bible.py")
+    if shot.get("diagram_type") == "lunar_phase":
+        sources += ("lunar_motion.py",)
+    code = [hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest() for name in sources]
+    fields = ("visual_type", "title", "subject", "visual_prompt", "diagram_type", "lunar_view", "phase_range",
+              "source_refs", "source_label", "chart_spec", "timeline_events", "on_screen_text",
+              "kpi_spec", "comparison_spec", "lower_third_spec")
+    signature = stable_hash("native-graphic-v1", {key: shot.get(key) for key in fields}, duration,
+                            style, code, ffmpeg_utils.ffmpeg_bin())
+    stage = f"native_{scene}"
+    record = checkpoint.get(stage)
+    root = (Path(folder)/"visual_attempts").resolve()
+    if resume_enabled() and isinstance(record, dict) and isinstance(record.get("result"), str):
+        path = Path(record["result"])
+        if (path.name == scene+".mp4" and not path.is_symlink() and path.is_file()
+                and path.resolve().is_relative_to(root)
+                and not path.with_suffix(".mp4.source.json").is_symlink()):
+            files = _checkpoint_visual_files(path, folder)
+            if len(files) == 2 and checkpoint.is_done(stage, signature, files=files):
+                return path
+    clip = render(_new_visual_attempt_dir(folder, scene+"-"))
+    if clip:
+        files = _checkpoint_visual_files(clip, folder)
+        if len(files) == 2:
+            checkpoint.mark(stage, "done", input_hash=signature, result=str(Path(clip).resolve()), files=files)
+    return clip
+
+
 def _new_visual_attempt_dir(build_dir, prefix):
     """Preserve prior output/sidecars instead of reusing stale provenance on retry."""
     root = Path(build_dir) / "visual_attempts"
@@ -232,6 +274,13 @@ def robotic_narration_problem(build_dir):
     from core.review_packaging import PRODUCTION_NARRATOR_ENGINES, ROBOTIC_ENGINES, narration_metadata
     narration = narration_metadata(build_dir)
     engine = str(narration.get("provider") or "").strip().lower()
+    if engine == "kokoro":
+        import json
+        from core.kokoro_local import verified_review
+        report = json.loads((Path(build_dir) / "narration_synthesis_report.json").read_text(encoding="utf8"))
+        if verified_review(report):
+            return None
+        return "Kokoro private review needs pinned model, voice bank, package and signal evidence."
     if engine in PRODUCTION_NARRATOR_ENGINES:
         return None
     if engine not in ROBOTIC_ENGINES:
@@ -316,10 +365,14 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
     report_path = Path(bd) / "narration_synthesis_report.json"
     engine = os.getenv("TTS_ENGINE", "chatterbox").strip().lower()
     reference = chatterbox_reference_fingerprint() if engine == "chatterbox" else None
+    if engine == "kokoro":
+        from core.kokoro_local import review_identity
+        reference = review_identity(language, gender)
     policy_names = ("STUDIO_PRODUCTION_NARRATION", "STUDIO_STRICT_NARRATION_QA", "TTS_PROSODY_PROFILE",
                     "STUDIO_SPEAKER_REFERENCE_SHA256", "TTS_REQUIRE_ENGINE", "TTS_REJECT_ROBOTIC_FALLBACK", "LONGFORM_ALLOW_ROBOTIC_NARRATION",
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
-                    "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS")
+                    "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS",
+                    "TTS_ACRONYM_LETTER_SPELLING", "TTS_ENGLISH_SPOKEN_FORMS")
     signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine,
                             # Qualified Edge Indic delivery is pinned flat-rate inside
                             # production_session (env-independent); checkpoints made
@@ -517,6 +570,7 @@ def split_long_beat(shot, acquire, limit_seconds, max_parts=4):
         if extra.get("title"):
             extra["title"] = ""            # the chapter heading belongs to the first picture only
         shots.append(extra)
+    shot["_beat_seconds"] = duration
     shot["beat_part"] = 1
     for index, item in enumerate(shots):
         item["_start"] = start + index * part_seconds
@@ -555,6 +609,7 @@ def _resume_documentary_beat(checkpoint, stage, signature, shot, result):
             item = dict(shot)
             item.update({"_media": dict(media), "_start": base_start + offset, "_dur": duration})
             if part.get("beat_part") is not None:
+                item["_beat_seconds"] = total
                 item["beat_part"] = part["beat_part"]
                 item["beat_parts"] = part["beat_parts"]
                 if index:
@@ -925,7 +980,7 @@ def _ass_color(value, default="#FFD400"):
     return f"&H{text[5:7]}{text[3:5]}{text[1:3]}&".upper()
 
 
-def _make_ass_shorts(items, hook, cta, total, labels, path, disclaimer, accents=None, word_times=None, accent_color=None):
+def _make_ass_shorts(items, hook, cta, total, labels, path, disclaimer, accents=None, word_times=None, accent_color=None, comparison_scenes=()):
     """Write the burned-in Shorts captions.
 
     ``accents`` names the word to colour in each caption. ``word_times`` holds the measured
@@ -947,7 +1002,7 @@ Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackC
 Style: Hook,Noto Sans,88,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,8,3,8,90,90,300,1
 Style: Label,Noto Sans,52,&H0000D7FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,3,0,1,6,2,8,80,80,175,1
 Style: End,Noto Sans,68,&H0000A5FF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,7,3,2,80,80,1000,1
-Style: Mark,Noto Sans,38,&H66FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,2,0,7,50,50,90,1
+Style: Mark,Noto Sans,38,&H66FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,2,0,1,2,0,7,50,50,48,1
 Style: Disc,Noto Sans,32,&H99FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,1,0,1,3,0,2,130,130,400,1
 
 [Events]
@@ -981,6 +1036,8 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
             begins = [st + speech * sum(weights[:number]) / sum(weights) for number in range(len(groups))]
         for group, begin, finish in zip(groups, begins, [*begins[1:], max(en, st+0.2)]):
             part = " ".join(shown[number] for number in group)
+            if index in comparison_scenes:
+                part = r"{\an2\pos(540,1480)}" + part
             lines.append(f"Dialogue: 0,{_ts(begin)},{_ts(finish)},Cap,,0,0,0,,{{\\fscx85\\fscy85\\t(0,110,\\fscx100\\fscy100)}}{part}")
     if cta:
         lines.append(f"Dialogue: 1,{_ts(max(total-1.4,0))},{_ts(T)},End,,0,0,0,,{{\\fad(300,200)}}{_clean(cta)}")
@@ -1082,6 +1139,7 @@ def _visual_beats_for_section(section, category="general"):
             "on_screen_text": item.get("on_screen_text", ""),
             "sound_design": item.get("sound_design", ""),
             "sfx": item.get("sfx", ""),
+            **{k: item[k] for k in ("transition", "tracking", "role", "narration_passage", "diagram_type", "lunar_view", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in item},
             "map_spec": item.get("map_spec"),
         }
         from core.documentary_visual_production import route_visual_beat
@@ -1179,6 +1237,26 @@ def _quality_check(job_id, video_path, subtitle_path, build_dir, documentary=Fal
                     report["status"] = "REVIEW"
                 report["score"] = max(0, report["score"] - 8 * max(1, len(audio_report.get("warnings", []))))
         report_path = write_report(report, Path(build_dir) / "quality_report.json")
+        # Diagram stage 7 (independent QA), editing-defect gate: frozen
+        # segments and flash frames are obvious editing defects and are
+        # measured for both Shorts and documentary renders here. The scan
+        # fails closed; defects fold into the report below and block the
+        # render like any other QA failure.
+        from core.editing_defect_qa import scan as scan_editing_defects
+        import json as _json
+        timing = Path(build_dir) / "scene_timing.json"
+        defect_report = scan_editing_defects(
+            video_path, scene_timing=timing if not documentary and (timing.exists() or timing.is_symlink()) else None)
+        (Path(build_dir) / "editing_defect_qa.json").write_text(
+            _json.dumps(defect_report, indent=2, sort_keys=True), encoding="utf-8")
+        report["editing_defects"] = {"status": defect_report["status"],
+                                     "issue_count": len(defect_report["issues"])}
+        for issue in defect_report["issues"]:
+            report["issues"].append(f"Editing defect: {issue}")
+        if defect_report["status"] == "FAIL":
+            report["status"] = "FAIL"
+            report["score"] = max(0, int(report.get("score", 100)) - 5 * len(defect_report["issues"]))
+        report_path = write_report(report, Path(build_dir) / "quality_report.json")
         update_video(job_id, quality_report_path=str(report_path),
                      quality_score=report["score"], quality_status=report["status"])
         print(f"Video quality check: {report['status']} ({report['score']}/100)")
@@ -1224,7 +1302,7 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
 
     has_local_video_model = bool(os.getenv("OPENVINO_LTX_MODEL_DIR", "").strip())
     if has_local_video_model and not state["ai_video_failed"]:
-        if generate_ai_video(scene_prompt, clip_p, aspect_ratio="9:16"):
+        if generate_ai_video(scene_prompt, clip_p, aspect_ratio="9:16", budget_dir=bd):
             return {"type": "video", "path": clip_p, "provider": "ai_video"}
         state["ai_video_failed"] = True
 
@@ -1281,7 +1359,7 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
 
 def _plan_short_edit(script, texts, starts, lens, media, timings, total):
     """Cuts, sound cues and word times of a Short, from its measured narration."""
-    from core.sound_effects import sound_for, spaced
+    from core.sound_effects import cues_for, spaced
     kind = edit_rhythm.SHORT
     words = " ".join(texts).split()
     clock = edit_rhythm.WordClock.measured(timings, total).fit(len(words))
@@ -1300,8 +1378,7 @@ def _plan_short_edit(script, texts, starts, lens, media, timings, total):
         first += count
         scene = script["scenes"][index]
         asked = scene.get("sfx")
-        named = [sound_for(value) for value in (asked if isinstance(asked, list) else [asked]) if value]
-        wanted += [(start, name) for name in named if name] or ([(start, "whoosh")] if index and not asked else [])
+        wanted += cues_for(asked, start, length) or ([(start, "whoosh")] if index and not asked else [])
     # One depth move per Short, on the first suitable still. It is the most
     # expensive framing to render, so it stays a chosen moment, not a habit.
     for index, picture in enumerate(pictures):
@@ -1333,12 +1410,20 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         raise ValueError("Every Shorts scene must contain non-empty narration in its say field.")
     cat = script.get("category", "")
     disclaimer = cat in ("finance", "markets", "money")
-    checkpoint = Checkpoint(job_id, bd)
+    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
+    if short_pipeline == "news":
+        checkpoint = Checkpoint(job_id, bd, content_type="news_short")
+    else:
+        checkpoint = Checkpoint(job_id, bd, content_type="general_short")
     (bd / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Phase 7 (factual accuracy): Shorts claim-level traceability evidence.
+    # Structurally invalid citations refuse the script before any narration;
+    # the report records the honest method (structural_traceability_v1).
+    from core.shorts_claims import write_claim_report
+    write_claim_report(bd, script)
     # Resolve and persist one project-wide visual style bible shared by General
     # Shorts and Daily News Shorts (same architecture as build_longform).
     from core.visual_style_bible import resolve_style_bible
-    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
     _short_pd = script.get("project_details") if isinstance(script.get("project_details"), dict) else {}
     style_bible = resolve_style_bible(
         topic=str(script.get("title") or script.get("topic") or ""),
@@ -1360,11 +1445,8 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                                            breaks=edit_rhythm.voice_breaks(script, edit_rhythm.SHORT))
         voice_binding = _bind_voice_inputs(bd, voice_path, full_text, language, timings, "standard_short", script)
         total = _media_seconds(voice_path)
-        try:
-            from core.production_package import write_package
-            write_package(bd, script, edit_rhythm.SHORT, timings=timings, total=total)
-        except Exception as exc:                       # a review artifact must not sink a render
-            print(f"WARNING: production package could not be written: {exc}")
+        # Packaging runs only after a finished video exists (see write_final_package below).
+        package_timings, package_total = timings, total
 
         # Scene timing follows the measured narration, not an equal split, so
         # each visual and caption changes when its sentence is actually spoken.
@@ -1392,10 +1474,20 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                  "image_failure_limit": max(1, int(os.getenv("IMAGE_PROVIDER_FAILURE_LIMIT", "2")))}
         for i, sc in enumerate(scenes):
             visual_policy = {name: os.getenv(name, "") for name in
-                             ("PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
+                             ("STUDIO_MOTION_ENGINE", "PV2_ANIMATION_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
                               "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR",
                               "SHORTS_IMAGE_GENERATION_RETRIES", "IMAGE_PROVIDER_FAILURE_LIMIT")}
-            signature = stable_hash("short-visual-v4", sc, i, len(scenes), cat, visual_policy,
+            for key in ("STUDIO_OSM_NODE", "STUDIO_MEDIA_MANIFEST", "STUDIO_POLYHAVEN_HDRI"):
+                filename = os.getenv(key)
+                if filename:
+                    from core.review_contract import sha256_file
+                    visual_policy[key] = sha256_file(Path(filename)) if Path(filename).is_file() else "missing"
+            if os.getenv("STUDIO_MEDIA_PROJECT"):
+                visual_policy["media_project"] = os.environ["STUDIO_MEDIA_PROJECT"]
+            if visual_policy["STUDIO_MOTION_ENGINE"]:
+                from core.browser_motion import template_digest
+                visual_policy["template_digest"] = template_digest()
+            signature = stable_hash("short-visual-v6", sc, i, len(scenes), cat, visual_policy,
                                     style_bible, lens[i] + short_fade)
             record = checkpoint.get(f"visual_{i}") or {}
             stored = record.get("result") or {}
@@ -1465,15 +1557,31 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         for media_item, planned_shot in zip(media, planned_short_shots):
             media_item["cinema_settings"] = planned_shot["cinema_settings"]
             media_item["cinematic_prompt"] = planned_shot["cinematic_prompt"]
-        for media_item, cues in zip(media, edit_plan["sfx"]):
+        for media_item, cues, scene in zip(media, edit_plan["sfx"], script["scenes"]):
+            media_item.update({k: scene[k] for k in ("transition", "tracking", "role") if k in scene})
             media_item["sfx"] = cues
         write_cinematic_shot_plan(short_shots, bd / "cinematic_shot_plan.json", defaults={"aspect_ratio": "9:16"})
 
         # The review package needs the exact render inputs and their provenance;
         # never continue with an old or missing manifest after a failed write.
-        from core.asset_manifest import write_shorts_asset_manifest
+        from core.asset_manifest import _sidecar, write_shorts_asset_manifest
         write_shorts_asset_manifest(bd, scenes, media)
         _verify_short_visuals(bd, media)
+        # Phase 7 (visual relevance): deterministic per-scene relevance
+        # evidence in the scorecard's semantic_qa shape; failures are
+        # recorded per scene for the reviewer (and measured by the
+        # scorecard) instead of being invisible.
+        try:
+            from core.visual_relevance_qa import write_report as write_relevance_report
+            relevance = write_relevance_report(bd, scenes)
+            weak = [row for row in relevance["rows"] if not row["relevant"]]
+            if weak:
+                print(f"VISUAL RELEVANCE WARNING: {len(weak)} of {len(scenes)} scenes "
+                      "have no subject-token overlap between the scene brief and the "
+                      "chosen asset's metadata; recorded in semantic_qa.json for review.")
+        except Exception as exc:
+            print(f"Visual relevance evidence unavailable (recorded, not fatal): "
+                  f"{type(exc).__name__}: {exc}")
         prepared_inputs.update(_digest_render_inputs({
             "asset_manifest_sha256": bd / "asset_manifest.json", "licences_sha256": bd / "licenses.csv",
             "credits_sha256": bd / "credits.txt"}))
@@ -1485,14 +1593,24 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             cap = sc.get("caption", sc.get("say",""))
             caption_items.append((st, en, cap))
 
-        labels = [(starts[i], starts[i]+lens[i], sc.get("label","")) for i, sc in enumerate(scenes)]
+        # The graphic already has its own display headline at the label position.
+        labels = [(starts[i], starts[i]+lens[i],
+                   "" if media[i].get("provider") == "graphic_scene" else sc.get("label", ""))
+                  for i, sc in enumerate(scenes)]
         hook = script.get("hook","")
+        if (scenes and scenes[0].get("bulletin_layout") == "lead"
+                and media[0].get("provider") == "graphic_scene"
+                and hook == scenes[0].get("on_screen_text")):
+            hook = ""  # The headline is already the opening graphic.
         cta = str(script.get("cta") or os.getenv("SHORTS_CTA", "").strip()
                   or "Follow for more engineering and science videos")
         if str(script.get("ending") or "").strip().lower() == "loop":
             cta = ""                     # the last line leads back into the first; nothing may cover it
         from core.subtitle_translation import shorts_subtitle_language, translate_short_subtitles
-        subtitle_target = shorts_subtitle_language(os.getenv("SHORTS_SUBTITLE_LANGUAGE", "english"))
+        # Mission 02 item 7: the spoken language is passed down so a Hinglish
+        # short can caption itself in Hinglish without lifting the channel policy.
+        subtitle_target = shorts_subtitle_language(
+            os.getenv("SHORTS_SUBTITLE_LANGUAGE", "english"), spoken_language=language)
         caption_items, labels, hook, cta, subtitle_report = translate_short_subtitles(
             caption_items, labels, hook, cta, target_language=subtitle_target,
             source_language=language)
@@ -1502,7 +1620,13 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         _make_ass_shorts(caption_items, hook, cta, total, labels, ass, disclaimer,
                          accents={i: str(sc.get("accent") or "") for i, sc in enumerate(scenes)},
                          word_times=edit_plan["word_times"],
+                         comparison_scenes={i for i, scene in enumerate(scenes)
+                                            if scene.get("visual_type") == "comparison"
+                                            and media[i].get("provider") == "graphic_scene"
+                                            and not _sidecar(Path(media[i]["path"])).get("motion_engine")},
                          accent_color=(script.get("design") or {}).get("accent"))
+        from core import speech_cues
+        speech_cues.refine(ass, speech_cues.measure(bd, voice_path, language, total), _ts)
         try:
             from core.subtitles_export import write_sidecars
             sidecar_language = "en" if subtitle_target == "english" else str(language).lower()
@@ -1511,6 +1635,17 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             if os.getenv("STUDIO_PRODUCTION_NARRATION"):
                 raise
             print(f"WARNING: SRT/VTT caption sidecars could not be written: {exc}")
+
+        # Mission 02: burned-in captions are one of the five stages the shared
+        # contract treats as a safety spine, yet only the documentary path recorded
+        # it. Mark it here from the artifacts that genuinely exist: mark() refuses
+        # to store "done" when a declared output is missing or empty, so the ledger
+        # cannot claim a timeline this build did not write.
+        checkpoint.mark("subtitles", "done", files=[ass.name, "subtitle_translation.json"],
+                        result={"caption_language": subtitle_target,
+                                "narration_language": language,
+                                "caption_lines": len(caption_items),
+                                "mode": subtitle_report.get("mode")})
 
         # Render
         music = _pick_music()
@@ -1527,6 +1662,9 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             voice_binding, prepared_inputs)
         checkpoint.mark("render", "done", files=[str(out), str(short_identity_path)])
         _quality_check(job_id, out, ass, bd)
+        if os.getenv("STUDIO_REVIEW_MODELS"):
+            from core.local_evidence import inspect as review_models
+            review_models(out, bd, zip(starts, lens, scene_texts))
         # Machine-measured audio evidence is required by the autonomous private-release gate.
         # This does not claim a human listening review; it measures loudness, true peak,
         # clipping and long silences independently of the video-level QA report.
@@ -1542,15 +1680,33 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         gated = _apply_fallback_gate(bd / "quality_report.json", fallback_report)
         if gated:
             update_video(job_id, quality_score=gated["score"], quality_status=gated["status"])
-        # Refresh scorecard & reproducibility manifest with post-render QA + final MP4 digest.
+        # Review metadata and measured scene chapters BEFORE packaging, so
+        # the §23 audit sees the complete package. Chapters are the measured
+        # scene starts from the voice timings, never estimates; the
+        # description/sources come from the script contract (Engine A).
         try:
-            from core.production_package import write_package_scorecard, write_reproducibility_manifest
-            write_package_scorecard(bd)
-            write_reproducibility_manifest(bd, script, edit_rhythm.SHORT, extra_artifacts=[out.name])
+            chapter_rows = []
+            for row in (package_timings or []):
+                chapter_rows.append({
+                    "timestamp": round(float(row[0]), 3),
+                    "label": str(row[2] if len(row) > 2 else "")[:80],
+                })
+            release_metadata = {
+                "title": str(script.get("title") or "").strip(),
+                "description": str(script.get("description") or "").strip(),
+                "tags": script.get("hashtags") or [],
+                "sources": script.get("sources") or [],
+                "claims": script.get("claims") or [],
+                "chapter_timestamps": chapter_rows,
+            }
+            (bd / "release_metadata.json").write_text(
+                json.dumps(release_metadata, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception as exc:
-            print(f"Post-render scorecard/repro manifest refresh skipped: {exc}")
-        checkpoint.mark("quality", "done")
-        # Create topic-based thumbnail options automatically; no MP4 download is needed.
+            print(f"WARNING: Shorts release metadata could not be written: {exc}")
+        # Create topic-based thumbnail options automatically; no MP4 download
+        # is needed. Generated BEFORE the final package audit, which counts
+        # the thumbnail files (run 51770558362: audit ran first and reported
+        # thumbnails missing although the generator produced them later).
         try:
             from core.thumbnail import generate_topic_variants
             thumb_dir = bd / "thumbnails"
@@ -1559,7 +1715,24 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             update_video(job_id, thumb_path=str(thumbs[0]))
         except Exception as exc:
             print(f"Thumbnail generation skipped: {exc}")
-        update_video(job_id, video_path=str(out), status="done")
+        # Package only a finished, probed video; the audit then sees the real final MP4.
+        try:
+            from core.production_package import write_final_package
+            write_final_package(bd, script, edit_rhythm.SHORT, out,
+                                timings=package_timings, total=package_total)
+        except Exception as exc:                       # a review artifact must not sink a render
+            print(f"WARNING: production package could not be written: {exc}")
+        # Refresh scorecard & reproducibility manifest with post-render QA + final MP4 digest.
+        try:
+            from core.production_package import write_package_scorecard, write_reproducibility_manifest
+            write_package_scorecard(bd)
+            write_reproducibility_manifest(bd, script, edit_rhythm.SHORT, extra_artifacts=[out.name])
+        except Exception as exc:
+            print(f"Post-render scorecard/repro manifest refresh skipped: {exc}")
+        checkpoint.mark("quality", "done")
+        update_video(job_id, video_path=str(out), status="done", error=None)
+        from core.recovery import archive_recovered_failure
+        archive_recovered_failure(bd, job_id)
         return out
     except BaseException as exc:
         try:
@@ -1607,7 +1780,7 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
     before the cinema plan. Rights repair runs later; when it substitutes a
     card it drops the shot's edit list (see ``replace_rights_picture``).
     """
-    from core.sound_effects import sound_for, spaced
+    from core.sound_effects import cues_for, spaced
     kind = edit_rhythm.DOCUMENTARY
     texts = edit_rhythm.unit_texts(script, kind)
     words = " ".join(texts).split()
@@ -1636,10 +1809,15 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
             shot["cinema_settings"] = settings
             changes.extend(round(start + float(row["offset"]), 3) for row in edit[1:])
         # Sound: what the beat asked for, else what its kind of picture calls for.
-        asked = sound_for(shot.get("sfx") or shot.get("sound_design"))
+        if (shot.get("beat_part") or 1) > 1:
+            # A different B-roll source cannot inherit the original target box.
+            shot.pop("tracking", None)
+            shot.pop("transition", None)
+            continue
+        asked = cues_for(shot.get("sfx") or shot.get("sound_design"), start, shot.get("_beat_seconds", duration))
         vtype = str(shot.get("visual_type") or "").strip().lower()
         if asked:
-            wanted.append((start, asked))
+            wanted.extend(asked)
         elif vtype == "map":
             wanted.append((start, "tick"))
         elif vtype in {"document", "evidence", "source_evidence_screenshot"}:
@@ -1658,11 +1836,19 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
             first_in_chapter[chapter] = float(shot.get("_start") or 0.0)
     wanted.extend((start, "impact") for start in first_in_chapter.values() if start > 0.5)
     kept = spaced(wanted)
-    by_start = {}
-    for time, name in kept:
-        by_start.setdefault(time, []).append({"at": time, "sound": name})
+    from bisect import bisect_right
+    active = {}
     for shot in shot_timeline:
-        shot["sfx"] = by_start.pop(round(float(shot.get("_start") or 0.0), 3), []) if shot.get("_media") else []
+        shot["sfx"] = []
+        if (shot.get("_media") or {}).get("path") and float(shot.get("_dur") or 0) > 0:
+            active.setdefault(round(float(shot.get("_start") or 0), 3), shot)
+    starts = sorted(active)
+    for time, name in kept:
+        index = bisect_right(starts, time) - 1
+        if index >= 0:
+            owner = active[starts[index]]
+            if time < starts[index] + float(owner["_dur"]) + .001:
+                owner["sfx"].append({"at": time, "sound": name})
     return {"changes": sorted(set(changes)), "sfx": kept}
 
 
@@ -1775,7 +1961,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
 
     # Build full narration
     full_narration = " ".join(sec.get("narration","") for sec in sections)
-    checkpoint = Checkpoint(job_id, bd)
+    checkpoint = Checkpoint(job_id, bd, content_type="documentary")
     update_video(job_id, status="building", error=None)
     voice_path, timings = _voice_stage(checkpoint, full_narration, bd, language, voice_gender,
                                        refuse_robotic=True,
@@ -1799,11 +1985,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
           f"{runtime_report['words']} words, {runtime_report['words_per_minute']:.0f} words a minute.")
     if runtime_report["status"] == "FAIL":
         raise RuntimeError(runtime_report["issue"])
-    try:
-        from core.production_package import write_package
-        write_package(bd, script, edit_rhythm.DOCUMENTARY, timings=timings, total=total)
-    except Exception as exc:                           # a review artifact must not sink a render
-        print(f"WARNING: production package could not be written: {exc}")
+    # Packaging runs only after a finished video exists (see write_final_package below).
+    package_timings, package_total = timings, total
 
     # Chapter boundaries follow the measured narration (phrase timings from the
     # voice stage) instead of a word-count estimate, so chapter slates, lower
@@ -1821,6 +2004,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     os.environ.setdefault("FOOTAGE_MIN_WIDTH", str(visual_consistency.MIN_SOURCE_WIDTH))
     os.environ.setdefault("FOOTAGE_MIN_HEIGHT", str(visual_consistency.MIN_SOURCE_HEIGHT))
     footage_run = footage_report.begin_run(f"long-form job {job_id}")
+    from core import speech_cues
+    speech_words = speech_cues.measure(bd, voice_path, language, total)
     section_spans = align_units([str(sec.get("narration", "")) for sec in sections], timings, total,
                                 min_duration=3.0)
     for sec, (span_start, span_end) in zip(sections, section_spans):
@@ -1835,9 +2020,9 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     from core.subtitle_translation import (
         documentary_subtitle_language, english_subtitle_report, translate_longform_subtitles,
     )
-    # English subtitles only: Hindi, Hinglish or as-spoken subtitles are refused here.
+    # Leave the implicit target to the channel policy. Explicit translations take priority.
     subtitle_target = documentary_subtitle_language(
-        subtitle_language or os.getenv("SUBTITLE_LANGUAGE", "english"))
+        subtitle_language or os.getenv("SUBTITLE_LANGUAGE"))
     translation_path = bd / "subtitle_translation.json"
 
     def _translate():
@@ -2144,6 +2329,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         # within this chapter instead of silently skipping a cited source when
         # its anchor happened to receive a very short beat allocation.
         from core.source_evidence import allocate_evidence_beat_durations
+        durations = speech_cues.beat_lengths(sec, beats, speech_words, shot_cursor) or durations
         durations = allocate_evidence_beat_durations(beats, durations)
         for j, (beat, shot_dur) in enumerate(zip(beats, durations)):
             shot = dict(sec)
@@ -2173,6 +2359,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 "on_screen_text": _clamp_beat_text(beat.get("on_screen_text", "")),
                 "sound_design": beat.get("sound_design", ""),
                 "sfx": beat.get("sfx", ""),
+                **{k: beat[k] for k in ("transition", "tracking", "role", "narration_passage", "diagram_type", "lunar_view", "phase_range", "comparison_spec", "kpi_spec", "lower_third_spec") if k in beat},
                 "map_spec": beat.get("map_spec"),
             })
             # For data, timeline and document beats, briefly show a genuine
@@ -2293,9 +2480,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             # The renderer consumes only supplied values; unsupported specs fall through.
             graphic_path = None
             try:
-                from core.graphic_scenes import render_graphic_scene
-                graphic_path = render_graphic_scene(shot, shot_dur, bd, f"graphic_{i}_{j}",
-                                                    style=style_bible)
+                graphic_path = _documentary_graphic(checkpoint, shot, shot_dur, bd,
+                                                    f"graphic_{i}_{j}", style_bible)
             except Exception as exc:
                 print(f"WARNING: graphic scene {i+1}.{j+1} failed; trying B-roll: {exc}")
             if graphic_path:
@@ -2316,7 +2502,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             visual_policy = {name: os.getenv(name, "") for name in
                              ("LONGFORM_VISUAL_MODE", "FREE_ONLY_MODE", "AI_VIDEO_MODE", "AI_VIDEO_ENABLED",
                               "AI_VIDEO_PROVIDER", "OPENVINO_LTX_MODEL_DIR")}
-            prompt_signature = stable_hash("documentary-visual-v2", prompt, beat, kws, shot_dur, shot_limit,
+            prompt_signature = stable_hash("documentary-visual-v3", prompt, beat, kws, shot_dur, shot_limit,
                                            script.get("category"), visual_policy)
             visual_stage = f"visual_{i}_{j}"
             previous = (checkpoint.get(visual_stage) or {})
@@ -2337,13 +2523,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             # Images remain a fallback when no relevant stock clip is found.
             if visual_mode == "video_first":
                 ai_video_mode = os.getenv("AI_VIDEO_MODE", "fallback").strip().lower()
-                if ai_video_mode == "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9"):
+                if ai_video_mode == "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9", budget_dir=bd):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: AI-generated video (preferred mode)")
                 elif fetch_clip(kws, clip_p, used_ids, scene_prompt=scene_search_brief):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: stock video")
-                elif ai_video_mode != "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9"):
+                elif ai_video_mode != "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9", budget_dir=bd):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: AI-generated video")
                 elif generate_image(prompt, img_p, category=script.get("category", "general"),
@@ -2638,6 +2824,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 settings = dict(shot.get("cinema_settings") or {})
                 settings.pop("edit", None)
                 shot["cinema_settings"] = settings
+                shot.pop("tracking", None)
                 shot["sfx"] = []
                 shot["visual_disclosure"] = (
                     "Original explainer graphic; no footage with verified rights "
@@ -2734,6 +2921,7 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     slate_windows = [(float(shot.get("_start", 0.0)), float(shot.get("_start", 0.0)) + float(shot.get("_dur", 0.0)))
                      for shot in shot_timeline if shot.get("visual_type") == "chapter_title"]
     _make_ass_longform(timings, subtitle_sections, total, ass, disclaimer, quiet_windows=slate_windows)
+    speech_cues.refine(ass, speech_words, _ts)
     try:
         from core.subtitles_export import write_sidecars
         from core.fonts import contains_devanagari
@@ -2765,6 +2953,15 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         raise RuntimeError(
             "The review package would reject the licence register; refusing to "
             "render a film the rights QA would reject: " + detail)
+    # The finishing audit rejects uncovered sentences. Report them before
+    # encoding a long film, while retaining the EDL for targeted repairs.
+    uncovered = edl["qa_report"].get("unmatched_narration_sentences")
+    if uncovered:
+        raise RuntimeError(
+            f"Documentary EDL: {len(uncovered)} sentences lack visual anchors. "
+            "Check edit_decision_list.json and supply the exact narration_passage "
+            "on each multi-sentence visual before rendering."
+        )
     checkpoint.mark("render", "running")
     # Persistent segments are content-checked; the final output is replaced
     # only after its visual inputs, dossier and rights records remain unchanged.
@@ -2776,6 +2973,11 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                                               (out, *render_inputs, render_identity_path)])
     _quality_check(job_id, out, ass, bd, documentary=True,
                    body_seconds=total if credits_file.is_file() else None)
+    if os.getenv("STUDIO_REVIEW_MODELS"):
+        from core.local_evidence import inspect as review_models
+        review_models(out, bd, ((shot["_start"], shot["_dur"],
+                                 shot.get("narration") or shot.get("visual_prompt") or shot.get("title") or "")
+                                for shot in shot_timeline))
     # Stage 5 binds the actual encoded file to its narration master, EDL and English captions.
     from core.documentary_finishing import audit_finished_documentary
     finishing_report = audit_finished_documentary(out, bd, total, ffprobe=ffprobe_bin())
@@ -2793,6 +2995,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     gated = _apply_fallback_gate(bd / "quality_report.json", fallback_report)
     if gated:
         update_video(job_id, quality_score=gated["score"], quality_status=gated["status"])
+    # Package only a finished, probed video; the audit then sees the real final MP4.
+    try:
+        from core.production_package import write_final_package
+        write_final_package(bd, script, edit_rhythm.DOCUMENTARY, out,
+                            timings=package_timings, total=package_total)
+    except Exception as exc:                           # a review artifact must not sink a render
+        print(f"WARNING: production package could not be written: {exc}")
     # Refresh scorecard & reproducibility manifest with post-render QA, EDL, and final MP4 digest.
     try:
         from core.production_package import write_package_scorecard, write_reproducibility_manifest
@@ -2810,7 +3019,9 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
         update_video(job_id, thumb_path=str(thumbs[0]))
     except Exception as exc:
         print(f"Thumbnail generation skipped: {exc}")
-    update_video(job_id, video_path=str(out), status="done")
+    update_video(job_id, video_path=str(out), status="done", error=None)
+    from core.recovery import archive_recovered_failure
+    archive_recovered_failure(bd, job_id)
     return out
 
 

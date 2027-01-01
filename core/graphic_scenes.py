@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 from textwrap import wrap
 
@@ -386,7 +388,7 @@ def _line_chart(spec, p, style=None, size=None, *, fill_area=True):
                 tx = int(px - (vb[2] - vb[0]) / 2)
                 if i == 0:
                     tx = max(tx, int(l + 10 * sc))
-                d.text((tx, int(py - int(38 * sc))),
+                d.text((tx, int(py - max(38 * sc, vb[3] + 9 * sc + 5))),
                        vt, font=val_font, fill=s["ink"])
 
     # Glowing live head marker at the leading point
@@ -548,6 +550,7 @@ def _comparison_chart(spec, p, style=None, size=None):
     vertical = h > w
     gap = int(34 * sc)
     if vertical:
+        # Keep verified numbers fixed while the bars animate.
         half_h = (y1 - y0 - gap) // 2
         boxes = [(x0, y0, x1, y0 + half_h), (x0, y0 + half_h + gap, x1, y1)]
     else:
@@ -576,7 +579,7 @@ def _comparison_chart(spec, p, style=None, size=None):
 
         val_raw = item.get("value", "")
         if num_val is not None:
-            disp_val = float(val_raw) if eased > 0.97 else float(val_raw) * eased
+            disp_val = float(val_raw)
             val_txt = _format_num(disp_val, str(item.get("prefix") or ""), str(item.get("suffix") or ""))
         else:
             val_txt = str(val_raw)[:28]
@@ -649,7 +652,7 @@ def _timeline(events, p, title, style=None, size=None, *, source_line=""):
 
     if vertical:
         spine_x = x0 + int(64 * sc)
-        top_s, bot_s = y0 + int(40 * sc), y1 - int(40 * sc)
+        top_s, bot_s = y0 + int(154 * sc), y1 - int(154 * sc)
         d.line((spine_x, top_s, spine_x, bot_s), fill=(*s["grid"], 200), width=max(2, int(4 * sc)))
         d.line((spine_x, top_s, spine_x, top_s + (bot_s - top_s) * eased),
                fill=s["accent"], width=max(3, int(6 * sc)))
@@ -662,10 +665,18 @@ def _timeline(events, p, title, style=None, size=None, *, source_line=""):
             d.ellipse((spine_x - r, yy - r, spine_x + r, yy + r), fill=col, outline=s["bg"], width=3)
             date_txt = str(e.get("date") or e.get("year") or f"Event {i + 1}")[:24]
             lbl_txt = str(e.get("label") or e.get("event") or e.get("title") or "")[:64]
-            df = load_headline_font(max(18, int(30 * sc)), date_txt, style=s, bold=True)
-            lf = load_body_font(max(16, int(24 * sc)), lbl_txt, bold=False)
-            d.text((spine_x + int(42 * sc), yy - int(32 * sc)), date_txt, font=df, fill=s["accent"] if active else s["muted"])
-            d.text((spine_x + int(42 * sc), yy + int(6 * sc)), lbl_txt, font=lf, fill=s["ink"] if active else s["muted"])
+            card_h = min(int(108 * sc), int(step * 0.44))
+            left = spine_x + int(30 * sc)
+            d.rounded_rectangle((left, yy - card_h, x1, yy + card_h),
+                                radius=int(18 * sc), fill=s["panel_alt"],
+                                outline=col, width=max(2, int(3 * sc)))
+            df = load_headline_font(max(18, int(40 * sc)), date_txt, style=s, bold=True)
+            lf = load_body_font(max(16, int(34 * sc)), lbl_txt, bold=False)
+            tx = left + int(28 * sc)
+            d.text((tx, yy - int(66 * sc)), date_txt, font=df, fill=col)
+            for line_no, line in enumerate(_wrap_pixel(d, lbl_txt, lf, x1 - tx - int(12 * sc), 2)):
+                d.text((tx, yy + int((line_no * 40 - 8) * sc)), line, font=lf,
+                       fill=s["ink"] if active else s["muted"])
         return im
 
     # Landscape horizontal spine with alternating editorial cards
@@ -747,6 +758,8 @@ def _evidence(text, p, title, style=None, size=None, *, source_line=""):
         alpha = int(255 * clamp01(line_p * 1.6))
         d.text((x0 + int(56 * sc), yy), line, font=ef, fill=(*s["ink"][:3], alpha))
         yy += int(font_size * 1.55)
+    if p == 1:
+        im.info["rendered_copy"] = " ".join(lines[:shown_count])
     return im
 
 
@@ -783,7 +796,7 @@ def _lower_third(spec, p, style=None, size=None):
     return im
 
 
-def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=None, style_id=""):
+def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=None, style_id="", *, rendered_title="", engine="", rendered_copy="", osm_nodes=()):
     """Record project ownership and font terms for every locally rendered graphic."""
     media = Path(path)
     payload = {
@@ -801,6 +814,17 @@ def _write_graphic_provenance(path, graphic_kind, source_text="", source_refs=No
         "source_refs": list(source_refs or []),
         "human_fact_check_required": True,
     }
+    if osm_nodes:
+        payload.update(osm_nodes=list(osm_nodes), attribution_required=True,
+                       attribution_text="© OpenStreetMap contributors · https://www.openstreetmap.org/copyright")
+    if engine:
+        payload["motion_engine"] = engine
+    if rendered_copy:
+        payload["description"] = rendered_copy[:1200]
+    if rendered_title:
+        # Only titles supplied to the drawing routine are asset metadata.
+        # The search prompt in source_text is not evidence of a visual match.
+        payload["title"] = str(rendered_title)[:160]
     media.with_suffix(media.suffix + ".source.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -815,17 +839,31 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
         pipeline="shorts" if vertical else "documentary",
     )
     if kind == "map":
-        from core.map_scene import render_map_scene
+        from core.map_scene import render_map_scene, places_for_shot
         out = render_map_scene(shot, duration, build_dir, scene_id,
                                style=resolved_style, vertical=vertical)
         if out:
             _write_graphic_provenance(
                 out, "map", shot.get("title") or shot.get("visual_prompt") or "",
                 shot.get("source_refs") or [], style_id=resolved_style["theme_id"],
+                osm_nodes=[p["osm_id"] for p in places_for_shot(shot)[0] if p.get("osm_id")],
             )
         return out
     if kind not in _SUPPORTED_KINDS:
         return None
+    if os.getenv("STUDIO_MOTION_ENGINE", "native") != "native":
+        from core.browser_motion import render
+        try:
+            motion = render(shot, float(duration), build_dir, scene_id, vertical)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+            print(f"WARNING: browser motion failed for {scene_id}. Trying native graphics. {exc}")
+            motion = None
+        if motion:
+            out, engine = motion
+            title = (shot.get("comparison_spec") if kind == "comparison" else shot).get("title")
+            _write_graphic_provenance(out, kind, title, shot.get("source_refs") or [],
+                                      style_id=resolved_style["theme_id"], rendered_title=title, engine=engine)
+            return out
     chart = shot.get("chart_spec")
     events = shot.get("timeline_events") or []
     text = shot.get("on_screen_text") or ""
@@ -837,48 +875,67 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
         return None
 
     size = _dims(vertical=vertical)
-    root = Path(build_dir) / "graphic_frames" / scene_id
-    root.mkdir(parents=True, exist_ok=True)
-    fps = 24
-    count = max(24, min(240, int(max(float(duration), 2.0) * fps)))
-    source_line = str(shot.get("source_label") or "")
-    for i in range(count):
-        p = (i + 1) / count
-        frame = None
-        if kind == "chart" and isinstance(chart, dict):
-            frame = _chart(chart, p, style=resolved_style, size=size)
-        elif kind == "timeline" and events:
-            frame = _timeline(events, p, shot.get("title", ""), style=resolved_style,
-                              size=size, source_line=source_line)
-        elif kind in {"kpi", "counter"} and isinstance(kpi, dict):
-            frame = _kpi_counter(kpi, p, style=resolved_style, size=size)
-        elif kind == "comparison" and isinstance(comp, dict):
-            frame = _comparison_chart(comp, p, style=resolved_style, size=size)
-        elif kind == "lower_third" and isinstance(lt, dict):
-            frame = _lower_third(lt, p, style=resolved_style, size=size)
-        elif kind in {"document", "evidence", "callout", "infographic", "diagram"} and text:
-            frame = _evidence(text, p, shot.get("title", ""), style=resolved_style,
-                              size=size, source_line=source_line)
-        if frame is None:
-            return None
-        frame.save(root / f"frame_{i:04d}.png", compress_level=1)
+    # Spread the bounded animation samples across the entire measured voice slot.
+    # A fixed 24 fps input truncated every slot longer than ten seconds.
+    seconds = float(duration)
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("Graphic duration must be finite and positive")
+    output_frames = max(1, round(seconds * 30))
+    seconds = output_frames / 30
+    count = min(240, max(1, math.ceil(seconds * 24)))
+    Path(build_dir).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=build_dir, prefix="graphic-") as temp:
+        root = Path(temp)
+        source_line = str(shot.get("source_label") or "")
+        for i in range(count):
+            p = (i + 1) / count
+            frame = None
+            if kind == "chart" and isinstance(chart, dict):
+                frame = _chart(chart, p, style=resolved_style, size=size)
+            elif kind == "timeline" and events:
+                frame = _timeline(events, p, shot.get("title", ""), style=resolved_style,
+                                  size=size, source_line=source_line)
+            elif kind in {"kpi", "counter"} and isinstance(kpi, dict):
+                frame = _kpi_counter(kpi, p, style=resolved_style, size=size)
+            elif kind == "comparison" and isinstance(comp, dict):
+                frame = _comparison_chart(comp, p, style=resolved_style, size=size)
+            elif kind == "lower_third" and isinstance(lt, dict):
+                frame = _lower_third(lt, p, style=resolved_style, size=size)
+            elif kind == "diagram" and shot.get("diagram_type") == "lunar_phase":
+                from core.lunar_motion import frame as lunar_frame
+                frame = lunar_frame(size, text, shot["phase_range"], p, shot.get("lunar_view", "orbit"))
+            elif kind in {"document", "evidence", "callout", "infographic", "diagram"} and text:
+                if vertical and shot.get("bulletin_layout"):
+                    from core.news_motion import portrait
+                    frame = portrait(shot, p)
+                if frame is None:
+                    frame = _evidence(text, p, shot.get("title", ""), style=resolved_style,
+                                      size=size, source_line=source_line)
+            if frame is None:
+                return None
+            frame.save(root / f"frame_{i:04d}.png", compress_level=1)
 
-    out = Path(build_dir) / (scene_id + ".mp4")
-    cmd = [
-        ffmpeg_bin(), "-y", "-loglevel", "error", "-framerate", str(fps),
-        "-i", str(root / "frame_%04d.png"), "-t", f"{float(duration):.3f}",
-        "-vf", "fps=30,format=yuv420p", "-c:v", "libx264",
-        "-preset", "veryfast", "-crf", "20", "-movflags", "+faststart", str(out),
-    ]
-    try:
-        subprocess.run(cmd, check=True, timeout=max(90, int(duration * 25)))
-    except (OSError, subprocess.SubprocessError):
-        return None
+        out = Path(build_dir) / (scene_id + ".mp4")
+        cmd = [
+            ffmpeg_bin(), "-y", "-loglevel", "error", "-framerate", f"{count / seconds:.9f}",
+            "-i", str(root / "frame_%04d.png"), "-frames:v", str(output_frames),
+            "-vf", "fps=30:round=up,format=yuv420p", "-c:v", "libx264",
+            "-preset", "veryfast", "-crf", "20", "-movflags", "+faststart", str(out),
+        ]
+        try:
+            subprocess.run(cmd, check=True, timeout=max(90, int(duration * 25)))
+        except (OSError, subprocess.SubprocessError):
+            return None
     if not (out.is_file() and out.stat().st_size > 1000):
         return None
+    title_spec = {"chart": chart, "kpi": kpi, "counter": kpi,
+                  "comparison": comp, "lower_third": lt}.get(kind, shot)
     _write_graphic_provenance(
         out, kind, shot.get("title") or shot.get("visual_prompt") or "",
         shot.get("source_refs") or [], style_id=resolved_style["theme_id"],
+        rendered_title=(title_spec.get("name") or title_spec.get("title"))
+        if kind == "lower_third" else title_spec.get("title"),
+        rendered_copy=frame.info.get("rendered_copy", ""),
     )
     return out
 

@@ -1,0 +1,82 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#081729;color:#f8f5ea;font-family:Arial,'Noto Sans Devanagari',sans-serif}
+main{position:relative;overflow:hidden;width:WIDTHpx;height:HEIGHTpx;background:radial-gradient(ellipse at 95% 10%,#124155,transparent 67%),#081729}
+section{position:absolute;inset:11% 8% 20%;display:flex;flex-direction:column}
+header,footer{font-size:27px;font-weight:bold;letter-spacing:4px;color:#87e4db;display:flex;align-items:center;gap:26px}
+header:before{content:"";width:64px;height:6px;background:#fcaf66}
+h1{margin:40px 0 56px;font-size:86px;line-height:1.12;letter-spacing:-2px}
+#plot{display:flex;flex:auto;flex-direction:column;justify-content:space-evenly;gap:32px}
+article{color:#78e2d5;font-size:38px;font-weight:600}
+article:nth-child(even){color:#fcaf66}
+strong{font-size:101px;display:block;color:#fff6e1;padding:14px 0 24px;letter-spacing:-2px}
+aside{background:#214257;border-radius:16px;overflow:hidden}
+i{display:block;height:22px;transform-origin:left;background:currentColor;border-radius:16px}
+.date{border-left:5px solid;padding-left:35px}.date strong{font-size:46px;letter-spacing:0}
+footer{margin-top:44px;letter-spacing:1px;color:#b5cbd6;font-size:24px;line-height:1.35}
+#rail{position:absolute;bottom:8%;height:4px;background:#376274;left:8%;width:84%}
+#rail span{display:block;background:#9ce2d2;height:100%;transform-origin:left}
+svg{width:100%;overflow:visible}
+@media(min-aspect-ratio:1/1){section{inset:9% 9% 16%}#plot{flex-direction:row;align-items:center;gap:54px}article{flex:1}h1{font-size:78px;margin-bottom:24px}svg{max-height:435px}.date strong{font-size:39px}}
+/* Keep the Short hook (16–23%) and caption band (56–70%) clear. */
+@media(max-aspect-ratio:1/1){
+ section{inset:0 8%;display:block}
+ header,h1,#plot,footer{position:absolute;left:0;width:100%}
+ header{top:9%}h1{top:25%;font-size:65px;margin:0}
+ #plot{top:36%;height:49%;display:block}
+ svg{height:39%;display:block}
+ article{position:absolute;width:100%;top:0}
+ article:nth-child(2){top:71%}
+ strong{font-size:84px;line-height:1.1}
+ .date{display:flex;align-items:center;gap:36px;height:110px}
+ .date strong{font-size:39px;padding:0}
+ .date:nth-child(2){top:21%}.date:nth-child(3){top:72%}
+ footer{top:86%;font-size:21px}
+}
+</style></head><body>
+<main data-composition-id="studio" data-width="WIDTH" data-height="HEIGHT" data-duration="DURATION" data-start="0">
+<section><header></header><h1></h1><div id="plot"></div><footer></footer></section><div id="rail"><span></span></div>
+</main>
+<script>
+const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("PAYLOAD"),c=>c.charCodeAt(0))));
+const select=s=>document.querySelector(s);
+select('header').textContent=data.kicker;
+select('h1').textContent=data.title;
+select('footer').textContent=data.source;
+const plot=select('#plot');
+if(data.kind==='echo'){
+  plot.innerHTML='<svg viewBox="0 0 860 410" fill="none" stroke="#366077" stroke-width="2"><defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40"/></pattern></defs><path fill="url(#grid)" d="M1 1H859V409H1Z"/><path fill="#244853" d="M860 30L781 94L761 140L778 177L768 250L789 300L780 378H860Z"/><path stroke="#78e2d5" stroke-dasharray="10 8" d="M90 210 H765"/><circle cx="90" cy="210" r="15" fill="#f6f6e2"/><g stroke="#87e4db" stroke-width="5" id="pulse"><path d="M-18 135Q18 210 -18 285"/><path opacity=".6" d="M-42 155 Q-18 210 -42 265"/></g><circle id="marker" cy="210" r="10" fill="#ffb568"/></svg>';
+}else{
+  for(const d of data.rows){
+    const block=document.createElement('article');
+    block.textContent=d.label;
+    const value=document.createElement('strong');value.textContent=d.text;
+    block.append(value);
+    if(data.kind==='comparison'){
+      const bar=document.createElement('aside'),fill=document.createElement('i');
+      fill.style.width=d.width+'%';bar.append(fill);block.append(bar);
+    }else block.className="date";
+    plot.append(block);
+  }
+}
+const cards=Array.from(plot.children);
+function draw(t){
+  select('#rail span').style.transform='scaleX('+t+')';
+  if(data.kind==='echo'){
+    const x=90+675*(1-Math.abs(2*t-1));
+    select('#pulse').setAttribute('transform','translate('+x+' 0) scale('+(t<.5?1:-1)+' 1)');
+    select('#marker').setAttribute('cx',x);return;
+  }
+  cards.forEach((card,n)=>{
+    const p=Math.min(1,Math.max(0,(t-n*.46/cards.length)/.69));
+    card.style.transform='translateY('+(1-p)**3*44+'px)';
+    const bar=card.querySelector("i");
+    if(bar)bar.style.transform='scaleX('+(1-(1-p)**3)+')';
+    else card.style.opacity=.38+.62*p;
+  });
+}
+draw(0);
+</script>
+DRIVER
+</body></html>

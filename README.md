@@ -15,6 +15,26 @@ Full instructions, artifact names, review and private-release steps: [GitHub Act
 ## Operations quick reference
 
 Architecture, safety rules and recovery steps: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+Audit 01 root-cause report and the evidence-based capability registry (status of
+every pipeline stage and every external integration, including what is *not*
+wired): [`docs/REPOSITORY_AUDIT_01.md`](docs/REPOSITORY_AUDIT_01.md) and
+[`docs/CAPABILITY_REGISTRY.md`](docs/CAPABILITY_REGISTRY.md).
+Mission 04 audit of visual production, motion graphics and cinematic editing — measured
+baseline, executed sandbox capabilities, and the per-asset rendered-content gate:
+[`docs/REPOSITORY_AUDIT_04.md`](docs/REPOSITORY_AUDIT_04.md).
+Mission 05 audit of independent release QA — why the upload gate trusted the pipeline's own
+report, the five defects intentional broken renders found in the new validator, and the audio
+measurements that retired a metric: [`docs/REPOSITORY_AUDIT_05.md`](docs/REPOSITORY_AUDIT_05.md).
+Mission 06 audit of production self-recovery — the defect taxonomy and targeted repairs wired into the
+wrapper all three pipelines share, and the fourteen defects this mission had to find in it: nine that fault
+injection caught in the first draft (one of which let a deferred critical defect stay publishable), plus four
+found after merge by reading the shipped code against the loop it documents — including an unmeasured QA gate
+that reported `CLEAN` — and the contract test that now stops the picture and the code drifting apart:
+[`docs/REPOSITORY_AUDIT_06.md`](docs/REPOSITORY_AUDIT_06.md).
+Mission 03 audit of the narration and voice subsystem — measured baseline, per-item status,
+and the two places where the implementation was kept out of the way on purpose:
+[`docs/REPOSITORY_AUDIT_03.md`](docs/REPOSITORY_AUDIT_03.md).
 Current status and what still needs a live check: [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
 ```bash
@@ -160,14 +180,14 @@ and `run_daily.py` prepares the review package after the build; it no longer upl
 
 ## Local creator dashboard
 
-Install dependencies and launch the review dashboard:
+Run the dashboard from the repository root with Streamlit 1.36 or newer. Set `STUDIO_DASHBOARD_PASSWORD` in your local environment to a unique random password of at least 16 characters. Keep it out of version control. The server binds to 127.0.0.1 by default. Sessions expire after 30 minutes. Restart the server after rotating the password.
 
 ```powershell
 python -m pip install -r requirements.txt
 streamlit run dashboard.py
 ```
 
-The dashboard previews local jobs and uploads reviewed videos as **private** and unscheduled. Content Calendar requires a separate per-video approval of the current YouTube metadata and exact public-release time. The dashboard can generate and select thumbnails; it changes a thumbnail only on an unscheduled private video and invalidates any earlier public approval. Inspect the thumbnail in YouTube Studio before approving it again. Configure `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, and `YT_REFRESH_TOKEN` in your local `.env` file to enable YouTube actions. The local SQLite database is not synced with ephemeral GitHub Actions runners; do not commit it. The Streamlit dashboard is not an authentication boundary: run it only on an access-controlled local machine, not the public internet.
+The dashboard previews local jobs and uploads reviewed videos as **private** and unscheduled. Content Calendar requires a separate per-video approval of the current YouTube metadata and exact public-release time. The dashboard can generate and select thumbnails; it changes a thumbnail only on an unscheduled private video and invalidates any earlier public approval. Inspect the thumbnail in YouTube Studio before approving it again. Configure `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, and `YT_REFRESH_TOKEN` in your local `.env` file to enable YouTube actions. The local SQLite database is not synced with ephemeral GitHub Actions runners; do not commit it. The sign-in is for a single local operator. Keep the dashboard off the public internet.
 
 Open **Projects** to save a creative brief and attach existing video jobs by Job ID. See the [implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) for the architecture and rollout.
 

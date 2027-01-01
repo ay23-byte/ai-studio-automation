@@ -326,8 +326,15 @@ def _video_dimensions(path):
 
 
 def clip_size_limit_mb():
-    """Largest file fetched for one scene: ``FOOTAGE_MAX_CLIP_MB`` (250)."""
-    return max(1.0, _env_number("FOOTAGE_MAX_CLIP_MB", 250))
+    """Largest file fetched for one scene: ``FOOTAGE_MAX_CLIP_MB`` (450 MB by default).
+
+    Large archival files are often legitimate, high-quality sources. The 450 MB
+    per-clip ceiling allows more of them through while remaining bounded; the
+    shared downloader still enforces its global byte and wall-clock limits.
+    Set FOOTAGE_MAX_CLIP_MB lower for constrained runners or higher only when
+    the repository-wide MAX_VIDEO_DOWNLOAD_MB limit is also intentionally raised.
+    """
+    return max(1.0, _env_number("FOOTAGE_MAX_CLIP_MB", 450))
 
 
 def _secure_url(url):
@@ -1629,7 +1636,15 @@ def fetch_documentary_clip(keywords, path, used_ids=None, scene_prompt="", *,
     if _local_library_clip(keywords, path, used_ids, scene_prompt, report, label):
         return True
 
-    providers = archive_providers(context) + list(extra_providers or [])
+    # Licensed stock must never substitute for a request for genuine archival footage.
+    local = {}
+    if not archival_request:
+        from core.vecteezy_imports import configured_provider
+        from core.project_media import configured_providers
+        for provider, copier in [configured_provider(report), *configured_providers(report)]:
+            if provider:
+                local[provider.name] = (provider, copier)
+    providers = [p for p, _ in local.values()] + archive_providers(context) + list(extra_providers or [])
 
     def prepare(metadata, _score, _query):
         metadata["date_accessed"] = metadata.get("date_accessed") or date.today().isoformat()
@@ -1641,6 +1656,8 @@ def fetch_documentary_clip(keywords, path, used_ids=None, scene_prompt="", *,
         return _subject_relevance(query, metadata)
 
     def download(url, target, metadata):
+        if metadata.get("provider") in local:
+            return local[metadata["provider"]][1](url, target, metadata)
         return _download(url, target, metadata)
 
     return acquire(

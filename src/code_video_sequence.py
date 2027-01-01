@@ -326,12 +326,19 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
         if cues is None or not routed or not isinstance(scene_words, list) or len(scene_words) != len(planned):
             raise ValueError("Word animations require routed scenes and explicit cue groups")
         from src.code_video_remotion import composition_props
+        from src.narration_visual_events import declared_label_events
+        scene_events = []
         for scene, words in zip(planned, scene_words):
             if code_video_router.select_motion(scene, policy=policy)[0] != "remotion":
                 raise ValueError("Word animations require Remotion for every scene")
             if words is None:
                 raise ValueError("Missing scene word timings")
-            composition_props(scene, vertical, words=words)
+            # Fail fast on declarative narration->element events; a label the
+            # scene's narration never speaks declares no event (honest).
+            scene_events.append(declared_label_events(
+                scene, " ".join(str(row["text"]) for row in words)))
+            composition_props(scene, vertical, words=words,
+                              sync_events=scene_events[-1] or None)
     def cache_key(index, scene):
         identity = version
         if scene_words is not None:
@@ -350,7 +357,9 @@ def _assemble_impl(scenes, narration, output, cache, *, vertical=False, scientif
                     rendered = None
                     if scene_words is not None:
                         from src.code_video_remotion import render_remotion
-                        rendered = render_remotion(scene, target, vertical=vertical, words=scene_words[index])
+                        rendered = render_remotion(scene, target, vertical=vertical,
+                                                   words=scene_words[index],
+                                                   sync_events=scene_events[index] or None)
                     elif routed:
                         rendered = code_video_router.render_routed(scene, target, vertical=vertical, policy=policy)
                     if rendered is None and scientific:

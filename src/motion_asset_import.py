@@ -7,14 +7,18 @@ import re
 PROVIDERS = {"vecteezy", "swishy", "animos"}
 VIDEO_SUFFIXES = {".mp4", ".mov", ".webm"}
 
-def admit_export(record, root):
+def admit_export(record, root, *, project_domain=None):
     """Validate a local export and its reviewer-supplied rights receipt.
 
     Receipt is an attestation, not independent proof of license validity.
     No network access, purchases, scraping or publishing.
     """
     provider = record.get("provider")
-    if provider not in PROVIDERS:
+    if project_domain is not None:
+        from core.project_media import SOURCES
+        if provider not in SOURCES or SOURCES[provider][1] != project_domain:
+            raise ValueError("Unknown project source")
+    elif provider not in PROVIDERS:
         raise ValueError("Unsupported renderable asset provider")
     for key in ("asset_id", "source_url", "license_reference", "reviewer", "sha256"):
         if not isinstance(record.get(key), str) or not record[key].strip():
@@ -23,7 +27,7 @@ def admit_export(record, root):
     if url.scheme != "https" or not url.hostname or url.username or url.password:
         raise ValueError("Invalid source URL")
     domains = {"vecteezy": "vecteezy.com", "swishy": "swishy.ai", "animos": "animos.app"}
-    domain = domains[provider]
+    domain = project_domain or domains[provider]
     if url.hostname != domain and not url.hostname.endswith("." + domain):
         raise ValueError("Source URL does not match provider")
     if record.get("rights_reviewed") is not True or record.get("commercial_use_allowed") is not True:

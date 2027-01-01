@@ -51,6 +51,19 @@ def run_health_check() -> dict:
     except Exception as exc:
         add("database", "FAIL", f"{type(exc).__name__}: {exc}", "Check AI_STUDIO_DB_PATH and file permissions.")
 
+    from core import execution_profiles, service_registry
+    try:
+        profiles = execution_profiles.requested_profiles()
+        services = service_registry.load_registry()
+        blocked = sum(bool(service_registry.enablement_blockers(item)) for item in services)
+    except (OSError, ValueError, TypeError, KeyError):
+        add("service policy", "FAIL", "Invalid service registry or execution profiles",
+            "Check config/providers/approved_services.json and STUDIO_EXECUTION_PROFILES.")
+    else:
+        add("service policy", "WARN" if execution_profiles.paid_providers_reachable(profiles) else "PASS",
+            f"Profiles {', '.join(profiles)}. {blocked} of {len(services)} services have blockers.",
+            "A requested profile grants no spending permission.")
+
     providers = llm.provider_status()
     configured = [p["provider"] for p in providers if p["configured"]]
     add("script model", "PASS" if configured else "WARN",
@@ -94,6 +107,13 @@ def run_health_check() -> dict:
             else ("edge-tts not installed; only the offline fallback voice is available" if usable
                   else "no narration provider installed (edge-tts, espeak-ng)"),
             "pip install edge-tts (included in requirements.txt and requirements-ci.txt).")
+        requested = os.getenv("TTS_ENGINE", "chatterbox").strip().lower()
+        if requested == "chatterbox" and not narration["chatterbox"]:
+            add("selected narration engine", "WARN",
+                "Chatterbox is required by the current TTS_ENGINE but is missing. "
+                "An installed Edge package cannot satisfy this selection.",
+                "Install Chatterbox and its matching torch/torchaudio dependencies, "
+                "or select TTS_ENGINE=edge for a local review where allowed.")
     except Exception as exc:
         add("narration provider", "FAIL", f"{type(exc).__name__}: {exc}", "pip install edge-tts.")
     try:
@@ -163,6 +183,23 @@ def run_health_check() -> dict:
         else f"node={'present' if node_path else 'missing'}, node_modules/@remotion/cli={'present' if remotion_cli.is_file() else 'missing'}",
         "Run npm ci inside motion_graphics/ with Chromium provisioned.",
         blocker_class="" if remotion_ok else "dependency_defect")
+
+    # Selected upstream repository integrations (one availability contract).
+    try:
+        from core.local_capabilities import report as capability_report
+        for name, entry in capability_report()["capabilities"].items():
+            if entry["enabled"]:
+                add(f"capability:{name}", "PASS", entry["reason"], "")
+            else:
+                add(f"capability:{name}", "WARN", entry["reason"],
+                    f"Provision the pinned upstream ({entry['repository']}"
+                    + (f" @ {entry['pinned_commit'][:12]}" if entry.get("pinned_commit") else "")
+                    + ") or leave the capability disabled; callers fall back fail-closed.",
+                    blocker_class="" if entry["cost_class"] == "local" else "")
+    except Exception as exc:  # the capability report itself must never fail the health check
+        add("capability report", "WARN", f"unavailable: {type(exc).__name__}: {str(exc).splitlines()[0][:120]}",
+            "", blocker_class="")
+
 
     try:
         import cairosvg  # noqa: F401

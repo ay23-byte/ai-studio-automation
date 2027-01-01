@@ -130,6 +130,8 @@ def verify_fact_sources(fact: dict, sources: list[dict], *,
                          "domain": _host(source.get("url", ""))})
     has_t1 = any(s["tier"] == "tier1" for s in accepted)
     def publisher(host):
+        if _matches(host, ["bbc.co.uk", "bbc.com"]):
+            return "bbc.com"
         return next((domain for tier in ("tier2_major", "tier3_specialist")
                      for domain in trusted.get(tier, []) if _matches(host, [domain])), host)
 

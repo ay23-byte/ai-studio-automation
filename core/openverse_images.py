@@ -12,6 +12,7 @@ import time
 import threading
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 from core.visual_consistency import MIN_SOURCE_WIDTH
@@ -197,7 +198,14 @@ def fetch_openverse_image(query: str, path: str | Path,
     candidates.sort(key=lambda value: value[0], reverse=True)
 
     from PIL import Image
+    throttled_hosts = set()
     for score, item, licence, identity in candidates:
+        try:
+            host = urlsplit(item["url"]).hostname
+        except ValueError:
+            continue
+        if not host or host in throttled_hosts:
+            continue
         temp = target.with_name(target.name + ".download")
         try:
             from core.downloads import fetch
@@ -244,5 +252,10 @@ def fetch_openverse_image(query: str, path: str | Path,
         except Exception as exc:
             temp.unlink(missing_ok=True)
             target.unlink(missing_ok=True)
+            # A search may return dozens of URLs from the same host. Respect
+            # its rate limit and continue only with other hosts for this search.
+            response = getattr(exc.__cause__ or exc, "response", None)
+            if getattr(response, "status_code", None) == 429:
+                throttled_hosts.add(host)
             print(f"  Openverse image candidate rejected: {type(exc).__name__}: {exc}")
     return False
