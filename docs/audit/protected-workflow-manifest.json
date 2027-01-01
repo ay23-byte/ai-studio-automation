@@ -244,7 +244,7 @@
     "core/content_qa.py": "565ec181744621a5e3b395ac858297e096a449a140c9ae4cbeb373d4fb5d1751",
     "core/daily_news_pipeline.py": "b9c25155bee26eaae0d27b76ecdb629ba1ff1543fac9b7c61b8b54ee9b8eeae8",
     "core/db.py": "c2310ffb28d6a4754e00adb0bf1515fcafd51c6922c0dda7d9a92b51325ab7a3",
-    "core/dedupe.py": "61e03294e6375abb4d266d0c63f6c150a38134d654048fe278077b356e202d1f",
+    "core/dedupe.py": "767274b221b295422acf9a9a90c1c2b9886fb64bdc704922f65b570749db740e",
     "core/documentary_audio_engine.py": "07b36f688f82f1b332dbe79bcbe72e319fba5b3a7634c37fa826baad0b1f8ab9",
     "core/documentary_claim_ledger.py": "2a086ca11f062d56c0d2b97659fce3181562121e20c979749cff49402a8b9f3d",
     "core/documentary_discovery.py": "fa43c7dcb87eb421dca0fccb9bb459867b6e292943f3528835f3518342934d47",
