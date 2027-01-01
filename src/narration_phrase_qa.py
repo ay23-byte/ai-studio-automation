@@ -46,6 +46,8 @@ _HOMORGANIC_NASALS = (
 # and vowel-length/phonetic accuracy is NOT certified. In particular do not
 # accept arbitrary u/uu substitutions or merge other words.
 _HINDI_LEXICAL_SPELLINGS = {
+    # Exact spelling pairs heard in the 30/31 December Shorts runs.
+    "मंजूरी": "मंज़ूरी", "डिजाइन": "डिज़ाइन",
     # Exact spelling pairs from GS runs 52737600227 and 52956391743.
     # Keep vowel changes (कोन/कौन, पैड/पेड) and other nukta pairs distinct.
     "मुफ़्त": "मुफ्त",
@@ -838,14 +840,68 @@ def _hyphen_boundary_explained(expected_tokens, observed_tokens,
     return True
 
 
+_ORDINAL_WORDS = dict(zip(
+    ("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth "
+     "thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth "
+     "twentieth thirtieth fortieth fiftieth sixtieth seventieth eightieth ninetieth hundredth").split(),
+    ("one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+     "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy "
+     "eighty ninety hundred").split(),
+))
+
+
+def _ordinal_forms(text):
+    """Preserve ordinality while reusing the cardinal parser for the value."""
+    def digits(m):
+        value = int(m[1])
+        suffix = ("th" if 11 <= value % 100 <= 13 else
+                  {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th"))
+        return m[1] + " ordinalmarker" if suffix == m[2].lower() else m[0]
+
+    text = re.sub(r"(?i)\b(\d{1,9})(st|nd|rd|th)\b", digits, text)
+    return re.sub(r"(?i)\b[a-z]+\b", lambda m: (
+        _ORDINAL_WORDS[m[0].lower()] + " ordinalmarker"
+        if m[0].lower() in _ORDINAL_WORDS else m[0]), text)
+
+
 def score(expected, observed, *, language=None):
     """Bounded word alignment; distinguish missing, extra and substituted words."""
     if not isinstance(expected, str) or not isinstance(observed, str):
         raise ValueError("Expected strings")
     if len(expected) > 16000 or len(observed) > 16000:
         raise ValueError("Text budget exceeded")
-    expected_text = _canonical_digit_tokens(expected)
-    observed_text = _canonical_digit_tokens(observed)
+    reference, heard = expected, observed
+    compacted = []
+    if language in {"hindi", "hinglish"}:
+        # Decoder vowel substitutions are ambiguous outside a braking context.
+        if "ब्रेक" in expected and "ब्रेक" in observed:
+            if "ब्रेक पैड" in expected:
+                heard = re.sub(r"(?<!\S)ब्रेक पेड(?=\s|[।,.!?]|$)", "ब्रेक पैड", heard)
+            if "पेडल" in expected:
+                heard = re.sub(r"(?<!\S)पैडल(?=\s|[।,.!?]|$)", "पेडल", heard)
+    if language == "english":
+        # A spaced initialism's final S is part of the identifier, not a
+        # possessive. Resolve exact letter boundaries before clitic removal.
+        run = r"\b[A-Z](?:[ \t-]+[A-Z]){2,7}\b"
+        def compact(match):
+            letters = match[0].replace("-", " ").split()
+            word = "".join(letters)
+            compacted.append({"acronym": word.lower(), "letters": letters, "side": "expected"})
+            return word
+        reference = re.sub(run, compact, expected)
+        if re.search(r"\bESO\b", reference):
+            # Preserve every letter and digit, including a wrong suffix.
+            heard = re.sub(r"(?i)\b(ESO)[ -]?(\d{1,3})[ -]?([a-z])[ -]?(\d{1,4})\b",
+                           r"\1 \2 \3 \4", heard)
+        # Only the common noun following the definite article. Keep proper
+        # names (including astronaut surnames) distinct.
+        if re.search(r"\bthe shepherd\b", expected):
+            heard = re.sub(r"\bthe [Ss]hepard\b", "the shepherd", heard)
+    if language in {"english", "hinglish", "hindi"} and re.search(
+            r"(?i)\b\d{1,9}(?:st|nd|rd|th)\b", reference + " " + heard):
+        reference, heard = _ordinal_forms(reference), _ordinal_forms(heard)
+    expected_text = _canonical_digit_tokens(reference)
+    observed_text = _canonical_digit_tokens(heard)
     raw_a, _ = _phrase_numbers(expected_text, language)
     raw_b, breaks = _phrase_numbers(observed_text, language)
     a, b = raw_a, raw_b
@@ -900,8 +956,8 @@ def score(expected, observed, *, language=None):
     # single-letter tokens that concatenate to an expected acronym token;
     # scoped to acronyms the script itself spells in capitals, never to
     # ordinary single-letter words (runs of length 1 are not folded).
-    acronym_letter_runs = []
-    expected_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", expected)}
+    acronym_letter_runs = compacted.copy()
+    expected_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", reference)}
     if expected_acronyms and len(b) > 1:
         merged_b, run_start = [], None
         for idx, tok in enumerate(b):
@@ -1146,7 +1202,7 @@ def score(expected, observed, *, language=None):
             "lexical_script_equivalences": script_equivalences,
             "lexical_boundary_equivalences": boundary_equivalences,
             "acronym_letter_runs": acronym_letter_runs,
-            "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
+            "orthographic_normalization_applied": reference != expected or heard != observed or a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
             "expected_words":n,"observed_words":observed_word_count,
             "lexically_aligned_observed_words":m-len(boundary_equivalences),"edits":edits,
