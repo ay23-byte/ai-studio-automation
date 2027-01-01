@@ -14,10 +14,51 @@ history must not break the build that produced the repair.
 from __future__ import annotations
 
 import json
+import logging
+import tempfile
 import time
 from pathlib import Path
 
+from core.review_contract import write_json
+from core.upload_guard import ReviewPackageBusy, review_package_lock
+
+_LOG = logging.getLogger(__name__)
 HISTORY_FILE = "repair_history.json"
+
+
+def _read_history(path: Path) -> list:
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    try:
+        history = json.loads(data.decode("utf-8"))
+        if isinstance(history, list):
+            return history
+    except ValueError:
+        pass
+    # Preserve the original bytes before restarting a malformed journal.
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".",
+                                     suffix=".corrupt", delete=False) as archive:
+        archive.write(data)
+    _LOG.warning("Malformed repair history archived locally. Inspect the run directory.")
+    return []
+
+
+def _append(path: Path, entry: dict) -> None:
+    # Use a stable sibling lock because the JSON inode changes on replacement.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with review_package_lock(path):
+                history = _read_history(path)
+                history.append(entry)
+                write_json(path, history)
+            return
+        except ReviewPackageBusy:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
 
 
 def record_repair(build_dir: Path | str, *, stage: str, defect: str,
@@ -42,16 +83,8 @@ def record_repair(build_dir: Path | str, *, stage: str, defect: str,
     try:
         root = Path(build_dir)
         root.mkdir(parents=True, exist_ok=True)
-        path = root / HISTORY_FILE
-        try:
-            history = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            history = []
-        if not isinstance(history, list):
-            history = []
-        history.append(entry)
-        path.write_text(json.dumps(history, ensure_ascii=False, indent=2),
-                        encoding="utf-8")
-    except Exception as exc:  # evidence must never break the build
-        print(f"  repair history not recorded: {type(exc).__name__}: {exc}")
+        _append(root / HISTORY_FILE, entry)
+    except Exception as exc:  # Preserve the existing best-effort caller contract.
+        _LOG.error("Repair history write failed (%s). Check storage and locks.",
+                   type(exc).__name__)
     return entry

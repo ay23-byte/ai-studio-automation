@@ -38,8 +38,11 @@ def _ok_payload(items, task_status=20000):
 
 
 def _runtime(env=None):
-    return pr.ProviderRuntime(pr.ProviderRegistry([seo.dataforseo_spec(), seo.free_editorial_spec()]),
-                              env=env or {}, sleep=lambda s: None)
+    # Only the fake endpoint has a known price. Exercise the real budget on retries.
+    from dataclasses import replace
+    priced = replace(seo.dataforseo_spec(), estimated_cost_usd=0.25)
+    return pr.ProviderRuntime(pr.ProviderRegistry([priced, seo.free_editorial_spec()]),
+                              budget=pr.RunBudget(max_cost_usd=1.0), env=env or {}, sleep=lambda s: None)
 
 
 class KeywordRulesTests(unittest.TestCase):

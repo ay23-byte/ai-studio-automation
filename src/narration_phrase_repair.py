@@ -5,6 +5,7 @@ never modified; unresolved batches produce evidence but no accepted manifest.
 """
 import argparse
 import hashlib
+from importlib import metadata
 import json
 import re
 from pathlib import Path
@@ -12,6 +13,27 @@ import shutil
 import tempfile
 
 from src.narration_phrase_qa import inspect_phrases
+
+
+def _inspection_error(exc: Exception, attempt: int) -> dict:
+    """Only report code locations in known modules, never messages or paths."""
+    versions = {}
+    for name in ("av", "faster-whisper", "ctranslate2"):
+        try:
+            value = metadata.version(name)
+        except (OSError, ValueError, metadata.PackageNotFoundError):
+            value = "unknown"
+        versions[name] = value if re.fullmatch(r"[0-9]+(?:[.][0-9]+){1,3}", value or "") else "unknown"
+    frames = []
+    trace = exc.__traceback__
+    while trace is not None:
+        module = trace.tb_frame.f_globals.get("__name__", "")
+        if re.fullmatch(r"(?:src[.]narration_[a-z_]+|av|faster_whisper|ctranslate2)(?:[.][a-z_]+)*", module):
+            code = trace.tb_frame.f_code
+            frames.append(f"{module}.{code.co_name}:{trace.tb_lineno}")
+        trace = trace.tb_next
+    return {"error": type(exc).__name__, "stage": "inspection", "attempt": attempt,
+            "frames": frames[-6:], "versions": versions}
 
 
 def _hash(path):
@@ -140,7 +162,12 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                             continue
                     if signature(expected,language)!=identity:
                         raise ValueError("Synthesis identity changed")
-                    ok, evidence, digest=check(candidate,expected,index)
+                    try:
+                        ok, evidence, digest=check(candidate,expected,index)
+                    except Exception as exc:
+                        records.append(_inspection_error(exc, attempt))
+                        unresolved.append(index)
+                        break
                     records.append({"attempt":attempt,"qa":evidence,"audio_sha256":digest})
                     if delivery is not None:
                         records[-1]["delivery"] = delivery

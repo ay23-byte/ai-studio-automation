@@ -250,23 +250,23 @@ def _publish_news_job_locked(job_id: int, *, wait: bool = True) -> dict:
         "verification_problems": problems,
         "status": "verification_failed" if problems else "uploaded",
     }
-    (build_dir / "automatic_private_release.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    # Shared receipt is required for a separate, exact-video public approval.
-    (build_dir / "upload_result.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    from core.review_contract import write_json
     if problems:
+        write_json(build_dir / "automatic_private_release.json", result)
+        write_json(build_dir / "upload_result.json", result)
         record_stage(job_id, "upload", "unverified", error="; ".join(problems)[:800])
         raise NewsAutoReleaseBlocked(
             "YouTube upload needs attention; it is not reported as verified: " + "; ".join(problems))
-    intent.verified(video_id)
-    update_video(job_id, youtube_id=video_id, status="uploaded",
-                 privacy_status="private", uploaded_at=datetime.now(timezone.utc).isoformat(),
-                 error=None)
-    dedupe.Ledger().record(
-        "news_short", str(row.get("title") or metadata["title"]),
-        key=str(row.get("topic_key") or ""), job_id=job_id, youtube_id=video_id,
-        privacy_status="private", status="uploaded",
-        source_refs=[r for r in str(row.get("source_ref") or "").split(",") if r])
-    record_stage(job_id, "upload", "done", detail={"youtube_id": video_id, "privacy": "private"})
+    with intent.bookkeeping(video_id):
+        update_video(job_id, youtube_id=video_id, status="uploaded",
+                     privacy_status="private", uploaded_at=datetime.now(timezone.utc).isoformat(),
+                     error=None)
+        dedupe.Ledger().record(
+            "news_short", str(row.get("title") or metadata["title"]),
+            key=str(row.get("topic_key") or ""), job_id=job_id, youtube_id=video_id,
+            privacy_status="private", status="uploaded",
+            source_refs=[r for r in str(row.get("source_ref") or "").split(",") if r])
+        record_stage(job_id, "upload", "done", detail={"youtube_id": video_id, "privacy": "private"})
+        write_json(build_dir / "automatic_private_release.json", result)
+        write_json(build_dir / "upload_result.json", result)
     return {"status": "uploaded", **result}

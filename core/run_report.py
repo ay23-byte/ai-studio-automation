@@ -317,6 +317,22 @@ def _upload_section(row: dict, build_dir: Path, gate: dict, quality: dict,
     return {"status": "not attempted"}
 
 
+def _recovery_blockers(build_dir: Path) -> list[dict]:
+    """Expose bounded, redacted diagnostics from post-render independent QA."""
+    path = build_dir / "recovery_report.json"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4_000_000:
+            return []
+    except OSError:
+        return []
+    rows = _load(path).get("remaining_blockers")
+    if not isinstance(rows, list):
+        return []
+    return [{name: _redact(str(item.get(name) or ""))[:limit]
+             for name, limit in (("class", 64), ("gate", 64), ("detail", 180))}
+            for item in rows[:5] if isinstance(item, dict) and item.get("class")]
+
+
 def _stages(build_dir: Path) -> list[dict]:
     checkpoint = _load(build_dir / "checkpoint.json")
     stages = checkpoint.get("stages") if isinstance(checkpoint.get("stages"), dict) else {}
@@ -498,6 +514,14 @@ def collect(pipeline: str, job_id: int | None = None, *, job_status: str | None 
     else:
         outcome = BUILT
 
+    blockers = _recovery_blockers(build_dir) if outcome == FAILED and not failed_stages else []
+    if blockers:
+        message = "Independent QA blocked repair: " + " | ".join(
+            f"{item['class']} ({item['gate']}): {item['detail']}" for item in blockers)
+        repair = {"stage": "repair", "status": "failed", "error": message,
+                  "blockers": blockers, "seconds": None, "attempt": None}
+        stages.append(repair)
+        failed_stages.append(repair)
     reasons = []
     if row.get("error"):
         reasons.append(_redact(row["error"])[:700])
@@ -594,7 +618,7 @@ def _structured_failure_report(report: dict, *, stages: list[dict] | None = None
             retry_count = max(retry_count, attempt - 1)
     category = report.get("failure_category") or "unknown"
     non_recoverable = {"editorial_rejection", "licensing", "configuration", "authentication"}
-    recoverable = category not in non_recoverable
+    recoverable = category not in non_recoverable and failed_stage != "repair"
     return {
         "status": "FAILED",
         "failed_stage": failed_stage,

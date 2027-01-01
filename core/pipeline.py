@@ -1250,7 +1250,9 @@ def _quality_check(job_id, video_path, subtitle_path, build_dir, documentary=Fal
         # render like any other QA failure.
         from core.editing_defect_qa import scan as scan_editing_defects
         import json as _json
-        defect_report = scan_editing_defects(video_path)
+        timing = Path(build_dir) / "scene_timing.json"
+        defect_report = scan_editing_defects(
+            video_path, scene_timing=timing if not documentary and (timing.exists() or timing.is_symlink()) else None)
         (Path(build_dir) / "editing_defect_qa.json").write_text(
             _json.dumps(defect_report, indent=2, sort_keys=True), encoding="utf-8")
         report["editing_defects"] = {"status": defect_report["status"],
@@ -1306,7 +1308,7 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
 
     has_local_video_model = bool(os.getenv("OPENVINO_LTX_MODEL_DIR", "").strip())
     if has_local_video_model and not state["ai_video_failed"]:
-        if generate_ai_video(scene_prompt, clip_p, aspect_ratio="9:16"):
+        if generate_ai_video(scene_prompt, clip_p, aspect_ratio="9:16", budget_dir=bd):
             return {"type": "video", "path": clip_p, "provider": "ai_video"}
         state["ai_video_failed"] = True
 
@@ -1417,7 +1419,11 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         raise ValueError("Every Shorts scene must contain non-empty narration in its say field.")
     cat = script.get("category", "")
     disclaimer = cat in ("finance", "markets", "money")
-    checkpoint = Checkpoint(job_id, bd, content_type="general_short")
+    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
+    if short_pipeline == "news":
+        checkpoint = Checkpoint(job_id, bd, content_type="news_short")
+    else:
+        checkpoint = Checkpoint(job_id, bd, content_type="general_short")
     (bd / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
     # Phase 7 (factual accuracy): Shorts claim-level traceability evidence.
     # Structurally invalid citations refuse the script before any narration;
@@ -1427,7 +1433,6 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
     # Resolve and persist one project-wide visual style bible shared by General
     # Shorts and Daily News Shorts (same architecture as build_longform).
     from core.visual_style_bible import resolve_style_bible
-    short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
     _short_pd = script.get("project_details") if isinstance(script.get("project_details"), dict) else {}
     style_bible = resolve_style_bible(
         topic=str(script.get("title") or script.get("topic") or ""),
@@ -2030,9 +2035,9 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     from core.subtitle_translation import (
         documentary_subtitle_language, english_subtitle_report, translate_longform_subtitles,
     )
-    # English subtitles only: Hindi, Hinglish or as-spoken subtitles are refused here.
+    # Leave the implicit target to the channel policy. Explicit translations take priority.
     subtitle_target = documentary_subtitle_language(
-        subtitle_language or os.getenv("SUBTITLE_LANGUAGE", "english"))
+        subtitle_language or os.getenv("SUBTITLE_LANGUAGE"))
     translation_path = bd / "subtitle_translation.json"
 
     def _translate():
@@ -2533,13 +2538,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             # Images remain a fallback when no relevant stock clip is found.
             if visual_mode == "video_first":
                 ai_video_mode = os.getenv("AI_VIDEO_MODE", "fallback").strip().lower()
-                if ai_video_mode == "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9"):
+                if ai_video_mode == "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9", budget_dir=bd):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: AI-generated video (preferred mode)")
                 elif fetch_clip(kws, clip_p, used_ids, scene_prompt=scene_search_brief):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: stock video")
-                elif ai_video_mode != "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9"):
+                elif ai_video_mode != "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9", budget_dir=bd):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: AI-generated video")
                 elif generate_image(prompt, img_p, category=script.get("category", "general"),

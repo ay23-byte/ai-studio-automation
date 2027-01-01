@@ -38,7 +38,6 @@ EXPECTED_SECRETS = {
     "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN",
 }
 EXPECTED_VARIABLES = {
-    "STUDIO_SHORTS_FRAME_REVIEW",  # Opt-in final-frame checks for general Shorts.
     "STUDIO_RESEARCH_CATALOGS",  # Optional public research leads only.
     "AUTOMATIC_PRIVATE_RELEASE",
     "CHATTERBOX_REFERENCE_REPO", "GENERAL_SHORTS_VOICE", "TTS_PRONUNCIATION_MAP",
@@ -296,13 +295,6 @@ class ProtectedWorkflowManifestTests(unittest.TestCase):
         self.assertEqual(set(self.manifest["variables"]), EXPECTED_VARIABLES)
         self.assertEqual(self.manifest["secrets"], sorted(self.manifest["secrets"]))
         self.assertEqual(self.manifest["variables"], sorted(self.manifest["variables"]))
-
-    def test_optional_frame_review_is_scoped_to_general_shorts(self):
-        actual = {name for name, workflow in self.manifest["workflows"].items()
-                  if "STUDIO_SHORTS_FRAME_REVIEW" in workflow["variables"]}
-        self.assertEqual(actual, {"make_shorts.yml"})
-        text = Path(".github/workflows/make_shorts.yml").read_text(encoding="utf-8")
-        self.assertIn("vars.STUDIO_SHORTS_FRAME_REVIEW || '0'", text)
 
     def test_documentary_discovery_secrets_are_scoped_to_longform(self):
         # PR #612 adds two optional discovery credentials; no publishing or

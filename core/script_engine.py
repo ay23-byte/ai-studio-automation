@@ -952,7 +952,8 @@ def generate_shorts_script(topic: str, category: str = "finance",
     raise ValueError(f"Shorts script failed content QA after {attempts} attempts: {last_error}{detail}")
 
 
-def _repair_shorts_scene_language(script, language: str, topic: str, category: str):
+def _repair_shorts_scene_language(script, language: str, topic: str, category: str, *,
+                                  audit: list[dict] | None = None, budget: int = 3):
     """Rewrite only the scenes that violate the narration-language rule.
 
     Returns ``(script, report)`` when the merged script passes content QA, else
@@ -976,7 +977,7 @@ def _repair_shorts_scene_language(script, language: str, topic: str, category: s
     except (TypeError, ValueError):
         max_rounds = 2
     working = _json.loads(_json.dumps(script, ensure_ascii=False))
-    for round_index in range(max_rounds):
+    for round_index in range(min(max_rounds, budget)):
         diagnostics = shorts_language_diagnostics(working, language)
         invalid = diagnostics["invalid_scenes"]
         if not invalid:
@@ -1002,6 +1003,14 @@ def _repair_shorts_scene_language(script, language: str, topic: str, category: s
             + "\n\nReturn ONLY valid JSON: "
               '{"scenes":[{"scene":<number from the list>,"say":"<rewritten narration>"}]}'
         )
+        if audit is not None:
+            import hashlib
+            snapshot = [scene["say"] for scene in payload]
+            event = {"stage": "script", "strategy": f"scene_language_{round_index + 1}",
+                     "defect": "language mismatch", "outcome": "failed",
+                     "scenes": [scene["scene"] for scene in payload],
+                     "before_sha256": hashlib.sha256(_json.dumps(snapshot).encode()).hexdigest()}
+            audit.append(event)
         try:
             # Round 0 already had two whole-script attempts on the primary
             # model, so start the repair on the next model/provider in the
@@ -1010,25 +1019,40 @@ def _repair_shorts_scene_language(script, language: str, topic: str, category: s
             # round asked Gemini again).
             answer = _parse(_ask_gemini(request, model_offset=round_index + 1))
         except Exception as exc:
-            print(f"Shorts targeted scene repair unavailable: {type(exc).__name__}: {exc}")
+            print(f"Shorts targeted scene repair unavailable: {type(exc).__name__}")
             continue
         rows = answer.get("scenes") if isinstance(answer, dict) else None
         if not isinstance(rows, list) or not rows:
             print("Shorts targeted scene repair returned no scenes")
             continue
-        changed = 0
+        replacements = {}
+        duplicate = False
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            try:
-                index = int(row.get("scene")) - 1
-            except (TypeError, ValueError):
+            number = row.get("scene")
+            if isinstance(number, str) and re.fullmatch(r"[1-9][0-9]{0,3}", number):
+                number = int(number)
+            if type(number) is not int or number - 1 not in invalid:
                 continue
-            say = row.get("say")
-            if index not in invalid or not isinstance(say, str) or not say.strip():
-                continue  # never let a repair touch a scene that already passed
+            index = number - 1
+            if index in replacements:
+                duplicate = True
+                break
+            replacements[index] = row.get("say")
+        if duplicate:
+            continue
+        changed = 0
+        for index, say in replacements.items():
+            if not isinstance(say, str) or not say.strip() or say.strip() == working["scenes"][index].get("say"):
+                continue
             working["scenes"][index]["say"] = say.strip()
             changed += 1
+        if audit is not None:
+            after = [working["scenes"][i].get("say", "") for i in invalid]
+            event["after_sha256"] = hashlib.sha256(_json.dumps(after).encode()).hexdigest()
+            if after != snapshot:
+                event["outcome"] = "pending_validation"
         print(f"Shorts targeted scene repair round {round_index + 1}: rewrote {changed} scene(s)")
         if not changed:
             continue

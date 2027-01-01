@@ -1,4 +1,5 @@
 import os
+import threading
 import time, random, base64, urllib.parse, subprocess, hashlib
 from pathlib import Path
 import requests
@@ -818,6 +819,7 @@ def _video_ok(path):
 
 
 _REPLICATE_VIDEO_CLIPS_CREATED = 0
+_REPLICATE_BUDGET_LOCK = threading.Lock()
 
 
 def _replicate_output_url(output):
@@ -837,7 +839,48 @@ def _replicate_output_url(output):
     return None
 
 
-def _generate_replicate_video(prompt, path, aspect_ratio):
+def _reserve_video_request(root: Path, maximum: int, fingerprint: str) -> bool:
+    """Reserve before sending. Never refund on ambiguous or failed requests."""
+    import sqlite3
+    from contextlib import closing
+
+    if maximum <= 0:
+        return False
+    directory = root / ".video-budget"
+    database = directory / "requests.sqlite3"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        try:
+            directory.mkdir(mode=0o700)
+            fresh = True
+        except FileExistsError:
+            fresh = False
+        if directory.is_symlink() or database.is_symlink():
+            return False
+        # A partially created directory or a lost database must not reset spending.
+        mode = "rwc" if fresh else "rw"
+        uri = database.resolve().as_uri() + "?mode=" + mode
+        with closing(sqlite3.connect(uri, timeout=5, uri=True)) as connection, connection:
+            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute("BEGIN IMMEDIATE")
+            if fresh:
+                connection.execute("CREATE TABLE policy (cap INTEGER NOT NULL)")
+                connection.execute("INSERT INTO policy VALUES (?)", (maximum,))
+                connection.execute("CREATE TABLE requests (fingerprint TEXT PRIMARY KEY)")
+            limits = connection.execute("SELECT cap FROM policy LIMIT 2").fetchall()
+            if len(limits) != 1 or type(limits[0][0]) is not int:
+                return False
+            cap = min(maximum, limits[0][0])
+            used = connection.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
+            if used >= cap:
+                return False
+            connection.execute("INSERT INTO requests VALUES (?)", (fingerprint,))
+        return True
+    except (sqlite3.Error, OSError, ValueError):
+        return False
+
+
+def _generate_replicate_video(prompt, path, aspect_ratio, *, budget_dir: Path | None = None):
     """Generate one scene through an explicitly enabled, user-selected Replicate model."""
     import json
     global _REPLICATE_VIDEO_CLIPS_CREATED
@@ -848,10 +891,11 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
         print("  Replicate video skipped: configure REPLICATE_API_TOKEN and REPLICATE_VIDEO_MODEL=owner/model.")
         return False
 
-    maximum = max(0, int(os.getenv("AI_VIDEO_MAX_CLIPS", "3")))
-    if _REPLICATE_VIDEO_CLIPS_CREATED >= maximum:
-        print(f"  Replicate video clip limit reached ({maximum}); using other visual sources.")
+    raw_limit = os.getenv("AI_VIDEO_MAX_CLIPS", "").strip()
+    if not raw_limit.isascii() or not raw_limit.isdigit() or len(raw_limit) > 9:
+        print("  Replicate disabled. Set an explicit AI_VIDEO_MAX_CLIPS request cap.")
         return False
+    maximum = int(raw_limit)
 
     try:
         template = json.loads(os.getenv("REPLICATE_VIDEO_INPUT_JSON", '{"prompt":"{{prompt}}"}'))
@@ -886,11 +930,22 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     timeout = max(60, int(os.getenv("AI_VIDEO_TIMEOUT_SECONDS", "480")))
     poll_interval = max(2, int(os.getenv("REPLICATE_POLL_INTERVAL_SECONDS", "5")))
+    fingerprint = hashlib.sha256(json.dumps(
+        [endpoint, payload], ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")).hexdigest()
+    root = Path(budget_dir) if budget_dir is not None else Path(path).parent
+    # A timeout can still incur charges. Reserve before sending and never refund.
+    with _REPLICATE_BUDGET_LOCK:
+        if _REPLICATE_VIDEO_CLIPS_CREATED >= maximum:
+            return False
+        if not _reserve_video_request(root, maximum, fingerprint):
+            print("  Video request refused. Check for a prior submission, a full budget or a missing ledger.")
+            return False
+        _REPLICATE_VIDEO_CLIPS_CREATED += 1
     try:
         response = requests.post(endpoint, headers={**headers, "Prefer": "wait=60"}, json=payload, timeout=75)
         response.raise_for_status()
         prediction = response.json()
-        _REPLICATE_VIDEO_CLIPS_CREATED += 1
         status = str(prediction.get("status") or "").lower()
         get_url = (prediction.get("urls") or {}).get("get")
         deadline = time.monotonic() + timeout
@@ -911,11 +966,16 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
             print("  Replicate video completed but returned no downloadable video URL.")
             return False
         from core.downloads import fetch
-        fetch(output_url, Path(path), kind="video", timeout=(20, 120))
-        if not _video_ok(Path(path)):
-            Path(path).unlink(missing_ok=True)
-            print("  Replicate output failed FFprobe video validation.")
-            return False
+        from tempfile import TemporaryDirectory
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=destination.parent) as staging:
+            candidate = Path(staging) / "candidate.mp4"
+            fetch(output_url, candidate, kind="video", timeout=(20, 120))
+            if not _video_ok(candidate):
+                print("  Replicate output failed FFprobe video validation.")
+                return False
+            candidate.replace(destination)
         _write_source_metadata(Path(path), {
             "provider": "Replicate", "model": model, "prediction_id": prediction.get("id"),
             "asset_type": "ai_generated_video", "ai_disclosure": True,
@@ -927,12 +987,11 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
         print(f"  Replicate AI video generated ({model}); human visual review required.")
         return True
     except Exception as exc:
-        Path(path).unlink(missing_ok=True)
-        print(f"  Replicate video generation failed: {type(exc).__name__}: {exc}")
+        print(f"  Replicate video generation failed: {type(exc).__name__}")
         return False
 
 
-def generate_ai_video(prompt, path, aspect_ratio="9:16"):
+def generate_ai_video(prompt, path, aspect_ratio="9:16", *, budget_dir: Path | None = None):
     """Generate AI video only through an explicitly enabled provider/model."""
     import re
     if re.search(
@@ -954,14 +1013,14 @@ def generate_ai_video(prompt, path, aspect_ratio="9:16"):
             return False
         from core.openvino_video import generate_ltx_video
         return generate_ltx_video(prompt, path, aspect_ratio=aspect_ratio, model_dir=model_dir)
-    if os.getenv("FREE_ONLY_MODE", "0").strip().lower() in {"1", "true", "yes"}:
+    if os.getenv("FREE_ONLY_MODE", "1").strip().lower() not in {"0", "false", "no"}:
         print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
         return False
     if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
         print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
         return False
     if provider == "replicate":
-        return _generate_replicate_video(prompt, path, aspect_ratio)
+        return _generate_replicate_video(prompt, path, aspect_ratio, budget_dir=budget_dir)
     print(f"  Unsupported AI_VIDEO_PROVIDER: {provider}")
     return False
 
