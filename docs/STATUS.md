@@ -8,6 +8,10 @@
 
 News generation previously switched Hindi and Hinglish requests to an English template after provider or repair failure. It now fails closed if the requested narration cannot pass the existing targeted repair and source checks. English fallback remains available for English requests. Unknown languages fail before generation. Whole-draft attempts are capped at five. Five regression cases failed before the change. Afterward 123 local tests passed across automation, news language, daily news quality, Hinglish generation and manifest checks. No live mixed-language success is claimed.
 
+Keep a repairable draft when a later news request times out. Recheck the repaired scenes against the sources, reject ambiguous scene IDs and cap redrafts, language repairs and English fallback at five repairs in total. Keep successful repair history under the job and failed attempts under separate script-attempt directories. Store scene indices and hashes without raw narration or provider exceptions.
+
+81 checks and 95 subtests passed with simulated providers. Live multilingual production remains unverified. Based on #624.
+
 ## Release decision needed
 
 [Automatic private release](../.github/workflows/automatic-private-release.yml) watches **all three** successful scheduled builds on main unless `AUTOMATIC_PRIVATE_RELEASE` is `off`. Manually dispatched NS builds also qualify. The workflow uses automated review and can confirm a private upload without a human decision bound to the exact MP4 and metadata. The separate LD reminder and the NS build's lack of credentials do not prevent that path. The effective repository variable was not established.
@@ -15,6 +19,13 @@ News generation previously switched Hindi and Hinglish requests to an English te
 The pending news exception therefore understates the scope. The owner needs to decide whether to retain any exception and authorize workflow changes. No schedule, release setting, approval, workflow, guard or manifest was changed. No workflow was dispatched and no upload was attempted.
 
 ## Observed runs
+
+### D-05 · Independent inspection failures · PARTIAL
+
+[Run 53061453199](https://github.com/ay23-byte/ai-studio-automation/actions/runs/53061453199) synthesized 31 English phrases in the five-minute case. The repair artifact recorded TypeError on the first attempt for all 31, with no lexical results. The English one-minute job installed PyAV 18.1.1 and the five-minute job installed 19.2.0. Run 53069545995 then located the TypeError inside av.container.core.open on PyAV 19.2.0. CI now constrains this transitive decoder to 18.1.1 pending live verification.
+
+Inspection exceptions now record the attempt, selected module locations and decoder package versions. They remain unresolved and cannot certify audio. An injected exception first reproduced missing stage information. The phrase, duration, diagnostic and manifest selection then passed 152 tests and 289 subtests. A repeat on the speech host is required.
+
 
 | Pipeline | Evidence | Interpretation |
 | --- | --- | --- |
@@ -37,6 +48,8 @@ Python 3.12.16 and FFmpeg 7.1.6. The test suites ran in separate worktrees of th
 | `python -m pytest tests -q` | 1 | 2 failed, 3,727 passed, 27 skipped, 4 warnings and 1,443 subtests passed in 3,494.96 s |
 
 ### Test findings
+
+The missing-Blender test failed on this host because it discovered Blender 4.3.2. Isolate the absent executable with a temporary path and retain the real configured CLI check separately. No renderer behavior changed. The capacity and protected manifest suites passed 28 tests and 71 subtests.
 
 - `tests/test_footage_engine.py:562` timed the entire scene acquisition, including the successful fast-provider path. Unittest measured 4.614 s and pytest measured 4.989 s against a 2.5 s ceiling. A focused `python -m pytest tests/test_footage_engine.py::EngineTests::test_provider_that_outlives_its_budget_is_left_behind -q` also failed at 5.356 s while the suites were active and at 2.659 s after both stopped. The assertion alone cannot isolate provider waiting from media processing or host load.
 - `tests/test_render_capacity.py:103` expected `None` from an actual engine probe. The host returned `Blender 4.3.2`, confirmed by `blender --version`. This test assumes an absent binary without isolating the probe.
@@ -64,9 +77,9 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | D-08 | PARTIAL | `core/editing_defect_qa.py:flash_events` checks return to the previous luminance level and documents sampling limits. `core/pipeline.py` writes `scene_timing.json` but the detector does not consume it. The independent path in `src/visual_content_qa.py` also lacks that input. Both `tests/test_final_video_qa.py` controls passed locally, accepting a hard cut and rejecting one white frame. Production boundary evidence is still needed. [D-08 repair evidence](status/D-08.md). |
 | D-09 | ORPHANED | A tracked Python search for `cinematic_renderer` and `rae_probe` found only `tests/test_cinematic_renderer.py` and `tests/test_rae_probe.py`. No direct production imports found. This is a sample, not an exhaustive dynamic call graph. No retirement authorized. [D-09 repair evidence](status/D-09.md). |
 | D-10 | PARTIAL | Authenticated Streamlit tests cover rotation and library counts beyond 200 jobs. Preview and heading now flag QA failure or missing local video despite a saved approval. Counts represent database records. Browser deployment remains unverified. [D-10 repair evidence](status/D-10.md). |
-| D-11 | PARTIAL | `core/jobs.py` projects checkpoints onto 15 shared stages in `src/production_v2/stages.py`. `core/pipeline.py` contains 69 print calls. The Shorts checkpoint labels itself `general_short` before choosing the news-specific route. Verify NS labels and failure detail throughout the logs. |
+| D-11 | PARTIAL | `core/jobs.py` projects checkpoints onto 15 shared stages in `src/production_v2/stages.py`. `core/pipeline.py` contains 69 print calls. The Shorts checkpoint labels itself `general_short` before choosing the news-specific route. Verify NS labels and failure detail throughout the logs. [D-11 repair evidence](status/D-11.md). |
 | D-12 | PARTIAL | An empty artifact directory returned exit 2 and “Expected exactly one review package in the source artifacts, found 0.” The check fails closed but gives no diagnostic path for missing artifacts versus an unsuccessful build. [D-12 repair evidence](status/D-12.md). |
-| D-13 | PARTIAL | `core/news_auto.py:validate_news_script` checks source quantities, fixed attribution terms, 4–5 scenes and 55–120 words. The separate reviewed path in `core/news_short_production.py` accepts 4–6 scenes. No single-story restriction reproduced in these checks. Test varied topics and languages before changing policy. |
+| D-13 | PARTIAL | `core/news_auto.py:validate_news_script` checks source quantities, fixed attribution terms, 4–5 scenes and 55–120 words. The separate reviewed path in `core/news_short_production.py` accepts 4–6 scenes. No single-story restriction reproduced in these checks. Test varied topics and languages before changing policy. [D-13 repair evidence](status/D-13.md). |
 | D-14 | BROKEN | `core/dedupe.py:is_same_subject` missed the translated title pair below. Shared source references or explicit keys may still catch a match. No reliable translation-independent refusal established. [D-14 repair evidence](status/D-14.md). |
 | D-15 | BROKEN | `make_longform.yml` selects English. `core/subtitle_translation.py:documentary_subtitle_language("hindi")` raised ValueError under the default English-only policy. The optional `any` policy does not select narration language automatically. [D-15 repair evidence](status/D-15.md). |
 | D-16 | BLOCKED | `core/presenter.py` checks the image, model files and device but records a permission reminder. No enforced portrait grant or dedicated GPU worker was established on this path. Requires documented rights and a provisioned SadTalker host. Keep disabled pending proof. |
@@ -85,6 +98,12 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 ### F-03 · PARTIAL
 
 [F-03 repair evidence](status/F-03.md)
+
+### D-11 · Shared repair history · PARTIAL
+
+Concurrent core repairs could overwrite earlier entries. An unreadable journal could also be mistaken for an empty one. The shared writer now serializes local updates, atomically replaces valid JSON and preserves malformed bytes in a private sibling file. Read or write failures log the error class without exposing paths or exception text. Inspect the job directory when logging reports missing evidence. The writer remains best effort and does not certify a release.
+
+All four new regressions failed before the change. The journal, upload guard and manifest selection then passed 31 tests and 71 subtests. A separate six-process local trial retained 100 of 100 entries. Independent runners without shared storage and live production remain unverified.
 
 ## Reproducible checks
 
@@ -118,7 +137,7 @@ D-12 was measured by calling `scripts.release_review_package.main` with an empty
 
 ### F-08 · PARTIAL
 
-[F-08 repair evidence](status/F-08.md)
+[F-08 repair evidence](status/F-08.md) now covers retries across workers sharing a job directory. Paid production remains disabled by default.
 
 ## Hygiene and acceptance boundary
 

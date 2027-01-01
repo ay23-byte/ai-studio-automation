@@ -98,9 +98,19 @@ class EngineExecutionTests(unittest.TestCase):
         self.assertEqual(facts["blender_device"], "unavailable") if not facts["engines"]["blender"] else None
 
     def test_probing_engines_when_nothing_is_installed_still_succeeds(self):
-        facts = detect(probe_engines=True)
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(
+                os.environ, BLENDER_BINARY=str(Path(root) / "absent-blender")):
+            facts = detect(probe_engines=True)
         self.assertIn("blender_version", facts["engines"])
         self.assertIsNone(facts["engines"]["blender_version"])
+        self.assertFalse(facts["engines"]["blender"])
+        self.assertEqual(facts["blender_device"], "unavailable")
+
+    def test_configured_blender_probe_matches_actual_cli(self):
+        command = [os.getenv("BLENDER_BINARY", "blender"), "--background", "--version"]
+        expected = _binary_version(command)
+        facts = detect(probe_engines=True)
+        self.assertEqual(facts["engines"]["blender_version"], expected)
 
     def test_encoder_resolution_failure_does_not_break_the_plan(self):
         with mock.patch.dict("sys.modules", {"core.ffmpeg_utils": None}), \
