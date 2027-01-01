@@ -149,6 +149,56 @@ class ClaimIntegrityValidationTests(unittest.TestCase):
         self.assertIn("Sections reference unknown claim IDs: C99",
                       "\n".join(claim_integrity.legacy_messages(report)))
 
+    def test_split_number_ownership_is_reported_and_mapped(self):
+        """Dispatch14: a sentence speaking two numbers owned by two DIFFERENT
+        claims must be reported as split coverage (not 'unsupported by any
+        claim') and both claims must map to the section."""
+        from core import claim_integrity
+        script = {
+            "title": "Split ownership", "format": "longform", "language": "english",
+            "sources": [{"source_id": "S1", "title": "Report", "publisher": "P",
+                         "url": "https://p.example/report",
+                         "published_at": "1993-12-05"}],
+            "claims": [
+                {"claim_id": "C1", "claim_type": "fact",
+                 "text": "The telescope cost 1.5 billion dollars to build.",
+                 "source_ids": ["S1"], "evidence": "cost table"},
+                {"claim_id": "C2", "claim_type": "fact",
+                 "text": "The telescope had a 2.2 micrometer grinding error.",
+                 "source_ids": ["S1"], "evidence": "optics report"},
+                {"claim_id": "C3", "claim_type": "fact",
+                 "text": "The servicing mission launched in 1993.",
+                 "source_ids": ["S1"], "evidence": "mission log"},
+            ],
+            "sections": [
+                {"section_id": "sec-01", "title": "Open", "section_type": "cold_open",
+                 "narration": ("The telescope cost 1.5 billion dollars to build and "
+                               "its mirror had a 2.2 micrometer grinding error."),
+                 "claim_refs": ["C1", "C2"], "visuals": []},
+                {"section_id": "sec-07", "title": "Outro", "section_type": "outro",
+                 "narration": ("Recall that 1.5 billion dollars bought a telescope "
+                               "with a 2.2 micrometer flaw, fixed by the 1993 "
+                               "servicing mission."),
+                 "claim_refs": ["C3"], "visuals": []},
+            ],
+        }
+        report = claim_integrity.analyze_claim_integrity(script)
+        codes = {issue["code"] for issue in report["issues"]}
+        self.assertIn("number_covered_by_unreferenced_claim", codes)
+        self.assertNotIn("unsupported_numeric_narration", codes)
+        issue = next(i for i in report["issues"]
+                     if i["code"] == "number_covered_by_unreferenced_claim")
+        self.assertIn("C1", issue["message"])
+        self.assertIn("C2", issue["message"])
+
+        repaired, changes = claim_integrity.repair_claim_references(script)
+        self.assertEqual(len(changes), 2, changes)
+        outro = repaired["sections"][1]
+        self.assertIn("C1", outro["claim_refs"])
+        self.assertIn("C2", outro["claim_refs"])
+        after = claim_integrity.analyze_claim_integrity(repaired)
+        self.assertTrue(after["passed"], after["issues"])
+
     def test_duplicate_and_missing_claim_ids(self):
         script = documentary_script()
         script["claims"][3]["claim_id"] = "C2"
@@ -325,11 +375,16 @@ class EvidenceBasedRepairTests(unittest.TestCase):
         good = {"claim_id": "C6", "section_index": 2,
                 "narration_anchor": "Coal production reached 55 million tons in 1951"}
         for broken in (
-            {**good, "narration_anchor": "A sentence that the chapter never speaks"},
             {**good, "section_index": 99},
             {**good, "claim_id": "C1"},
             {**good, "claim_id": "C99"},
-            {**good, "narration_anchor": "The surviving records are incomplete"},
+            # A paraphrased anchor is accepted only when deterministic
+            # location finds a supporting sentence in the NAMED section; in a
+            # section that never speaks the claim there is nothing to verify.
+            {**good, "section_index": 0,
+             "narration_anchor": "A sentence that the chapter never speaks"},
+            {**good, "section_index": 0,
+             "narration_anchor": "The surviving records are incomplete"},
         ):
             with self.subTest(proposal=broken):
                 with self.assertRaisesRegex(ValueError, "duplicate, unmapped or unsupported"):
@@ -573,33 +628,160 @@ class DocumentaryProductionTests(unittest.TestCase):
                 "Coal output climbed to 55 million tons by 1951.")
         return _orphan(draft)
 
+    def test_number_owner_maps_an_english_claim_into_hinglish_narration(self):
+        """Verbatim anchors cannot appear inside code-mixed narration (claims
+        stay English for source matching), but spoken-number evidence can map
+        the claim to exactly one section — the analyzer's own rule."""
+        draft = documentary_script()
+        # Code-mix the paragraph that states C6's numbers, and orphan C6.
+        for section in draft["sections"]:
+            section["narration"] = section["narration"].replace(
+                "Coal production reached 55 million tons in 1951.",
+                "साल 1951 तक coal production55 million tons तक पहुँच गया था।")
+        draft = _orphan(draft)
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual([c["claim_id"] for c in changes], ["C6"])
+        self.assertEqual(changes[0]["method"], "number_owner")
+        self.assertIn("C6", result["sections"][2]["claim_refs"])
+
+    def test_number_owner_never_maps_when_two_sections_speak_the_numbers(self):
+        draft = documentary_script()
+        sentence = "Coal production reached 55 million tons in 1951."
+        # Duplicate the spoken numbers into a second chapter: ambiguous.
+        other = next(s for s in draft["sections"]
+                     if sentence not in str(s.get("narration") or ""))
+        other["narration"] = str(other["narration"]) + " " + sentence
+        draft = _orphan(draft)
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual(changes, [])
+        self.assertNotIn("C6", result["sections"][2]["claim_refs"])
+
+    @staticmethod
+    def _paraphrased_orphan_draft():
+        """A non-numeric claim no section references, with one chapter
+        paraphrasing it (no verbatim anchor, no spoken numbers)."""
+        draft = documentary_script()
+        draft["claims"].append({
+            "claim_id": "C70", "claim_type": "fact", "status": "narrated",
+            "text": "The observatory archives preserve the original photographic plates.",
+            "source_ids": ["S1"],
+            "evidence": "The archives hold the original glass plates."})
+        draft["sections"][3]["narration"] += (
+            " The archive keeps the original photographic plates from the campaign.")
+        return draft
+
+    def test_located_overlap_maps_a_fully_paraphrased_orphan(self):
+        """Non-numeric claims cannot use number_owner and their wording was
+        reworded, so no verbatim method applies — yet exactly one section has
+        a sentence covering half the claim's tokens and passing the shared
+        surface bar: map it without any model cooperation."""
+        draft = self._paraphrased_orphan_draft()
+        before = claim_integrity.analyze_claim_integrity(draft)
+        self.assertTrue(any(i["code"] == "claim_orphaned" and i.get("claim_id") == "C70"
+                            for i in before["issues"]), before["issues"])
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual([c["claim_id"] for c in changes], ["C70"])
+        self.assertEqual(changes[0]["method"], "located_overlap")
+        self.assertIn("C70", result["sections"][3]["claim_refs"])
+        after = claim_integrity.analyze_claim_integrity(result)
+        self.assertFalse(any(i["code"] == "claim_orphaned" and i.get("claim_id") == "C70"
+                             for i in after["issues"]), after["issues"])
+
+    def test_located_overlap_refuses_when_two_sections_cover_the_claim(self):
+        draft = self._paraphrased_orphan_draft()
+        draft["sections"][1]["narration"] += (
+            " The archive keeps the original photographic plates from the campaign.")
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual(changes, [])
+        self.assertNotIn("C70", result["sections"][1]["claim_refs"])
+        self.assertNotIn("C70", result["sections"][3]["claim_refs"])
+
+    def test_number_owner_maps_a_referenced_claim_into_a_second_speaking_section(self):
+        """The analyzer's remediation for number_covered_by_unreferenced_claim
+        is "add C1 to this section's claim_refs" — repair must do exactly that
+        even when the claim already has a home in another chapter."""
+        draft = documentary_script()
+        sentence = "Coal production reached 55 million tons in 1951."
+        # C6 stays referenced in its own chapter; another chapter speaks the
+        # same numbers without referencing it.
+        other = next(s for s in draft["sections"]
+                     if sentence not in str(s.get("narration") or ""))
+        other["narration"] = str(other["narration"]) + " " + sentence
+        self.assertIn("C6", draft["sections"][2]["claim_refs"])
+        before = claim_integrity.analyze_claim_integrity(draft)
+        self.assertTrue(any(i["code"] == "number_covered_by_unreferenced_claim"
+                            and i.get("claim_id") == "C6" for i in before["issues"]),
+                        before["issues"])
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual([c["claim_id"] for c in changes], ["C6"])
+        self.assertEqual(changes[0]["method"], "number_owner")
+        other_index = draft["sections"].index(other)
+        self.assertIn("C6", result["sections"][other_index]["claim_refs"])
+        after = claim_integrity.analyze_claim_integrity(result)
+        self.assertFalse(any(i["code"] == "number_covered_by_unreferenced_claim"
+                             and i.get("claim_id") == "C6" for i in after["issues"]),
+                         after["issues"])
+
+    def test_number_owner_still_refuses_when_two_other_sections_speak_the_numbers(self):
+        """A referenced claim maps into a second section only when exactly one
+        section speaks its numbers without referencing it."""
+        draft = documentary_script()
+        sentence = "Coal production reached 55 million tons in 1951."
+        others = [s for s in draft["sections"]
+                  if sentence not in str(s.get("narration") or "")]
+        self.assertGreaterEqual(len(others), 2)
+        for section in others[:2]:
+            section["narration"] = str(section["narration"]) + " " + sentence
+        result, changes = claim_integrity.repair_claim_references(draft)
+        self.assertEqual(changes, [])
+        for section in draft["sections"]:
+            if section is not others[0] and section is not others[1]:
+                continue
+        self.assertNotIn("C6", others[0].get("claim_refs") or [])
+        self.assertNotIn("C6", others[1].get("claim_refs") or [])
+
     def test_orphaned_claim_is_repaired_without_rewriting_the_script(self):
         draft = self._paraphrased_draft()
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
                                 "narration_anchor": "Coal output climbed to 55 million tons by 1951"}]}
         result, calls = self._generate(draft, repair)
-        self.assertEqual((calls["draft"], calls["repair"]), (1, 1))
+        # The number-owner method maps the paraphrased claim deterministically,
+        # so the LLM repair pass is not needed for this draft at all.
+        self.assertEqual((calls["draft"], calls["repair"]), (1, 0))
         self.assertIn("C6", result["sections"][2]["claim_refs"])
         self.assertEqual([s["narration"] for s in result["sections"]],
                          [s["narration"] for s in draft["sections"]])
         self.assertTrue(result["claim_integrity"]["passed"])
         self.assertEqual(result["claim_repair_audit"][0]["claim_id"], "C6")
+        self.assertEqual(result["claim_repair_audit"][0]["method"], "number_owner")
         self.assertEqual(result["editorial_validation"]["claim_count"], 16)
         self.assertEqual(result["editorial_validation"]["claim_coverage"], 1.0)
 
     def test_production_fails_closed_when_the_repair_cannot_be_verified(self):
-        draft = self._paraphrased_draft()
+        # C6's sentence is gone, so no spoken-number evidence exists and the
+        # deterministic number-owner method cannot map it: a bad LLM anchor
+        # must still fail the build closed. The claim text is also made
+        # non-speakable (no chapter vocabulary overlap) so the editorial
+        # speak-in-place repair cannot mask the fail-closed contract.
+        draft = _orphan(documentary_script(), keep_sentence=False)
+        draft["claims"][5]["text"] = ("Zephyr quartz telemetry calibrations "
+                                      "completed quarterly.")
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
                                 "narration_anchor": "A sentence the chapter never speaks"}]}
         with self.assertRaises(claim_integrity.ClaimIntegrityError) as caught:
             self._generate(draft, repair)
         message = str(caught.exception)
         self.assertIn("Claims are not mapped to narration via claim_refs: C6.", message)
-        self.assertIn("Sections requiring correction: 3", message)
+        self.assertIn("claim_orphaned", message)
         self.assertEqual(caught.exception.report["summary"]["orphaned_claim_count"], 1)
 
     def test_failed_editorial_attempts_retain_rejected_candidates_and_complete_reports(self):
-        draft = self._paraphrased_draft()
+        draft = _orphan(documentary_script(), keep_sentence=False)
+        # Non-speakable claim text (no chapter vocabulary overlap): the
+        # editorial speak-in-place repair must not short-circuit the
+        # three-attempt rejection record this test pins.
+        draft["claims"][5]["text"] = ("Zephyr quartz telemetry calibrations "
+                                      "completed quarterly.")
         repair = {"mappings": [{"claim_id": "C6", "section_index": 2,
                                 "narration_anchor": "A sentence the chapter never speaks"}]}
         with tempfile.TemporaryDirectory() as directory, \
@@ -676,6 +858,70 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertEqual(cuts, [])
         self.assertEqual(repaired, draft)
 
+    def test_numeric_cut_applies_while_unrelated_orphan_error_remains(self):
+        """Cuts are independently correct: removing narration that states
+        unowned numbers must not be reverted just because an unrelated
+        orphaned claim still fails elsewhere in the report."""
+        draft = documentary_script()
+        chapter = draft["sections"][0]
+        original = chapter["narration"]
+        unsupported = "An unrelated experiment reported 987654 cats."
+        chapter["narration"] += "\n\n" + unsupported
+        # An orphaned claim elsewhere: an error the cut cannot fix.
+        draft["claims"].append({
+            "claim_id": "C99", "claim_type": "fact", "status": "narrated",
+            "text": "The observatory archives preserve the original plates.",
+            "source_ids": ["S1"], "evidence": "Archives hold the original plates."})
+        report = claim_integrity.analyze_claim_integrity(draft)
+        self.assertTrue(any(i["code"] == "claim_orphaned" and i.get("claim_id") == "C99"
+                            for i in report["issues"]), report["issues"])
+        self.assertFalse(report["passed"])
+        repaired, cuts = claim_integrity.trim_unsupported_narration(draft, report)
+        self.assertEqual(len(cuts), 1)
+        self.assertEqual(repaired["sections"][0]["narration"], original)
+        after = claim_integrity.analyze_claim_integrity(repaired)
+        # The cut applied; the unrelated orphan stays visible for the next
+        # repair pass; no new issue was introduced.
+        self.assertTrue(any(i["code"] == "claim_orphaned" and i.get("claim_id") == "C99"
+                            for i in after["issues"]))
+        self.assertFalse(any(i["code"] == "unsupported_numeric_narration"
+                             for i in after["issues"]))
+
+    def test_language_rejected_whole_script_cuts_fall_back_to_safe_sections(self):
+        """When cutting every unsupported sentence breaks one chapter's
+        language ratio, the repair must still apply the cuts whose sections
+        stay compliant instead of abandoning all of them."""
+        from core import script_engine
+        draft = documentary_script()
+        # Two sections with independently cuttable numeric sentences.
+        draft["sections"][0]["narration"] += "\n\nAn unrelated experiment reported 987654 cats."
+        draft["sections"][1]["narration"] += "\n\nA stray measurement listed 123456 widgets."
+        report = claim_integrity.analyze_claim_integrity(draft)
+        errors = [i for i in report["issues"] if i["severity"] == "error"]
+        self.assertGreaterEqual(len(errors), 2)
+
+        real_language_check = script_engine.validate_longform_language
+
+        def language_check(candidate, language="hinglish"):
+            # Reject only when BOTH sections were cut in one pass.
+            texts = " ".join(str(s.get("narration") or "") for s in candidate["sections"])
+            if "987654" not in texts and "123456" not in texts:
+                raise script_engine.LongformLanguageError("chapter ratio broken")
+            return real_language_check(candidate, language)
+
+        with patch.object(script_engine, "validate_longform_language",
+                          side_effect=language_check):
+            repaired = script_engine._repair_claim_integrity(
+                draft, trim_numeric_narration=True)
+        cuts = repaired.get("narration_repair_audit") or []
+        self.assertTrue(cuts, "expected at least one language-safe cut")
+        applied = " ".join(str(s.get("narration") or "") for s in repaired["sections"])
+        self.assertNotIn("987654 cats", applied)
+        # At most one of the two cuttable sentences may have been dropped in
+        # the fallback path; neither may survive together with a broken
+        # language contract.
+        self.assertTrue("123456 widgets" in applied or "987654 cats" not in applied)
+
     def test_numeric_cut_resolves_dependent_empty_reference_error(self):
         draft = documentary_script()
         draft["sections"].append({
@@ -690,10 +936,226 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertEqual(repaired["sections"][-1]["narration"], "What should we learn from this?")
         self.assertTrue(claim_integrity.analyze_claim_integrity(repaired)["passed"])
 
+    def test_short_chapter_expansion_repairs_the_editorial_floor(self):
+        """An under-45-word chapter is grown in place with the same numbers
+        instead of forcing a whole-script rewrite (dispatch49793390165)."""
+        from core import llm, script_engine
+        draft = documentary_script()
+        original = " ".join(draft["claims"][i]["text"] for i in (0, 1))
+        draft["sections"][0]["narration"] = original
+        self.assertLess(len(original.split()), 45)
+        expanded = (original +
+                    " Engineers compared those figures with the ministry ledgers"
+                    " and found the margins consistent across both reports, so"
+                    " the closing records repeat the same totals without"
+                    " adjustment or later reinterpretation of the archive.")
+        self.assertGreaterEqual(len(expanded.split()), 45)
+        reply = json.dumps({"sections": [{"index": 0, "narration": expanded}]})
+        with patch.object(llm, "configured_providers", return_value=[{"name": "test"}]), \
+                patch.object(llm, "complete", return_value=reply):
+            result = script_engine._expand_short_longform_chapters(draft, "english")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["sections"][0]["narration"], expanded)
+        # Every other section stays byte-identical; claim refs untouched.
+        for index in range(1, 7):
+            self.assertEqual(result["sections"][index], draft["sections"][index])
+        self.assertEqual(result["sections"][0]["claim_refs"],
+                         draft["sections"][0]["claim_refs"])
+
+    def test_short_chapter_expansion_rejects_number_changing_output(self):
+        """Expansion that invents or drops a number is refused; the caller
+        regenerates instead of accepting an unsupported chapter."""
+        from core import llm, script_engine
+        draft = documentary_script()
+        original = " ".join(draft["claims"][i]["text"] for i in (0, 1))
+        draft["sections"][0]["narration"] = original
+        bad = original + " Later audits revised the total to 4400 units in 1972."
+        reply = json.dumps({"sections": [{"index": 0, "narration": bad}]})
+        with patch.object(llm, "configured_providers", return_value=[{"name": "test"}]), \
+                patch.object(llm, "complete", return_value=reply):
+            self.assertIsNone(
+                script_engine._expand_short_longform_chapters(draft, "english"))
+
+    def test_short_chapter_falls_back_to_editorial_rewrite_when_expansion_fails(self):
+        """When no provider can safely grow the chapter, the flow keeps the
+        bounded editorial-rewrite retry path."""
+        from core import llm
+        draft = documentary_script()
+        original = " ".join(draft["claims"][i]["text"] for i in (0, 1))
+        draft["sections"][0]["narration"] = original
+        prompts = []
+
+        def ask(prompt, *, model_offset=0):
+            prompts.append(prompt)
+            return json.dumps(draft)
+
+        still_short = json.dumps({"sections": [{"index": 0, "narration": original}]})
+        with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=112), \
+                patch.object(script_engine, "_model_beats", return_value=[{
+                    "narration_anchor": "The surviving records are incomplete",
+                    "visual_prompt": "Archival ledger on a desk",
+                    "visual_type": "archival", "subject": "ledger",
+                    "keywords": ["ledger"], "search_queries": ["archive ledger"]}]), \
+                patch.object(script_engine.gemini_policy, "last_usage", return_value=None), \
+                patch.object(llm, "configured_providers", return_value=[{"name": "test"}]), \
+                patch.object(llm, "complete", return_value=still_short):
+            with self.assertRaises(ValueError):
+                script_engine.generate_longform_script(
+                    "Japan's miracle", "history", duration_min=2, duration_max=3,
+                    language="english")
+        self.assertTrue(any("EDITORIAL REPAIR REQUIRED" in prompt
+                            for prompt in prompts), "expected the rewrite retry")
+
+    def test_speak_orphaned_claims_narrates_the_audited_text_in_place(self):
+        """Dispatch49929113964: the model tail-dropped ledger claims, so no
+        section stated them. The audited claim text must be spoken verbatim
+        in the best-matching chapter and mapped — never invented."""
+        from core import script_engine
+        draft = documentary_script()
+        extra = {"claim_id": "C99", "claim_type": "fact",
+                 "text": "Factory production targets were rewritten during "
+                         "the occupation year of reconstruction.",
+                 "source_ids": ["S1"], "evidence": "Report1, table2"}
+        draft["claims"].append(extra)
+        before = claim_integrity.analyze_claim_integrity(draft)
+        self.assertIn("claim_orphaned", _codes(before))
+        self.assertTrue(any(i.get("claim_id") == "C99" for i in before["issues"]))
+        result = script_engine._speak_orphaned_claims(draft, "english")
+        self.assertIsNotNone(result)
+        mapped = [s for s in result["sections"] if "C99" in (s.get("claim_refs") or [])]
+        self.assertEqual(len(mapped), 1)
+        self.assertIn(extra["text"], mapped[0]["narration"])
+        after = claim_integrity.analyze_claim_integrity(result)
+        self.assertNotIn("claim_orphaned", _codes(after))
+        self.assertTrue(after["passed"], after["issues"])
+
+    def test_speak_orphaned_claims_never_narrates_into_the_outro(self):
+        """Audit 01 root cause: the exclusion set named "resolved_outro", a
+        section type the documentary contract never emits (the prompt, the
+        alias table and ``validate_documentary_script`` all use ``outro``), so
+        the closing chapter was always eligible and an orphan whose wording
+        matched it was appended there — contradicting the function contract
+        and moving a sourced fact out of the argument into the sign-off."""
+        from core import script_engine
+        draft = documentary_script()
+        # Worded to overlap the outro chapter ("What the miracle left behind",
+        # "documented record", "legend") more than any body chapter, which is
+        # exactly the case the broken exclusion set used to select.
+        text = ("The miracle was a documented record that left behind "
+                "a legend nobody could verify afterwards.")
+        draft["claims"].append({"claim_id": "C99", "claim_type": "analysis",
+                                "text": text, "source_ids": ["S1"],
+                                "evidence": "Report1, conclusion"})
+        before = claim_integrity.analyze_claim_integrity(draft)
+        self.assertIn("claim_orphaned", _codes(before))
+        result = script_engine._speak_orphaned_claims(draft, "english")
+        self.assertIsNotNone(result, "the orphan should still be narrated somewhere")
+        from core.documentary_editorial_engine import _ALIASES
+        for section in result["sections"]:
+            kind = str(section.get("section_type") or "").strip().lower()
+            kind = _ALIASES.get(kind, kind)
+            if kind in {"cold_open", "outro"}:
+                self.assertNotIn(text, section["narration"],
+                                 f"orphaned claim was narrated into the {kind} chapter")
+        mapped = [s for s in result["sections"] if "C99" in (s.get("claim_refs") or [])]
+        self.assertEqual(len(mapped), 1, "the claim must be owned by exactly one chapter")
+        self.assertNotIn(mapped[0]["section_type"], {"cold_open", "outro"})
+
+    def test_speak_orphaned_claims_excludes_outro_aliases(self):
+        """``ending``/``conclusion`` alias to outro in the editorial contract."""
+        from core import script_engine
+        for alias in ("ending", "conclusion"):
+            with self.subTest(section_type=alias):
+                draft = documentary_script()
+                draft["sections"][-1]["section_type"] = alias
+                text = ("The miracle was a documented record that left behind "
+                        "a legend nobody could verify afterwards.")
+                draft["claims"].append({"claim_id": "C99", "claim_type": "analysis",
+                                        "text": text, "source_ids": ["S1"],
+                                        "evidence": "Report1, conclusion"})
+                result = script_engine._speak_orphaned_claims(draft, "english")
+                if result is None:
+                    continue  # refusing to repair is always safe
+                self.assertNotIn(text, result["sections"][-1]["narration"])
+
+    def test_speak_orphaned_claims_maps_a_spoken_claim_without_duplicating_it(self):
+        """A claim whose sentence survived but whose ref was dropped gets
+        only the ref back — narration is not duplicated."""
+        from core import script_engine
+        draft = documentary_script()
+        sentence = "Coal production reached 55 million tons in 1951."
+        for section in draft["sections"]:
+            if sentence in str(section.get("narration") or ""):
+                section["claim_refs"].remove("C6")
+                break
+        else:
+            self.fail("fixture sentence not found")
+        result = script_engine._speak_orphaned_claims(draft, "english")
+        self.assertIsNotNone(result)
+        owners = [s for s in result["sections"] if "C6" in (s.get("claim_refs") or [])]
+        self.assertEqual(len(owners), 1)
+        self.assertEqual(owners[0]["narration"].count(sentence), 1)
+        self.assertTrue(claim_integrity.analyze_claim_integrity(result)["passed"])
+
+    def test_editorial_hook_speaks_orphaned_claims_before_rewrite(self):
+        """An orphan that deterministic mapping cannot fix (never spoken)
+        is narrated in place by the editorial hook instead of burning a
+        whole-script rewrite."""
+        from core import llm
+        draft = documentary_script()
+        draft["claims"].append({
+            "claim_id": "C99", "claim_type": "fact",
+            "text": "Factory production targets were rewritten during "
+                    "the occupation year of reconstruction.",
+            "source_ids": ["S1"], "evidence": "Report1, table2"})
+        prompts = []
+
+        def ask(prompt, *, model_offset=0):
+            if "You are repairing the claim ledger" in prompt:
+                return '{"mappings":[]}'
+            prompts.append(prompt)
+            return json.dumps(draft)
+
+        # 120 WPM leaves headroom for the extra spoken claim sentence above
+        # the fixture's usual pre-synthesis ceiling at 112.
+        with patch.object(script_engine, "_ask_gemini", side_effect=ask), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=120), \
+                patch.object(script_engine, "_model_beats", return_value=[{
+                    "narration_anchor": "The surviving records are incomplete",
+                    "visual_prompt": "Archival ledger on a desk",
+                    "visual_type": "archival", "subject": "ledger",
+                    "keywords": ["ledger"], "search_queries": ["archive ledger"]}]), \
+                patch.object(script_engine.gemini_policy, "last_usage",
+                             return_value=None), \
+                patch.object(llm, "configured_providers",
+                             return_value=[{"name": "test"}]), \
+                patch.object(llm, "complete",
+                             return_value=json.dumps({"sections": []})):
+            result = script_engine.generate_longform_script(
+                "Japan's miracle", "history", duration_min=2, duration_max=3,
+                language="english", verify_sources=False)
+        self.assertTrue(result["claim_integrity"]["passed"],
+                        result["claim_integrity"])
+        mapped = [s for s in result["sections"]
+                  if "C99" in (s.get("claim_refs") or [])]
+        self.assertEqual(len(mapped), 1)
+        # No rewrite was needed: the repair is deterministic and in place.
+        self.assertNotIn("EDITORIAL REPAIR REQUIRED",
+                         "\n".join(prompts))
+
     def test_malformed_editorial_retry_uses_remaining_attempt(self):
         draft = documentary_script()
         malformed = RuntimeError("Gemini returned invalid JSON; all configured fallback providers failed.")
-        rejected = self._paraphrased_draft()
+        # Sentence removed: the orphan survives deterministic repair, forcing
+        # the editorial-repair prompt path this test exercises.
+        rejected = _orphan(documentary_script(), keep_sentence=False)
+        # Non-speakable claim text keeps the orphan on the EDITORIAL REPAIR
+        # rewrite path this test exercises (speak-in-place cannot map it).
+        rejected["claims"][5]["text"] = ("Zephyr quartz telemetry calibrations "
+                                         "completed quarterly.")
         requests = []
 
         def ask(prompt, *, model_offset=0):
@@ -711,6 +1173,70 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertIn("EDITORIAL REPAIR REQUIRED", requests[1][0])
         self.assertNotIn("EDITORIAL REPAIR REQUIRED", requests[2][0])
         self.assertIn("english narration", requests[2][0])
+
+    def test_failed_source_fetches_are_refetched_before_any_rewrite(self):
+        """Rate-limited URLs get a bounded refetch (cached successes are not
+        re-fetched) before the expensive full regeneration path runs."""
+        from core import documentary_research_engine as research
+        draft = documentary_script()
+        ask, _ = self._ask(draft, {})
+        thin = {
+            "status": "BLOCKED", "source_count": 8, "retrieved_source_count": 5,
+            "failed_source_count": 3, "claim_count": 16,
+            "source_text_supported_claim_count": 3, "unsupported_claim_count": 13,
+            "sources": [{"status": "failed", "url": "https://example.org/blocked"}],
+            "claims": [],
+        }
+        with patch.object(research, "documentary_source_packet", return_value=[]), \
+                patch.object(research, "audit_documentary_sources",
+                             side_effect=[thin, {"status": "PASS"}]) as audit, \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine.time, "sleep") as sleep, \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            result = script_engine.generate_longform_script(
+                "Hubble repair history", "science", duration_min=2,
+                duration_max=3, language="english", verify_sources=True)
+        # One bounded refetch round: the second audit PASSed, so no rewrite.
+        self.assertEqual(audit.call_count, 2)
+        sleep.assert_called_once_with(20.0)
+        self.assertTrue(result["claim_integrity"]["passed"])
+
+    def test_claim_mismatch_without_fetch_failures_is_not_refetched(self):
+        """Refetching cannot fix a lexical mismatch on an already-fetched
+        page: no sleep, straight to the existing repair path."""
+        from core import documentary_research_engine as research
+        draft = documentary_script()
+        report = {
+            "status": "BLOCKED", "source_count": 8, "retrieved_source_count": 8,
+            "failed_source_count": 0, "claim_count": 16,
+            "source_text_supported_claim_count": 15, "unsupported_claim_count": 1,
+            "sources": [{"status": "retrieved", "url": "https://example.org/ok",
+                         "final_url": "https://example.org/ok"}],
+            "claims": [{"claim_id": "C1", "claim_text": "x",
+                        "status": "source_text_not_found",
+                        "source_ids": ["S1"], "supporting_passage": ""}],
+        }
+        ask, _ = self._ask(draft, {})
+        with patch.object(research, "documentary_source_packet", return_value=[]), \
+                patch.object(research, "audit_documentary_sources",
+                             return_value=report) as audit, \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine.time, "sleep") as sleep, \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            with self.assertRaises(research.DocumentarySourceAuditError):
+                script_engine.generate_longform_script(
+                    "Hubble repair history", "science", duration_min=2,
+                    duration_max=3, language="english", verify_sources=True)
+        # No transient failures -> no refetch sleeps, straight to the
+        # existing repair/rewrite path (which failed here, as expected).
+        sleep.assert_not_called()
+        self.assertGreaterEqual(audit.call_count, 1)
 
     def test_live_source_failure_requests_a_new_evidence_draft(self):
         from core import documentary_research_engine as research
@@ -738,6 +1264,242 @@ class DocumentaryProductionTests(unittest.TestCase):
         self.assertIn("LIVE SOURCE AUDIT FAILED", retry_prompt)
         self.assertIn("https://example.org/unavailable", retry_prompt)
         self.assertTrue(result["claim_integrity"]["passed"])
+
+
+    def test_passage_cache_seeds_the_packet_when_live_fetches_fail(self):
+        """When live fetching is starved (host bans: 4/12 pages on
+        49733276997), successful pages saved by earlier runs re-enter the
+        packet so the grounded, source-audited ledger path still runs."""
+        from core import documentary_research_engine as research
+        from core import documentary_claim_ledger as ledger_mod
+        draft = documentary_script()
+        ask, _ = self._ask(draft, {})
+        lead = {"url": "https://live.example/a", "title": "A", "publisher": "Pub"}
+        seeds = [
+            {"url": f"https://seed{i}.example/report", "title": f"Report {i}",
+             "publisher": f"seed{i}.example",
+             "passages": ["Hubble servicing mission text. " * 8],
+             "retrieved_at": "2026-12-16", "license": "", "from_cache": True}
+            for i in range(8)
+        ]
+
+        def collect(topic, curated, known, minimum, ask_fn, *, exclude=(),
+                    exclude_domains=(), discover=None, min_domains=0):
+            # Discovery works once; replacement rounds find nothing new.
+            return [lead] if not exclude else []
+
+        def packet(leads, fetch, *, topic=None):
+            # Every live fetch fails: packet stays empty before seeding.
+            return []
+
+        grounded = {"sources": _sources(), "claims": _claims()}
+        prompts = []
+
+        def recording_ask(prompt, *, model_offset=0):
+            prompts.append(prompt)
+            return ask(prompt, model_offset=model_offset)
+
+        with patch.object(research, "documentary_reference_leads",
+                          return_value=[lead]), \
+                patch.object(research, "documentary_source_packet",
+                             side_effect=packet), \
+                patch.object(research, "load_cached_source_rows",
+                             return_value=seeds), \
+                patch.object(research, "audit_documentary_sources",
+                             return_value={"status": "PASS"}), \
+                patch.object(ledger_mod, "collect_documentary_leads",
+                             side_effect=collect), \
+                patch.object(ledger_mod, "propose_claim_ledger",
+                             return_value=grounded), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine, "_ask_gemini",
+                             side_effect=recording_ask):
+            result = script_engine.generate_longform_script(
+                "Hubble repair history", "science", duration_min=2,
+                duration_max=3, language="english", verify_sources=True)
+        # The seeded packet met the minimums, so the grounded ledger ran and
+        # the dossier passed the research-quality gate.
+        self.assertGreaterEqual(result["research_quality"]["source_count"], 8)
+        self.assertEqual(result["_discovery_stats"]["seeds"], 8)
+        self.assertTrue(result["claim_integrity"]["passed"])
+        # The grounded-ledger instruction restates the narration language so
+        # English ledger data cannot drag the narration into English
+        # (dispatch12: 0/1606 Hindi words despite the end-of-prompt style).
+        self.assertTrue(any("English reference data" in prompt
+                            for prompt in prompts), prompts[:1])
+
+    def test_thin_model_draft_rebuilds_the_ledger_and_arms_the_retry(self):
+        """Run49845916491 retrieved pages=15 across domains=8, yet the model
+        free-wrote 5 sources / 5 claims after the pre-draft proposal failed.
+        The research gate must rebuild the audited ledger from the packet and
+        arm the retry with it — never swap claims under an existing
+        narration."""
+        from core import documentary_research_engine as research
+        from core import documentary_claim_ledger as ledger_mod
+        thin = documentary_script()
+        thin["sources"] = thin["sources"][:5]
+        thin["claims"] = thin["claims"][:5]
+        full = documentary_script()
+        seeds = [
+            {"url": f"https://seed{i}.example/report", "title": f"Report {i}",
+             "publisher": f"seed{i}.example",
+             "passages": ["Hubble servicing mission text. " * 8],
+             "retrieved_at": "2026-12-16", "license": "", "from_cache": True}
+            for i in range(8)
+        ]
+        grounded = {"sources": _sources(), "claims": _claims()}
+        prompts = []
+        draft_calls = {"n": 0}
+
+        def ask(prompt, *, model_offset=0):
+            if "You are repairing the claim ledger" in prompt:
+                return '{"mappings":[]}'
+            prompts.append(prompt)
+            draft_calls["n"] += 1
+            return json.dumps(thin if draft_calls["n"] == 1 else full)
+
+        propose_calls = {"n": 0}
+
+        def propose(*args, **kwargs):
+            propose_calls["n"] += 1
+            # Offsets 0/1 = the pre-draft proposal (both starve); offsets 2/3
+            # = the research-gate rebuild, which must succeed.
+            return None if propose_calls["n"] <= 2 else grounded
+
+        lead = {"url": "https://live.example/a", "title": "A", "publisher": "Pub"}
+        with patch.object(research, "documentary_reference_leads",
+                          return_value=[lead]), \
+                patch.object(research, "documentary_source_packet",
+                             return_value=[]), \
+                patch.object(research, "load_cached_source_rows",
+                             return_value=seeds), \
+                patch.object(research, "audit_documentary_sources",
+                             return_value={"status": "PASS"}), \
+                patch.object(ledger_mod, "collect_documentary_leads",
+                             return_value=[lead]), \
+                patch.object(ledger_mod, "propose_claim_ledger",
+                             side_effect=propose), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=112), \
+                patch.object(script_engine, "_model_beats", return_value=[{
+                    "narration_anchor": "The surviving records are incomplete",
+                    "visual_prompt": "Archival ledger on a desk",
+                    "visual_type": "archival", "subject": "ledger",
+                    "keywords": ["ledger"], "search_queries": ["archive ledger"]}]), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine.gemini_policy, "last_usage",
+                             return_value=None), \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            result = script_engine.generate_longform_script(
+                "Hubble repair history", "science", duration_min=2,
+                duration_max=3, language="english", verify_sources=True)
+        # The pre-draft proposal starved; the gate rebuild armed the retry.
+        self.assertEqual(propose_calls["n"], 3)
+        self.assertIn("accepted", result["_discovery_stats"].get("ledger_rebuild", ""))
+        # Attempt 1 narrated against the installed audited ledger.
+        self.assertTrue(any("SOURCE-AUDITED CLAIM LEDGER" in prompt
+                            for prompt in prompts), "expected the armed retry")
+        self.assertGreaterEqual(result["research_quality"]["source_count"], 8)
+        self.assertGreaterEqual(result["research_quality"]["claim_count"], 15)
+        self.assertTrue(result["claim_integrity"]["passed"])
+
+    def test_thin_packets_trigger_bounded_replacement_rounds(self):
+        """One replacement round is not enough when the first fetch pass is
+        degraded: keep discovering fresh leads (never re-fetching seen URLs)
+        until the packet meets the minimums or three rounds are exhausted."""
+        from core import documentary_research_engine as research
+        from core import documentary_claim_ledger as ledger_mod
+        draft = documentary_script()
+        ask, _ = self._ask(draft, {})
+        lead = {"url": "https://example.org/curated", "title": "Curated",
+                "publisher": "Pub"}
+        collect_calls = []
+        packet_calls = []
+
+        def collect(topic, curated, known, minimum, ask_fn, *, exclude=(),
+                    exclude_domains=(), discover=None, min_domains=0):
+            collect_calls.append({"curated": list(curated),
+                                  "exclude": sorted(exclude),
+                                  "exclude_domains": sorted(exclude_domains)})
+            if len(collect_calls) == 1:
+                return [lead]
+            # Every replacement round offers a fresh URL.
+            return [{"url": f"https://example.org/round-{len(collect_calls)}",
+                     "title": "R", "publisher": "Pub"}]
+
+        def packet(leads, fetch, *, topic=None):
+            packet_calls.append([row["url"] for row in leads])
+            # Always thin: one page, one domain — never meets the minimums.
+            return [{"url": row["url"], "passage": "text " * 40,
+                     "title": row.get("title", "")} for row in leads]
+
+        with patch.object(research, "documentary_reference_leads",
+                          return_value=[lead]), \
+                patch.object(research, "documentary_source_packet",
+                             side_effect=packet), \
+                patch.object(research, "audit_documentary_sources",
+                             return_value={"status": "PASS"}), \
+                patch.object(ledger_mod, "collect_documentary_leads",
+                             side_effect=collect), \
+                patch.object(script_engine, "research_topic", return_value=[]), \
+                patch.object(script_engine, "longform_target_wpm", return_value=110), \
+                patch.object(script_engine, "_complete_storyboard_safely",
+                             side_effect=lambda script, *_: script), \
+                patch.object(script_engine, "_ask_gemini", side_effect=ask):
+            result = script_engine.generate_longform_script(
+                "Hubble repair history", "science", duration_min=2,
+                duration_max=3, language="english", verify_sources=True)
+        # 1 initial collection + exactly 3 bounded replacement rounds.
+        self.assertEqual(len(collect_calls), 4, collect_calls)
+        # Each replacement round excludes every URL seen so far.
+        self.assertIn("https://example.org/curated", collect_calls[1]["exclude"])
+        self.assertIn("https://example.org/round-2", collect_calls[2]["exclude"])
+        self.assertIn("https://example.org/round-3", collect_calls[3]["exclude"])
+        # ...and diverts discovery AWAY from every domain already attempted:
+        # re-proposing the same rate-limited hosts as fresh URLs cannot grow
+        # the packet (thin-dossier failures 49647117771/49720260104).
+        self.assertIn("example.org", collect_calls[1]["exclude_domains"])
+        self.assertIn("example.org", collect_calls[3]["exclude_domains"])
+        # Packet grows only with fresh URLs: 1 curated call + 3 rounds.
+        self.assertEqual(len(packet_calls), 4, packet_calls)
+        self.assertTrue(result["claim_integrity"]["passed"])
+
+
+    def test_model_mapping_with_paraphrased_anchor_locates_the_sections_sentence(self):
+        """Models paraphrase anchors (English claim text never appears
+        verbatim in Hinglish narration). The repair may still map when the
+        model names the right section and the section's own sentence passes
+        the same surface bar."""
+        from core import claim_repair
+        draft = documentary_script()
+        draft = _orphan(draft)  # C6 unmapped
+        response = {"mappings": [{
+            "claim_id": "C6", "section_index": 2,
+            "narration_anchor": "The chapter narrates how coal output climbed "
+                                "during those years to the documented figure."}]}
+        result, audit = claim_repair.apply_response(draft, response, {})
+        self.assertIn("C6", result["sections"][2]["claim_refs"])
+        self.assertEqual(audit[0]["method"], "model_section_located")
+        self.assertEqual(audit[0]["verification_status"], "pending_human")
+        # The recorded anchor is a real sentence of that section.
+        self.assertIn(audit[0]["anchor"], result["sections"][2]["narration"])
+
+    def test_model_mapping_is_still_rejected_when_no_sentence_supports_the_claim(self):
+        """Location fallback must not become a loophole: a wrong section (or
+        a claim no sentence supports) still rejects the whole response."""
+        from core import claim_repair
+        draft = documentary_script()
+        draft = _orphan(draft)
+        # Section 0 never speaks C6's coal figures.
+        response = {"mappings": [{
+            "claim_id": "C6", "section_index": 0,
+            "narration_anchor": "paraphrased anchor that appears nowhere"}]}
+        with self.assertRaises(ValueError):
+            claim_repair.apply_response(draft, response, {})
 
 
 if __name__ == "__main__":

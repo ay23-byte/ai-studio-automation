@@ -296,3 +296,24 @@ def test_killed_lock_owner_allows_real_process_recovery(tmp_path):
         "editorial":"REVIEW_REQUIRED","release_eligible":False
     }):
         assert studio.run(path)["editorial"]=="REVIEW_REQUIRED"
+
+def test_failed_run_records_structured_failure_diagnostics(tmp_path):
+    (tmp_path/"voice.wav").write_bytes(b"first")
+    (tmp_path/"scenes.json").write_text("[]", encoding="utf-8")
+    path=create(tmp_path,job())
+    with patch.object(studio,"_dispatch", side_effect=RuntimeError("render exploded")):
+        with pytest.raises(RuntimeError, match="render exploded"):
+            studio.run(path)
+    state=json.loads((tmp_path/"studio_state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "FAILED"
+    assert state["error_type"] == "RuntimeError"
+    failure = state["failure"]
+    # Mission §4.6 required fields
+    assert failure["stage"] == "code_video"
+    assert failure["component"] == "code_video"
+    assert failure["error_category"] == "runtime"
+    assert failure["retry_count"] == 0
+    assert failure["recoverable"] is True
+    assert "last_checkpoint_state" in failure
+    assert isinstance(failure["suggested_action"], str) and failure["suggested_action"]
+    assert failure["message"] == "RuntimeError"  # raw text redacted (may contain secrets)

@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import hashlib
 import html
+import io
 import ipaddress
 import json
+import os
 import re
 import socket
 import time
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
@@ -87,7 +90,7 @@ class _TextExtractor(HTMLParser):
         return re.sub(r" *\n *", "\n", " ".join(self.parts))
 
 
-def _validate_public_url(url: str) -> str:
+def _validate_source_host(url: str, *, resolve: bool) -> str:
     parsed = urlparse(str(url or "").strip())
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         raise ValueError("Only absolute HTTP(S) source URLs are allowed")
@@ -101,6 +104,8 @@ def _validate_public_url(url: str) -> str:
     try:
         addresses = {ipaddress.ip_address(host)}
     except ValueError:
+        if not resolve:
+            return url
         try:
             addresses = {ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host, None)}
         except OSError as exc:
@@ -113,37 +118,247 @@ def _validate_public_url(url: str) -> str:
     return url
 
 
+def _validate_public_url(url: str) -> str:
+    return _validate_source_host(url, resolve=True)
+
+
 class _SafeRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         _validate_public_url(urljoin(req.full_url, newurl))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+#: HTTP statuses that mean "try again shortly", not "this source is gone".
+#: Shared runner IPs regularly hit 429/503 on repeated dispatches; a single
+#: transient refusal must not permanently drop a source from the dossier.
+TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
+_FETCH_ATTEMPTS = 3
+_FETCH_BACKOFF_SECONDS = (4.0, 10.0)
+_RETRY_AFTER_CAP_SECONDS = 15.0
+#: Cross-run passage cache (opt-in via AI_STUDIO_SOURCE_CACHE_DIR, set by the
+#: longform workflow): repeated dispatches from shared runner IPs must reuse
+#: already-fetched passages instead of re-hitting rate-limited hosts.
+_SOURCE_CACHE_TTL_SECONDS = 14 * 24 * 3600
+
+
+class _TransientSourceError(ValueError):
+    """A transient HTTP refusal worth a bounded retry."""
+
+    def __init__(self, message: str, *, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _source_cache_path(url: str) -> Path | None:
+    directory = os.getenv("AI_STUDIO_SOURCE_CACHE_DIR", "").strip()
+    if not directory:
+        return None
+    return Path(directory) / (hashlib.sha256(url.encode("utf-8")).hexdigest() + ".json")
+
+
+def _cached_source_page(url: str) -> dict[str, Any] | None:
+    path = _source_cache_path(url)
+    if path is None:
+        return None
+    return _read_source_cache(path)
+
+
+def _read_source_cache(path: Path) -> dict[str, Any] | None:
+    """Apply the same expiry and shape checks to both lookup paths."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or payload.get("status") != "retrieved":
+            return None
+        fetched_at = datetime.fromisoformat(str(payload.get("fetched_at")))
+        age = (datetime.now(timezone.utc) - fetched_at).total_seconds()
+    except (OSError, UnicodeError, ValueError, TypeError, OverflowError):
+        return None
+    if not 0 <= age <= _SOURCE_CACHE_TTL_SECONDS:
+        return None
+    if not isinstance(payload.get("text"), str) or len(payload["text"]) < 180:
+        return None
+    cached = dict(payload)
+    cached["from_cache"] = True
+    return cached
+
+
+def _store_source_page(url: str, payload: dict[str, Any]) -> None:
+    path = _source_cache_path(url)
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = dict(payload)
+        record["fetched_at"] = datetime.now(timezone.utc).isoformat()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def load_cached_source_rows(topic: str, *, limit: int = 12) -> list[dict[str, Any]]:
+    """Topic-relevant packet rows rebuilt from the cross-run passage cache.
+
+    Host-level rate limiting can starve live fetching for days while earlier
+    runs already saved every page they fetched (`if: always()` cache save).
+    Seeding the packet from the cache keeps the dossier buildable while the
+    network recovers, and the source audit still passes these rows offline
+    because their URLs resolve to cache hits.
+    """
+    from urllib.parse import urlsplit
+    directory = os.getenv("AI_STUDIO_SOURCE_CACHE_DIR", "").strip()
+    if not directory:
+        return []
+    topic_terms = set(_tokens(topic))
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    try:
+        paths = sorted(Path(directory).glob("*.json"))
+    except OSError:
+        return []
+    for path in paths:
+        payload = _read_source_cache(path)
+        if payload is None:
+            continue
+        fetched_at = datetime.fromisoformat(payload["fetched_at"])
+        text = payload["text"]
+        # Cache keys are hashes of the originally requested URL, even after redirects.
+        url = str(payload.get("requested_url") or payload.get("final_url") or payload.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        try:
+            hostname = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+        except ValueError:
+            continue
+        if not hostname:
+            continue
+        title = str(payload.get("title_from_page") or payload.get("title") or "").strip()
+        terms = topic_terms
+        passages = [part.strip() for part in re.split(r"(?<=[.!?।])\s+|\n+", text)
+                    if 75 <= len(part.strip()) <= 1200]
+        ranked = sorted(dict.fromkeys(passages),
+                        key=lambda part: len(terms.intersection(_tokens(part))), reverse=True)
+        relevant = [part for part in ranked[:6] if terms.intersection(_tokens(part))]
+        if not relevant:
+            continue
+        seen.add(url)
+        rows.append({"url": url, "title": title or hostname,
+                     "publisher": hostname, "passages": relevant,
+                     "retrieved_at": str(payload.get("retrieved_at")
+                                          or fetched_at.date().isoformat()),
+                     "license": str(payload.get("license") or "").strip(),
+                     "from_cache": True})
+    rows.sort(key=lambda row: len(row["passages"]), reverse=True)
+    return rows[:limit]
+
+
 def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
-                      max_bytes: int = MAX_SOURCE_BYTES) -> dict[str, Any]:
-    """Fetch a public HTML/text source with SSRF guards, bounded size and timeout."""
+                      max_bytes: int = MAX_SOURCE_BYTES,
+                      attempts: int = _FETCH_ATTEMPTS) -> dict[str, Any]:
+    """Fetch a public HTML/text source with SSRF guards, bounded size and timeout.
+
+    Transient HTTP refusals (429/5xx) are retried with a short bounded
+    backoff; permanent refusals and SSRF rejections fail immediately.
+    """
+    # Local replay must not depend on DNS. Only use the exact URL and
+    # content digest captured by a previous retrieval within the cache TTL.
+    cached = _cached_source_page(url)
+    if (cached is not None and cached.get("requested_url") == url
+            and cached.get("content_sha256") == hashlib.sha256(cached["text"].encode()).hexdigest()
+            and isinstance(cached.get("http_status"), int) and 200 <= cached["http_status"] < 300):
+        _validate_source_host(url, resolve=False)
+        _validate_source_host(cached.get("final_url"), resolve=False)
+        return cached
     url = _validate_public_url(url)
-    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9"})
+    last: Exception | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            payload = _fetch_source_page_once(url, timeout=timeout, max_bytes=max_bytes)
+        except _TransientSourceError as exc:
+            last = exc
+            if attempt >= attempts - 1:
+                raise ValueError(str(exc)) from exc
+            delay = _FETCH_BACKOFF_SECONDS[min(attempt, len(_FETCH_BACKOFF_SECONDS) - 1)]
+            if exc.retry_after is not None:
+                delay = min(exc.retry_after, _RETRY_AFTER_CAP_SECONDS)
+            time.sleep(delay)
+            continue
+        _store_source_page(url, payload)
+        return payload
+    raise ValueError(str(last))  # pragma: no cover - loop always returns/raises
+
+
+def _extract_pdf_text(body: bytes) -> tuple[str, str]:
+    """Extract (title, text) from a PDF source with a bounded page budget.
+
+    Scientific topics routinely cite PDFs; rejecting them outright made the
+    source audit unfailable for those topics. Parsing stays bounded and any
+    failure is a normal source failure, never a crash.
+    """
+    try:
+        import pypdf
+    except ImportError as exc:
+        raise ValueError("PDF source support requires the pypdf package") from exc
+    try:
+        reader = pypdf.PdfReader(io.BytesIO(body))
+        title = ""
+        try:
+            title = str((reader.metadata or {}).get("/Title") or "")
+        except Exception:
+            title = ""
+        parts: list[str] = []
+        for page in reader.pages[:60]:
+            try:
+                parts.append(page.extract_text() or "")
+            except Exception:
+                continue
+            if sum(len(part) for part in parts) > MAX_EXTRACTED_CHARS * 2:
+                break
+        text = "\n".join(parts)
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"PDF could not be parsed: {type(exc).__name__}") from exc
+    if len(text.strip()) < 180:
+        raise ValueError("PDF yielded too little readable text")
+    return title[:500], text
+
+
+def _fetch_source_page_once(url: str, *, timeout: int,
+                            max_bytes: int) -> dict[str, Any]:
+    """One bounded fetch attempt (SSRF guards, size limit, extraction)."""
+    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,application/pdf"})
     opener = build_opener(_SafeRedirect())
     started = time.monotonic()
     try:
         with opener.open(request, timeout=timeout) as response:
             final_url = _validate_public_url(response.geturl())
             content_type = response.headers.get_content_type().lower()
-            if content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
+            if content_type not in {"text/html", "application/xhtml+xml",
+                                    "text/plain", "application/pdf"}:
                 raise ValueError(f"Unsupported source content type: {content_type}")
             body = response.read(max_bytes + 1)
             if len(body) > max_bytes:
                 raise ValueError(f"Source page exceeds {max_bytes} byte limit")
-            charset = response.headers.get_content_charset() or "utf-8"
-            decoded = body.decode(charset, errors="replace")
-            if content_type == "text/plain":
-                title, text = "", decoded
+            if content_type == "application/pdf":
+                title, text = _extract_pdf_text(body)
             else:
-                parser = _TextExtractor()
-                parser.feed(decoded)
-                title = " ".join(" ".join(parser.title_parts).split())
-                text = parser.readable_text()
+                charset = response.headers.get_content_charset() or "utf-8"
+                decoded = body.decode(charset, errors="replace")
+                if content_type == "text/plain":
+                    title, text = "", decoded
+                else:
+                    parser = _TextExtractor()
+                    parser.feed(decoded)
+                    title = " ".join(" ".join(parser.title_parts).split())
+                    text = parser.readable_text()
+                    if os.getenv("STUDIO_ARTICLE_EXTRACTOR") == "trafilatura":
+                        # Use only the existing URL-checked, size-bounded response.
+                        from trafilatura import extract
+                        body_text = extract(decoded, include_comments=False, include_links=False)
+                        if body_text and len(body_text.strip()) >= 180:
+                            text = body_text
             text = html.unescape(text)
             text = re.sub(r"[ \t]+", " ", text)
             text = re.sub(r"\n{3,}", "\n\n", text).strip()[:MAX_EXTRACTED_CHARS]
@@ -162,6 +377,15 @@ def fetch_source_page(url: str, *, timeout: int = REQUEST_TIMEOUT_SECONDS,
                 "fetch_seconds": round(time.monotonic() - started, 3),
             }
     except HTTPError as exc:
+        if exc.code in TRANSIENT_HTTP_STATUSES:
+            retry_after = None
+            try:
+                header = (exc.headers.get("Retry-After") if exc.headers else None) or ""
+                retry_after = float(header)
+            except (TypeError, ValueError):
+                retry_after = None
+            raise _TransientSourceError(f"Source returned HTTP {exc.code}",
+                                        retry_after=retry_after) from exc
         raise ValueError(f"Source returned HTTP {exc.code}") from exc
     except (URLError, TimeoutError, OSError) as exc:
         raise ValueError(f"Source retrieval failed: {exc}") from exc
@@ -363,7 +587,13 @@ def documentary_source_packet(leads: list[dict[str, str]],
         relevant = [part for part in ranked[:6] if terms.intersection(_tokens(part))]
         if not relevant:
             return None
-        return {**lead, "passages": relevant}
+        return {**lead, "passages": relevant,
+                # Provenance (7.2): retrieval is stamped when it happens; the
+                # provider license is retained when the page exposes one.
+                "retrieved_at": datetime.now(timezone.utc).date().isoformat(),
+                "license": str(page.get("license") or "").strip()}
 
     with ThreadPoolExecutor(max_workers=4) as executor:
-        return [entry for entry in executor.map(retrieve, leads[:12]) if entry is not None]
+        packet = [entry for entry in executor.map(retrieve, leads[:12]) if entry is not None]
+    from core.local_evidence import rank_packet
+    return rank_packet(packet, topic)

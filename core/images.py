@@ -1,4 +1,5 @@
 import os
+import threading
 import time, random, base64, urllib.parse, subprocess, hashlib
 from pathlib import Path
 import requests
@@ -818,6 +819,7 @@ def _video_ok(path):
 
 
 _REPLICATE_VIDEO_CLIPS_CREATED = 0
+_REPLICATE_BUDGET_LOCK = threading.Lock()
 
 
 def _replicate_output_url(output):
@@ -848,10 +850,11 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
         print("  Replicate video skipped: configure REPLICATE_API_TOKEN and REPLICATE_VIDEO_MODEL=owner/model.")
         return False
 
-    maximum = max(0, int(os.getenv("AI_VIDEO_MAX_CLIPS", "3")))
-    if _REPLICATE_VIDEO_CLIPS_CREATED >= maximum:
-        print(f"  Replicate video clip limit reached ({maximum}); using other visual sources.")
+    raw_limit = os.getenv("AI_VIDEO_MAX_CLIPS", "").strip()
+    if not raw_limit.isascii() or not raw_limit.isdigit() or len(raw_limit) > 9:
+        print("  Replicate disabled. Set an explicit AI_VIDEO_MAX_CLIPS request cap.")
         return False
+    maximum = int(raw_limit)
 
     try:
         template = json.loads(os.getenv("REPLICATE_VIDEO_INPUT_JSON", '{"prompt":"{{prompt}}"}'))
@@ -886,11 +889,15 @@ def _generate_replicate_video(prompt, path, aspect_ratio):
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     timeout = max(60, int(os.getenv("AI_VIDEO_TIMEOUT_SECONDS", "480")))
     poll_interval = max(2, int(os.getenv("REPLICATE_POLL_INTERVAL_SECONDS", "5")))
+    # A timeout can still incur charges. Reserve before sending and never refund.
+    with _REPLICATE_BUDGET_LOCK:
+        if _REPLICATE_VIDEO_CLIPS_CREATED >= maximum:
+            return False
+        _REPLICATE_VIDEO_CLIPS_CREATED += 1
     try:
         response = requests.post(endpoint, headers={**headers, "Prefer": "wait=60"}, json=payload, timeout=75)
         response.raise_for_status()
         prediction = response.json()
-        _REPLICATE_VIDEO_CLIPS_CREATED += 1
         status = str(prediction.get("status") or "").lower()
         get_url = (prediction.get("urls") or {}).get("get")
         deadline = time.monotonic() + timeout
@@ -941,22 +948,27 @@ def generate_ai_video(prompt, path, aspect_ratio="9:16"):
     ):
         print("  AI video skipped: archival requests require genuine archival sources.")
         return False
-    if os.getenv("FREE_ONLY_MODE", "0").strip().lower() in {"1", "true", "yes"}:
-        print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
-        return False
-    if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
-        print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
-        return False
     provider = os.getenv("AI_VIDEO_PROVIDER", "replicate").strip().lower()
-    if provider == "replicate":
-        return _generate_replicate_video(prompt, path, aspect_ratio)
     if provider == "openvino":
+        # Local, zero-cost generation is authorized by its model
+        # configuration; generate_ltx_video fails closed when unconfigured
+        # and callers fall back. The paid-protection gates below exist to
+        # prevent paid spend (FREE_ONLY_MODE) and must not block local
+        # inference. The archival guard above still applies to this path.
         model_dir = os.getenv("OPENVINO_LTX_MODEL_DIR", "").strip()
         if not model_dir:
             print("  Local AI video skipped: OPENVINO_LTX_MODEL_DIR is not configured.")
             return False
         from core.openvino_video import generate_ltx_video
         return generate_ltx_video(prompt, path, aspect_ratio=aspect_ratio, model_dir=model_dir)
+    if os.getenv("FREE_ONLY_MODE", "1").strip().lower() not in {"0", "false", "no"}:
+        print("  AI video blocked by FREE_ONLY_MODE; explicitly disable free-only mode to authorize paid generation.")
+        return False
+    if os.getenv("AI_VIDEO_ENABLED", "0").strip().lower() not in {"1", "true", "yes"}:
+        print("  AI video disabled (AI_VIDEO_ENABLED is not explicitly enabled).")
+        return False
+    if provider == "replicate":
+        return _generate_replicate_video(prompt, path, aspect_ratio)
     print(f"  Unsupported AI_VIDEO_PROVIDER: {provider}")
     return False
 

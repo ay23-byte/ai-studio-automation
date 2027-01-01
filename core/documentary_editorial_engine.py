@@ -10,6 +10,11 @@ _ALIASES = {"origins":"context", "background":"context", "named_case_study":"cas
             "ending":"outro", "conclusion":"outro"}
 _ALLOWED = {"fact", "estimate", "allegation", "analysis"}
 
+# One source of truth for the chapter-arc floor: a cold_open, one chapter per
+# required type, and a resolving outro. `core.script_engine` pre-checks the same
+# number before expensive rendering, so the two gates cannot drift apart.
+MINIMUM_SECTIONS = 1 + len(_REQUIRED) + 1
+
 def _words(value):
     return re.findall(r"[^\W_]+(?:['’][^\W_]+)?", str(value or "").casefold(), flags=re.UNICODE)
 
@@ -22,8 +27,19 @@ def validate_documentary_script(script, *, duration_min=18, duration_max=30):
     if not isinstance(script, dict):
         raise ValueError("Documentary editorial input must be a JSON object.")
     sections = script.get("sections")
-    if not isinstance(sections, list) or len(sections) < 5:
-        raise ValueError("Documentary needs at least five sections, including a cold open and resolved outro.")
+    # The arithmetic minimum is six, not five: a cold_open, the four required
+    # types and a closing outro. A five-section draft was already rejected two
+    # ways below, but by the "chapter arc is incomplete; missing section types:
+    # X" message, so this branch could never explain the real failure
+    # (audit 01: the CI annotation "sections=5" sent readers looking for a
+    # missing count check rather than a missing chapter type).
+    if not isinstance(sections, list) or len(sections) < MINIMUM_SECTIONS:
+        raise ValueError(
+            "Documentary needs at least "
+            + str(MINIMUM_SECTIONS)
+            + " sections: a cold_open, one each of "
+            + ", ".join(sorted(_REQUIRED))
+            + ", and a resolving outro.")
     types, sizes, sentences = [], [], []
     for index, section in enumerate(sections, 1):
         if not isinstance(section, dict):

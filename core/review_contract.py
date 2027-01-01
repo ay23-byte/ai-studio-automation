@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -267,7 +268,8 @@ def decode_check(path, duration_seconds: float | None = None) -> dict:
     Returns ``{"decoded": bool, "detail": str}``; never raises for a bad file.
     """
     ffmpeg, _ = _tools()
-    budget = int(min(1800, max(120, (duration_seconds or 60) * 2)))
+    raw_duration = duration_seconds if isinstance(duration_seconds, (int, float)) and math.isfinite(duration_seconds) and duration_seconds > 0 else 60
+    budget = int(min(3600, max(300, raw_duration * 3)))
     try:
         result = subprocess.run(
             [ffmpeg, "-v", "error", "-xerror", "-nostdin", "-i", str(path),
@@ -302,6 +304,23 @@ def profile_problems(mode: str, probe: dict) -> list[str]:
     if probe.get("audio_codec") != "aac":
         problems.append(f"Audio codec is {probe.get('audio_codec')!r}; AAC is required.")
     return problems
+
+
+DESCRIPTION_BYTE_LIMIT = 4500
+
+
+def fit_description(text, limit: int = DESCRIPTION_BYTE_LIMIT) -> str:
+    """Trim a publish description to the contract's byte limit without
+    splitting a UTF-8 character.
+
+    Credits appended to the description can push it far past the limit; trim
+    from the tail (the full credit register still ships as credits.txt and
+    licenses.csv in the review package).
+    """
+    raw = str(text or "").encode("utf-8")
+    if len(raw) <= limit:
+        return str(text or "")
+    return raw[:limit].decode("utf-8", errors="ignore").rstrip()
 
 
 # ---------------------------------------------------------------------------
@@ -536,6 +555,13 @@ def rights_evidence_problems(asset: dict) -> list[str]:
             from core.asset_licensing import licence_is_usable
             usable, reason = licence_is_usable({**rights, "licence": licence,
                                                 "provider": provenance.get("provider")})
+            from core.project_media import BY_NAME
+            if str(provenance.get("provider")).casefold() in {*BY_NAME, "vecteezy"}:
+                if (rights.get("media_sha256") != asset.get("sha256")
+                        or rights.get("page_url") != provenance.get("source_url")
+                        or rights.get("licence_url") != rights.get("license_url")
+                        or rights.get("attribution_text") != rights.get("attribution")):
+                    problems.append(f"{label}: {provenance.get('provider')} receipt is not bound to these exact bytes, source and credit.")
             if not usable:
                 problems.append(f"{label}: licence {licence!r} is unclear or not accepted ({reason}); "
                                 "the asset stays blocked.")

@@ -24,8 +24,8 @@ class ResolveRequestTests(unittest.TestCase):
     def _pull_request(self, message="Request a build [documentary-run]", same_repository=True):
         return request.resolve("pull_request", {}, self.file, message, same_repository)
 
-    def test_documentary_duration_choices_remain_between_18_and_30_minutes(self):
-        for minutes in ("18", "20", "22", "25", "28", "30"):
+    def test_documentary_duration_choices_include_short_and_standard_targets(self):
+        for minutes in ("5", "10", "15", "18", "20", "22", "25", "28", "30"):
             with self.subTest(minutes=minutes):
                 result = request.resolve("workflow_dispatch", {"topic": "Chandrayaan-3", "minutes": minutes},
                                          self.file, "", False)
@@ -107,7 +107,7 @@ class ResolveRequestTests(unittest.TestCase):
         written = dict(line.split("=", 1) for line in outputs.read_text().splitlines())
         self.assertEqual(written["run"], "true")
         self.assertEqual(written["topic"], GOOD["topic"])
-        self.file.write_text(json.dumps({**GOOD, "minutes": 5}), encoding="utf-8")
+        self.file.write_text(json.dumps({**GOOD, "minutes": 12}), encoding="utf-8")
         captured = io.StringIO()
         with patch.dict(os.environ, env), redirect_stdout(captured):
             self.assertEqual(request.main(["--request", str(self.file)]), 1)

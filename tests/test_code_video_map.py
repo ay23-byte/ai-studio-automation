@@ -18,3 +18,9 @@ def test_bad_coordinates():
     s["points"][0]["lat"]=91
     with pytest.raises(ValueError):
         validate(s)
+
+def test_final_destination_is_readable_before_clip_ends():
+    s=spec()
+    assert "2. C" not in frame_svg(s,0.25)
+    assert "2. C" in frame_svg(s,0.75)
+    assert frame_svg(s,0.75)==frame_svg(s,1)

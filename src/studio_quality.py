@@ -16,7 +16,10 @@ from src.production_v2.subtitles import parse_srt
 CONTENT_MODES = {"documentary": "longform",
                  "general_short": "shortform",
                  "news_short": "daily_news",
-                 "physics_short": "shortform"}
+                 "physics_short": "shortform",
+                 "historical_short": "shortform",
+                 "storytelling_short": "shortform",
+                 "storytelling_long": "longform"}
 
 
 def _hash(path):

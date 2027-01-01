@@ -52,7 +52,14 @@ def convert(packet, review):
         if not quote or not any(quote in passage for passage in row["passages"]):
             raise ValueError("Quote absent from retrieved passages")
         sid=f"S{index+1}"
-        source=Source(sid,row["title"],row["publisher"],row["url"],item["published_at"],item["reliability"])
+        passages=row.get("passages") or []
+        source=Source(sid,row["title"],row["publisher"],row["url"],item["published_at"],item["reliability"],
+                      author=str(item.get("author","") or row.get("author","") or "").strip(),
+                      retrieved_at=str(row.get("retrieved_at","") or "").strip(),
+                      licensing=str(row.get("license","") or row.get("licensing","") or "").strip()
+                                or "terms: see publisher page",
+                      retrieval_status="ok",
+                      evidence_passage=str(passages[0] if passages else "").strip()[:280])
         if source.reliability not in {"primary","official","reputable"}:
             raise ValueError("Strong reviewed source required")
         if sid in sources and sources[sid]!=source:

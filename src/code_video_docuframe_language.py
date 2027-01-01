@@ -8,6 +8,17 @@ import unicodedata
 def script_digest(data):
     return hashlib.sha256(json.dumps(data,sort_keys=True,ensure_ascii=False,allow_nan=False).encode()).hexdigest()
 
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+def _numeric_tokens(text):
+    """Numbers must survive localization verbatim (§7.7).
+
+    Devanagari digits are normalized before comparison so a legitimate
+    numeral script choice does not mask a changed figure.
+    """
+    return sorted(re.findall(r"\d+(?:[.,]\d+)?",
+                             str(text).translate(_DEVANAGARI_DIGITS)))
+
 def localize(data, review, language):
     if language not in ("hi","hinglish"):
         raise ValueError("Unsupported localization language")
@@ -43,6 +54,9 @@ def localize(data, review, language):
             if language == "hinglish" and not any(
                     unicodedata.category(char).startswith("L") for char in value):
                 raise ValueError("Hinglish narration must contain letters")
+            if _numeric_tokens(line[field]) != _numeric_tokens(value):
+                raise ValueError(
+                    "Translation must preserve the original line's numbers exactly")
             line[field]=value.strip()
     result["script.json"]["lang"]="hi"
     return result

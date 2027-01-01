@@ -41,5 +41,55 @@ class DocumentaryEditorialEngineTests(unittest.TestCase):
         s=valid_script(); s["sections"][2]["narration"]=s["sections"][1]["narration"]
         with self.assertRaisesRegex(ValueError,"repeats too much"): validate_documentary_script(s)
 
+class SectionFloorConsistencyTests(unittest.TestCase):
+    """Audit 01: the editorial floor said "five sections" but the arc requires
+    a cold_open, one chapter per required type and an outro, i.e. six. A
+    five-section draft always failed on the *missing chapter type* message, so
+    the count branch was unreachable and the CI annotation "sections=5" pointed
+    readers at the wrong rule. The pre-render check in core.script_engine must
+    use the same number as this contract."""
+
+    def test_floor_equals_cold_open_plus_required_plus_outro(self):
+        from core.documentary_editorial_engine import MINIMUM_SECTIONS, _REQUIRED
+        self.assertEqual(MINIMUM_SECTIONS, len(_REQUIRED) + 2)
+        self.assertEqual(MINIMUM_SECTIONS, 6)
+
+    def test_precheck_and_contract_share_one_threshold(self):
+        import inspect
+        from core import script_engine
+        source = inspect.getsource(script_engine.generate_longform_script)
+        self.assertIn("MINIMUM_SECTIONS", source,
+                      "the pre-render structure check must not hardcode its own count")
+        self.assertNotIn("len(sections) < 6", source)
+
+    def test_five_section_draft_hits_the_count_rule(self):
+        """valid_script() has seven chapters; five is below the floor, so the
+        count message — previously unreachable — is what must fire."""
+        s = valid_script()
+        s["sections"] = s["sections"][:5]
+        with self.assertRaisesRegex(ValueError, "at least 6 sections"):
+            validate_documentary_script(s)
+
+    def test_six_sections_but_missing_a_type_names_the_type(self):
+        """The count is satisfied at six; the arc gap must still be reported
+        as an arc gap, not as a count problem."""
+        s = valid_script()
+        s["sections"] = [x for x in s["sections"] if x["section_type"] != "consequences"]
+        self.assertEqual(len(s["sections"]), 6)
+        with self.assertRaisesRegex(ValueError, "missing section types: consequences"):
+            validate_documentary_script(s)
+
+    def test_message_lists_the_required_chapter_types(self):
+        s = valid_script()
+        s["sections"] = s["sections"][:4]
+        try:
+            validate_documentary_script(s)
+        except ValueError as exc:
+            for kind in ("case_study", "cold_open", "mechanism", "outro"):
+                self.assertIn(kind, str(exc))
+        else:
+            self.fail("a four-chapter draft must be rejected")
+
+
 if __name__ == "__main__":
     unittest.main()

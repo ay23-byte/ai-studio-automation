@@ -8,7 +8,8 @@ def scene(kind, seconds, labels=None, values=None):
 
 
 @pytest.mark.parametrize("kind,expected",[
-    ("wave","native"),("orbit","native"),("bars","svg"),("timeline","svg")])
+    ("wave","native"),("orbit","native"),("bars","svg"),("timeline","svg"),
+    ("line","svg"),("chart","svg"),("text","svg"),("diagram","svg")])
 def test_generic_scenes_do_not_invent_scientific_parameters(kind,expected):
     assert select(scene(kind,4))[0]==expected
 

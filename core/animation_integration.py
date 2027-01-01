@@ -7,6 +7,8 @@ normal footage path.
 from __future__ import annotations
 
 import json
+import math
+import subprocess
 import os
 import re
 from pathlib import Path
@@ -24,11 +26,11 @@ def select_animation_kind(narration: str, visual_type: str, visual_prompt: str =
         x in prompt for x in ("diagram", "animation", "scientific illustration")
     ):
         return None
-    if not narration or _NEGATION.search(narration):
+    if not narration or _NEGATION.search(narration) or re.search(r"नहीं|बिना|मत करो", narration):
         return None
 
     concepts = (
-        (r"\b(?:sinusoidal|sine) waves?\b", "manim_wave"),
+        (r"\b(?:sinusoidal|sine) waves?\b|(?<!\w)साइन तरंग(?![\w\u0900-\u0963])", "manim_wave"),
         (r"\bprojectile motion\b", "manim_projectile"),
         (r"\bvector addition\b", "manim_vectors"),
         (r"\b(?:solar system|planets? orbit(?:ing)? the sun)\b", "blender_solar_system"),
@@ -49,10 +51,28 @@ def select_animation_kind(narration: str, visual_type: str, visual_prompt: str =
     return matches[0] if len(matches) == 1 else None
 
 
+def _motion_check(path, duration, config):
+    """Reject a render that never actually drew anything, using the shared visual gate.
+
+    This used to sample ten frames and require four changed pixels out of 14,400 - 0.03% of
+    the frame - so a still slide carrying one small moving marker cleared it as animation.
+    src.visual_content_qa measures accumulated change instead, and additionally looks for
+    black frames, held-still spans, single-frame flashes and duration drift. The phrasing of
+    the failure is preserved because callers match on it.
+    """
+    from src.visual_content_qa import inspect_render
+    report = inspect_render(path, expected_seconds=duration if duration and duration > 0 else None,
+                            expect_motion=True)
+    if report["status"] == "FAIL":
+        raise RuntimeError("Scientific animation is static or blank: "
+                           + "; ".join(report["failures"])[:300])
+    return report
+
+
 def render_animation(*, narration: str, visual_type: str, visual_prompt: str,
                      output_dir: str | Path, scene_id: str,
-                     content_type: str = "physics_short") -> dict | None:
-    """Render and probe one matched 4-second animation; never silently use filler."""
+                     content_type: str = "physics_short", duration_seconds: float = 4.0) -> dict | None:
+    """Render and probe one matched animation for the measured narration span; never silently use filler."""
     if os.getenv("PV2_ANIMATION_MODE", "off").strip().lower() != "auto_strict":
         return None
     kind = str(visual_type or "").strip().lower().replace("-", "_")
@@ -61,10 +81,11 @@ def render_animation(*, narration: str, visual_type: str, visual_prompt: str,
         return None
 
     from src.production_v2.config import V2Config
+    from src.production_v2.errors import RenderError
     from src.production_v2.ffmpeg_io import probe
     from src.production_v2.licenses import AssetLibrary
     from src.production_v2.models import Scene, VisualSpec
-    from src.production_v2.visuals import plan_visuals
+    from src.production_v2.visuals import plan_visuals, animation_frames
 
     root = Path(output_dir) / "scientific_animations"
     root.mkdir(parents=True, exist_ok=True)
@@ -72,6 +93,8 @@ def render_animation(*, narration: str, visual_type: str, visual_prompt: str,
     env = dict(os.environ)
     env.update({"PV2_ANIMATION_MODE": "auto_strict", "PV2_BLENDER_BACKEND": "bpy"})
     config = V2Config.from_env(env)
+    rules = config.rules_for(content_type)
+    frames = animation_frames(duration_seconds, rules.fps)
     scene = Scene(
         id=safe_id,
         narration=str(narration or "").strip(),
@@ -79,28 +102,41 @@ def render_animation(*, narration: str, visual_type: str, visual_prompt: str,
             description=(str(visual_prompt or narration)[:500] +
                          " — conceptual educational animation, not event footage"),
             kind="animation" if kind == "animation" else "diagram",
-            duration=4.0,
+            duration=frames / rules.fps,
             on_screen_text="CONCEPTUAL ILLUSTRATION",
         ),
     )
-    assets = plan_visuals([scene], root, AssetLibrary(), config, content_type)
-    if len(assets) != 1:
-        raise RuntimeError("animation renderer did not return exactly one asset")
-    asset = assets[0]
-    path = Path(asset.image_path)
-    if not path.is_file() or path.stat().st_size < 1000:
-        raise RuntimeError("animation output is missing or too small")
-    media = probe(path, config)
-    streams = [s for s in media.get("streams", []) if s.get("codec_type") == "video"]
-    rules = config.rules_for(content_type)
-    if len(streams) != 1:
-        raise RuntimeError("animation output must contain exactly one video stream")
-    stream = streams[0]
-    if (int(stream.get("width") or 0), int(stream.get("height") or 0)) != (rules.width, rules.height):
-        raise RuntimeError("animation output resolution does not match the pipeline")
-    duration = float((media.get("format") or {}).get("duration") or 0)
-    if not 3.0 <= duration <= 5.0:
-        raise RuntimeError(f"animation duration {duration:.2f}s is outside the 3–5s QA range")
+    def render_checked():
+        assets = plan_visuals([scene], root, AssetLibrary(), config, content_type)
+        if len(assets) != 1:
+            raise RuntimeError("animation renderer did not return exactly one asset")
+        asset = assets[0]
+        path = Path(asset.image_path)
+        if not path.is_file() or path.stat().st_size < 1000:
+            raise RuntimeError("animation output is missing or too small")
+        media = probe(path, config)
+        streams = [s for s in media.get("streams", []) if s.get("codec_type") == "video"]
+        if len(streams) != 1:
+            raise RuntimeError("animation output must contain exactly one video stream")
+        stream = streams[0]
+        if (int(stream.get("width") or 0), int(stream.get("height") or 0)) != (rules.width, rules.height):
+            raise RuntimeError("animation output resolution does not match the pipeline")
+        duration = float((media.get("format") or {}).get("duration") or 0)
+        if not math.isfinite(duration) or duration <= 0 or abs(duration * rules.fps - frames) > 2.05:
+            raise RuntimeError(f"Animation length {duration:.3f}s does not match {frames} requested frames")
+        motion = _motion_check(path, duration, config)
+        return path, duration, motion
+    repairs = []
+    for attempt in range(2):
+        try:
+            path, duration, motion = render_checked()
+            break
+        except (RenderError, RuntimeError, subprocess.SubprocessError) as exc:
+            if attempt:
+                raise
+            # Each backend creates a new work directory. Do not reuse or
+            # approve a damaged render and never replace it with filler.
+            repairs.append(type(exc).__name__)
     renderer = "manim" if selected.startswith("manim_") else "blender"
     provenance = {
         "provider": f"local-{renderer}", "asset_type": "scientific_animation",
@@ -108,7 +144,9 @@ def render_animation(*, narration: str, visual_type: str, visual_prompt: str,
         "narration_anchor": str(narration)[:500], "visual_type": kind or "diagram",
         "ai_generated": False, "licence": "Project-created original conceptual animation",
         "automated_qa": {"status": "PASS", "resolution": f"{rules.width}x{rules.height}",
-                         "duration_seconds": round(duration, 3), "video_stream": True},
+                         "duration_seconds": round(duration, 3), "video_stream": True,
+                         "target_seconds": duration_seconds, "target_frames": frames,
+                         "motion": motion, "render_retries": repairs},
         "approval_policy": "automatic_after_machine_qa",
     }
     path.with_suffix(path.suffix + ".source.json").write_text(

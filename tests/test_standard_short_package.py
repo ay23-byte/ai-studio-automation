@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -138,6 +139,25 @@ class StandardShortPackageTests(unittest.TestCase):
                 self.assertEqual(summary["qa_statuses"]["audio"], "FAIL")
                 with fake_media():
                     self.assertFalse(contract.evaluate_release(package, approve(package))["allowed"])
+
+    def test_edge_indic_package_verifies_without_build_env(self):
+        """Regression (probes 51276850971/51294274760): the pipeline sealed the
+        render under TTS_ENGINE=edge (matrix-split phrases), but the separate
+        packaging step runs without that env and recomputed an unsplit phrase
+        count, rejecting every verified Edge Indic Short. Segmentation must
+        come from the report's recorded engine."""
+        self.script = {"title": "पानी क्यों उबलता है", "language": "hindi", "scenes": [
+            {"say": "यह पानी telemetry data के साथ गरम होता है।", "image": "boiling water"},
+            {"say": "जब धातु गरम होती है तो कण हिलते हैं।", "image": "hot metal"}]}
+        with patch.dict(os.environ, {"TTS_ENGINE": "edge"}):
+            build, video = self.build(narration={
+                "requested_engine": "edge", "actual_engine": "edge",
+                "language": "hindi", "voice": "hi-IN-MadhurNeural"})
+        with patch.dict(os.environ, {"TTS_ENGINE": ""}):
+            with fake_media():
+                package = create_review_package(self.script, build, video=video)
+        summary = json.loads((package / "package_summary.json").read_text())
+        self.assertEqual(summary["status"], "REVIEW_REQUIRED", summary["errors"])
 
     def test_missing_narrator_metadata_refuses_the_package(self):
         build, video = self.build()

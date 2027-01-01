@@ -154,7 +154,7 @@ def _create_review_package_locked(script: dict, build_dir, render_dir=None, *, v
     for name in ("credits.txt", "licenses.csv", "asset_manifest.json", "quality_report.json",
                  "audio_quality_report.json", "visual_fallback_report.json", "narration_synthesis_report.json",
                  "verification.json", "script.json", "voice_timings.json", "scene_timing.json",
-                 "shorts_render_identity.json"):
+                 "shorts_render_identity.json", "production_package.json", "production_package.md"):
         if (build / name).is_file():
             packaging.copy_into(build / name, root, f"evidence/{name}")
 

@@ -528,6 +528,26 @@ def analyze_claim_integrity(script: dict[str, Any], *, strict_numbers: bool = Tr
                 continue
             owners = sorted(cid for cid, values in ledger_numbers.items()
                             if missing <= values and cid not in row["claim_refs"])
+            if not owners:
+                # Split coverage: each missing number has exactly ONE claim
+                # that records it, together covering the sentence (dispatch14:
+                # section 7 spoke 1.5 and 2.2, owned by two different claims,
+                # and was misreported as unsupported by any claim).
+                per_number: dict[str, str] = {}
+                for number in sorted(missing):
+                    # Same surface bar as the repair: a claim whose numbers
+                    # merely coincide with the sentence (unrelated facts)
+                    # must not be presented as its owner.
+                    candidates = sorted(
+                        cid for cid, values in ledger_numbers.items()
+                        if number in values and cid not in row["claim_refs"]
+                        and _anchor_supports_claim(claim_rows[cid], sentence, narration))
+                    if len(candidates) != 1:
+                        per_number = {}
+                        break
+                    per_number[number] = candidates[0]
+                if per_number:
+                    owners = sorted(set(per_number.values()))
             row["unsupported_sentences"].append(
                 {"sentence": sentence, "missing_numbers": sorted(missing),
                  "covered_by_unreferenced_claims": owners})
@@ -750,6 +770,28 @@ def _anchor_supports_claim(claim: dict[str, Any], anchor: str, narration: str) -
     return not claim_numbers or claim_numbers <= numbers_in(_sentence_around(narration, anchor))
 
 
+def locate_claim_anchor(claim: dict[str, Any], narration: str) -> str:
+    """Best narration sentence for a claim when a model-proposed anchor is
+    not verbatim (models paraphrase; Hinglish narration never contains the
+    English claim text). Deterministic: the sentence covering the largest
+    share of the claim's content tokens, requiring at least half of them.
+    The caller must still pass the result through :func:`_anchor_supports_claim`.
+    """
+    text = str(claim.get("text") or "")
+    tokens = set(content_tokens(text))
+    if not tokens:
+        return ""
+    best, best_score = "", 0.0
+    for sentence in _sentences(narration):
+        overlap = tokens & set(content_tokens(sentence))
+        if not overlap:
+            continue
+        score = len(overlap) / len(tokens)
+        if score >= 0.5 and score > best_score:
+            best, best_score = sentence, score
+    return best
+
+
 def _sentence_around(narration: str, anchor: str) -> str:
     """Return the single narration sentence that contains ``anchor``."""
     if not anchor:
@@ -835,26 +877,117 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
     claim_ids = [_clean_id(claim.get("claim_id")) for claim in claims]
     if not all(claim_ids) or len(claim_ids) != len(set(claim_ids)):
         return result, []
+    claim_by_id = {_clean_id(claim.get("claim_id")): claim for claim in claims}
+    ledger_numbers = {
+        cid: numbers_in(str(claim.get("text") or ""))
+        | numbers_in(str(claim.get("evidence") or ""))
+        for cid, claim in claim_by_id.items()}
     referenced = {ref for section in sections if isinstance(section, dict)
                   for ref in _as_list(section.get("claim_refs")) if _clean_id(ref)}
     changes: list[dict[str, Any]] = []
     for claim in claims:
         claim_id = _clean_id(claim.get("claim_id"))
-        if not claim_id or claim_id in referenced or _clean_id(claim.get("status")) == "unspoken":
+        if not claim_id or _clean_id(claim.get("status")) == "unspoken":
             continue
+        # Verbatim mapping is orphan-only: a claim that already has a home is
+        # not missing one. It still must be added to any OTHER section that
+        # speaks its numbers — that is exactly the analyzer's remediation for
+        # number_covered_by_unreferenced_claim — so the number-owner method
+        # below runs for already-referenced claims too.
+        already_referenced = claim_id in referenced
         text = str(claim.get("text") or "")
         tokens = content_tokens(text)
         candidates: list[tuple[int, str, str]] = []
-        anchor = str(claim.get("narration_anchor") or "").strip()
-        method = "narration_anchor"
-        if len(anchor) >= MIN_ANCHOR_LENGTH:
-            for index, section in enumerate(sections):
-                if isinstance(section, dict) and _contains(str(section.get("narration") or ""), anchor):
-                    candidates.append((index, anchor, method))
-        if not candidates and len(tokens) >= 4:
-            for index, section in enumerate(sections):
-                if isinstance(section, dict) and _contains(str(section.get("narration") or ""), text):
-                    candidates.append((index, text, "verbatim_claim_text"))
+        if not already_referenced:
+            anchor = str(claim.get("narration_anchor") or "").strip()
+            method = "narration_anchor"
+            if len(anchor) >= MIN_ANCHOR_LENGTH:
+                for index, section in enumerate(sections):
+                    if isinstance(section, dict) and _contains(str(section.get("narration") or ""), anchor):
+                        candidates.append((index, anchor, method))
+            if not candidates and len(tokens) >= 4:
+                for index, section in enumerate(sections):
+                    if isinstance(section, dict) and _contains(str(section.get("narration") or ""), text):
+                        candidates.append((index, text, "verbatim_claim_text"))
+        if not candidates:
+            # Third method: the analyzer's own number-owner evidence. Verbatim
+            # anchors cannot appear inside code-mixed (Hinglish) narration when
+            # the claim text is required to stay English for source matching,
+            # but the gate still — correctly — flags numbers spoken in a
+            # section that only this claim records. Map the claim exactly when
+            # that same evidence identifies a single section, never otherwise.
+            claim_numbers = numbers_in(text) | numbers_in(str(claim.get("evidence") or ""))
+            if claim_numbers:
+                hits: dict[int, str] = {}
+                ambiguous = False
+                for index, section in enumerate(sections):
+                    if not isinstance(section, dict):
+                        continue
+                    refs_now = {_clean_id(ref) for ref in _as_list(section.get("claim_refs"))}
+                    if claim_id in refs_now:
+                        continue
+                    matched_sentence = ""
+                    for sentence in _sentences(str(section.get("narration") or "")):
+                        spoken = factual_numbers(
+                            _without_title(sentence, str(section.get("title") or "")))
+                        if not spoken:
+                            continue
+                        covered: set = set()
+                        for ref in _as_list(section.get("claim_refs")):
+                            owner = claim_by_id.get(_clean_id(ref))
+                            if owner:
+                                covered |= (numbers_in(str(owner.get("text") or ""))
+                                            | numbers_in(str(owner.get("evidence") or "")))
+                        missing = spoken - covered
+                        if not missing:
+                            continue
+                        if missing <= claim_numbers:
+                            matched_sentence = sentence
+                            break
+                        # Split ownership: this claim records part of the
+                        # missing numbers and every missing number has exactly
+                        # ONE claim the section does not yet reference — map
+                        # each of them when its own iteration reaches here.
+                        split: dict[str, str] = {}
+                        for number in sorted(missing):
+                            cands = sorted(
+                                cid for cid, values in ledger_numbers.items()
+                                if number in values and cid not in refs_now)
+                            if len(cands) != 1:
+                                split = {}
+                                break
+                            split[number] = cands[0]
+                        if split and claim_id in set(split.values()):
+                            matched_sentence = sentence
+                            break
+                    if matched_sentence:
+                        if index in hits:
+                            ambiguous = True
+                        hits[index] = matched_sentence
+                if not ambiguous and len(hits) == 1:
+                    # Evidence handed to the shared surface check is the spoken
+                    # sentence itself, so shared dates alone can never map a
+                    # claim: _anchor_supports_claim still requires overlapping
+                    # wording and the claim's numbers inside that sentence.
+                    section_index, sentence = next(iter(hits.items()))
+                    candidates.append((section_index, sentence, "number_owner"))
+            if not candidates and not already_referenced and len(tokens) >= 4:
+                # Last resort for paraphrased orphans (models reword chapters
+                # and can never be relied on to copy anchors): locate the ONE
+                # section whose sentence covers at least half of the claim's
+                # content tokens and passes the shared surface bar. Exactly
+                # one section may match; anything else refuses.
+                located_hits: dict[int, str] = {}
+                for index, section in enumerate(sections):
+                    if not isinstance(section, dict):
+                        continue
+                    narration = str(section.get("narration") or "")
+                    sentence = locate_claim_anchor(claim, narration)
+                    if sentence and _anchor_supports_claim(claim, sentence, narration):
+                        located_hits[index] = sentence
+                if len(located_hits) == 1:
+                    section_index, sentence = next(iter(located_hits.items()))
+                    candidates.append((section_index, sentence, "located_overlap"))
         if len(candidates) != 1:
             continue
         index, evidence_text, method = candidates[0]
@@ -875,14 +1008,21 @@ def repair_claim_references(script: dict[str, Any]) -> tuple[dict[str, Any], lis
     return result, changes
 
 
-def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any]
+def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any],
+                               *, sections: set[int] | None = None
                                ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Cut failed sentences after reference repair, without adding any factual text."""
+    """Cut failed sentences after reference repair, without adding any factual text.
+
+    ``sections`` restricts the cut to 1-based section indexes from ``report``
+    (used to apply language-safe cuts section by section).
+    """
     targets: dict[int, set[str]] = {}
     for issue in report["issues"]:
         if issue["severity"] == "error" and issue["code"] in {
             "unsupported_numeric_narration", "number_covered_by_unreferenced_claim",
         }:
+            if sections is not None and issue.get("section_index") not in sections:
+                continue
             targets.setdefault(issue["section_index"] - 1, set()).add(issue["sentence"])
     if not targets:
         return script, []
@@ -934,11 +1074,19 @@ def trim_unsupported_narration(script: dict[str, Any], report: dict[str, Any]
     updated = analyze_claim_integrity(result)
     # An empty reference list can change from error to warning once its
     # unsupported numeric sentences are gone. Keep all other checks intact.
+    # Cuts are independently correct — they remove narration that states
+    # numbers no referenced claim records — so they apply whenever they do
+    # not INTRODUCE a new issue, even while unrelated pre-existing errors
+    # (e.g. orphaned claims elsewhere) remain visible for the next repair.
     previous_issues = [{key: value for key, value in issue.items() if key != "severity"}
                        for issue in report["issues"]]
-    if (not updated["passed"]
-            or any({key: value for key, value in issue.items() if key != "severity"} not in previous_issues
-                   for issue in updated["issues"])):
+    # Only a NEW ERROR may veto the cuts. New warnings (e.g. a ref whose
+    # wording lived in the cut sentence) are explicitly human-review material
+    # and are already covered by the recorded narration_repair_audit.
+    if any(issue.get("severity") == "error"
+           and {key: value for key, value in issue.items() if key != "severity"}
+           not in previous_issues
+           for issue in updated["issues"]):
         return script, []
     return result, audit
 

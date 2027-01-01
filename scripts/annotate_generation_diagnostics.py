@@ -63,6 +63,30 @@ def summarize(directory: Path, *, limit: int = 20) -> list[str]:
     return []
 
 
+def language_repair_failures(directory: Path) -> list[str]:
+    """Summarize why every configured language-repair provider was rejected.
+
+    The details are written by ``_try_longform_language_fallback`` (already
+    redacted through ``llm.redact``) because job logs are not readable from
+    every environment; the annotation is the only channel that always is.
+    """
+    path = Path(directory) / "language-repair-failures.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(payload, dict):
+        return []
+    language = str(payload.get("language") or "unknown")
+    error = str(payload.get("error") or "")[:400]
+    failures = payload.get("failures")
+    lines = [f"Language repair for {language} failed everywhere. Validation: {error}"]
+    if isinstance(failures, list):
+        for entry in failures[:8]:
+            lines.append(f"Provider rejection: {str(entry)[:400]}")
+    return lines
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--directory", type=Path, default=Path("build/longform-generation-diagnostics"))
@@ -71,6 +95,7 @@ def main(argv=None) -> int:
         lines = summarize(args.directory)
         if not lines:
             print("No rejected, parsed long-form candidate was retained in this run.")
+        lines.extend(language_repair_failures(args.directory))
         for line in lines:
             if os.getenv("GITHUB_ACTIONS"):
                 message = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
