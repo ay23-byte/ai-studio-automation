@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "theme_id": "dark_cinematic_editorial",
+  "pipeline": "shorts",
+  "aspect": "9:16",
+  "layout_grid": {
+    "columns": 6,
+    "margin_ratio": 0.065,
+    "safe_bottom_ratio": 0.16
+  },
+  "typography": {
+    "headline_family": "serif",
+    "body_family": "Noto Sans / Noto Sans Devanagari",
+    "mono_family": "DejaVu Sans Mono",
+    "hierarchy": {
+      "display_year": "140px bold serif/sans, low-opacity watermark",
+      "title": "56-68px bold, <=2 lines",
+      "kicker": "22-26px bold uppercase, tracked accent",
+      "body": "28-36px regular/semibold, high contrast",
+      "caption_footer": "19-22px muted source attribution"
+    }
+  },
+  "visual_density_rules": {
+    "max_bullets_per_frame": 4,
+    "max_title_chars": 54,
+    "max_chart_series_points": 12,
+    "min_text_bg_contrast_ratio": 4.5
+  },
+  "caption_styling": {
+    "color": "#f2eee6",
+    "accent_word_color": "#cc302e",
+    "panel_color": "#181a22"
+  },
+  "palette_hex": {
+    "bg": "#0e0f14",
+    "bg_alt": "#1a171e",
+    "panel": "#181a22",
+    "panel_alt": "#211f28",
+    "ink": "#f2eee6",
+    "muted": "#a2a6b2",
+    "accent": "#cc302e",
+    "secondary": "#d4ac6a",
+    "positive": "#4eb886",
+    "negative": "#da4844",
+    "grid": "#343642",
+    "ocean": "#121822",
+    "land": "#30343e",
+    "land_edge": "#76706a"
+  },
+  "label": "Dark Cinematic Editorial",
+  "description": "Deep obsidian-charcoal editorial canvas with crimson accents, warm alabaster typography, muted brass highlights, and serif headlines.",
+  "headline_family": "serif",
+  "background_mode": "editorial_grid",
+  "bg": [
+    14,
+    15,
+    20
+  ],
+  "bg_alt": [
+    26,
+    23,
+    30
+  ],
+  "panel": [
+    24,
+    26,
+    34
+  ],
+  "panel_alt": [
+    33,
+    31,
+    40
+  ],
+  "ink": [
+    242,
+    238,
+    230
+  ],
+  "muted": [
+    162,
+    166,
+    178
+  ],
+  "accent": [
+    204,
+    48,
+    46
+  ],
+  "secondary": [
+    212,
+    172,
+    106
+  ],
+  "positive": [
+    78,
+    184,
+    134
+  ],
+  "negative": [
+    218,
+    72,
+    68
+  ],
+  "grid": [
+    52,
+    54,
+    66
+  ],
+  "ocean": [
+    18,
+    24,
+    34
+  ],
+  "land": [
+    48,
+    52,
+    62
+  ],
+  "land_edge": [
+    118,
+    112,
+    106
+  ],
+  "highlight_wash": [
+    204,
+    48,
+    46,
+    56
+  ],
+  "camera_language": "deliberate push-in, measured lateral drift, held wide reveals",
+  "transition_language": "motivated hard cuts and restrained cross-dissolves",
+  "easing_curve": "cubic-bezier(0.22, 1, 0.36, 1)",
+  "grain_strength": 6,
+  "vignette_strength": 0.42,
+  "border_style": "top_accent_bar"
+}

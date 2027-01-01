@@ -1,0 +1,285 @@
+{
+  "title": "चिड़िया को करंट क्यों नहीं लगता? The Physics Secret",
+  "description": "जानिए क्यों पक्षी बिना किसी झटके के हज़ारों वोल्ट के बिजली के तारों पर सुरक्षित बैठते हैं। समझिए पोटेंशियल डिफरेंस और करंट के बहने के पीछे का दिलचस्प भौतिक विज्ञान।",
+  "hook": "हज़ारों वोल्ट के तार पर चिड़िया को करंट क्यों नहीं लगता?",
+  "hooks_options": [
+    {
+      "spoken": "हज़ारों वोल्ट के खुले बिजली के तार पर चिड़िया आराम से बैठती है। Electricity does not harm it at all.",
+      "on_screen_text": "Zero Shock On Power Lines?",
+      "first_frame": "A sharp eye-level shot of a tiny sparrow perching casually on a thick, humming high-voltage power cable with morning sky behind it.",
+      "recommended": true
+    },
+    {
+      "spoken": "अगर आप इस तार को छू लें तो तुरंत जान जाएगी, but birds sit completely untouched.",
+      "on_screen_text": "Why No Shock?",
+      "first_frame": "Cinematic low-angle view looking straight up at towering metal transmission pylons with heavy power cables cutting across the frame.",
+      "recommended": false
+    },
+    {
+      "spoken": "हाई वोल्टेज तार पर चिड़िया के पैर रखते ही electricity bypasses its entire body.",
+      "on_screen_text": "The Electric Illusion",
+      "first_frame": "Extreme macro close-up of a bird's claws gripping a weathered metal power line with subtle electrical field glow stylized in atmosphere.",
+      "recommended": false
+    }
+  ],
+  "brief": {
+    "logline": "Birds sit safely on lethal power lines because both feet share the exact same electrical potential, giving voltage nowhere to drop.",
+    "emotional_payoff": "A sudden clarity about how everyday electrical hazards work through simple physics.",
+    "curiosity_gap": "Why thousands of lethal volts flowing through a wire ignore the bird perched directly on top of it."
+  },
+  "cover": {
+    "concept": "A small resting bird on a glowing electrical cable set against an ominous stormy sky",
+    "text": "SHOCK PROOF BIRDS?",
+    "colors": "electric blue and warning yellow"
+  },
+  "caption": "चिड़िया को बिजली के तारों पर करंट क्यों नहीं लगता? Here is the simple physics reason!",
+  "hashtags": [
+    "#engineeringphysics",
+    "#sciencefacts",
+    "#electricity",
+    "#physicsexplained",
+    "#stem"
+  ],
+  "pinned_comment": "क्या आपने कभी किसी पक्षी को बिजली के खंभे पर शॉर्ट सर्किट करते देखा है?",
+  "ending": "loop",
+  "category": "physics",
+  "sources": [
+    {
+      "source_id": "S1",
+      "title": "Why Don't Birds Get Electrocuted on Electric Wires?",
+      "publisher": "U.S. Department of Energy",
+      "url": "https://www.energy.gov/articles/why-birds-dont-get-electrocuted-electric-wires",
+      "supports": "Current requires potential difference and a closed circuit to flow through an organism."
+    },
+    {
+      "source_id": "S2",
+      "title": "Avian Protection Plan Guidelines",
+      "publisher": "Edison Electric Institute and USFWS",
+      "url": "https://www.eei.org",
+      "supports": "Electrocution occurs when a bird bridges two conductors or a conductor and a ground."
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "C1",
+      "claim_type": "fact",
+      "text": "A bird perching on a single high-voltage wire experiences virtually no electrical potential difference between its feet.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "Both feet are on the same wire, so there is no potential difference and current continues along the wire."
+    },
+    {
+      "claim_id": "C2",
+      "claim_type": "fact",
+      "text": "Electricity requires an electrical potential difference and a closed loop to pass through an object.",
+      "source_ids": [
+        "S1"
+      ],
+      "evidence": "Current flows from high voltage to low voltage when a complete path exists."
+    },
+    {
+      "claim_id": "C3",
+      "claim_type": "fact",
+      "text": "Birds face deadly electrocution if their wings or body touch a second wire or a grounded pylon simultaneously.",
+      "source_ids": [
+        "S2"
+      ],
+      "evidence": "Electrocutions occur when an avian touches two phase wires or a phase and ground simultaneously."
+    }
+  ],
+  "scenes": [
+    {
+      "say": "हज़ारों वोल्ट के खुले बिजली के तार पर चिड़िया आराम से बैठती है। Electricity does not harm it at all.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Electricity does not harm birds on power cables.",
+      "accent": "Electricity",
+      "label": "रहस्यमयी सुरक्षा",
+      "image": "Cinematic wide shot showing a small brown bird perched peacefully in the midground on a thick, dark electrical transmission cable; in the foreground blurred wire textures frame the shot, while the background reveals soft orange dawn sunlight over vast rolling hills.",
+      "keywords": [
+        "bird power line",
+        "high voltage cable",
+        "transmission wire sunrise"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "लेकिन अगर कोई इंसान उस तार को छू ले, a fatal electric shock is guaranteed instantly.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "A human touching it suffers a fatal shock.",
+      "accent": "fatal shock",
+      "label": "घातक करंट",
+      "image": "Dramatic midground shot of heavy overhead utility power lines vibrating subtly under high voltage load, set against dark industrial poles and an overcast stormy grey sky in the background with strong depth separation.",
+      "keywords": [
+        "power line danger",
+        "utility pole wires",
+        "overhead electrical lines"
+      ],
+      "sfx": "impact"
+    },
+    {
+      "say": "ऐसा क्यों होता है? दरअसल बिजली बहने के लिए we always need a potential difference.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "Electricity requires a clear potential difference.",
+      "accent": "potential difference",
+      "label": "पोटेंशियल अंतर",
+      "image": "Detailed close view of glowing electric circuitry diagrams superimposed in 3D over an industrial copper conductor, where bright blue particles drift along defined linear tracks across a dark blurred laboratory background.",
+      "keywords": [
+        "potential difference physics",
+        "electrical circuit diagram",
+        "voltage gradient"
+      ],
+      "delivery_cue": "[energetic pace]"
+    },
+    {
+      "say": "करंट हमेशा ऊंचे वोल्टेज से नीचे वोल्टेज की ओर भागता है। Electrons never move without a drop.",
+      "claim_refs": [
+        "C2"
+      ],
+      "caption": "Electrons never move without a voltage drop.",
+      "accent": "voltage drop",
+      "label": "वोल्टेज का बहाव",
+      "image": "Conceptual clean visualization of electrical current flow: glowing cyan energy streams flowing downward like a digital waterfall from a high-energy plane to a zero-volt baseline, against a deep navy technical grid background.",
+      "keywords": [
+        "voltage gradient motion",
+        "electrons flow stream",
+        "electricity physics animation"
+      ],
+      "sfx": "riser"
+    },
+    {
+      "say": "चिड़िया के दोनों पंजे एक ही तार पर टिके होते हैं, so there is zero voltage difference between them.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "There is zero voltage difference between its feet.",
+      "accent": "zero voltage",
+      "label": "बराबर वोल्टेज",
+      "image": "Crisp telephoto shot focusing sharply on two tiny bird feet gripping an oxidized aluminium power cable; the midground shows the bird's calm feather posture, while the distant background displays a softly blurred skyline.",
+      "keywords": [
+        "bird feet on wire",
+        "power line grip",
+        "macro bird claws"
+      ]
+    },
+    {
+      "say": "जब दोनों पंजों का वोल्टेज बिल्कुल बराबर है, no electrical current enters the bird.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "No electrical current enters the bird body.",
+      "accent": "no current",
+      "label": "शून्य करंट",
+      "image": "Technical diagram style close-up showing a bird on a wire with subtle glowing yellow vectors along the cable that simply bypass the bird's body completely, surrounded by clean dark atmospheric depth.",
+      "keywords": [
+        "current bypass diagram",
+        "bird electrical safety",
+        "parallel circuit flow"
+      ],
+      "beat_after": true
+    },
+    {
+      "say": "तांबे के तार के मुकाबले पक्षी का शरीर बहुत रुकावट देता है। Electricity prefers the path of least resistance.",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "Electricity takes the path of least resistance.",
+      "accent": "least resistance",
+      "label": "कम रुकावट",
+      "image": "Macro cutaway illustration comparing the glowing, highly conductive interior core of a power line cable in the foreground against the high-resistance organic tissue of a bird sitting peacefully above it in the midground.",
+      "keywords": [
+        "path least resistance",
+        "conductive cable core",
+        "electrical resistance physics"
+      ],
+      "delivery_cue": "[slow down]"
+    },
+    {
+      "say": "लेकिन असली खतरा तब पैदा होता है when large birds spread their massive wings.",
+      "claim_refs": [
+        "C3"
+      ],
+      "caption": "The danger starts when large wings spread out.",
+      "accent": "wings spread",
+      "label": "असली ख़तरा",
+      "image": "Wide cinematic shot of a majestic hawk spreading broad wings as it prepares to take flight from a high metal cross-arm of an electrical pylon, backlit by dramatic golden evening clouds.",
+      "keywords": [
+        "hawk spreading wings",
+        "raptor on transmission pole",
+        "bird taking flight wire"
+      ],
+      "sfx": "whoosh"
+    },
+    {
+      "say": "अगर पंख किसी दूसरे तार या अर्थिंग खंभे से छू जाए, it instantly creates a closed circuit.",
+      "claim_refs": [
+        "C3"
+      ],
+      "caption": "Touching another line creates a closed circuit.",
+      "accent": "closed circuit",
+      "label": "सर्किट पूरा",
+      "image": "Intense dramatic visual of high-voltage transmission lines near a steel tower with a stylized bright spark ionization arc crackling between two distinct conductors against a deep dusk sky.",
+      "keywords": [
+        "electric arc spark",
+        "power line short circuit",
+        "transmission tower arc"
+      ],
+      "sfx": "impact"
+    },
+    {
+      "say": "उस पल ज़बरदस्त करंट दौड़ता है, but as long as a bird sits on one single wire...",
+      "claim_refs": [
+        "C1"
+      ],
+      "caption": "It remains safe on one single wire.",
+      "accent": "single wire",
+      "label": "सुरक्षित संतुलन",
+      "image": "Peaceful wide panoramic hero shot of a lone bird resting silently on a single high-voltage wire stretching into the endless horizon under soft warm sunrise light, with clear headroom and sharp layered depth.",
+      "keywords": [
+        "lone bird wire horizon",
+        "peaceful power line",
+        "endless electricity cables"
+      ]
+    }
+  ],
+  "format": "shorts",
+  "content_qa": {
+    "status": "PASS",
+    "issues": [],
+    "warnings": [],
+    "metrics": {
+      "scene_count": 10,
+      "total_words": 168,
+      "scene_words": [
+        20,
+        16,
+        15,
+        17,
+        19,
+        14,
+        19,
+        14,
+        17,
+        17
+      ],
+      "language": "hinglish",
+      "estimated_seconds": 67.2,
+      "science_status": "PASS",
+      "science_verified": 0
+    }
+  },
+  "generation": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "attempted_models": [
+      "gemini-3.8-flash"
+    ],
+    "fallback_used": false
+  }
+}
