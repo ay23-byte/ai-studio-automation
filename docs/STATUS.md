@@ -86,6 +86,12 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 
 [F-03 repair evidence](status/F-03.md)
 
+### D-11 · Shared repair history · PARTIAL
+
+Concurrent core repairs could overwrite earlier entries. An unreadable journal could also be mistaken for an empty one. The shared writer now serializes local updates, atomically replaces valid JSON and preserves malformed bytes in a private sibling file. Read or write failures log the error class without exposing paths or exception text. Inspect the job directory when logging reports missing evidence. The writer remains best effort and does not certify a release.
+
+All four new regressions failed before the change. The journal, upload guard and manifest selection then passed 31 tests and 71 subtests. A separate six-process local trial retained 100 of 100 entries. Independent runners without shared storage and live production remain unverified.
+
 ## Reproducible checks
 
 From the repository root, use the following offline probes. The paired numbers illustrate both false acceptance and unnecessary review. They do not establish what a voice actually spoke.
