@@ -20,7 +20,8 @@ from pathlib import Path
 from core import review_contract as contract
 from scripts import release_review_package as release
 from scripts.apply_review_decisions import DecisionsRejected, apply_decisions
-from tests.review_package_fixture import FakeUploader, approve, have_ffmpeg, render_real_video
+from tests.review_package_fixture import (FakeUploader, approve, have_ffmpeg, render_real_video,
+                                          seal_documentary_render, seal_short_render)
 
 ROOT = Path(__file__).resolve().parents[1]
 SIDECAR = {"provider": "NASA", "page_url": "https://images.nasa.gov/details/PIA00001", "title": "Mars",
@@ -84,12 +85,17 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
             (self.build / "verification.json").write_text(json.dumps({"status": "PASS", "sources": [
                 {"source_id": "N1", "title": "Mars study", "publisher": "Reuters", "url": "https://reuters.com/x"},
                 {"source_id": "N2", "title": "Mars study", "publisher": "AP", "url": "https://apnews.com/y"}]}))
+        (self.build / "scene_timing.json").write_text(json.dumps(
+            [{"scene": index + 1, "start": index * 2.0, "duration": 2.0} for index in range(2)]))
         render_real_video(self.output_root / "shorts_5.mp4", mode)
+        seal_short_render(self.build, script, self.output_root / "shorts_5.mp4", self.build / "subs.ass")
 
     def _documentary_build(self):
         media = self.build / "shot_0001.mp4"
         media.write_bytes(b"clip" * 64)
-        (self.build / "script.json").write_text(json.dumps({"title": "A test documentary", "description": "Test."}))
+        script = {"title": "A test documentary", "description": "Test.",
+                  "sections": [{"narration": "The probe left Earth in 1977."}]}
+        (self.build / "script.json").write_text(json.dumps(script))
         (self.build / "subs.ass").write_text("[Script Info]\n[Events]\n")
         (self.build / "credits.txt").write_text("Credits\nNASA/JPL, Public Domain\n")
         (self.build / "visual_review_report.json").write_text(json.dumps({"issues": [], "shots": [{
@@ -123,10 +129,7 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
             (self.build / name).write_text(json.dumps(data))
         video = self.output_root / "longform_5.mp4"
         render_real_video(video, "longform")
-        from core.visual_integrity import documentary_render_identity
-        contract.write_json(self.build / "documentary_render_identity.json", documentary_render_identity(
-            video, self.build / "subs.ass", self.build / "visual_review_report.json",
-            self.build / "licenses.csv", self.build / "credits.txt"))
+        seal_documentary_render(self.build, script, video, self.build / "subs.ass")
 
     # ---- the workflow steps -------------------------------------------------------
     def _package_like_a_workflow(self, mode):

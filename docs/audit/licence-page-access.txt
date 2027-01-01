@@ -1,0 +1,19 @@
+# Which licence pages can a CI runner read?
+
+Measured: 2026-12-07T14:27:04Z on Linux / commit 6fadfe3
+Run: https://github.com/ay23-byte/ai-studio-automation/actions/runs/47841960172
+
+| provider | page | url | review fetcher | browser-like client |
+|---|---|---|---|---|
+| Pixabay | licence page | https://pixabay.com/service/license-summary/ | REFUSED: Source returned HTTP 403 | 403 text/html 5196 B |
+| Pixabay | item page | https://pixabay.com/videos/id-308076/ | REFUSED: Source returned HTTP 403 | 403 text/html 5174 B |
+| Coverr | licence page | https://coverr.co/license | read 10 chars | 200 text/html 1607081 B |
+| Openverse | site | https://openverse.org/ | REFUSED: Source returned HTTP 403 | 403 text/html 5118 B |
+| Creative Commons | CC BY 4.0 deed | https://creativecommons.org/licenses/by/4.0/ | read 10 chars | 200 text/html 32708 B |
+| Creative Commons | CC0 deed | https://creativecommons.org/publicdomain/zero/1.0/ | read 10 chars | 200 text/html 31006 B |
+| Wikimedia Commons | item page | https://commons.wikimedia.org/wiki/File:Dam.jpg | read 10 chars | 200 text/html 96104 B |
+| NASA | licence page | https://www.nasa.gov/nasa-brand-center/images-and-media/ | read 10 chars | 429 text/html 564 B |
+| Library of Congress | site | https://www.loc.gov/ | read 10 chars | 200 text/html 76237 B |
+| Internet Archive | site | https://archive.org/ | REFUSED: Source page yielded too little readable text | 200 text/html 2224 B |
+| DVIDS | terms | https://api.dvidshub.net/docs/tos | read 10 chars | 200 text/html 26900 B |
+| Mixkit | licence page | https://mixkit.co/license/ | read 10 chars | 200 text/html 62982 B |

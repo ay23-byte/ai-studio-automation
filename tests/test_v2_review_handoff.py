@@ -41,7 +41,10 @@ class V2ReviewHandoffTests(unittest.TestCase):
         self.script = Script(content_type, "Test title", "Question", "Hook", self.scenes, "Takeaway")
         self.dossier = ResearchDossier("Test title", content_type, "Thesis", demo_mode=False,
                                       sources=[Source("S1", "Source", "Publisher", "https://example.org/source",
-                                                      "2026-12-01", reliability="primary")],
+                                                      "2026-12-01", reliability="primary",
+                                                      retrieved_at="2026-12-02",
+                                                      licensing="publisher terms",
+                                                      evidence_passage="Reviewed source passage")],
                                       claims=[Claim("C1", "A sourced claim.", status="established",
                                                     source_ids=["S1"], evidence="Source passage")])
         self.visuals = []
@@ -143,7 +146,8 @@ class V2ReviewHandoffTests(unittest.TestCase):
 
         dossier = ResearchDossier("Example production", "physics_short", "A test thesis", demo_mode=False,
             sources=[Source("S1", "Example source", "Example publisher", "https://example.org/source",
-                            "2024-01-01", reliability="primary")],
+                            "2024-01-01", reliability="primary", retrieved_at="2026-01-01",
+                            licensing="publisher terms", evidence_passage="Retrieved excerpt")],
             claims=[Claim("C1", "One sourced test claim.", status="established", source_ids=["S1"], evidence="Excerpt"),
                     Claim("C2", "Another sourced test claim.", status="established", source_ids=["S1"], evidence="Excerpt")])
         uploader = FakeUploader()

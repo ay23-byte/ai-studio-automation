@@ -61,6 +61,7 @@ class RejectedLongformRecorder:
                 "error": str(error)[:8000],
                 "candidate": candidate,
                 "claim_integrity": report,
+                "source_text_audit": getattr(error, "source_audit", None),
             })
             self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
             # Restrictive permissions and atomic rename avoid publishing a

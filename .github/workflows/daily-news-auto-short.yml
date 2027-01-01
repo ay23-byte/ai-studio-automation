@@ -1,4 +1,4 @@
-name: 'Daily news Short — build for human review'
+name: 'Daily news Short — build and private release'
 # Build path: discover → source-tier/safety gates → script → render → QA package.
 # The build never receives YouTube credentials or uploads. A separate, manually
 # approved release workflow requires human decisions for the exact package.
@@ -10,10 +10,6 @@ on:
         type: choice
         options: [english, hinglish, hindi]
         default: hinglish
-      upload:
-        description: "Request a review reminder (uploads require separate human approval)"
-        type: boolean
-        default: false
   schedule:
     - cron: '45 2 * * *'    # 08:15 IST
     - cron: '45 13 * * *'   # 19:15 IST
@@ -37,7 +33,7 @@ env:
 jobs:
   news-short:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     outputs:
       outcome: ${{ steps.result.outputs.outcome }}
     steps:
@@ -67,23 +63,45 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do
             if python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt &&
-               python -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then break; fi
+               python -m venv "$RUNNER_TEMP/studio-animation" &&
+               "$RUNNER_TEMP/studio-animation/bin/python" -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then break; fi
             [ "$attempt" -lt 3 ] || { echo "::error::Python dependencies failed after 3 attempts."; exit 1; }
             sleep $((attempt * 10))
           done
 
-      # Hinglish newsroom narration uses the shared Chatterbox multilingual engine.
-      # Chatterbox selects Hindi/English tokens from the script of each phrase.
-      - name: Install Chatterbox multilingual for Hinglish narration
-        run: python -m pip install --retries 5 --timeout 120 chatterbox-tts
+      # Production speech stack (Chatterbox for English, qualified Edge voice
+      # for Hindi/Hinglish per CI-002 routing, Qwen ASR for Indic QA).
+      - name: Install production speech stack
+        run: bash scripts/ci/install_production_speech.sh
 
       - name: Preflight image provenance and licence checks
         run: python -m unittest discover -s tests -p "test_image_provenance.py" -v
 
+      - name: Validate pronunciation configuration
+        env:
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          raw = os.getenv("TTS_PRONUNCIATION_MAP", "").strip()
+          if not raw:
+              print("TTS_PRONUNCIATION_MAP: unset (no overrides)")
+              sys.exit(0)
+          try:
+              parsed = json.loads(raw)
+              if not isinstance(parsed, dict) or not all(
+                      isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()):
+                  raise ValueError("must be a JSON object mapping strings to strings")
+          except ValueError as exc:
+              print(f"FATAL: TTS_PRONUNCIATION_MAP is invalid ({exc}); expected an object such as " + '{"GPU": "G P U"}' + ".")
+              sys.exit(1)
+          print(f"TTS_PRONUNCIATION_MAP: {len(parsed)} entries")
+          PY
+
       - name: Restore duplicate ledger and seen-story cache
         run: python scripts/persist_state.py restore
 
-      - name: Select, write, render and prepare human review package
+      - name: Select, write, render and package the Short for release review
         id: news
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -110,9 +128,13 @@ jobs:
           FOOTAGE_CONTACT: ${{ vars.FOOTAGE_CONTACT }}
           PV2_ANIMATION_MODE: "auto_strict"
           PV2_BLENDER_BACKEND: "bpy"
-          TTS_ENGINE: "chatterbox"
+          EGL_PLATFORM: "surfaceless"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
-          TTS_REQUIRE_ENGINE: "chatterbox"
+          TTS_REQUIRE_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (inputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
           CHATTERBOX_TORCH_INTEROP_THREADS: "1"
@@ -170,6 +192,26 @@ jobs:
               print(f"outcome={outcome}", file=output)
           PYTHON
 
+      - name: Refuse to report success when a dispatch produced no video
+        # Run 52488738582 asked for an English News Short, skipped because no
+        # story met the corroboration bar, and concluded SUCCESS with no MP4.
+        # A scheduled run may legitimately skip; an explicit dispatch may not.
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && steps.result.outputs.outcome == 'skipped' }}
+        run: |
+          python - <<'PYTHON'
+          import json, pathlib
+          report = json.loads(pathlib.Path("output/run_report.json").read_text(encoding="utf-8"))
+          reason = str(report.get("skip_reason") or "no reason recorded").strip()
+          print("::error title=Daily news Short not produced::"
+                "workflow_dispatch asked for a News Short and the pipeline skipped: "
+                + reason
+                + ". A scheduled run may skip when no story clears the corroboration bar; "
+                  "an explicit dispatch may not report success without a video. Resolve the "
+                  "reason above and re-dispatch, or wait for the schedule and inspect the "
+                  "candidate list in the run summary.")
+          raise SystemExit(1)
+          PYTHON
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -191,21 +233,30 @@ jobs:
         run: python scripts/alert_on_failure.py --name "daily news Short"
 
 
-  # A build artifact contains no human decision yet. This job is a notice, not
-  # a release and not an upload; the approved release is a separate workflow.
+  # This job uploads nothing and holds no YouTube credentials. Once the build finishes,
+  # the separate "Automatic private release" workflow judges the package and uploads it
+  # privately when every automated check passes. This job only records that handoff, so
+  # the run summary does not tell an operator to do work that no longer exists.
   release:
-    name: Human review required before any private upload
+    name: Hand the package to the automatic private release
     needs: news-short
-    if: ${{ needs.news-short.result == 'success' && needs.news-short.outputs.outcome == 'built' && (github.event_name == 'schedule' || inputs.upload) && github.ref == 'refs/heads/main' }}
+    if: ${{ needs.news-short.result == 'success' && needs.news-short.outputs.outcome == 'built' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - name: Explain the review-first handoff
+      - name: Explain the automatic release handoff
         env:
           SOURCE_RUN_ID: ${{ github.run_id }}
         run: |
-          echo "## REVIEW_REQUIRED — no upload performed" >> "$GITHUB_STEP_SUMMARY"
-          echo "Download news-short-auto-$SOURCE_RUN_ID, inspect its dashboard, and export the human decisions." >> "$GITHUB_STEP_SUMMARY"
-          echo "Then run Release approved Short (Private) in daily_news mode with that run ID, the reviewed SHA-256, and the decisions." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "## AUTOMATIC_PRIVATE_RELEASE"
+            echo
+            echo "This build produced \`news-short-auto-$SOURCE_RUN_ID\`."
+            echo "The **Automatic private release** workflow now judges that package by itself:"
+            echo "artifact identity, rights evidence, automated QA, and a rendered review of the MP4."
+            echo "If every check passes it uploads the Short privately and verifies the YouTube read-back."
+            echo "If a check refuses, nothing is uploaded, this run stays green, and that release run names the check."
+            echo "No human review step is required."
+          } >> "$GITHUB_STEP_SUMMARY"

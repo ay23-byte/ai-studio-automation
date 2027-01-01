@@ -66,6 +66,12 @@ class ActionVersionTests(unittest.TestCase):
         # The existing live provider search remains a separate, later check.
         live = next(block for block in steps if "python -m scripts.check_footage_sources_live" in block)
         self.assertLess(steps.index(suite), steps.index(live))
+        # The 20-minute job timed out after the suite passed (2937 tests);
+        # reserve explicit time for both checks rather than silently cancelling
+        # the live search. The install and adapter tests have remaining headroom.
+        self.assertIn("timeout-minutes: 45", job)
+        self.assertIn("timeout-minutes: 22", suite)
+        self.assertIn("timeout-minutes: 15", live)
 
     def test_v2_real_fallback_installs_and_preflights_ledger_lock_dependency(self):
         job = _job_block(_text("v2-animation-integration.yml"), "pipeline-fallback-smoke")
@@ -122,7 +128,7 @@ class ActionVersionTests(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertNotIn("--auto-private-release", release)
 
-    def test_daily_news_workflow_builds_for_review_and_never_uploads(self):
+    def test_daily_news_workflow_builds_for_release_and_never_uploads(self):
         text = _text("daily-news-auto-short.yml")
         self.assertNotIn("run_daily_news_short.py --upload", text)
         self.assertNotIn("--upload-after-recovery", text)
@@ -133,9 +139,10 @@ class ActionVersionTests(unittest.TestCase):
         for secret in ("YT_REFRESH_TOKEN", "YT_CLIENT_SECRET", "YT_CLIENT_ID"):
             self.assertNotIn(secret, text)
         self.assertNotIn("scripts/release_news_private_artifact.py", release)
-        self.assertIn("REVIEW_REQUIRED", release)
-        self.assertIn("no upload performed", release)
-        self.assertIn("Release approved Short (Private)", release)
+        # The dependent job explains the automatic release; nothing asks a person to review.
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", release)
+        self.assertIn("No human review step is required", release)
+        self.assertNotIn("REVIEW_REQUIRED", release)
         self.assertIn("db/studio.sqlite", text)
         self.assertIn('UPLOAD_REQUESTED: "false"', text)
         self.assertIn("news-short-auto-${{ github.run_id }}", text)
@@ -283,15 +290,61 @@ class SharedReleaseWorkflowTests(unittest.TestCase):
                 self.assertNotIn("release_review_package.py", text)
                 self.assertNotIn("run.py upload", text)
 
-    def test_only_the_two_release_workflows_can_reach_youtube(self):
+    def test_only_reviewed_release_workflows_can_reach_youtube(self):
         holders = sorted(path.name for path in WORKFLOWS
                          if re.search(r"secrets\.YT_(REFRESH_TOKEN|CLIENT_SECRET)", path.read_text(encoding="utf-8")))
-        self.assertEqual(holders, sorted(RELEASE_WORKFLOWS))
+        self.assertEqual(holders, sorted((*RELEASE_WORKFLOWS, "automatic-private-release.yml")))
         for path in WORKFLOWS:
             text = path.read_text(encoding="utf-8")
             with self.subTest(workflow=path.name):
                 self.assertNotRegex(text, r'PRIVACY:\s*"?(public|unlisted)')
                 self.assertNotRegex(text, r'ALLOW_PUBLIC_PUBLISH:\s*"?(1|true|yes)')
+
+    def test_auto_release_watches_only_workflows_that_exist(self):
+        """The release fires on `workflow_run` by workflow *name*.
+
+        A rename that misses one side leaves the chain silently dead: the build completes,
+        no release run appears, and nobody is told. Both sides are compared here so a rename
+        fails locally instead of in production.
+        """
+        import yaml
+
+        release = yaml.safe_load(_text("automatic-private-release.yml"))
+        triggers = release.get("on", release.get(True)) or {}
+        watched = set((triggers.get("workflow_run") or {}).get("workflows") or [])
+        self.assertTrue(watched, "automatic-private-release.yml watches no workflow")
+
+        declared = {}
+        for path in WORKFLOWS:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            if isinstance(data, dict) and data.get("name"):
+                declared[data["name"]] = path.name
+
+        self.assertEqual(sorted(name for name in watched if name not in declared), [])
+        self.assertEqual(declared.get("Daily news Short — build and private release"),
+                         "daily-news-auto-short.yml")
+
+    def test_a_hand_started_news_build_releases_itself(self):
+        """The operator runs the daily news build by hand and expects it to publish.
+
+        Run 47989720099 was started from the Actions tab on main, built a package, and its
+        release run was skipped because the guard accepted scheduled builds only. The news
+        build is the one that is meant to publish without a human step, so a hand-started run
+        of it may release; the documentary and general-Shorts builds stay schedule-only.
+        """
+        import yaml
+
+        data = yaml.safe_load(_text("automatic-private-release.yml"))
+        guard = data["jobs"]["release"]["if"]
+
+        self.assertIn("github.event.workflow_run.event == 'schedule'", guard)
+        self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", guard)
+        self.assertIn("'.github/workflows/daily-news-auto-short.yml'", guard)
+        self.assertIn("head_branch == 'main'", guard)
+        self.assertIn("head_repository.full_name == github.repository", guard)
+        self.assertIn("vars.AUTOMATIC_PRIVATE_RELEASE != 'off'", guard)
+        self.assertNotIn("'.github/workflows/make_longform.yml'", guard)
+        self.assertNotIn("'.github/workflows/make_shorts.yml'", guard)
 
     def test_retired_upload_workflow_uploads_nothing(self):
         text = _text("manual-youtube-private-upload.yml")
@@ -369,8 +422,8 @@ class WorkflowStructureTests(unittest.TestCase):
             text = _text(name)
             self.assertIn("scripts/build_with_recovery.py", text, name)
             self.assertIn("BUILD_RECOVERY_ATTEMPTS", text, name)
-        # A completed build cannot contain its later human decision; the dependent
-        # job is only a review reminder and never receives upload credentials.
+        # A completed build never receives upload credentials. Its dependent job points at
+        # the automatic release, which does the judging; it is not a review reminder.
         news = _text("daily-news-auto-short.yml")
         build = _job_block(news, "news-short")
         release = _job_block(news, "release")
@@ -379,8 +432,9 @@ class WorkflowStructureTests(unittest.TestCase):
         self.assertIn('UPLOAD_REQUESTED: "false"', build)
         self.assertIn("needs: news-short", release)
         self.assertIn("needs.news-short.outputs.outcome == 'built'", release)
-        self.assertIn("github.event_name == 'schedule' || inputs.upload", release)
-        self.assertIn("REVIEW_REQUIRED", release)
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", release)
+        self.assertNotIn("REVIEW_REQUIRED", release)
+        self.assertNotIn("inputs.upload", release)
         self.assertNotIn("scripts/release_news_private_artifact.py", release)
         self.assertNotIn("YT_REFRESH_TOKEN", build)
         self.assertNotIn("YT_CLIENT_SECRET", build)
@@ -543,6 +597,16 @@ class HealthCheckTests(unittest.TestCase):
             for item in active:
                 item.stop()
 
+    def test_invalid_pronunciation_map_fails_doctor(self):
+        with patch.dict(os.environ, {"TTS_PRONUNCIATION_MAP": "{not json"}):
+            row = self.checks()["TTS pronunciation map"]
+        self.assertEqual(row["status"], "FAIL")
+        self.assertIn("not valid JSON", row["detail"])
+        with patch.dict(os.environ, {"TTS_PRONUNCIATION_MAP": '{"GPU": "G P U"}'}):
+            row = self.checks()["TTS pronunciation map"]
+        self.assertEqual(row["status"], "PASS")
+        self.assertIn("1 entries", row["detail"])
+
     def test_valid_model_chain_passes_and_names_its_source(self):
         with patch.dict(os.environ, {"GEMINI_MODEL": "", "GEMINI_PROFILE": ""}):
             row = self.checks(GEMINI_MODEL="gemini-a", GEMINI_FALLBACK_MODELS=["gemini-b"])["Gemini model configuration"]
@@ -694,8 +758,11 @@ class DailyNewsAutomaticPrivateReleaseTests(unittest.TestCase):
         self.assertIn("needs: news-short", reminder)
         self.assertIn("needs.news-short.outputs.outcome == 'built'", reminder)
         self.assertIn("github.ref == 'refs/heads/main'", reminder)
-        self.assertIn("REVIEW_REQUIRED", reminder)
-        self.assertIn("no upload performed", reminder)
+        # The dependent job records the handoff to the automatic release; it is not a
+        # review reminder and performs no upload.
+        self.assertIn("AUTOMATIC_PRIVATE_RELEASE", reminder)
+        self.assertIn("No human review step is required", reminder)
+        self.assertNotIn("no upload performed", reminder)
         self.assertNotIn("YT_REFRESH_TOKEN", build)
         self.assertNotIn("YT_REFRESH_TOKEN", reminder)
         self.assertNotIn("scripts/release_news_private_artifact.py", reminder)
@@ -712,3 +779,137 @@ class DailyNewsAutomaticPrivateReleaseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordedFailureTailTests(unittest.TestCase):
+    """Run 52479622110: "[Unclassified] No failure detail was recorded".
+
+    The build output held the reason; the job row did not. Recovery classified
+    the recovering job's own missing inputs (verification_gap, sync_defect)
+    instead of the real cause. The log tail is now handed to the classifier and
+    annotated when the job carries no error text.
+    """
+
+    def test_tail_is_compact_and_keeps_the_last_lines(self):
+        from scripts.build_with_recovery import _failure_tail
+        text = "\n".join(f"line{i}" for i in range(12))
+        self.assertEqual(_failure_tail(text, lines=3), "line9 | line10 | line11")
+
+    def test_empty_output_degrades_to_an_empty_string(self):
+        from scripts.build_with_recovery import _failure_tail
+        self.assertEqual(_failure_tail(""), "")
+        self.assertEqual(_failure_tail(None), "")
+
+
+class NewsSkipIsNotSuccessTests(unittest.TestCase):
+    """Run 52488738582: an English dispatch skipped and concluded SUCCESS.
+
+    "No story was corroborated by eligible independent sources" is a legitimate
+    outcome for the schedule, but a dispatch that asks for a video and produces
+    none must not be green — that is how the Daily News pipeline went days
+    without output while every run looked healthy.
+    """
+
+    def test_dispatch_guard_is_wired(self):
+        workflow = open(".github/workflows/daily-news-auto-short.yml", encoding="utf-8").read()
+        self.assertIn("Refuse to report success when a dispatch produced no video", workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch'", workflow)
+        self.assertIn("steps.result.outputs.outcome == 'skipped'", workflow)
+        self.assertIn("::error title=Daily news Short not produced::", workflow)
+        # The guard reads the recorded reason, so the annotation is actionable.
+        self.assertIn("skip_reason", workflow)
+
+
+class PackageCertificationHandoffTests(unittest.TestCase):
+    """Run 52501938797: a complete MP4 failed certification it could not measure.
+
+    The package audit listed final_mp4, captions, QA report and scorecard, and
+    narration QA measured WER 0.000, yet the run failed with
+
+      unresolved verification_gap: independent QA could not evaluate the
+      mandatory gate 'artifact_binding'
+
+    The manifest that binds the bytes is written by the packaging step, which
+    runs after the build step. Certification therefore moves to that step — and
+    is never dropped.
+    """
+
+    def _report(self, rows):
+        return {"remaining_blockers": rows}
+
+    def test_binding_gap_without_a_package_is_deferred(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            job.mkdir()
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap",
+                                    "detail": "independent QA could not evaluate the mandatory gate "
+                                              "'artifact_binding'"}])
+            self.assertTrue(_awaiting_package(report, artifact))
+
+    def test_any_other_blocker_still_fails_here(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            job.mkdir()
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            mixed = self._report([{"class": "verification_gap", "detail": "artifact_binding"},
+                                  {"class": "sync_defect", "detail": "no scene list"}])
+            self.assertFalse(_awaiting_package(mixed, artifact))
+            only_sync = self._report([{"class": "sync_defect", "detail": "no scene list"}])
+            self.assertFalse(_awaiting_package(only_sync, artifact))
+
+    def test_an_existing_package_is_never_deferred(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "job_1"
+            (job / "shared_review_package").mkdir(parents=True)
+            artifact = job / "final.mp4"
+            artifact.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap", "detail": "artifact_binding"}])
+            self.assertFalse(_awaiting_package(report, artifact))
+
+    def test_output_render_cannot_hide_existing_package_in_job_directory(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.build_with_recovery import _awaiting_package
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "build" / "job_5"
+            (job / "shared_review_package").mkdir(parents=True)
+            video = Path(tmp) / "output" / "shorts_5.mp4"
+            video.parent.mkdir()
+            video.write_bytes(b"video")
+            report = self._report([{"class": "verification_gap", "detail": "artifact_binding"}])
+            report["package_dir"] = str(job)
+            self.assertFalse(_awaiting_package(report, video))
+
+    def test_packaging_enforces_the_gates_it_can_measure(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from scripts import package_build_for_review as packager
+        with tempfile.TemporaryDirectory() as tmp:
+            build, video = Path(tmp) / "job_1", Path(tmp) / "shorts_1.mp4"
+            build.mkdir()
+            video.write_bytes(b"video")
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa",
+                       return_value={"status": "FAIL",
+                                     "blocking_failures": ["artifact_binding: no SHA-256 recorded"]}):
+                self.assertEqual(packager._certify_package(build, video), 2)
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa",
+                       return_value={"status": "UNAVAILABLE", "error": "no renderable artifact"}):
+                self.assertEqual(packager._certify_package(build, video), 1)
+            with patch("src.scene_repair.load_build_inputs", return_value={}), \
+                 patch("src.scene_repair.run_final_qa", return_value={"status": "PASS"}):
+                self.assertEqual(packager._certify_package(build, video), 0)

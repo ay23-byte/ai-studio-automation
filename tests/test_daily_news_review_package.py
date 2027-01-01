@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -206,12 +207,47 @@ class DailyNewsPackageTests(unittest.TestCase):
                 self.assertEqual(summary["status"], "FAIL")
                 self.assertEqual(summary["qa_statuses"][report], "FAIL")
 
+    def test_a_provider_that_refuses_the_runner_is_captured_in_the_package(self):
+        # Pixabay answers HTTP 403 to CI runners, so the build's own provider record is
+        # captured into the manifest (see docs/LICENCE_EVIDENCE_POLICY.md).
+        pixabay = {"provider": "Pixabay", "asset_type": "stock_image",
+                   "page_url": "https://pixabay.com/photos/engineer-broadcast-4922416/",
+                   "licence": "Pixabay Content License",
+                   "licence_url": "https://pixabay.com/service/license-summary/",
+                   "creator": "ann", "date_accessed": "2026-12-07",
+                   "attribution_text": "Engineer by ann — Pixabay Content License"}
+        from core import licence_evidence
+        with patch.object(sys.modules[__name__], "SIDECAR", pixabay):
+            _, manifest, _ = self.package()
+        for scene in manifest["scenes"]:
+            for asset in scene["assets"]:
+                record = asset["rights"].get("captured_evidence")
+                self.assertIsNotNone(record, "the build must capture the provider record")
+                self.assertTrue(licence_evidence.verify(record, url=asset["provenance"]["source_url"])[0])
+
     def test_advisory_checks_that_did_not_run_need_a_human_but_do_not_block(self):
         _, _, summary = self.package(advanced={"semantic_qa_report": {"status": "NOT_RUN"},
                                                "caption_qa_report": None})
         self.assertEqual(summary["status"], "REVIEW_REQUIRED")
         self.assertEqual(summary["qa_statuses"]["semantic"], "REVIEW")
         self.assertEqual(summary["qa_statuses"]["captions"], "REVIEW")
+
+    def test_only_bound_complete_caption_evidence_counts_for_automatic_review(self):
+        root, manifest, _ = self.package(advanced={"caption_qa_report": {
+            "status": "PASS", "caption_text_and_timing_verified": True, "caption_count": 2, "scene_count": 2,
+        }})
+        source = manifest["source"]
+        with fake_media("daily_news"):
+            result = contract.evaluate_release(root, automated=True, expected_mode="daily_news",
+                                               expected_run_id=source.get("workflow_run_id"),
+                                               expected_commit=source.get("commit"))
+        self.assertIn("captions", result["automated_qa_passes"])
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["qa_statuses"]["captions"], "REVIEW")
+        (root / "evidence/renderer_manifest.json").write_text("{}")
+        with fake_media("daily_news"):
+            changed = contract.evaluate_release(root, automated=True)
+        self.assertNotIn("captions", changed["automated_qa_passes"])
 
     def test_robotic_mock_and_unrecognised_scene_engines_cannot_be_approved(self):
         for index, provider in enumerate(("espeak-ng", "tone", "silence", "mock", "edge-mock", "espeak_ng", "")):

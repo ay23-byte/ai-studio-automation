@@ -8,11 +8,11 @@ from core.audio_production import (
 
 
 class AudioProductionTests(unittest.TestCase):
-    def test_denoising_is_gentle_and_keeps_voice_band(self):
+    def test_cleanup_preserves_voice_band_without_adaptive_denoising(self):
         value = narration_cleanup_filter()
         self.assertIn("highpass=f=75", value)
         self.assertIn("lowpass=f=14500", value)
-        self.assertIn("afftdn=nf=-28", value)
+        self.assertNotIn("afftdn", value)
         self.assertIn("aresample=48000", value)
 
     def test_final_mix_fade_starts_after_narration_and_requires_a_valid_tail(self):

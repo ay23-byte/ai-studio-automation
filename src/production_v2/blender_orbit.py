@@ -1,6 +1,8 @@
 """CPU-rendered Blender explainer scenes. All scenes are conceptual, not evidence footage."""
 import argparse
 import math
+import os
+from pathlib import Path
 import sys
 
 import bpy
@@ -10,6 +12,7 @@ parser.add_argument("--output", required=True)
 parser.add_argument("--width", type=int, required=True)
 parser.add_argument("--height", type=int, required=True)
 parser.add_argument("--fps", type=int, required=True)
+parser.add_argument("--frames", type=int)
 parser.add_argument("--scene-kind", choices=("blender_orbit", "blender_solar_system", "blender_atom", "blender_earth_moon", "blender_earth_globe", "blender_volcano", "blender_satellite", "blender_turbine", "blender_magnetic_field"), default="blender_orbit")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
 if not (64 <= args.width <= 3840 and 64 <= args.height <= 3840 and 1 <= args.fps <= 60):
@@ -29,10 +32,24 @@ scene.render.resolution_y = args.height
 scene.render.resolution_percentage = 100
 scene.render.fps = args.fps
 scene.frame_start = 1
-scene.frame_end = args.fps * 4
+if args.frames is not None and not 1 <= args.frames <= args.fps * 120:
+    raise ValueError("Unsupported animation frame budget")
+scene.frame_end = args.frames if args.frames is not None else args.fps * 4
 scene.render.image_settings.file_format = "PNG"
 scene.render.filepath = args.output
 scene.world.color = (0.012, 0.018, 0.035)
+
+if args.scene_kind in ("blender_volcano", "blender_turbine") and os.getenv("STUDIO_POLYHAVEN_HDRI"):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from core.source_assets import verified_light
+    image = bpy.data.images.load(verified_light(os.environ["STUDIO_POLYHAVEN_HDRI"]))
+    scene.world.use_nodes = True
+    tree = scene.world.node_tree
+    sky = tree.nodes.new("ShaderNodeTexEnvironment")
+    sky.image = image
+    background = tree.nodes.get("Background")
+    background.inputs["Strength"].default_value = 0.45
+    tree.links.new(sky.outputs["Color"], background.inputs["Color"])
 
 
 def material(name, color, metallic=0.0, emission=0.0):
@@ -215,7 +232,7 @@ def build_volcano():
     bpy.ops.mesh.primitive_cone_add(vertices=64, radius1=1.85, radius2=0.35, depth=2.6, location=(0, 0, 0.3))
     cone = bpy.context.object
     cone.name = "Volcano cross-section (schematic)"
-    cone.rotation_euler[0] = math.pi / 2
+    cone.rotation_euler[0] = -math.pi / 2
     cone.data.materials.append(material("Volcanic rock", (0.22, 0.12, 0.09), metallic=0.05))
     sphere("Magma chamber", 0.72, (0, -1.05, 0.2), (0.95, 0.12, 0.015), emission=0.8)
     bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.22, depth=1.1, location=(0, 0, 1.25))
@@ -301,6 +318,12 @@ bpy.ops.object.camera_add(location=(0, -0.6, 11))
 camera = bpy.context.object
 camera.data.type = "ORTHO"
 camera.data.ortho_scale = 8.2 if args.width >= args.height else 11.5
+if args.scene_kind in ("blender_turbine", "blender_volcano"):
+    # Blender fits the longer dimension. Reserve headroom for the caption.
+    aspect = args.width / args.height
+    camera.location.y = 1.6 if args.scene_kind == "blender_turbine" else 1.25
+    height = 5.4 if args.scene_kind == "blender_turbine" else 7.2
+    camera.data.ortho_scale = max(height * max(1, aspect), 5.4 / min(1, aspect))
 scene.camera = camera
 bpy.ops.object.light_add(type="AREA", location=(0, -1, 7))
 bpy.context.object.data.energy = 1500
@@ -321,6 +344,11 @@ label.data.body = {
     "blender_magnetic_field": "EARTH MAGNETIC FIELD — DIPOLE SCHEMATIC",
 }[args.scene_kind]
 label.data.size = 0.20
+if args.scene_kind in ("blender_turbine", "blender_volcano"):
+    label.data.align_x = "CENTER"
+    label.location.x = 0
+    label.location.y = camera.location.y + camera.data.ortho_scale / max(1, aspect) * 0.405
+    label.data.size = min(0.26, camera.data.ortho_scale * min(1, aspect) / 26)
 label.data.materials.append(material("Label", (0.8, 0.9, 1.0), emission=0.8))
 
 bpy.ops.render.render(animation=True)

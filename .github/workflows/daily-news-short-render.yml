@@ -116,9 +116,16 @@ jobs:
           PY
           cp -- "$APPROVAL_PATH" render-input/render_approval.json
 
+      # Production speech stack (qualified Edge voice + Qwen ASR for the
+      # strict narration gate). The verified narration engine now runs in
+      # this pipeline too (one engine across all three pipelines).
+      - name: Install production speech stack
+        run: bash scripts/ci/install_production_speech.sh
+
       - name: Render approved news Short (review copy only)
         env:
           TTS_ENGINE: edge
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
           LANGUAGE: ${{ inputs.language }}
           VOICE_GENDER: ${{ inputs.voice_gender }}
           CI: "true"

@@ -8,6 +8,7 @@ package holds a real H.264/AAC file rendered by ffmpeg.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import shutil
 import subprocess
@@ -58,6 +59,64 @@ def fake_media(mode: str = "shortform", decoded: bool = True, **probe_overrides)
                          return_value={"decoded": decoded, "detail": "decoded" if decoded else "Decode errors: x"}), \
             patch.object(contract, "extract_preview_frames", side_effect=frames):
         yield
+
+
+def _seal_render(build, script, video, captions, kind: str, language: str) -> dict:
+    from core import voice
+    from core.visual_integrity import documentary_render_identity, script_narration, shorts_render_identity
+
+    build = Path(build)
+    for name in ("licenses.csv", "credits.txt"):
+        path = build / name
+        if not path.is_file():
+            path.write_text("shot_id,use_status\n" if name.endswith(".csv") else "Fixture credits.\n",
+                            encoding="utf-8")
+    text = script_narration(script, kind)
+    chunks = voice._speech_chunks(text, language=language)
+    audio = build / "voice.wav"
+    if not audio.is_file():
+        audio.write_bytes(b"RIFF-fixture-narration-not-speech")
+    timings = [[round(index * 2.0, 3), round((index + 1) * 2.0, 3), chunk]
+               for index, chunk in enumerate(chunks)]
+    (build / "voice_timings.json").write_text(json.dumps(timings), encoding="utf-8")
+    duration = 2.0 * len(chunks)
+    report_path = build / "narration_synthesis_report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+    report.update({
+        "language": language, "audio_sha256": contract.sha256_file(audio),
+        "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "assembled_duration_seconds": duration,
+        "signal_screen": {"version": 1, "phrase_count": len(chunks),
+                          "minimum_phrase_non_silent_seconds": 1.0,
+                          "assembled_non_silent_seconds": round(duration * 0.9, 3)},
+    })
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    script_path, report_path, timings_path = (build / "script.json", report_path, build / "voice_timings.json")
+    if kind == "documentary":
+        identity = documentary_render_identity(
+            video, captions, build / "visual_review_report.json", build / "licenses.csv", build / "credits.txt",
+            audio, report_path, script_path, timings_path)
+    else:
+        identity = shorts_render_identity(
+            video, captions, build / "asset_manifest.json", build / "licenses.csv", build / "credits.txt",
+            audio, report_path, script_path, timings_path, build / "scene_timing.json")
+    name = "documentary_render_identity.json" if kind == "documentary" else "shorts_render_identity.json"
+    (build / name).write_text(json.dumps(identity), encoding="utf-8")
+    return identity
+
+
+def seal_short_render(build, script, video, captions, *, language: str = "english") -> dict:
+    """Seal a Short's screened-narration fixture and render identity.
+
+    The WAV is placeholder bytes and the signal measurements are synthetic: this
+    exercises identity plumbing in package tests, not speech recognition.
+    """
+    return _seal_render(build, script, video, captions, "standard_short", language)
+
+
+def seal_documentary_render(build, script, video, captions, *, language: str = "english") -> dict:
+    """Seal a documentary's screened-narration fixture and render identity."""
+    return _seal_render(build, script, video, captions, "documentary", language)
 
 
 def render_real_video(path: Path, mode: str = "shortform", seconds: int = 3) -> None:

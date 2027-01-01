@@ -15,7 +15,7 @@ from core import review_contract as contract
 from scripts import package_build_for_review as build_step
 from scripts import release_review_package as release
 from scripts import verify_source_run as source_run
-from tests.review_package_fixture import approve, fake_media, make_package
+from tests.review_package_fixture import approve, fake_media, make_package, seal_short_render
 
 REPO = "ay23-byte/ai-studio-automation"
 ROOT = Path(__file__).resolve().parents[1]
@@ -223,21 +223,40 @@ class BuildStepTests(unittest.TestCase):
         (build / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         (build / "narration_synthesis_report.json").write_text(json.dumps(
             {"requested_engine": "edge", "actual_engine": "edge", "voice": "en-GB-RyanNeural"}))
+        (build / "scene_timing.json").write_text(json.dumps([{"scene": 1, "start": 0.0, "duration": 2.0}]))
         (self.output_root / "shorts_9.mp4").write_bytes(b"\0" * 4096)
+        seal_short_render(build, json.loads((build / "script.json").read_text()),
+                          self.output_root / "shorts_9.mp4", build / "subs.ass")
         return build
 
     def test_packages_the_single_build_and_explains_the_next_step(self):
         build = self._short_build()
-        with fake_media("shortform"):
-            code, _ = self.call()
-        self.assertEqual(code, 0)
         package = build / "shared_review_package"
+        # This fixture uses zero-filled placeholder bytes. The real-media
+        # cases in test_review_release_e2e exercise the decoder.
+        with fake_media("shortform"), patch("src.scene_repair.run_final_qa", return_value={
+                "status": "WARN", "publish_allowed": True, "blocking_failures": [],
+                "publish_blocking_unverified": []}) as qa:
+            code, log = self.call()
+        self.assertEqual(code, 0)
+        self.assertIn("Advisory findings", log)
+        self.assertEqual(Path(qa.call_args.args[0]["video"]), package / "video.mp4")
         self.assertEqual(contract.find_packages(self.root), [package])
         text = self.summary_file.read_text()
         self.assertIn("Awaiting human review. Nothing was uploaded.", text)
         self.assertIn("`source_run_id` = `555`", text)
         self.assertIn("Release approved Short (Private)", text)
         self.assertIn(json.loads((package / "production_manifest.json").read_text())["video"]["sha256"], text)
+
+    def test_independent_qa_cannot_approve_unverified_gates(self):
+        self._short_build()
+        with fake_media("shortform"), patch("src.scene_repair.run_final_qa", return_value={
+                "status": "WARN", "publish_allowed": True,
+                "publish_blocking_unverified": [{"gate": "artifact_binding"}]}):
+            code, log = self.call()
+        self.assertEqual(code, 2)
+        self.assertIn("artifact_binding", log)
+        self.assertNotIn("How to review and release", self.summary_file.read_text())
 
     def test_failed_qa_fails_the_step_but_keeps_the_package(self):
         build = self._short_build(quality="FAIL")

@@ -72,6 +72,16 @@ class ScriptTests(unittest.TestCase):
         assessment = validate_script(script, data, self.config.rules_for("news_short"))
         self.assertFalse(assessment.accepted)
 
+    def test_narration_must_fit_the_planned_scene_duration(self):
+        # (7.6) expected narration duration is validated before production.
+        script = build_script(dossier("documentary"), self.config)
+        script.scenes[1].narration = " ".join(["word"] * 60)  # ~21s of speech
+        assessment = validate_script(script, dossier("documentary"),
+                                     self.config.rules_for("documentary"))
+        self.assertFalse(assessment.accepted)
+        self.assertTrue(any("exceed the planned scene duration" in issue
+                            for issue in assessment.issues))
+
 
 if __name__ == "__main__":
     unittest.main()

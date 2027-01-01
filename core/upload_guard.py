@@ -99,6 +99,9 @@ class UploadIntent:
                 previous = json.loads(self.path.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 raise UploadReconciliationRequired("The earlier upload intent is unreadable; inspect YouTube before retrying.") from exc
+            if isinstance(previous, dict) and previous.get("status") == "bookkeeping_pending":
+                raise UploadReconciliationRequired(
+                    "Private upload exists but local records are incomplete. Reconcile before retrying.")
             if (not isinstance(previous, dict) or previous.get("schema_version") != 1
                     or previous.get("status") not in {"pending", "unknown", "unverified", "verified"}):
                 raise UploadReconciliationRequired("The earlier upload intent is invalid; inspect YouTube before retrying.")
@@ -117,6 +120,19 @@ class UploadIntent:
 
     def unverified(self, video_id: str | None) -> None:
         self._write("unverified" if video_id else "unknown", str(video_id) if video_id else None)
+
+    @contextmanager
+    def bookkeeping(self, video_id: str):
+        """Only mark success after every required local record has been saved."""
+        try:
+            self._write("bookkeeping_pending", str(video_id))
+            yield
+            self.verified(video_id)
+        except Exception as exc:
+            raise UploadReconciliationRequired(
+                "A private upload exists but local records could not be saved. "
+                "Reconcile the upload intent with the channel before retrying."
+            ) from exc
 
     def verified(self, video_id: str) -> None:
         self._write("verified", str(video_id))

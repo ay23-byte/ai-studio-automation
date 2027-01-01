@@ -38,13 +38,17 @@ class RoboticNarrationGateTests(unittest.TestCase):
 
     def stage(self, **kwargs):
         def fake_synthesise(text, bd, language, gender):
-            from core.voice import _file_sha256
+            import hashlib
+            from core.voice import _file_sha256, _speech_chunks
             audio = Path(bd) / "voice.wav"
             audio.write_bytes(b"RIFF")  # fake audio; this test isolates the policy gate
             report_path = Path(bd) / "narration_synthesis_report.json"
             report = json.loads(report_path.read_text())
             report.update(audio_sha256=_file_sha256(audio), assembled_duration_seconds=1.0,
-                          signal_screen={"version": 1})
+                          text_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                          signal_screen={"version": 1, "phrase_count": len(_speech_chunks(text, language=language)),
+                                         "minimum_phrase_non_silent_seconds": 0.5,
+                                         "assembled_non_silent_seconds": 0.9})
             report_path.write_text(json.dumps(report))
             return audio, [(0.0, 1.0, text)]
         with patch.object(pipeline, "synthesise", fake_synthesise):

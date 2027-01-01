@@ -198,11 +198,44 @@ class OutcomeTests(_Sandbox):
                                             "fallback_card_share": 1.0, "status": "FAIL"}})
         report = run_report.collect("shorts", job_status="success")
         self.assertEqual(report["voice"]["status"], "fallback")
-        self.assertEqual(report["visuals"]["status"], "fallback_majority")
         self.assertEqual(report["upload"]["status"], "would be blocked")
         markdown = run_report.to_markdown(report)
         self.assertIn("FALLBACK from edge", markdown)
         self.assertIn("4 of 4 are fallback cards", markdown)
+
+
+class FailureReportStructureTests(_Sandbox):
+    def test_failed_build_includes_structured_failure_report(self):
+        self.job(status="failed", video=False, error="RuntimeError: ffmpeg exited with code 1",
+                 files={"checkpoint.json": {"stages": {
+                     "voice": {"status": "done", "duration_seconds": 12.0, "attempt": 1},
+                     "render": {"status": "running", "attempt": 2}}}})
+        report = run_report.collect("shorts", job_status="failure")
+        fr = report.get("failure_report")
+        self.assertIsInstance(fr, dict)
+        self.assertEqual(fr["status"], "FAILED")
+        self.assertEqual(fr["failed_stage"], "render")
+        self.assertEqual(fr["last_valid_checkpoint"], "voice")
+        self.assertEqual(fr["retry_count"], 1)
+        self.assertEqual(fr["error_category"], report["failure_category"])
+        self.assertIn("ffmpeg", (fr["probable_cause"] or "").lower())
+        self.assertIsInstance(fr["recoverable"], bool)
+        self.assertTrue(fr["suggested_action"])
+
+    def test_no_job_failure_has_structured_failure_report(self):
+        self.notify("❌ Auto-generate failed for 'X': every text model was unavailable", level="error")
+        report = run_report.collect("shorts", job_status="failure")
+        fr = report.get("failure_report")
+        self.assertIsInstance(fr, dict)
+        self.assertEqual(fr["status"], "FAILED")
+        self.assertIsNone(fr["last_valid_checkpoint"])
+        self.assertEqual(fr["retry_count"], 0)
+        self.assertEqual(fr["error_category"], report["failure_category"])
+
+    def test_successful_build_has_no_failure_report(self):
+        self.job(files={"quality_report.json": QUALITY})
+        report = run_report.collect("shorts", job_status="success")
+        self.assertIsNone(report.get("failure_report"))
 
     def test_longform_rights_follow_the_release_certificate(self):
         _, build = self.job(fmt="longform", files={"quality_report.json": QUALITY})

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -267,7 +268,8 @@ def decode_check(path, duration_seconds: float | None = None) -> dict:
     Returns ``{"decoded": bool, "detail": str}``; never raises for a bad file.
     """
     ffmpeg, _ = _tools()
-    budget = int(min(1800, max(120, (duration_seconds or 60) * 2)))
+    raw_duration = duration_seconds if isinstance(duration_seconds, (int, float)) and math.isfinite(duration_seconds) and duration_seconds > 0 else 60
+    budget = int(min(3600, max(300, raw_duration * 3)))
     try:
         result = subprocess.run(
             [ffmpeg, "-v", "error", "-xerror", "-nostdin", "-i", str(path),
@@ -302,6 +304,23 @@ def profile_problems(mode: str, probe: dict) -> list[str]:
     if probe.get("audio_codec") != "aac":
         problems.append(f"Audio codec is {probe.get('audio_codec')!r}; AAC is required.")
     return problems
+
+
+DESCRIPTION_BYTE_LIMIT = 4500
+
+
+def fit_description(text, limit: int = DESCRIPTION_BYTE_LIMIT) -> str:
+    """Trim a publish description to the contract's byte limit without
+    splitting a UTF-8 character.
+
+    Credits appended to the description can push it far past the limit; trim
+    from the tail (the full credit register still ships as credits.txt and
+    licenses.csv in the review package).
+    """
+    raw = str(text or "").encode("utf-8")
+    if len(raw) <= limit:
+        return str(text or "")
+    return raw[:limit].decode("utf-8", errors="ignore").rstrip()
 
 
 # ---------------------------------------------------------------------------
@@ -536,6 +555,13 @@ def rights_evidence_problems(asset: dict) -> list[str]:
             from core.asset_licensing import licence_is_usable
             usable, reason = licence_is_usable({**rights, "licence": licence,
                                                 "provider": provenance.get("provider")})
+            from core.project_media import BY_NAME
+            if str(provenance.get("provider")).casefold() in {*BY_NAME, "vecteezy"}:
+                if (rights.get("media_sha256") != asset.get("sha256")
+                        or rights.get("page_url") != provenance.get("source_url")
+                        or rights.get("licence_url") != rights.get("license_url")
+                        or rights.get("attribution_text") != rights.get("attribution")):
+                    problems.append(f"{label}: {provenance.get('provider')} receipt is not bound to these exact bytes, source and credit.")
             if not usable:
                 problems.append(f"{label}: licence {licence!r} is unclear or not accepted ({reason}); "
                                 "the asset stays blocked.")
@@ -810,7 +836,8 @@ def _check(name: str, problems: list[str], passed_detail: str) -> dict:
 def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str | None = None,
                      expected_mode: str | None = None, expected_job_id: str | None = None,
                      expected_run_id: str | None = None, decode: bool = True,
-                     now: datetime | None = None) -> dict:
+                     now: datetime | None = None, automated: bool = False,
+                     expected_commit: str | None = None, rendered_review=None) -> dict:
     """Decide whether this exact package may be uploaded privately.
 
     Pure evaluation: reads the package, changes nothing, uploads nothing.  The
@@ -869,6 +896,13 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
         if built_by != str(expected_run_id):
             identity.append(f"Wrong artifact: the package was built by workflow run {built_by or 'unknown'}, "
                             f"not the selected run {expected_run_id}.")
+    if automated:
+        source = manifest.get("source") or {}
+        if (expected_mode not in MODES or not str(expected_run_id or "").isdigit()
+                or not re.fullmatch(r"[0-9a-f]{40}", expected_commit or "")):
+            identity.append("Automated review requires the trusted mode, build run and commit.")
+        elif source.get("commit") != expected_commit:
+            identity.append("The package commit does not match the trusted build commit.")
     report["checks"].append(_check("artifact identity", identity,
                                    "Job, mode, source run and MP4 SHA-256 match the request."))
 
@@ -932,6 +966,56 @@ def evaluate_release(package_dir, decisions: Any = None, *, expected_sha256: str
     report["checks"].append(_check("rights evidence", evidence,
                                    "Every asset has a recorded origin and, for source assets, an accepted licence."))
 
+    if automated:
+        report["review_method"] = "automated"
+        automated_passes = {name for name in HUMAN_RESOLVABLE_QA if statuses.get(name) == "PASS"}
+        if manifest.get("mode") == "daily_news" and statuses.get("captions") == "REVIEW":
+            caption_qa = read_json(inside(root, QA_FILES["captions"]), what="caption QA")
+            renderer_manifest = inside(root, "evidence/renderer_manifest.json")
+            if (caption_qa.get("automated_check") == "rendered_news_caption_text_and_timing_v1"
+                    and caption_qa.get("automated_status") == "PASS"
+                    and actual_sha and caption_qa.get("video_sha256") == actual_sha
+                    and renderer_manifest.is_file()
+                    and caption_qa.get("renderer_manifest_sha256") == sha256_file(renderer_manifest)):
+                automated_passes.add("captions")
+        rendered_passes = set()
+        if (manifest.get("mode") in MODES and isinstance(rendered_review, dict)
+                and rendered_review.get("schema") == "rendered-media-review-v1"
+                and actual_sha and rendered_review.get("video_sha256") == actual_sha
+                and rendered_review.get("manifest_sha256") == sha256_file(root / MANIFEST_NAME)):
+            rendered_passes = set(rendered_review.get("passed") or [])
+            automated_passes.update(name for name in HUMAN_RESOLVABLE_QA
+                                    if statuses.get(name) == "REVIEW" and name in rendered_passes)
+        report["automated_qa_passes"] = sorted(automated_passes)
+        problems = [f"qa/{name}.json is {statuses.get(name)}. Automated release requires a definitive PASS."
+                    for name in HUMAN_RESOLVABLE_QA if name not in automated_passes]
+        if "facts" not in rendered_passes and any((manifest.get("research") or {}).get(key) for key in ("claims", "sources")):
+            problems.append("This package needs an automated claim and source review report.")
+        if rendered_review is not None:
+            missing = (set(HUMAN_RESOLVABLE_QA) | {"facts"}) - rendered_passes
+            if missing:
+                problems.append("Rendered review did not pass " + ", ".join(sorted(missing)) + ". "
+                                + str(rendered_review.get("error") or "See the scene observations."))
+        for scene in manifest.get("scenes") or []:
+            for asset in (scene.get("assets") or []) if isinstance(scene, dict) else []:
+                provenance = asset.get("provenance") or {}
+                rights = asset.get("rights") or {}
+                if provenance.get("origin") == "source" and (
+                        not is_http_url(rights.get("license_url")) or not str(rights.get("attribution") or "").strip()):
+                    problems.append(f"{asset.get('asset_id')}: automated release requires recorded licence terms and attribution.")
+        review_check = _check("automated review", problems, "All required automated checks passed.")
+        captured = (rendered_review or {}).get("captured_rights_pages") if isinstance(rendered_review, dict) else None
+        if captured:
+            providers = sorted({str(item.get("provider")) for item in captured.values()
+                                if isinstance(item, dict) and item.get("provider")})
+            review_check["captured_rights_pages"] = sorted(captured)
+            review_check["detail"] = (review_check["detail"] + " " if problems else "") + (
+                f"{len(captured)} rights page(s) were confirmed from hashed build-time provider records"
+                + (f" ({', '.join(providers)})" if providers else "")
+                + ", because the provider refuses CI runners.")
+        report["checks"].append(review_check)
+        return finish()
+
     # --- human decisions ----------------------------------------------------------
     if decisions is None:
         stored = root / DECISIONS_NAME
@@ -966,7 +1050,8 @@ def summarize(report: dict) -> str:
              f"- Job: `{report.get('job_id')}` ({report.get('mode')})",
              f"- Topic: {report.get('topic')}",
              f"- MP4 SHA-256: `{report.get('video_sha256')}`",
-             f"- Reviewer: {report.get('reviewer') or 'none'}", "",
+             ("- Review method: automated" if report.get("review_method") == "automated"
+              else f"- Reviewer: {report.get('reviewer') or 'none'}"), "",
              "| Check | Result | Detail |", "|---|---|---|"]
     for check in report.get("checks") or []:
         detail = str(check.get("detail") or "").replace("|", "\\|").replace("\n", " ")

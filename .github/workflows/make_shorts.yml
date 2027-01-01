@@ -58,7 +58,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       USE_PRIVATE_VOICE: ${{ (github.event_name == 'workflow_dispatch' && inputs.narration_voice == 'private_reference') || (github.event_name == 'schedule' && vars.GENERAL_SHORTS_VOICE == 'private_reference') }}
     steps:
@@ -68,6 +68,7 @@ jobs:
       # into this public automation repository or publish it as a workflow artifact.
       - name: Check private General Shorts voice configuration
         if: env.USE_PRIVATE_VOICE == 'true'
+        id: voice_config
         env:
           VOICE_REFERENCE_TOKEN: ${{ secrets.CHATTERBOX_REFERENCE_TOKEN }}
         shell: bash
@@ -75,13 +76,14 @@ jobs:
           set -euo pipefail
           if [[ -z "${VOICE_REFERENCE_TOKEN//[[:space:]]/}" ]]; then
             message='Set the CHATTERBOX_REFERENCE_TOKEN Actions secret to a token with read access to the private voice repository.'
-            echo "::error title=Private narration configuration::$message"
-            printf '### Private narration blocked\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Private narration configuration::$message"
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Fetch private General Shorts voice reference
-        if: env.USE_PRIVATE_VOICE == 'true'
+        if: env.USE_PRIVATE_VOICE == 'true' && steps.voice_config.outputs.available == 'true'
         id: voice_checkout
         continue-on-error: true
         uses: actions/checkout@v7
@@ -91,18 +93,29 @@ jobs:
           path: private-voice-reference
           persist-credentials: false
 
-      - name: Require the selected private voice reference
+      - name: Resolve the requested private voice reference
+        id: voice
         if: env.USE_PRIVATE_VOICE == 'true'
         env:
+          VOICE_CONFIGURED: ${{ steps.voice_config.outputs.available }}
           VOICE_CHECKOUT_OUTCOME: ${{ steps.voice_checkout.outcome }}
+          BUILD_EVENT: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$VOICE_CHECKOUT_OUTCOME" != success ]]; then
+          if [[ "$VOICE_CONFIGURED" != true ]]; then
+            message='Set the CHATTERBOX_REFERENCE_TOKEN Actions secret to a token with read access to the private voice repository.'
+          elif [[ "$VOICE_CHECKOUT_OUTCOME" != success ]]; then
             message='Check that CHATTERBOX_REFERENCE_REPO names the private voice repository and that CHATTERBOX_REFERENCE_TOKEN can read it.'
           elif [[ ! -f private-voice-reference/reference.wav || ! -s private-voice-reference/reference.wav ]]; then
             message='Add a nonempty reference.wav at the root of the private voice repository.'
           else
+            echo "use_private=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$BUILD_EVENT" == schedule ]]; then
+            echo "::warning title=Using studio narration::$message The scheduled build will use the built-in Chatterbox voice."
+            printf '### Scheduled narrator fallback\n\n%s The build will use the built-in Chatterbox voice.\n' "$message" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo "::error title=Private narration unavailable::$message"
@@ -137,7 +150,8 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do
             if python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt &&
-               python -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
+               python -m venv "$RUNNER_TEMP/studio-animation" &&
+               "$RUNNER_TEMP/studio-animation/bin/python" -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
               break
             fi
             [[ "$attempt" -lt 3 ]] || { echo "::error::Python dependencies failed after 3 attempts."; exit 1; }
@@ -145,7 +159,7 @@ jobs:
           done
 
       - name: Install Chatterbox multilingual narration (CPU)
-        run: python -m pip install --retries 5 --timeout 120 chatterbox-tts
+        run: bash scripts/ci/install_production_speech.sh
 
       - name: Validate Python syntax
         run: python -m compileall -q core run.py run_daily.py scripts
@@ -162,6 +176,9 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          # Pronunciation overrides are validated by the doctor here so an
+          # invalid repository variable fails preflight, not mid-narration.
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
           # No YouTube credentials here: a build workflow never uploads, so it never
           # receives them. The doctor reports their absence as a warning only.
         run: python run.py doctor
@@ -174,7 +191,7 @@ jobs:
           NVIDIA_LLM_MODEL: ${{ vars.NVIDIA_LLM_MODEL }}
           NVIDIA_IMAGE_MODEL: ${{ vars.NVIDIA_IMAGE_MODEL }}
           NVIDIA_IMAGE_ENABLED: ${{ vars.NVIDIA_IMAGE_ENABLED || '0' }}
-          # Keep required Chatterbox multilingual narration from being overridden.
+          # Qualified engine per language (CI-002): English=Chatterbox, Hindi/Hinglish=qualified Edge voice.
           NVIDIA_TTS_ENABLED: "0"
           NVIDIA_TTS_MODEL: ${{ vars.NVIDIA_TTS_MODEL }}
           NVIDIA_TTS_VOICE: ${{ vars.NVIDIA_TTS_VOICE }}
@@ -201,13 +218,17 @@ jobs:
           OPENVERSE_CLIENT_SECRET: ${{ secrets.OPENVERSE_CLIENT_SECRET }}
           PV2_ANIMATION_MODE: "auto_strict"
           PV2_BLENDER_BACKEND: "bpy"
-          TTS_ENGINE: "chatterbox"
+          EGL_PLATFORM: "surfaceless"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          TTS_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
-          TTS_REQUIRE_ENGINE: "chatterbox"
+          TTS_REQUIRE_ENGINE: ${{ (inputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (inputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "2"
-          CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ env.USE_PRIVATE_VOICE == 'true' && format('{0}/private-voice-reference/reference.wav', github.workspace) || '' }}
-          CHATTERBOX_REFERENCE_REQUIRED: ${{ env.USE_PRIVATE_VOICE }}
+          CHATTERBOX_REFERENCE_AUDIO_PATH: ${{ steps.voice.outputs.use_private == 'true' && format('{0}/private-voice-reference/reference.wav', github.workspace) || '' }}
+          CHATTERBOX_REFERENCE_REQUIRED: ${{ steps.voice.outputs.use_private == 'true' }}
           CHATTERBOX_CFG_WEIGHT: "0.3"
           # Reference-conditioned delivery is calibrated at neutral playback speed first;
           # adjust only after listening to the A/B diagnostic, not by pitch-shifting audio.
@@ -241,6 +262,15 @@ jobs:
       - name: Assemble the review package (no upload)
         if: success()
         run: python scripts/package_build_for_review.py --mode shortform
+
+      # CI artifacts and logs are not retrievable from every environment; the
+      # automation-state branch is. Persist the bounded, secret-scanned JSON
+      # evidence (script, word timings, narration gate, package audit,
+      # scorecard, repro manifest) so builds are auditable without artifact
+      # downloads. Runs before the state save so one commit carries both.
+      - name: Persist build evidence to the automation-state branch
+        if: always()
+        run: python scripts/ci/persist_build_evidence.py --pipeline shorts
 
       - name: Persist duplicate ledger to the automation-state branch
         if: always()

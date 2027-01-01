@@ -18,7 +18,7 @@ on:
       minutes:
         description: "Target length in minutes"
         type: choice
-        options: ["18", "20", "22", "25", "28", "30"]
+        options: ["5", "10", "15", "18", "20", "22", "25", "28", "30"]
         default: "22"
       language:
         description: "Narration language (subtitles are always English)"
@@ -45,6 +45,11 @@ on:
         type: choice
         options: [video_first, image_first]
         default: video_first
+      acceptance_cycle:
+        description: "Mission 07 production-acceptance cycle number (0 = ad-hoc build, records no acceptance case)"
+        type: choice
+        options: ["0", "1", "2", "3"]
+        default: "0"
   schedule:
     - cron: "0 13 * * 0"  # Every Sunday at 18:30 IST; topic is selected automatically.
   # Same-repository PRs targeting main may request a documentary review build.
@@ -80,6 +85,7 @@ jobs:
       voice_gender: ${{ steps.resolve.outputs.voice_gender }}
       presenter_mode: ${{ steps.resolve.outputs.presenter_mode }}
       visual_mode: ${{ steps.resolve.outputs.visual_mode }}
+      acceptance_cycle: ${{ steps.resolve.outputs.acceptance_cycle }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,6 +104,7 @@ jobs:
           INPUT_VOICE_GENDER: ${{ inputs.voice_gender }}
           INPUT_PRESENTER_MODE: ${{ inputs.presenter_mode }}
           INPUT_VISUAL_MODE: ${{ inputs.visual_mode }}
+          INPUT_ACCEPTANCE_CYCLE: ${{ inputs.acceptance_cycle }}
         run: |
           HEAD_COMMIT_MESSAGE="$(git log -1 --format=%B)" python3 scripts/resolve_documentary_request.py
 
@@ -116,6 +123,8 @@ jobs:
 
       - name: Preflight documentary providers
         env:
+          SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
@@ -127,9 +136,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
-          DVIDS_API_REFERER: ${{ vars.DVIDS_API_REFERER }}
+          DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER || vars.DVIDS_API_REFERER }}
           NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
         run: |
           python - <<'PY'
           import os, sys
@@ -163,6 +173,20 @@ jobs:
               print(f"Provider {'READY' if configured else 'NOT CONFIGURED'}: {name}")
           if not any(providers[name] for name in ("Pixabay", "Cloudflare image generation", "Coverr")):
               print("WARNING: No keyed general visual provider is configured; archival/context graphics and keyless fallback may be needed.")
+          import json as _json
+          _raw_map = os.getenv("TTS_PRONUNCIATION_MAP", "").strip()
+          if _raw_map:
+              try:
+                  _parsed_map = _json.loads(_raw_map)
+                  if not isinstance(_parsed_map, dict) or not all(
+                          isinstance(_k, str) and isinstance(_v, str) for _k, _v in _parsed_map.items()):
+                      raise ValueError("must be a JSON object mapping strings to strings")
+              except ValueError as _exc:
+                  print(f"FATAL: TTS_PRONUNCIATION_MAP is invalid ({_exc}); expected an object such as " + '{"GPU": "G P U"}' + ".")
+                  sys.exit(1)
+              print(f"TTS_PRONUNCIATION_MAP: {len(_parsed_map)} entries")
+          else:
+              print("TTS_PRONUNCIATION_MAP: unset (no overrides)")
           PY
 
       - name: Install system dependencies (bounded retries)
@@ -185,7 +209,8 @@ jobs:
           set -euo pipefail
           for attempt in 1 2 3; do
             if python -m pip install --retries 5 --timeout 60 -r requirements.txt &&
-               python -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
+               python -m venv "$RUNNER_TEMP/studio-animation" &&
+               "$RUNNER_TEMP/studio-animation/bin/python" -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
               break
             fi
             [ "$attempt" -lt 3 ] || { echo "::error::Python dependency installation failed after 3 attempts."; exit 1; }
@@ -204,7 +229,11 @@ jobs:
           SADTALKER_DIR: ${{ runner.temp }}/SadTalker
           SADTALKER_VENV: ${{ runner.temp }}/sadtalker-venv
         run: |
-          git clone --depth 1 https://github.com/OpenTalker/SadTalker.git "$SADTALKER_DIR"
+          # Standardized pinned upstream provisioning (core/upstream_repository.py):
+          # the checkout is verified against the pinned commit and a provenance
+          # record is printed for the build evidence.
+          python -m core.upstream_repository --repo https://github.com/OpenTalker/SadTalker.git \
+            --commit ede53c597821f74383b1e5d4d217b1a18d36197d --dest "$SADTALKER_DIR"
           python -m venv "$SADTALKER_VENV"
           "$SADTALKER_VENV/bin/python" -m pip install --upgrade pip setuptools wheel
           "$SADTALKER_VENV/bin/python" -m pip install torch==1.12.1+cpu torchvision==0.13.1+cpu torchaudio==0.12.1 --extra-index-url https://download.pytorch.org/whl/cpu
@@ -221,6 +250,9 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+
+      - name: Install production narration checks
+        run: bash scripts/ci/install_production_speech.sh
 
       - name: Validate Python syntax
         run: python -m compileall -q core run.py run_daily.py get_refresh_tokens.py
@@ -243,6 +275,16 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      # Restore fetched source passages so repeated dispatches reuse them
+      # instead of re-hitting rate-limited publisher hosts.
+      - name: Restore fetched source passages
+        uses: actions/cache/restore@v4
+        with:
+          path: build/source-passage-cache
+          key: ${{ runner.os }}-longform-passages-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-longform-passages-
+
       # Restore exact completed narration phrases from earlier interrupted runs.
       - name: Restore completed Chatterbox narration phrases
         uses: actions/cache/restore@v4
@@ -254,6 +296,8 @@ jobs:
 
       - name: Build long-form video
         env:
+          SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Gemini remains primary; free-tier OpenAI-compatible providers take over
           # automatically when its model chain is rate-limited or unavailable.
@@ -283,7 +327,7 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
-          DVIDS_API_REFERER: ${{ vars.DVIDS_API_REFERER }}
+          DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER || vars.DVIDS_API_REFERER }}
           NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           # Hard-disable every hosted AI-video provider in the GitHub-only,
@@ -296,11 +340,16 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PV2_ANIMATION_MODE: "auto_strict"
           PV2_BLENDER_BACKEND: "bpy"
+          EGL_PLATFORM: "surfaceless"
+          LIBGL_ALWAYS_SOFTWARE: "1"
           FOOTAGE_MAX_DOWNLOAD_ATTEMPTS: "8"
           FOOTAGE_CANDIDATE_VISION_MAX_PER_SCENE: "4"
-          TTS_ENGINE: "chatterbox"
+          STUDIO_RESEARCH_CATALOGS: ${{ vars.STUDIO_RESEARCH_CATALOGS }}
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          TTS_ENGINE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
           TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
-          TTS_REQUIRE_ENGINE: "chatterbox"
+          TTS_REQUIRE_ENGINE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
           ALLOW_CHATTERBOX_ON_CI: "true"
           CHATTERBOX_TORCH_THREADS: "4"
           CHATTERBOX_TORCH_INTEROP_THREADS: "1"
@@ -313,6 +362,15 @@ jobs:
           CHATTERBOX_PLAYBACK_SPEED: "0.90"
           TTS_DELIVERY_PROFILE: "longform_documentary"
           TTS_PAUSE_SCALE: "1.4"
+          # Measured Chatterbox delivery with this profile: English 144.8 WPM
+          # (japan trials: 3373 words / 23.3 min) and hinglish 148.3 WPM
+          # (run 49902871065: 2802 words spoken in 18.89 min). TTS_ENGINE is
+          # fixed to chatterbox above, so the old non-english branch of 185
+          # WPM (nvidia's rate) over-sized scripts by ~27% and failed the
+          # measured runtime ceiling only AFTER synthesis. Sized at 144, even
+          # a maximum-length draft (x1.10 ceiling) stays under 110% at both
+          # measured paces.
+          LONGFORM_TARGET_WPM: "144"
           VOICE_COMPRESSOR_RATIO: "2.0"
           VOICE_COMPRESSOR_MAKEUP_DB: "1.0"
           PRESENTER_ENABLED: ${{ needs.request.outputs.presenter_mode == 'off' && '0' || '1' }}
@@ -327,6 +385,7 @@ jobs:
           LONGFORM_LANGUAGE: ${{ needs.request.outputs.language || 'hinglish' }}
           # Rejected candidates are diagnostic-only and never approve a render.
           AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR: "build/longform-generation-diagnostics"
+          AI_STUDIO_SOURCE_CACHE_DIR: "build/source-passage-cache"
           # Narration may be Hindi or Hinglish; subtitles are English only.
           SUBTITLE_LANGUAGE: "english"
           VISUAL_SEMANTIC_CHECK: ${{ needs.request.outputs.semantic_review == 'true' && '1' || '0' }}
@@ -339,20 +398,36 @@ jobs:
           INPUT_MINUTES: ${{ needs.request.outputs.minutes }}
           INPUT_LANGUAGE: ${{ needs.request.outputs.language || 'hinglish' }}
           INPUT_VOICE_GENDER: ${{ needs.request.outputs.voice_gender }}
+          BUILD_RECOVERY_ATTEMPTS: ${{ vars.BUILD_RECOVERY_ATTEMPTS || '1' }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$INPUT_MINUTES" =~ ^(18|20|22|25|28|30)$ ]] || { echo "::error::minutes must be one of 18, 20, 22, 25, 28 or 30."; exit 1; }
-          python run.py long "$INPUT_TOPIC" \
+          [[ "$INPUT_MINUTES" =~ ^(5|10|15|18|20|22|25|28|30)$ ]] || { echo "::error::minutes must be one of 5, 10, 15, 18, 20, 22, 25, 28 or 30."; exit 1; }
+          mkdir -p output
+          # A documentary build wrote no log file at all: the transcript lived only in the transient
+          # Actions step log, so the mission's mandatory "execution logs" evidence for a documentary case
+          # could not exist. The output is piped through core.llm.redact -- the repository's existing
+          # credential-stripping convention -- because provider error bodies can echo request details, and
+          # this file is uploaded as an artifact. pipefail keeps a build failure red; tee keeps it on screen.
+          python scripts/build_with_recovery.py -- python run.py long "$INPUT_TOPIC" \
             --category "$INPUT_CATEGORY" \
             --minutes "$INPUT_MINUTES" \
             --language "$INPUT_LANGUAGE" \
             --voice-gender "$INPUT_VOICE_GENDER" \
-            --force
+            --force 2>&1 | python scripts/redact_stream.py | tee output/build.log
 
       - name: Summarize rejected generation issue codes (no candidate text)
         if: failure()
         run: python scripts/annotate_generation_diagnostics.py
+
+      # Save fetched passages even after a failed build: the next dispatch
+      # restores them and never re-fetches what already succeeded.
+      - name: Save fetched source passages
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: build/source-passage-cache
+          key: ${{ runner.os }}-longform-passages-${{ github.run_id }}
 
       # Save even a partially completed narration after a cancelled/failed build.
       # The next run restores it and synthesizes only phrases that are still missing.
@@ -386,6 +461,34 @@ jobs:
       # The measured facts of the build (runtime, visual sources, footage providers, presenter
       # motion, subtitles, audio, research) as notices on the run page, readable without
       # downloading the artifact.
+      - name: Record the documentary acceptance case
+        if: always()
+        # Mission 07 counts 24 matrix cases x 3 cycles; twelve of them are documentary durations, so the
+        # long-form job must write into the same ledger as the Shorts/News jobs or the streak can never
+        # reach 24/24. Ad-hoc and scheduled builds (acceptance_cycle=0) deliberately record nothing: an
+        # exploratory build must not be able to advance an acceptance count, and durations outside the
+        # matrix (15/18/22/25/28 min) have no matrix slot to claim.
+        env:
+          ACCEPTANCE_VERDICT: ${{ job.status == 'success' && 'PASSED' || 'FAILED' }}
+          TARGET_MINUTES: ${{ needs.request.outputs.minutes }}
+          LONGFORM_LANGUAGE: ${{ needs.request.outputs.language }}
+          ACCEPTANCE_CYCLE: ${{ needs.request.outputs.acceptance_cycle }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CASE=$(python -c 'import os,sys; sys.path.insert(0,"."); from scripts.production_acceptance import documentary_case_id as d; print(d(os.environ["TARGET_MINUTES"], os.environ["LONGFORM_LANGUAGE"]))')
+          if [ "$ACCEPTANCE_CYCLE" = "0" ] || [ -z "$CASE" ]; then
+            echo "::notice::ACCEPTANCE_SKIP minutes=$TARGET_MINUTES language=$LONGFORM_LANGUAGE cycle=$ACCEPTANCE_CYCLE reason=$([ "$ACCEPTANCE_CYCLE" = "0" ] && echo not_an_acceptance_cycle || echo duration_outside_matrix)"
+            exit 0
+          fi
+          mkdir -p "build/acceptance/$CASE"
+          JOB_DIRS=$(ls -d build/job_* 2>/dev/null | tail -n 3 || true)
+          ARGS=(--case "$CASE" --cycle "$ACCEPTANCE_CYCLE" --verdict "$ACCEPTANCE_VERDICT"
+                --bundle "build/acceptance/$CASE"
+                --ledger "build/acceptance/$CASE-cycle$ACCEPTANCE_CYCLE.jsonl")
+          for jd in $JOB_DIRS; do ARGS+=(--build-dir "$jd"); done
+          ARGS+=(--build-dir output --build-dir "build/acceptance/$CASE")
+          python scripts/production_acceptance.py verdict "${ARGS[@]}"
       - name: Show the measured build evidence on the run page
         if: always()
         env:
@@ -426,6 +529,7 @@ jobs:
             build/job_*/visual_consistency_report.json
             build/job_*/visual_review_report.json
             build/job_*/research_verification_report.json
+            build/job_*/research_source_text_audit.json
             build/job_*/audio_quality_report.json
             build/job_*/licenses.csv
             build/job_*/credits.txt
@@ -448,6 +552,17 @@ jobs:
           name: longform-mp4-${{ github.run_id }}
           path: output/longform_*.mp4
           if-no-files-found: warn
+          retention-days: 14
+
+      # The acceptance ledger row and its evidence bundle must survive the runner, or a documentary cycle
+      # is unprovable after the fact and cannot be counted.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: longform-acceptance-${{ github.run_id }}
+          path: |
+            build/acceptance/**
+          if-no-files-found: ignore
           retention-days: 14
 
       # Build state remains an Actions artifact/local runtime concern; never

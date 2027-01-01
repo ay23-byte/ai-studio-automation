@@ -11,9 +11,13 @@ from src.production_v2.research import build_bibliography, reject_topic, validat
 def dossier(*, demo: bool = False, established_source: str = "primary") -> ResearchDossier:
     sources = [
         Source("s1", "Official record", "Ministry", "https://example.org/record", "2026-01-01",
-               established_source),
+               established_source, retrieved_at="2026-11-01",
+               licensing="open government licence",
+               evidence_passage="The recorded figure appears in the official record."),
         Source("s2", "Independent report", "Reuters", "https://example.org/report", "2026-01-02",
-               "reputable"),
+               "reputable", retrieved_at="2026-11-01",
+               licensing="Reuters terms of use",
+               evidence_passage="Independent reporting records the same figure."),
     ]
     if demo:
         sources = [Source("d1", "Demo", "Demo", "https://example.invalid/a", "2026-01-01", "demo")]
@@ -96,6 +100,58 @@ class ResearchTests(unittest.TestCase):
 
     def test_bibliography_labels_demo_sources(self):
         self.assertIn("NOT PUBLICATION EVIDENCE", build_bibliography(dossier(demo=True))[0])
+
+    def test_production_provenance_is_mandatory(self):
+        for field, fragment in (("retrieved_at", "retrieval date"),
+                                ("licensing", "licensing"),
+                                ("evidence_passage", "evidence passage")):
+            data = dossier()
+            setattr(data.sources[0], field, "")
+            result = validate_dossier(data, min_sources=2, today=self.today)
+            self.assertFalse(result.accepted, field)
+            self.assertTrue(any(fragment in issue for issue in result.issues),
+                            (field, result.issues))
+
+    def test_failed_future_or_invalid_retrieval_is_rejected(self):
+        data = dossier()
+        data.sources[0].retrieval_status = "failed"
+        result = validate_dossier(data, min_sources=2, today=self.today)
+        self.assertFalse(result.accepted)
+        self.assertTrue(any("retrieval failed" in issue for issue in result.issues))
+        data = dossier()
+        data.sources[0].retrieval_status = "unchecked"
+        self.assertFalse(validate_dossier(data, min_sources=2, today=self.today).accepted)
+        data = dossier()
+        data.sources[0].retrieved_at = "2027-01-01"  # after self.today
+        result = validate_dossier(data, min_sources=2, today=self.today)
+        self.assertFalse(result.accepted)
+        self.assertTrue(any("future" in issue for issue in result.issues))
+
+    def test_demo_dossier_does_not_require_provenance(self):
+        result = validate_dossier(dossier(demo=True), min_sources=1, today=self.today)
+        self.assertTrue(result.accepted, result.issues)
+
+    def test_claim_cannot_postdate_its_cited_source(self):
+        data = dossier()
+        data.sources[0].published_at = "2020-05-01"
+        data.claims[0].text = "In 2021 the ministry published a revised figure."
+        result = validate_dossier(data, min_sources=2, today=self.today)
+        self.assertFalse(result.accepted)
+        self.assertTrue(any("newest cited source" in issue for issue in result.issues))
+
+    def test_claim_dates_within_sources_are_accepted(self):
+        data = dossier()
+        data.sources[0].published_at = "2024-05-01"
+        data.claims[0].text = "In 2023 the ministry published a revised figure."
+        result = validate_dossier(data, min_sources=2, today=self.today)
+        self.assertTrue(result.accepted, result.issues)
+
+    def test_future_year_claim_is_rejected(self):
+        data = dossier()
+        data.claims[0].text = "In 2027 the ministry will publish the figure."
+        result = validate_dossier(data, min_sources=2, today=self.today)
+        self.assertFalse(result.accepted)
+        self.assertTrue(any("future year" in issue for issue in result.issues))
 
 
 if __name__ == "__main__":

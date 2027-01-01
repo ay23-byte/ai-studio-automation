@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from core.visual_production import build_visual_review
+from tests.review_package_fixture import seal_documentary_render
 
 
 class VisualProductionTests(unittest.TestCase):
@@ -50,7 +51,7 @@ class VisualProductionTests(unittest.TestCase):
                 _verify_documentary_visuals(timeline, report)
 
     def test_render_checks_before_replacing_previous_output_and_records_success(self):
-        from core.pipeline import _render_verified_documentary
+        from core.pipeline import _bind_voice_inputs, _render_verified_documentary
         from core.visual_integrity import verify_documentary_render_identity
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -66,13 +67,20 @@ class VisualProductionTests(unittest.TestCase):
                 path.write_bytes(b"fixture")
             video = root / "output.mp4"
             video.write_bytes(b"previous video")
+            script = {"sections": [{"narration": "A verified test narration."}]}
+            (root / "script.json").write_text(json.dumps(script))
+            seal_documentary_render(root, script, video, captions)
+            timings = json.loads((root / "voice_timings.json").read_text())
+            binding = _bind_voice_inputs(root, voice, "A verified test narration.", "english",
+                                         timings, "documentary", script)
 
             def changed_render(_timeline, _voice, _captions, _total, candidate, _music, **_):
                 candidate.write_bytes(b"new video")
                 sidecar.write_text('{"provider":"changed"}')
 
             with self.assertRaisesRegex(ValueError, "provenance"):
-                _render_verified_documentary(timeline, report, root, voice, captions, 1, video, None, changed_render)
+                _render_verified_documentary(timeline, report, root, voice, captions, 1, video, None,
+                                             changed_render, binding)
             self.assertEqual(video.read_bytes(), b"previous video")
             self.assertEqual(json.loads((root / "documentary_render_identity.json").read_text())["status"], "rendering")
             self.assertFalse(list(root.glob(".output.candidate-*")))
@@ -82,10 +90,12 @@ class VisualProductionTests(unittest.TestCase):
                 candidate.write_bytes(b"new video")
 
             identity = _render_verified_documentary(timeline, report, root, voice, captions, 1,
-                                                     video, None, successful_render)
+                                                     video, None, successful_render, binding)
             self.assertEqual(video.read_bytes(), b"new video")
-            verify_documentary_render_identity(identity, video, captions, root / "visual_review_report.json",
-                                               licences, credits)
+            verify_documentary_render_identity(
+                identity, video, captions, root / "visual_review_report.json", licences, credits,
+                voice, root / "narration_synthesis_report.json", root / "script.json",
+                root / "voice_timings.json")
 
     def test_report_preserves_evidence_and_graphic_instructions(self):
         with tempfile.TemporaryDirectory() as tmp:

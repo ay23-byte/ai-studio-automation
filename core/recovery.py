@@ -19,8 +19,13 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 
-RESUMABLE_FORMATS = {"shorts", "news_short"}
+RESUMABLE_FORMATS = {"shorts", "news_short", "longform"}
+LONGFORM_RETRYABLE_TYPES = {
+    "FFmpegTimeout", "FFmpegError", "ConnectionError", "TimeoutError",
+    "ConnectTimeout", "ReadTimeout",
+}
 
 # Exception class names stored as the prefix of ``videos.error``.
 NON_RETRYABLE_TYPES = {
@@ -34,6 +39,9 @@ NON_RETRYABLE_TYPES = {
     "PublicPublishNotAuthorized": "public publish not authorised",
     "NoPublishableStory": "no publishable story",
     "ValueError": "invalid script or configuration",
+    "ClaimIntegrityError": "invalid documentary claims",
+    "DocumentarySourceAuditError": "unverified documentary sources",
+    "LongformLanguageError": "invalid documentary narration language",
     "KeyError": "invalid script or configuration",
     "TypeError": "programming error",
     "AttributeError": "programming error",
@@ -91,9 +99,31 @@ def created_jobs(before: set[int]) -> list[dict]:
     return [dict(row) for row in db.list_videos(limit=1000) if int(row["id"]) not in before]
 
 
+def _news_resume_ready(row: dict, build: Path) -> bool:
+    """Bind the DB script to this job's source evidence before reusing audio."""
+    import json
+    from core.jobs import CHECKPOINT_NAME, Checkpoint, stable_hash
+
+    files = ["news_selection.json", "verification.json"]
+    if build.is_symlink() or any((build / name).is_symlink() or not (build / name).is_file()
+                                 for name in [CHECKPOINT_NAME, *files]):
+        return False
+    try:
+        job_id = int(row["id"])
+        checkpoint = Checkpoint(job_id, build, content_type="news_short", mirror_to_db=False)
+        identity = stable_hash(job_id, "news_short", row["topic_key"], row["source_ref"])
+        if checkpoint.data.get("job_id") != job_id or not checkpoint.is_done("research", identity, files):
+            return False
+        story = json.loads((build / files[0]).read_text(encoding="utf-8"))
+        script = json.loads(row["script_json"])
+        return (checkpoint.is_done("script", stable_hash(identity, row["language"], story))
+                and checkpoint.get("script").get("result") == script)
+    except (OSError, KeyError, ValueError, TypeError):
+        return False
+
+
 def rebuild_guard(row: dict) -> tuple[bool, str]:
     """Do not overwrite completed/linked media or unresolved upload evidence."""
-    from pathlib import Path
     from core import config as cfg
     from core.db import normalize_format
     from core.upload_guard import RELEASE_EVIDENCE_NAMES
@@ -117,6 +147,9 @@ def rebuild_guard(row: dict) -> tuple[bool, str]:
             if evidence.exists() or evidence.is_symlink():
                 return False, f"job has release recovery evidence ({name}) that requires reconciliation"
     fmt = normalize_format(row.get("format"))
+    if row.get("pipeline") == "daily_news_auto":
+        if fmt != "news_short" or not _news_resume_ready(row, build):
+            return False, "news source or script checkpoint missing or changed. Re-verify the story."
     prefix = "longform" if fmt == "longform" else "shorts"
     candidates = [Path(cfg.OUTPUT_DIR) / f"{prefix}_{job_id}.mp4"]
     if row.get("video_path"):
@@ -136,14 +169,19 @@ def can_resume(row: dict) -> tuple[bool, str]:
         return False, f"format '{fmt}' is not resumed automatically"
     if not str(row.get("script_json") or "").strip():
         return False, "the job has no stored script"
-    return classify_error(row.get("error"))
+    error = str(row.get("error") or "").strip()
+    retryable, reason = classify_error(error)
+    if fmt == "longform" and retryable and error:
+        if error.split(":", 1)[0].strip() not in LONGFORM_RETRYABLE_TYPES:
+            return False, "documentary failure is not a recognized transient error"
+    return retryable, reason
 
 
 def resume(row: dict) -> str:
     """Rebuild a still-eligible job while excluding local release operations."""
     import json
     from core import config as cfg, db
-    from core.pipeline import build_shorts
+    from core.pipeline import build_longform, build_shorts
     from core.upload_guard import job_lock, review_package_lock
 
     job_id = int(row["id"])
@@ -158,7 +196,12 @@ def resume(row: dict) -> str:
         script = json.loads(current.get("script_json") or "{}")
         language = current.get("language") or "english"
         db.update_video(job_id, attempts=int(current.get("attempts") or 0) + 1)
-        out = build_shorts(script, job_id, language=language, voice_gender=script.get("voice_gender") or "male")
+        gender = script.get("voice_gender") or "male"
+        if db.normalize_format(current.get("format")) == "longform":
+            out = build_longform(script, job_id, language=language, voice_gender=gender,
+                                 subtitle_language=script.get("subtitle_language"))
+        else:
+            out = build_shorts(script, job_id, language=language, voice_gender=gender)
         finalise(db.get_video(job_id) or current)
         return str(out)
 
@@ -169,15 +212,24 @@ def finalise(row: dict) -> None:
     from core.db import normalize_format
     fmt = normalize_format(row.get("format"))
     refs = [ref for ref in str(row.get("source_ref") or "").split(",") if ref.strip()]
-    dedupe.Ledger().record(fmt, row.get("title") or "", key=str(row.get("topic_key") or ""),
+    topic = ""
+    if row.get("pipeline") == "daily_news_auto":
+        import json
+        from core import config as cfg
+        from core.news_auto import _record_region, _region_history_path
+        build = cfg.BUILD_DIR / f"job_{int(row['id'])}"
+        if not _news_resume_ready(row, build):
+            raise RuntimeError("News evidence changed during recovery. Reconcile the job before retrying.")
+        story = json.loads((build / "news_selection.json").read_text(encoding="utf-8"))
+        refs = story["source_refs"]
+        topic = story["headline"]
+        _record_region(_region_history_path(cfg.STATE_DIR / "daily_news"), story["region"], topic)
+    dedupe.Ledger().record(fmt, row.get("title") or "", topic=topic, key=str(row.get("topic_key") or ""),
                            source_refs=refs, job_id=row.get("id"), status="built")
     if fmt == "news_short" and refs:
-        try:
-            from core import config as cfg
-            from core.daily_news_pipeline import mark_seen
-            mark_seen(refs, cfg.STATE_DIR / "daily_news")
-        except Exception as exc:
-            print(f"WARNING: could not update the news seen cache: {exc}")
+        from core import config as cfg
+        from core.daily_news_pipeline import mark_seen
+        mark_seen(refs, cfg.STATE_DIR / "daily_news")
     if fmt == "shorts":
         try:
             from core import topics as topic_queue
@@ -190,3 +242,96 @@ def finalise(row: dict) -> None:
                     break
         except Exception as exc:
             print(f"WARNING: could not update the topic queue: {exc}")
+
+def write_failure_report(job_id, exc, *, build_dir=None, pipeline=None, stage=None, attempt=None) -> dict | None:
+    """Persist a sanitized failure report next to build artifacts (Phase 1 section 4.6)."""
+    try:
+        import json
+        from pathlib import Path
+        from core import config as cfg
+        from core.jobs import load_checkpoint_summary
+        build = Path(build_dir) if build_dir else cfg.BUILD_DIR / f"job_{job_id}"
+        build.mkdir(parents=True, exist_ok=True)
+        stages = load_checkpoint_summary(build) or []
+        done = [s for s in stages if str(s.get("status") or "").lower() in {"done", "completed", "passed", "ok", "skipped"}]
+        failed = [s for s in stages if str(s.get("status") or "").lower() in {"failed", "error"}]
+        running = [s for s in stages if str(s.get("status") or "").lower() in {"running", "in_progress"}]
+        failed_stage = stage
+        if not failed_stage:
+            if failed:
+                failed_stage = failed[-1].get("stage")
+            elif running:
+                failed_stage = running[-1].get("stage")
+        last_checkpoint = done[-1].get("stage") if done else None
+        retry_count = 0
+        for s in stages:
+            try:
+                a = int(s.get("attempt") or 0)
+            except (TypeError, ValueError):
+                a = 0
+            if a > 1:
+                retry_count = max(retry_count, a - 1)
+        if attempt is not None:
+            try:
+                retry_count = max(retry_count, int(attempt))
+            except (TypeError, ValueError):
+                pass
+        raw = f"{type(exc).__name__}: {exc}" if exc is not None else "unknown failure"
+        raw = str(raw)[:2000]
+        try:
+            from core.llm import redact
+            raw = redact(raw)
+        except Exception:
+            # Minimal fallback if full redactor is unavailable.
+            raw = re.sub(r'(AIza[0-9A-Za-z_\-]{20,})', '[REDACTED]', raw)
+            raw = re.sub(r'(sk-[0-9A-Za-z]{20,})', '[REDACTED]', raw)
+            raw = re.sub(r'(ghp_[0-9A-Za-z]{20,})', '[REDACTED]', raw)
+            raw = re.sub(r'(ya29\.[0-9A-Za-z_\-]+)', '[REDACTED]', raw)
+            raw = re.sub(r'((?:Bearer|token|key|secret|password)=?\s*)[^\s,;]{8,}', r'\\1[REDACTED]', raw, flags=re.I)
+        raw = str(raw)[:1000]
+        retryable, _reason = classify_error(raw)
+        try:
+            from core.failure_category import classify_failure
+            cat = classify_failure(raw)
+        except Exception:
+            cat = {"category": "unknown", "label": "Unclassified", "action": "Inspect logs."}
+        report = {
+            "status": "FAILED",
+            "job_id": job_id,
+            "pipeline": pipeline,
+            "failed_stage": failed_stage,
+            "error_category": cat.get("category", "unknown"),
+            "probable_cause": raw,
+            "retry_count": retry_count,
+            "recoverable": bool(retryable),
+            "last_valid_checkpoint": last_checkpoint,
+            "suggested_action": cat.get("action"),
+            "error_type": type(exc).__name__ if exc is not None else None,
+        }
+        target = build / "failure_report.json"
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, target)
+        return report
+    except Exception as report_exc:
+        print(f"WARNING: could not write failure report for job {job_id}: {report_exc}")
+        return None
+
+
+
+def archive_recovered_failure(build_dir, job_id):
+    """Retain the failed attempt, without reporting it as the current build."""
+    import json
+    from pathlib import Path
+
+    source = Path(build_dir) / "failure_report.json"
+    if not source.is_file():
+        return
+    try:
+        record = json.loads(source.read_text(encoding="utf8"))
+        if isinstance(record, dict) and record.get("job_id") == job_id and record.get("status") == "FAILED":
+            archive = source.parent / "previous_failures"
+            archive.mkdir(exist_ok=True)
+            source.rename(archive / f"{source.stat().st_mtime_ns}.json")
+    except (OSError, ValueError) as exc:
+        print(f"Could not archive the previous failure report for job {job_id}: {exc}")

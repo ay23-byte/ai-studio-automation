@@ -51,7 +51,11 @@ class PipelineE2ETests(unittest.TestCase):
                     self.assertEqual(decision["upload_eligibility"], "FAIL")
                     for required in ("subs.srt", "subs.ass", "licenses.csv", "credits.txt",
                                      "script.json", "research_assessment.json",
-                                     "artifact_manifest.json", "run_report.json"):
+                                     "artifact_manifest.json", "run_report.json",
+                                     "timeline.json", "chapters.json",
+                                     "production_config.json",
+                                     "publishing_metadata.json",
+                                     "thumbnail_concept.json"):
                         self.assertTrue((root / required).is_file(), f"{content_type}: {required} missing")
 
 

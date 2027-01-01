@@ -527,5 +527,22 @@ class PackageIntegrityTests(_Package):
         self.assertFalse((self.root / contract.DECISIONS_NAME).exists())
 
 
+class FitDescriptionTests(unittest.TestCase):
+    def test_short_text_is_unchanged(self):
+        from core.review_contract import fit_description
+        self.assertEqual(fit_description("hello world"), "hello world")
+
+    def test_exact_byte_limit_is_unchanged(self):
+        from core.review_contract import fit_description
+        exact = "a" * 4500
+        self.assertEqual(fit_description(exact), exact)
+
+    def test_multibyte_over_limit_trims_to_bytes_without_splitting(self):
+        from core.review_contract import fit_description
+        out = fit_description("\u00e9" * 3000)  # 6000 UTF-8 bytes
+        self.assertLessEqual(len(out.encode("utf-8")), 4500)
+        self.assertEqual(out, "\u00e9" * 2250)
+
+
 if __name__ == "__main__":
     unittest.main()

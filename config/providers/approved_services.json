@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "note": "Approved external services (V3 API-001). Names only: no credential values. Paid services stay disabled unless explicitly authorized.",
+  "services": [
+    {
+      "service_id": "dataforseo",
+      "display_name": "DataForSEO Google Ads search volume",
+      "provider_ids": ["dataforseo-keyword-volume"],
+      "base_url": "https://api.dataforseo.com",
+      "auth_env": ["DATAFORSEO_API_KEY"],
+      "cost_class": "paid_metered",
+      "terms_url": null,
+      "terms_reviewed_on": null,
+      "permitted_use": "authorized_account",
+      "enabled_by_default": false,
+      "notes": "Endpoint taken from open-seo@0c8af8d (src/server/lib/dataforseo/google-ads.ts) and core/seo_signals.py. DataForSEO terms have not been reviewed in this repository."
+    },
+    {
+      "service_id": "openhiggsfield",
+      "display_name": "OpenHiggsfield hosted generation",
+      "provider_ids": ["higgsfield-image", "higgsfield-video"],
+      "base_url": null,
+      "auth_env": ["HIGGSFIELD_API_KEY"],
+      "cost_class": "paid_metered",
+      "terms_url": null,
+      "terms_reviewed_on": null,
+      "permitted_use": "authorized_account",
+      "enabled_by_default": false,
+      "notes": "OpenHiggsfield is a studio interface with no LICENSE file. The generation endpoint is supplied through HF_API_BASE_URL and is not pinned in upstream source (b16a0ef), so it is not guessed here."
+    }
+  ]
+}
