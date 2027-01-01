@@ -13,6 +13,7 @@ rejected here, with the reason, instead of reaching the edit.
 import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 from core.config import ROOT
@@ -56,17 +57,14 @@ def presenter_intro_duration(section_duration, max_seconds=8.0):
 def generate_chapter_avatar_clips(voice_path, sections, voice_gender, build_dir):
     """Split narration at chapter boundaries and record a matching 3D avatar clip."""
     voice_path = Path(voice_path)
-    output_dir = ROOT / "assets" / "presenter_clips"
-    audio_dir = Path(build_dir) / "avatar_chapter_audio"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    audio_dir.mkdir(parents=True, exist_ok=True)
-
-    # Remove numbered clips from previous runs. Otherwise a partial new run can
-    # appear complete because stale chapter MP4s remain in the shared directory.
-    for stale in output_dir.glob("presenter_section_*"):
-        if stale.is_file() and (stale.suffix.lower() in {".mp4", ".webm", ".mov"}
-                                or stale.name.endswith((".source.json", ".render.json"))):
-            stale.unlink()
+    # Keep imported assets and earlier attempts intact, even on timeout.
+    parent = Path(build_dir) / "avatar_attempts"
+    parent.mkdir(parents=True, exist_ok=True)
+    attempt = Path(tempfile.mkdtemp(prefix="render-", dir=parent))
+    output_dir = attempt / "clips"
+    audio_dir = attempt / "audio"
+    output_dir.mkdir()
+    audio_dir.mkdir()
 
     for index, section in enumerate(sections, start=1):
         audio_path = audio_dir / f"chapter_{index:02d}.wav"

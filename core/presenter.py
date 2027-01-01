@@ -12,6 +12,38 @@ import subprocess
 from pathlib import Path
 from core.ffmpeg_utils import render_timeout, tool_timeout
 
+def require_grant(asset: Path, mode: str) -> dict:
+    """Check a locally approved, mode-specific grant before using an asset."""
+    record = asset.with_suffix(asset.suffix + ".rights.json")
+    if not asset.is_file() or not record.is_file() or record.stat().st_size > 65536:
+        raise ValueError(f"Missing presenter asset or valid rights evidence in {record.name}")
+    grant = json.loads(record.read_text(encoding="utf-8"))
+    if not isinstance(grant, dict) or grant.get("decision") != "ALLOW":
+        raise ValueError(f"Presenter permission required in {record.name}")
+    for key in ("source", "licence", "credit"):
+        value = grant.get(key)
+        if not isinstance(value, str) or value.strip().casefold() in {
+            "", "unknown", "none", "pending", "review", "n/a", "tbd", "unverified"
+        }:
+            raise ValueError(f"Provide a confirmed {key} in {record.name}")
+    modes = grant.get("modes")
+    if not isinstance(modes, list) or mode not in modes:
+        raise ValueError(f"{record.name} does not permit {mode}")
+    with asset.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != grant.get("sha256"):
+            raise ValueError(f"Presenter asset changed since approval in {record.name}")
+    return {k: grant[k] for k in ("source", "licence", "credit", "modes", "sha256", "decision")}
+
+
+def require_cuda(python: str) -> None:
+    check = subprocess.run(
+        [python, "-c", "import torch; torch.empty(1, device='cuda')"],
+        timeout=tool_timeout(), capture_output=True, check=False,
+    )
+    if check.returncode:
+        raise RuntimeError("SadTalker CUDA allocation failed. Check SADTALKER_PYTHON and the GPU worker.")
+
+
 def generate_section_presenter(audio_path, section_start, duration, section_index, build_dir, ffmpeg="ffmpeg", ffprobe="ffprobe"):
     """Generate a short lip-synced chapter intro, or return None if disabled."""
     if os.getenv("PRESENTER_ENABLED", "").strip().lower() not in {"1", "true", "yes"}:
@@ -31,6 +63,12 @@ def generate_section_presenter(audio_path, section_start, duration, section_inde
             "SadTalker pretrained checkpoints are missing: " + ", ".join(missing) +
             ". Run the official scripts/download_models.sh from the SadTalker directory."
         )
+    runner_python = os.getenv("SADTALKER_PYTHON") or os.getenv("PYTHON", "python")
+    device = os.getenv("SADTALKER_DEVICE", "cpu").strip().lower()
+    if device not in {"cpu", "cuda", "auto"}:
+        raise ValueError("SADTALKER_DEVICE must be cpu, cuda, or auto.")
+    if device == "cuda":
+        require_cuda(runner_python)
     audio_path = Path(audio_path)
     if not audio_path.is_file():
         raise FileNotFoundError(f"Narration audio not found: {audio_path}")
@@ -39,14 +77,8 @@ def generate_section_presenter(audio_path, section_start, duration, section_inde
     out_dir.mkdir(parents=True, exist_ok=True)
     audio_segment = out_dir / "narration_intro.wav"
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", f"{float(section_start):.3f}", "-t", f"{duration:.3f}", "-i", str(audio_path), "-vn", "-ac", "1", "-ar", "16000", str(audio_segment)], check=True, timeout=render_timeout())
-    result_dir = out_dir / "sadtalker_results"
-    if result_dir.exists():
-        shutil.rmtree(result_dir)
-    result_dir.mkdir(parents=True, exist_ok=True)
-    runner_python = os.getenv("SADTALKER_PYTHON") or os.getenv("PYTHON", "python")
-    device = os.getenv("SADTALKER_DEVICE", "cpu").strip().lower()
-    if device not in {"cpu", "cuda", "auto"}:
-        raise ValueError("SADTALKER_DEVICE must be cpu, cuda, or auto.")
+    from tempfile import mkdtemp
+    result_dir = Path(mkdtemp(prefix="sadtalker_results_", dir=out_dir))
     command = [
         runner_python, str(inference),
         "--driven_audio", str(audio_segment),
