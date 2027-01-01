@@ -528,7 +528,8 @@ def _build_news_description(title: str, sources: list[dict]) -> str:
     return base_description + sources_section
 
 
-def build_script(story: dict, language: str = "hinglish") -> dict:
+def build_script(story: dict, language: str = "hinglish", *,
+                 history: list[dict] | None = None) -> dict:
     """Write and validate the script; fails closed when it cannot be grounded."""
     language = str(language).strip().lower()
     if language not in _LANGUAGE_RULES:
@@ -539,19 +540,29 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
                                 evidence=_evidence_text(story))
     request, last = prompt, "no attempt made"
     script = None
+    events = []
     try:
         from core.script_engine import _ask_gemini, _parse, _repair_shorts_scene_language
         from core.content_qa import shorts_language_diagnostics
         best_draft, best_remaining = None, None
         for attempt in range(attempts):
+            if attempt:
+                events.append({"stage": "script", "strategy": f"redraft_{attempt}",
+                               "defect": "invalid previous draft", "outcome": "failed"})
             try:
                 candidate = _parse(_ask_gemini(request, model_offset=attempt) if attempt else _ask_gemini(request))
-            except ValueError as exc:
-                last = f"invalid JSON: {exc}"
+            except ValueError:
+                last = "invalid JSON"
                 request = prompt + "\n\nYour previous answer was not valid JSON. Return ONLY the JSON object."
                 continue
+            except Exception as exc:
+                # A provider outage must not discard an earlier repairable draft.
+                last = type(exc).__name__
+                break
             problems = validate_news_script(candidate, story, language)
             if not problems:
+                if attempt:
+                    events[-1]["outcome"] = "repaired"
                 script = candidate
                 break
             diagnostics = shorts_language_diagnostics(candidate, language)
@@ -563,7 +574,9 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
             request = (prompt + "\n\nYour previous answer was rejected: " + last
                        + ". Fix every problem using ONLY the sources and return ONLY the corrected JSON.")
         if script is None and best_draft is not None:
-            repaired = _repair_shorts_scene_language(best_draft, language, story["headline"], "news")
+            repaired = _repair_shorts_scene_language(
+                best_draft, language, story["headline"], "news",
+                audit=events, budget=(4 if language == "english" else 5) - len(events))
             if repaired is not None:
                 candidate, _ = repaired
                 # Language repair is not a grounding exemption: validate again against the original sources.
@@ -573,7 +586,12 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
                 else:
                     last = "; ".join(problems)
     except Exception as exc:  # no model configured / every provider down
-        last = f"{type(exc).__name__}: {str(exc)[:200]}"
+        last = type(exc).__name__
+    for event in events:
+        if event["outcome"] == "pending_validation":
+            event["outcome"] = "repaired" if script is not None and event is events[-1] else "failed"
+    if history is not None:
+        history.extend(events)
     if script is None:
         # The fallback has English narration only. A provider failure cannot
         # authorize changing the requested language after targeted repair.
@@ -586,10 +604,15 @@ def build_script(story: dict, language: str = "hinglish") -> dict:
         fallback_setting = os.getenv("NEWS_TEMPLATE_FALLBACK")
         fallback_enabled = fallback_setting is None or fallback_setting.strip().lower() not in {"0", "false", "no", "off"}
         if fallback_enabled:
+            fallback = {"stage": "script", "strategy": "grounded_english_template",
+                        "defect": "no valid English draft", "outcome": "failed"}
+            if history is not None:
+                history.append(fallback)
             script = template_script(story)
             problems = validate_news_script(script, story, language)
             if problems:
                 raise NoPublishableStory("Template script failed grounding checks: " + "; ".join(problems))
+            fallback["outcome"] = "repaired"
             print("News script: using the model-free attributed template.")
         else:
             raise NoPublishableStory(f"No grounded news script could be written ({last}).")
@@ -666,7 +689,15 @@ def run(language: str | None = None, upload: bool = False, candidates: list[dict
         return {"status": "no_story", "candidate_count": len(fresh),
                 "reason": "No story was corroborated by eligible independent sources and safe to automate."}
 
-    script = build_script(story, language)
+    history: list[dict] = []
+    try:
+        script = build_script(story, language, history=history)
+    except Exception:
+        if history:
+            from tempfile import mkdtemp
+            attempt_dir = Path(mkdtemp(prefix="script-attempt-", dir=output_dir))
+            save_json(attempt_dir / "repair_history.json", history)
+        raise
     language = script.get("language", language)
     job_id = save_video(script["title"], KIND, language, "news", script, pipeline="daily_news_auto",
                         topic_key=dedupe.topic_key(story["headline"]),
@@ -674,6 +705,11 @@ def run(language: str | None = None, upload: bool = False, candidates: list[dict
     build_dir = cfg.BUILD_DIR / f"job_{job_id}"
     try:
         build_dir.mkdir(parents=True, exist_ok=True)
+        if history:
+            history_path = build_dir / "repair_history.json"
+            if history_path.exists():
+                raise RuntimeError("Existing repair history for a new news job. Check the build directory.")
+            save_json(history_path, history)
         from core.jobs import Checkpoint, stable_hash
         checkpoint = Checkpoint(job_id, build_dir, content_type=KIND)
         save_json(build_dir / "news_selection.json", story)
