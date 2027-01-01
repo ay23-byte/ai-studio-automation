@@ -1412,6 +1412,11 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
     disclaimer = cat in ("finance", "markets", "money")
     short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
     if short_pipeline == "news":
+        from core.db import get_video
+        from core.recovery import revalidate_news_render
+        row = get_video(job_id)
+        if row and row.get("pipeline") == "daily_news_auto":
+            revalidate_news_render(row, bd, script, language)
         checkpoint = Checkpoint(job_id, bd, content_type="news_short")
     else:
         checkpoint = Checkpoint(job_id, bd, content_type="general_short")
