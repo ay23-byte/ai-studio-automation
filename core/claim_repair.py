@@ -119,7 +119,7 @@ def apply_response(script: dict[str, Any], response: dict[str, Any], report: dic
     new_claims = response.get("new_claims", [])
     if any(not isinstance(item, dict) for item in [*mappings, *replacements, *unspoken, *new_claims]):
         raise ValueError(invalid)
-    if new_claims:
+    if new_claims or response.get("additions"):
         raise ValueError(invalid + " New claim-to-source links require independent human review.")
 
     audit: list[dict[str, Any]] = []
