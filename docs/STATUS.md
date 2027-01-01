@@ -59,6 +59,12 @@ Doctor reported missing text-provider configuration, Pixabay access, Chatterbox,
 
 A read-only comparison of `scripts.audit.generate_protected_manifest.build_manifest()` with the parsed `docs/audit/protected-workflow-manifest.json` returned equality. It covers 51 workflow entries, 54 immutable files and 294 monitored files. Git tracks 52 workflow files. `chatterbox-audio-validation.yml` is outside the workflow map. No schedule diff from the supplied baseline.
 
+### Footage validation follow-up
+
+The slow-provider regression took 2.659 seconds against its unchanged 2.5-second ceiling. Profiling measured 0.601 seconds in concurrent search. Representative exposure and picture checks started FFmpeg six times. Both checks now use three independently positioned inputs per invocation and keep the original brightness, geometry and edge checks.
+
+The new invocation-count regression failed on six calls before the repair. The original timing test passed in 1.71 seconds on a focused rerun. All 137 footage, picture, runtime and manifest tests passed. Host contention can still affect timing.
+
 ## Defect ledger
 
 The status applies to the named behaviour. PARTIAL denotes a wired path with limited proof. BROKEN identifies a reproduced failure of the requested behaviour. BLOCKED names a missing prerequisite. ORPHANED identifies a tested component with no production caller found. No entry has full production proof.

@@ -138,15 +138,12 @@ def media_picture_problem(path: str | Path, window_seconds: float | None = 12.0,
         except Exception:
             return None
         with tempfile.TemporaryDirectory(prefix="picture_check_") as folder:
-            for index, moment in enumerate(sample_times(duration, window_seconds)):
-                target = Path(folder) / f"frame_{index}.jpg"
-                try:
-                    subprocess.run([ffmpeg_bin(), "-y", "-ss", f"{moment:.3f}", "-i", str(path),
-                                    "-frames:v", "1", "-q:v", "3", str(target)],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=45)
-                    metrics.append(_frame_metrics(target))
-                except Exception:
-                    continue
+            from core.ffmpeg_utils import sample_footage_frames
+            try:
+                frames = sample_footage_frames(path, sample_times(duration, window_seconds), Path(folder))
+                metrics = [_frame_metrics(frame) for frame in frames]
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return "could not inspect all representative frames"
     if not metrics:
         return None
     # Do not average away a defective opening/closing frame: every sampled frame must
