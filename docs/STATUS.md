@@ -112,6 +112,10 @@ print(is_same_subject("Why does the moon shine", "चाँद क्यों �
 
 D-12 was measured by calling `scripts.release_review_package.main` with an empty temporary artifact root, `--automated-review --check-only --mode daily_news --source-run-id 1` and the baseline commit as `--build-commit`. No release credentials or upload confirmation were supplied.
 
+### F-08 · PARTIAL
+
+[F-08 repair evidence](status/F-08.md)
+
 ## Hygiene and acceptance boundary
 
 - **H-01** · Literal `\n\n` occurs on line 55 of `.env.example`.
