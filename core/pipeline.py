@@ -1302,7 +1302,7 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
 
     has_local_video_model = bool(os.getenv("OPENVINO_LTX_MODEL_DIR", "").strip())
     if has_local_video_model and not state["ai_video_failed"]:
-        if generate_ai_video(scene_prompt, clip_p, aspect_ratio="9:16"):
+        if generate_ai_video(scene_prompt, clip_p, aspect_ratio="9:16", budget_dir=bd):
             return {"type": "video", "path": clip_p, "provider": "ai_video"}
         state["ai_video_failed"] = True
 
@@ -2523,13 +2523,13 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
             # Images remain a fallback when no relevant stock clip is found.
             if visual_mode == "video_first":
                 ai_video_mode = os.getenv("AI_VIDEO_MODE", "fallback").strip().lower()
-                if ai_video_mode == "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9"):
+                if ai_video_mode == "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9", budget_dir=bd):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: AI-generated video (preferred mode)")
                 elif fetch_clip(kws, clip_p, used_ids, scene_prompt=scene_search_brief):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: stock video")
-                elif ai_video_mode != "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9"):
+                elif ai_video_mode != "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9", budget_dir=bd):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: AI-generated video")
                 elif generate_image(prompt, img_p, category=script.get("category", "general"),
