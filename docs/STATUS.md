@@ -82,6 +82,10 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 | D-21 | PARTIAL | Targeted language repair exists. `scripts/build_with_recovery.py:_scene_recovery` can supply a rebuild callback to `src/scene_repair.py`. NS recovery failed in the cited run. Need a controlled single-scene content defect and unchanged hashes for unaffected scenes. |
 | D-22 | PARTIAL | GS [state commit 5403189](https://github.com/ay23-byte/ai-studio-automation/commit/5403189a105ece9c4ad994b8c3744d9b1d47c345) records evidence from run 52956391743. NS run 52943129146 persisted state despite build failure. [State commit 57687cd](https://github.com/ay23-byte/ai-studio-automation/commit/57687cd88863e5d3a3f6ccd92691dcb09827caae) names that run and changed region history, seen stories and the publish ledger. `scripts/persist_state.py:save` retries rejected pushes but returns on push success without remote digest comparison. Empty state can be a no-op. No proof of complete post-upload or concurrent-save reconciliation. |
 
+### F-03 · PARTIAL
+
+[F-03 repair evidence](status/F-03.md)
+
 ## Reproducible checks
 
 From the repository root, use the following offline probes. The paired numbers illustrate both false acceptance and unnecessary review. They do not establish what a voice actually spoke.
