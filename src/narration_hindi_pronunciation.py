@@ -93,12 +93,12 @@ def hinglish_phrases(sentences):
             continue
         pending = []
         for english, group in groupby(sentence.split(), lambda word: bool(
-                re.fullmatch(r"[A-Za-z]+(?:['’-][A-Za-z]+)*[.,!?]?", word))):
+                re.fullmatch(r"[A-Za-z]+(?:['’-][A-Za-z]+)*[.,!?…]*", word))):
             words = list(group)
             # On run 50782905778, even the pronunciation override in a
             # Hindi sentence produced ईनर्जी on every attempt. Preserve
             # the Latin input and require exact English recognition.
-            if english and (len(words) >= 2 or _MIXED_OVERRIDE.fullmatch(words[0].rstrip(".,!?"))):
+            if english and (len(words) >= 2 or _MIXED_OVERRIDE.fullmatch(words[0].rstrip(".,!?…"))):
                 # Before a language switch the decoder clipped clause-final
                 # आप (50781855524). Preserve and inspect the pronoun as speech.
                 if len(pending) > 1 and pending[-1] == "आप":
