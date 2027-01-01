@@ -1,4 +1,5 @@
 """Recovery must reuse the selected news story and refuse changed evidence."""
+from importlib.util import find_spec
 import json
 import tempfile
 import unittest
@@ -32,6 +33,16 @@ class NewsResumeTests(unittest.TestCase):
         self.directory = config.BUILD_DIR / f"job_{self.row['id']}"
 
     def test_saved_news_reaches_render_without_another_provider_call(self) -> None:
+        if find_spec("filelock") is None:
+            # Collection-only CI has requests and Pillow. Prove the real resume
+            # refuses a missing lock, then exercise recovery with a local OS lock.
+            from core.upload_guard import review_package_lock
+            with patch("core.pipeline.build_shorts") as blocked:
+                with self.assertRaisesRegex(ModuleNotFoundError, "filelock"):
+                    recovery.resume(self.row)
+                blocked.assert_not_called()
+            self.enterContext(patch("core.upload_guard.job_lock",
+                                    side_effect=lambda root, job: review_package_lock(root / f"job_{job}")))
         with patch.object(news_auto, "build_script", side_effect=AssertionError), \
                 patch("core.pipeline.build_shorts", return_value="resumed.mp4") as render:
             self.assertEqual(recovery.resume(self.row), "resumed.mp4")
