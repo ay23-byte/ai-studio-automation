@@ -34,7 +34,7 @@ CATEGORIES: dict[str, tuple[str, str]] = {
 # (category, pattern). Order matters: a rate-limited provider also mentions HTTP, a missing
 # key also mentions the provider, so the narrower rule comes first.
 _RULES: list[tuple[str, str]] = [
-    ("technical_qa", r"technical QA must be PASS|qa/technical\.json is"),
+    ("technical_qa", r"independent QA blocked repair|technical QA must be PASS|qa/technical\.json is"),
     ("editorial_rejection", r"editorial|reviewer|review decision|rejected by (the )?review|release gate|not approved|approval"),
     ("presenter", r"presenter|talking avatar|3d avatar|avatar clip|sadtalker|lip-?sync|mouth moves"),
     ("subtitles", r"subtitle|caption|\bsrt\b|devanagari"),

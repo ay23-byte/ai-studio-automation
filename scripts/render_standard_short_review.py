@@ -15,6 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
+from core.config import BUILD_DIR
 from core.db import save_video
 from core.pipeline import build_shorts
 
@@ -22,7 +23,7 @@ from core.pipeline import build_shorts
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--script", required=True, help="Path to a reviewed scene-based script JSON")
-    parser.add_argument("--language", choices=("english", "hindi"), default="english")
+    parser.add_argument("--language", choices=("english", "hindi", "hinglish"), default="english")
     parser.add_argument("--voice-gender", choices=("male", "female"), default="male")
     parser.add_argument("--output-dir", default="output/standard_shorts")
     args = parser.parse_args()
@@ -40,20 +41,36 @@ def main() -> int:
 
     title = str(script.get("title") or "Untitled Shorts review").strip()
     job_id = save_video(title, "shorts", args.language, script.get("category", "general"), script)
-    build_dir = Path("build") / f"job_{job_id}"
-    build_dir.mkdir(parents=True, exist_ok=True)
-    (build_dir / "script.json").write_text(
-        json.dumps(script, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    (build_dir / "review_status.json").write_text(json.dumps({
-        "status": "REVIEW_REQUIRED",
-        "job_id": job_id,
-        "title": title,
-        "human_review_required": True,
-        "youtube_upload_attempted": False,
-        "publication_eligible": False,
-        "notice": "This is a review render only. Inspect the complete MP4, captions, narration, factual claims, visual relevance, and all asset rights before any publication."
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Must be absolute: the checkpoint resolves recorded output names against
+    # this directory, and a CWD-relative "build/job_N" doubles the path
+    # (build/job_N/build/job_N/...) when the render stage is committed.
+    build_dir = BUILD_DIR / f"job_{job_id}"
+    try:
+        build_dir.mkdir(parents=True, exist_ok=True)
+        (build_dir / "script.json").write_text(
+            json.dumps(script, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        (build_dir / "review_status.json").write_text(json.dumps({
+            "status": "REVIEW_REQUIRED",
+            "job_id": job_id,
+            "title": title,
+            "human_review_required": True,
+            "youtube_upload_attempted": False,
+            "publication_eligible": False,
+            "notice": "This is a review render only. Inspect the complete MP4, captions, narration, factual claims, visual relevance, and all asset rights before any publication."
+        }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except BaseException as exc:
+        try:
+            from core.db import update_video
+            update_video(job_id, status="failed", error=f"{type(exc).__name__}: {exc}"[:1000])
+        except Exception:
+            pass
+        try:
+            from core.recovery import write_failure_report
+            write_failure_report(job_id, exc, build_dir=build_dir, pipeline="shorts_review")
+        except Exception:
+            pass
+        raise
 
     video = build_shorts(
         script, job_id, build_dir=build_dir,

@@ -111,6 +111,13 @@ def _search(query: str) -> list[dict]:
     return result
 
 
+def _fallback_image(query, target, used_ids, min_relevance):
+    from core.openverse_images import fetch_openverse_image
+    from core.smithsonian_images import fetch_smithsonian_image
+    return (fetch_openverse_image(query, target, used_ids, min_relevance=min_relevance)
+            or fetch_smithsonian_image(query, target, used_ids, min_relevance=min_relevance))
+
+
 def fetch_archival_image(query: str, path: str | Path,
                          used_ids: set[str] | None = None,
                          min_relevance: float = 0.30) -> bool:
@@ -142,15 +149,12 @@ def fetch_archival_image(query: str, path: str | Path,
                 time.sleep(delay)
                 continue
             print(f"  archival image search unavailable: HTTP {status or 'error'}; trying Openverse fallback.")
-            from core.openverse_images import fetch_openverse_image
-            return fetch_openverse_image(query, target, used_ids, min_relevance=min_relevance)
+            return _fallback_image(query, target, used_ids, min_relevance)
         except Exception as exc:
             print(f"  archival image search unavailable: {type(exc).__name__}: {exc}; trying Openverse fallback.")
-            from core.openverse_images import fetch_openverse_image
-            return fetch_openverse_image(query, target, used_ids, min_relevance=min_relevance)
+            return _fallback_image(query, target, used_ids, min_relevance)
     if pages is None:
-        from core.openverse_images import fetch_openverse_image
-        return fetch_openverse_image(query, target, used_ids, min_relevance=min_relevance)
+        return _fallback_image(query, target, used_ids, min_relevance)
 
     candidates = []
     for page in pages:
@@ -229,7 +233,4 @@ def fetch_archival_image(query: str, path: str | Path,
             print(f"  archival image candidate rejected: {type(exc).__name__}: {exc}")
     # Wikimedia is the primary source; Openverse broadens discovery across
     # openly licensed collections when Commons has no suitable result.
-    from core.openverse_images import fetch_openverse_image
-    if fetch_openverse_image(query, target, used_ids, min_relevance=min_relevance):
-        return True
-    return False
+    return _fallback_image(query, target, used_ids, min_relevance)

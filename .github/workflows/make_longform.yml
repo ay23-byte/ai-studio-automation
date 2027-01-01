@@ -1,4 +1,4 @@
-name: '2. Build a Documentary — automatic PRIVATE release'
+name: '2. Build a Documentary — human review required'
 on:
   workflow_dispatch:
     inputs:
@@ -18,7 +18,7 @@ on:
       minutes:
         description: "Target length in minutes"
         type: choice
-        options: ["18", "20", "22", "25", "28", "30"]
+        options: ["5", "10", "15", "18", "20", "22", "25", "28", "30"]
         default: "22"
       language:
         description: "Narration language (subtitles are always English)"
@@ -38,18 +38,23 @@ on:
       presenter_mode:
         description: "Presenter animation (auto 3D avatar renders each chapter opening from its narration)"
         type: choice
-        options: [talking_avatar_auto, talking_avatar, sadtalker, still_cpu, off]
+        options: [talking_avatar_auto]
         default: talking_avatar_auto
       visual_mode:
         description: "Long-form B-roll source preference"
         type: choice
         options: [video_first, image_first]
         default: video_first
+      acceptance_cycle:
+        description: "Mission 07 production-acceptance cycle number (0 = ad-hoc build, records no acceptance case)"
+        type: choice
+        options: ["0", "1", "2", "3"]
+        default: "0"
   schedule:
     - cron: "0 13 * * 0"  # Every Sunday at 18:30 IST; topic is selected automatically.
-  # Same-repository PRs targeting main may request a production documentary run.
-  # The request job requires [documentary-run]; release then applies the strict machine-only
-  # QA gate and uploads PRIVATE only. Fork PRs are excluded from both build and release.
+  # Same-repository PRs targeting main may request a documentary review build.
+  # PR builds produce review artifacts only and never receive YouTube credentials.
+  # All builds require a separate human review before any private upload.
   pull_request:
     branches: [main]
     paths: [".github/documentary-production-request.json"]
@@ -80,6 +85,7 @@ jobs:
       voice_gender: ${{ steps.resolve.outputs.voice_gender }}
       presenter_mode: ${{ steps.resolve.outputs.presenter_mode }}
       visual_mode: ${{ steps.resolve.outputs.visual_mode }}
+      acceptance_cycle: ${{ steps.resolve.outputs.acceptance_cycle }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,6 +104,7 @@ jobs:
           INPUT_VOICE_GENDER: ${{ inputs.voice_gender }}
           INPUT_PRESENTER_MODE: ${{ inputs.presenter_mode }}
           INPUT_VISUAL_MODE: ${{ inputs.visual_mode }}
+          INPUT_ACCEPTANCE_CYCLE: ${{ inputs.acceptance_cycle }}
         run: |
           HEAD_COMMIT_MESSAGE="$(git log -1 --format=%B)" python3 scripts/resolve_documentary_request.py
 
@@ -116,21 +123,41 @@ jobs:
 
       - name: Preflight documentary providers
         env:
+          SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_MODELS_TOKEN }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
-          DVIDS_API_REFERER: ${{ vars.DVIDS_API_REFERER }}
+          DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER || vars.DVIDS_API_REFERER }}
           NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
         run: |
           python - <<'PY'
           import os, sys
-          if not os.getenv("GEMINI_API_KEY"):
-              print("FATAL: GEMINI_API_KEY is missing; script generation cannot start.")
+          text_fallbacks = {
+              "Groq": "GROQ_API_KEY",
+              "Cerebras": "CEREBRAS_API_KEY",
+              "OpenRouter": "OPENROUTER_API_KEY",
+              "Mistral": "MISTRAL_API_KEY",
+              "GitHub Models": "GITHUB_MODELS_TOKEN",
+          }
+          configured_text_fallbacks = [name for name, key in text_fallbacks.items()
+                                       if os.getenv(key, "").strip()]
+          if not os.getenv("GEMINI_API_KEY", "").strip() and not configured_text_fallbacks:
+              print("FATAL: No script-generation provider is configured. Add GEMINI_API_KEY or at least one fallback secret (GROQ_API_KEY, CEREBRAS_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY, GITHUB_MODELS_TOKEN).")
               sys.exit(1)
+          print("Script-generation providers: " + ", ".join(
+              (["Gemini"] if os.getenv("GEMINI_API_KEY", "").strip() else []) + configured_text_fallbacks
+          ))
           providers = {
               "Pixabay": bool(os.getenv("PIXABAY_API_KEY")),
               "Cloudflare image generation": bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN")),
@@ -146,15 +173,49 @@ jobs:
               print(f"Provider {'READY' if configured else 'NOT CONFIGURED'}: {name}")
           if not any(providers[name] for name in ("Pixabay", "Cloudflare image generation", "Coverr")):
               print("WARNING: No keyed general visual provider is configured; archival/context graphics and keyless fallback may be needed.")
+          import json as _json
+          _raw_map = os.getenv("TTS_PRONUNCIATION_MAP", "").strip()
+          if _raw_map:
+              try:
+                  _parsed_map = _json.loads(_raw_map)
+                  if not isinstance(_parsed_map, dict) or not all(
+                          isinstance(_k, str) and isinstance(_v, str) for _k, _v in _parsed_map.items()):
+                      raise ValueError("must be a JSON object mapping strings to strings")
+              except ValueError as _exc:
+                  print(f"FATAL: TTS_PRONUNCIATION_MAP is invalid ({_exc}); expected an object such as " + '{"GPU": "G P U"}' + ".")
+                  sys.exit(1)
+              print(f"TTS_PRONUNCIATION_MAP: {len(_parsed_map)} entries")
+          else:
+              print("TTS_PRONUNCIATION_MAP: unset (no overrides)")
           PY
 
-      - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core espeak-ng
+      - name: Install system dependencies (bounded retries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update &&
+               sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends --fix-missing ffmpeg fonts-noto-core espeak-ng libcairo2-dev libpango1.0-dev pkg-config fonts-dejavu-core libegl1 libgl1 libgl1-mesa-dri; then
+              break
+            fi
+            [ "$attempt" -lt 3 ] || { echo "::error::System dependency installation failed after 3 attempts."; exit 1; }
+            sleep $((attempt * 15))
+          done
+          ffmpeg -version | head -n 1
 
-      # This workflow runs on GitHub-hosted CPU runners. Chatterbox v3
-      # inference is too slow there for dependable long-form production.
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
+      - name: Install Python dependencies (bounded retries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if python -m pip install --retries 5 --timeout 60 -r requirements.txt &&
+               python -m venv "$RUNNER_TEMP/studio-animation" &&
+               "$RUNNER_TEMP/studio-animation/bin/python" -m pip install --retries 5 --timeout 60 -r requirements-animation.txt; then
+              break
+            fi
+            [ "$attempt" -lt 3 ] || { echo "::error::Python dependency installation failed after 3 attempts."; exit 1; }
+            sleep $((attempt * 10))
+          done
 
       - name: Set up Python for SadTalker CPU inference
         if: ${{ needs.request.outputs.presenter_mode == 'sadtalker' }}
@@ -168,7 +229,11 @@ jobs:
           SADTALKER_DIR: ${{ runner.temp }}/SadTalker
           SADTALKER_VENV: ${{ runner.temp }}/sadtalker-venv
         run: |
-          git clone --depth 1 https://github.com/OpenTalker/SadTalker.git "$SADTALKER_DIR"
+          # Standardized pinned upstream provisioning (core/upstream_repository.py):
+          # the checkout is verified against the pinned commit and a provenance
+          # record is printed for the build evidence.
+          python -m core.upstream_repository --repo https://github.com/OpenTalker/SadTalker.git \
+            --commit ede53c597821f74383b1e5d4d217b1a18d36197d --dest "$SADTALKER_DIR"
           python -m venv "$SADTALKER_VENV"
           "$SADTALKER_VENV/bin/python" -m pip install --upgrade pip setuptools wheel
           "$SADTALKER_VENV/bin/python" -m pip install torch==1.12.1+cpu torchvision==0.13.1+cpu torchaudio==0.12.1 --extra-index-url https://download.pytorch.org/whl/cpu
@@ -186,11 +251,14 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install production narration checks
+        run: bash scripts/ci/install_production_speech.sh
+
       - name: Validate Python syntax
         run: python -m compileall -q core run.py run_daily.py get_refresh_tokens.py
 
       - name: Test narration provider fallback and long-form package adapter
-        run: python -m unittest tests.test_voice_fallback tests.test_voice_text tests.test_voice_pacing tests.test_footage_exposure tests.test_longform_review_package tests.test_upload_documentary_artifact -v
+        run: python -m unittest tests.test_voice_fallback tests.test_voice_text tests.test_voice_pacing tests.test_chatterbox_phrase_cache tests.test_footage_exposure tests.test_longform_review_package tests.test_upload_documentary_artifact tests.test_source_evidence tests.test_source_evidence_retries -v
 
       - name: Install Playwright Chromium for automatic 3D avatar recording
         if: ${{ needs.request.outputs.presenter_mode == 'talking_avatar_auto' }}
@@ -207,20 +275,59 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      # Restore fetched source passages so repeated dispatches reuse them
+      # instead of re-hitting rate-limited publisher hosts.
+      - name: Restore fetched source passages
+        uses: actions/cache/restore@v4
+        with:
+          path: build/source-passage-cache
+          key: ${{ runner.os }}-longform-passages-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-longform-passages-
+
+      # Restore exact completed narration phrases from earlier interrupted runs.
+      - name: Restore completed Chatterbox narration phrases
+        uses: actions/cache/restore@v4
+        with:
+          path: build/chatterbox-cache
+          key: ${{ runner.os }}-longform-chatterbox-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-longform-chatterbox-
+
       - name: Build long-form video
         env:
+          SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Gemini remains primary; free-tier OpenAI-compatible providers take over
+          # automatically when its model chain is rate-limited or unavailable.
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_MODELS_TOKEN }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_LLM_MODEL: ${{ vars.NVIDIA_LLM_MODEL }}
+          NVIDIA_IMAGE_MODEL: ${{ vars.NVIDIA_IMAGE_MODEL }}
+          NVIDIA_IMAGE_ENABLED: ${{ vars.NVIDIA_IMAGE_ENABLED || '0' }}
+          # Keep required Chatterbox multilingual narration from being overridden.
+          NVIDIA_TTS_ENABLED: "0"
+          NVIDIA_TTS_MODEL: ${{ vars.NVIDIA_TTS_MODEL }}
+          NVIDIA_TTS_VOICE: ${{ vars.NVIDIA_TTS_VOICE }}
           # Model ids are not pinned here. Empty means the built-in chain in core/gemini.py;
           # set the repository variable to override without a code change.
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL_LONGFORM }}
           GEMINI_PROFILE: longform
+          # Long-form fallback responses need a larger completion budget than the short-form default.
+          LLM_FALLBACK_MAX_TOKENS: "32768"
+          LLM_PROVIDER_ORDER: "groq,cerebras,openrouter,mistral,github,nvidia"
           GEMINI_FALLBACK_MODELS: ${{ vars.GEMINI_FALLBACK_MODELS_LONGFORM }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
-          DVIDS_API_REFERER: ${{ vars.DVIDS_API_REFERER }}
+          DVIDS_API_REFERER: ${{ secrets.DVIDS_API_REFERER || vars.DVIDS_API_REFERER }}
           NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           # Hard-disable every hosted AI-video provider in the GitHub-only,
@@ -231,9 +338,41 @@ jobs:
           AI_VIDEO_PROVIDER: "disabled"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TTS_ENGINE: "edge"
-          ALLOW_CHATTERBOX_ON_CI: "false"
-          CHATTERBOX_TORCH_THREADS: "2"
+          PV2_ANIMATION_MODE: "auto_strict"
+          PV2_BLENDER_BACKEND: "bpy"
+          EGL_PLATFORM: "surfaceless"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          FOOTAGE_MAX_DOWNLOAD_ATTEMPTS: "8"
+          FOOTAGE_CANDIDATE_VISION_MAX_PER_SCENE: "4"
+          STUDIO_RESEARCH_CATALOGS: ${{ vars.STUDIO_RESEARCH_CATALOGS }}
+          STUDIO_PRODUCTION_NARRATION: "verified-v1"
+          TTS_ENGINE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_PRONUNCIATION_MAP: ${{ vars.TTS_PRONUNCIATION_MAP }}
+          TTS_REQUIRE_ENGINE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && 'chatterbox' || 'edge' }}
+          TTS_VOICE: ${{ (needs.request.outputs.language || 'hinglish') == 'english' && '' || 'hi-IN-MadhurNeural' }}
+          ALLOW_CHATTERBOX_ON_CI: "true"
+          CHATTERBOX_TORCH_THREADS: "4"
+          CHATTERBOX_TORCH_INTEROP_THREADS: "1"
+          CHATTERBOX_HEARTBEAT_SECONDS: "60"
+          CHATTERBOX_CACHE_DIR: "build/chatterbox-cache"
+          CHATTERBOX_CACHE_MODEL_TAG: "multilingual-v3"
+          # Long-form delivery: deliberately slower than Shorts, with longer
+          # breathing room between clauses and sentences. Chatterbox itself has
+          # no native rate control in this adapter; this is a small tempo change.
+          CHATTERBOX_PLAYBACK_SPEED: "0.90"
+          TTS_DELIVERY_PROFILE: "longform_documentary"
+          TTS_PAUSE_SCALE: "1.4"
+          # Measured Chatterbox delivery with this profile: English 144.8 WPM
+          # (japan trials: 3373 words / 23.3 min) and hinglish 148.3 WPM
+          # (run 49902871065: 2802 words spoken in 18.89 min). TTS_ENGINE is
+          # fixed to chatterbox above, so the old non-english branch of 185
+          # WPM (nvidia's rate) over-sized scripts by ~27% and failed the
+          # measured runtime ceiling only AFTER synthesis. Sized at 144, even
+          # a maximum-length draft (x1.10 ceiling) stays under 110% at both
+          # measured paces.
+          LONGFORM_TARGET_WPM: "144"
+          VOICE_COMPRESSOR_RATIO: "2.0"
+          VOICE_COMPRESSOR_MAKEUP_DB: "1.0"
           PRESENTER_ENABLED: ${{ needs.request.outputs.presenter_mode == 'off' && '0' || '1' }}
           PRESENTER_MODE: ${{ needs.request.outputs.presenter_mode }}
           LONGFORM_VISUAL_MODE: ${{ needs.request.outputs.visual_mode }}
@@ -244,10 +383,14 @@ jobs:
           CHANNEL_NAME: "Engineering Physics"
           CHANNEL_PROFILE: ${{ needs.request.outputs.channel_profile || 'beyond_science' }}
           LONGFORM_LANGUAGE: ${{ needs.request.outputs.language || 'hinglish' }}
+          # Rejected candidates are diagnostic-only and never approve a render.
+          AI_STUDIO_LONGFORM_DIAGNOSTICS_DIR: "build/longform-generation-diagnostics"
+          AI_STUDIO_SOURCE_CACHE_DIR: "build/source-passage-cache"
           # Narration may be Hindi or Hinglish; subtitles are English only.
           SUBTITLE_LANGUAGE: "english"
           VISUAL_SEMANTIC_CHECK: ${{ needs.request.outputs.semantic_review == 'true' && '1' || '0' }}
           VISUAL_SEMANTIC_MAX_SHOTS: "200"
+          SOURCE_EVIDENCE_REQUIRE_SCREENSHOT: "1"
           # Inputs are passed through the environment, never interpolated into
           # the shell script, so a topic containing quotes or $(...) cannot run code.
           INPUT_TOPIC: ${{ needs.request.outputs.topic }}
@@ -255,19 +398,48 @@ jobs:
           INPUT_MINUTES: ${{ needs.request.outputs.minutes }}
           INPUT_LANGUAGE: ${{ needs.request.outputs.language || 'hinglish' }}
           INPUT_VOICE_GENDER: ${{ needs.request.outputs.voice_gender }}
+          BUILD_RECOVERY_ATTEMPTS: ${{ vars.BUILD_RECOVERY_ATTEMPTS || '1' }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$INPUT_MINUTES" =~ ^(18|20|22|25|28|30)$ ]] || { echo "::error::minutes must be one of 18, 20, 22, 25, 28 or 30."; exit 1; }
-          python run.py long "$INPUT_TOPIC" \
+          [[ "$INPUT_MINUTES" =~ ^(5|10|15|18|20|22|25|28|30)$ ]] || { echo "::error::minutes must be one of 5, 10, 15, 18, 20, 22, 25, 28 or 30."; exit 1; }
+          mkdir -p output
+          # A documentary build wrote no log file at all: the transcript lived only in the transient
+          # Actions step log, so the mission's mandatory "execution logs" evidence for a documentary case
+          # could not exist. The output is piped through core.llm.redact -- the repository's existing
+          # credential-stripping convention -- because provider error bodies can echo request details, and
+          # this file is uploaded as an artifact. pipefail keeps a build failure red; tee keeps it on screen.
+          python scripts/build_with_recovery.py -- python run.py long "$INPUT_TOPIC" \
             --category "$INPUT_CATEGORY" \
             --minutes "$INPUT_MINUTES" \
             --language "$INPUT_LANGUAGE" \
             --voice-gender "$INPUT_VOICE_GENDER" \
-            --force
+            --force 2>&1 | python scripts/redact_stream.py | tee output/build.log
 
-      # Build and release remain separate jobs. The release job receives YouTube secrets;
-      # the renderer never does. It uploads only after the strict machine-only documentary gate passes.
+      - name: Summarize rejected generation issue codes (no candidate text)
+        if: failure()
+        run: python scripts/annotate_generation_diagnostics.py
+
+      # Save fetched passages even after a failed build: the next dispatch
+      # restores them and never re-fetches what already succeeded.
+      - name: Save fetched source passages
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: build/source-passage-cache
+          key: ${{ runner.os }}-longform-passages-${{ github.run_id }}
+
+      # Save even a partially completed narration after a cancelled/failed build.
+      # The next run restores it and synthesizes only phrases that are still missing.
+      - name: Save completed Chatterbox narration phrases
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: build/chatterbox-cache
+          key: ${{ runner.os }}-longform-chatterbox-${{ github.run_id }}
+
+      # This renderer never receives YouTube upload secrets. A separate manual
+      # release workflow requires explicit decisions on this exact review package.
       - name: Assemble the documentary QA package (no upload)
         if: success()
         run: python scripts/package_build_for_review.py --mode longform
@@ -275,7 +447,7 @@ jobs:
       - name: Mark build as ready for the separate private-release gate
         if: always()
         run: |
-          echo "The build is complete. The dependent release job will independently validate the package and upload PRIVATE only."
+          echo "A completed build is REVIEW_REQUIRED. Nothing is uploaded until explicit human decisions are supplied to the approved private-release workflow."
 
       - name: Write job summary and run report
         if: always()
@@ -289,6 +461,34 @@ jobs:
       # The measured facts of the build (runtime, visual sources, footage providers, presenter
       # motion, subtitles, audio, research) as notices on the run page, readable without
       # downloading the artifact.
+      - name: Record the documentary acceptance case
+        if: always()
+        # Mission 07 counts 24 matrix cases x 3 cycles; twelve of them are documentary durations, so the
+        # long-form job must write into the same ledger as the Shorts/News jobs or the streak can never
+        # reach 24/24. Ad-hoc and scheduled builds (acceptance_cycle=0) deliberately record nothing: an
+        # exploratory build must not be able to advance an acceptance count, and durations outside the
+        # matrix (15/18/22/25/28 min) have no matrix slot to claim.
+        env:
+          ACCEPTANCE_VERDICT: ${{ job.status == 'success' && 'PASSED' || 'FAILED' }}
+          TARGET_MINUTES: ${{ needs.request.outputs.minutes }}
+          LONGFORM_LANGUAGE: ${{ needs.request.outputs.language }}
+          ACCEPTANCE_CYCLE: ${{ needs.request.outputs.acceptance_cycle }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CASE=$(python -c 'import os,sys; sys.path.insert(0,"."); from scripts.production_acceptance import documentary_case_id as d; print(d(os.environ["TARGET_MINUTES"], os.environ["LONGFORM_LANGUAGE"]))')
+          if [ "$ACCEPTANCE_CYCLE" = "0" ] || [ -z "$CASE" ]; then
+            echo "::notice::ACCEPTANCE_SKIP minutes=$TARGET_MINUTES language=$LONGFORM_LANGUAGE cycle=$ACCEPTANCE_CYCLE reason=$([ "$ACCEPTANCE_CYCLE" = "0" ] && echo not_an_acceptance_cycle || echo duration_outside_matrix)"
+            exit 0
+          fi
+          mkdir -p "build/acceptance/$CASE"
+          JOB_DIRS=$(ls -d build/job_* 2>/dev/null | tail -n 3 || true)
+          ARGS=(--case "$CASE" --cycle "$ACCEPTANCE_CYCLE" --verdict "$ACCEPTANCE_VERDICT"
+                --bundle "build/acceptance/$CASE"
+                --ledger "build/acceptance/$CASE-cycle$ACCEPTANCE_CYCLE.jsonl")
+          for jd in $JOB_DIRS; do ARGS+=(--build-dir "$jd"); done
+          ARGS+=(--build-dir output --build-dir "build/acceptance/$CASE")
+          python scripts/production_acceptance.py verdict "${ARGS[@]}"
       - name: Show the measured build evidence on the run page
         if: always()
         env:
@@ -307,6 +507,7 @@ jobs:
             output/*.mp4
             output/run_report.json
             build/job_*/
+            build/longform-generation-diagnostics/
             youtube-upload-result.json
             youtube-upload-failure.json
           if-no-files-found: error
@@ -321,17 +522,21 @@ jobs:
           name: longform-qa-diagnostics-${{ github.run_id }}
           path: |
             output/run_report.json
+            build/longform-generation-diagnostics/
             build/job_*/quality_report.json
             build/job_*/release_metadata.json
             build/job_*/script.json
             build/job_*/visual_consistency_report.json
             build/job_*/visual_review_report.json
             build/job_*/research_verification_report.json
+            build/job_*/research_source_text_audit.json
             build/job_*/audio_quality_report.json
             build/job_*/licenses.csv
             build/job_*/credits.txt
             build/job_*/provider_report.json
             build/job_*/narration_synthesis_report.json
+            build/job_*/source_evidence_capture_report.json
+            build/job_*/source_evidence_screenshots/*
             build/job_*/shared_review_package/qa/*.json
             build/job_*/shared_review_package/package_summary.json
           if-no-files-found: warn
@@ -349,6 +554,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # The acceptance ledger row and its evidence bundle must survive the runner, or a documentary cycle
+      # is unprovable after the fact and cannot be counted.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: longform-acceptance-${{ github.run_id }}
+          path: |
+            build/acceptance/**
+          if-no-files-found: ignore
+          retention-days: 14
+
       # Build state remains an Actions artifact/local runtime concern; never
       # commit a live SQLite database or grant this render workflow write access.
 
@@ -360,139 +576,3 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: python scripts/alert_on_failure.py --name "make-longform"
-
-
-  # Autonomous release: the renderer has no YouTube credentials. This dependent
-  # job downloads this exact run's artifact and applies the stricter machine-only
-  # documentary gate. Any missing evidence, uncertain shot, non-PASS QA, rights
-  # issue, channel mismatch or upload/read-back problem fails closed.
-  release:
-    needs: [request, build]
-    if: >-
-      needs.build.result == 'success' &&
-      (
-        github.event_name == 'workflow_dispatch' ||
-        github.event_name == 'schedule' ||
-        (
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.base.ref == 'main' &&
-          github.event.pull_request.head.repo.full_name == github.repository
-        )
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-          cache: "pip"
-
-      # This release job is part of the SAME workflow run as the build.
-      # The needs dependency already guarantees build.result == success and the
-      # artifact is downloaded by this exact run ID. Querying the Actions API here
-      # is incorrect: GitHub reports the parent run as in_progress until ALL jobs
-      # finish, and PR metadata may be absent on merge-ref runs.
-      - name: Verify this exact in-run build context
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REPOSITORY: ${{ github.repository }}
-          REF_NAME: ${{ github.ref_name }}
-          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-        run: |
-          set -euo pipefail
-          test "$REPOSITORY" = "$GITHUB_REPOSITORY"
-          case "$EVENT_NAME" in
-            workflow_dispatch|schedule)
-              test "$REF_NAME" = "main" || { echo "::error::Production releases must run from main."; exit 1; }
-              ;;
-            pull_request)
-              test "$PR_BASE_REF" = "main" || { echo "::error::Pull request does not target main."; exit 1; }
-              test "$PR_HEAD_REPOSITORY" = "$REPOSITORY" || { echo "::error::Fork pull requests cannot receive release credentials."; exit 1; }
-              ;;
-            *)
-              echo "::error::Unsupported release event: $EVENT_NAME"
-              exit 1
-              ;;
-          esac
-          echo "Verified same-run build dependency and artifact context for run $GITHUB_RUN_ID."
-
-      - name: Install FFmpeg and uploader dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          python -m pip install -r requirements-ci.txt
-
-      - name: Download the documentary artifact from this exact run
-        uses: actions/download-artifact@v8
-        with:
-          name: longform-review-${{ github.run_id }}
-          path: release-artifact
-
-      - name: Run strict machine-only documentary release and verify PRIVATE status
-        env:
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          YT_CHANNEL_ID: ${{ vars.YT_CHANNEL_ID }}
-          YT_CHANNEL_HANDLE: ${{ vars.YT_CHANNEL_HANDLE || '@engineeringphysics-n5g' }}
-          YT_CHANNEL_VERIFY: "1"
-          CHANNEL_NAME: "Engineering Physics"
-        run: |
-          set -euo pipefail
-          test -n "$YT_CLIENT_ID" || { echo "::error::YT_CLIENT_ID is missing."; exit 1; }
-          test -n "$YT_CLIENT_SECRET" || { echo "::error::YT_CLIENT_SECRET is missing."; exit 1; }
-          test -n "$YT_REFRESH_TOKEN" || { echo "::error::YT_REFRESH_TOKEN is missing."; exit 1; }
-          python scripts/upload_documentary_artifact.py \
-            --artifact-dir release-artifact \
-            --source-run-id "$GITHUB_RUN_ID" \
-            --machine-only
-
-      - name: Write private-release result to the run summary
-        if: always()
-        run: |
-          if [[ -s release-artifact/youtube-upload-result.json ]]; then
-            echo "## Documentary private upload" >> "$GITHUB_STEP_SUMMARY"
-            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
-          from pathlib import Path
-          data = json.loads(Path("release-artifact/youtube-upload-result.json").read_text())
-          print(f"- **Result:** {'PRIVATE verified' if data.get('privacy_verified') else 'NOT VERIFIED'}")
-          print(f"- **Video:** {data.get('url', 'unavailable')}")
-          print(f"- **Video ID:** `{data.get('video_id', 'unavailable')}`")
-          print(f"- **Processing:** {data.get('processing_status', 'unknown')}")
-          print(f"- **SHA-256:** `{data.get('sha256', 'unavailable')}`")
-          PY
-          elif [[ -s release-artifact/youtube-upload-failure.json ]]; then
-            echo "## Documentary upload blocked" >> "$GITHUB_STEP_SUMMARY"
-            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
-          from pathlib import Path
-          data = json.loads(Path("release-artifact/youtube-upload-failure.json").read_text())
-          print(f"**Nothing was uploaded.** {data.get('error', 'Unknown release failure')}")
-          PY
-          else
-            echo "## Documentary upload not completed. No verified private upload result exists." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Preserve upload verification evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: longform-private-release-${{ github.run_id }}
-          path: |
-            release-artifact/youtube-upload-result.json
-            release-artifact/youtube-upload-failure.json
-          if-no-files-found: warn
-          retention-days: 90
-
-      - name: Alert on release failure
-        if: failure()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: python scripts/alert_on_failure.py --name "longform-private-release"

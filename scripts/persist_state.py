@@ -169,6 +169,19 @@ def _git_retry(*args, attempts: int = NETWORK_ATTEMPTS, **kwargs):
     raise last
 
 
+_UPLOAD_STATES = {"built": 0, "uploaded": 1, "scheduled": 2, "published": 3}
+
+
+def _upload_status(older: dict, newer: dict) -> str:
+    """Keep the furthest upload progress; unknown states fall back to the newer entry."""
+    left, right = str(older.get("status") or ""), str(newer.get("status") or "")
+    if left in _UPLOAD_STATES and right in _UPLOAD_STATES:
+        return left if _UPLOAD_STATES[left] >= _UPLOAD_STATES[right] else right
+    if left in _UPLOAD_STATES and older.get("youtube_id") and not newer.get("youtube_id"):
+        return left
+    return right or left
+
+
 def merge_ledgers(ours: dict, theirs: dict) -> dict:
     """Union of ledger entries keyed by (kind, key); the newest update wins."""
     merged = {}
@@ -185,9 +198,12 @@ def merge_ledgers(ours: dict, theirs: dict) -> dict:
                             if str(entry.get("updated_at") or "") >= str(current.get("updated_at") or "")
                             else (current, entry))
             combined = {**older, **newer}
-            # Never lose the proof that something was uploaded.
-            for sticky in ("youtube_id", "job_id"):
+            # Never lose the proof that something was uploaded. A stale runner that
+            # restored before the upload can push "built" with a later timestamp; that
+            # must not hide the recorded remote ID, privacy or upload status.
+            for sticky in ("youtube_id", "job_id", "privacy_status"):
                 combined[sticky] = newer.get(sticky) or older.get(sticky)
+            combined["status"] = _upload_status(older, newer)
             combined["source_refs"] = list(dict.fromkeys(
                 list(older.get("source_refs") or []) + list(newer.get("source_refs") or [])))
             merged[identity] = {k: v for k, v in combined.items() if v not in (None, [], "")}

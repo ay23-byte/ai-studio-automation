@@ -1,0 +1,9 @@
+{
+  "name": "studio-ci-ffprobe",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Checksum-locked ffprobe for the Linux CI test job",
+  "dependencies": {
+    "@ffprobe-installer/linux-x64": "5.2.0"
+  }
+}

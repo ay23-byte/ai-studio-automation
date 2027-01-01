@@ -30,7 +30,7 @@ The audit environment had no API keys and could not reach the media providers.
 
 | Area | Why | How to verify |
 | --- | --- | --- |
-| Real YouTube upload, channel verification, read-back | No OAuth credentials | Run `make_shorts.yml` manually with `upload` ticked; confirm a private video on the channel |
+| Real YouTube upload, channel verification, read-back | No OAuth credentials | Build a Short, review its exact package, then use `release_shorts_private.yml`; confirm a private video on the channel |
 | Gemini and fallback providers | No keys | `python run.py doctor`, then `python run.py shorts "..."` |
 | Pollinations, Pixabay, Wikimedia, Internet Archive, Library of Congress | Hosts unreachable | Any build with network access; check `visual_fallback_report.json` is absent or small |
 | Edge TTS voices | Host unreachable; offline `espeak-ng` was used | Any build with network access |
@@ -45,11 +45,11 @@ card, and the release gate correctly refused to upload them.
 
 1. Add the secrets and the `YT_CHANNEL_ID` variable listed in `docs/ARCHITECTURE.md`.
 2. Run `python run.py doctor` locally or read the "Preflight health check" step.
-3. Dispatch "1. Create and upload a Short" with a topic and `upload` ticked.
-4. Confirm on YouTube Studio: correct channel, visibility Private, no schedule.
-5. Confirm the `automation-state` branch exists and contains `state/publish_ledger.json`.
-6. Dispatch "Daily news Short — automatic (private upload)" once and read `auto_selection.json` in the artifact.
-7. Let the schedules run for a week with private uploads before publishing anything in bulk.
+3. Dispatch the Short build; download and inspect its exact review package.
+4. Only after human review, dispatch the approved-Short private-release workflow; confirm on YouTube Studio: correct channel, visibility Private, no schedule.
+5. After an interrupted or unverified upload, inspect the channel and release evidence before any retry; separate Actions runners do not share upload-intent state.
+6. Dispatch the Daily news Short build once and read `auto_selection.json` and its review artifact.
+7. Treat scheduled builds as review-only; no scheduled build uploads automatically.
 
 ## Known limitations
 
@@ -62,8 +62,7 @@ card, and the release gate correctly refused to upload them.
   workflow artifact for 14 days and recorded as built, so the topic is not
   rebuilt. Release it with the "Release approved Short (Private)" workflow, or
   remove its ledger entry to rebuild.
-- **Long-form is not scheduled.** `make_longform.yml` remains manual, and its
-  ledger entries are not persisted to the state branch.
+- The documentary workflow runs on Sundays at 18:30 IST and accepts manual requests.
 - **Hindi text in thumbnails and cards** needs `libraqm`; without it that text
   is omitted rather than drawn incorrectly.
 - **Presenter portrait rights.** Presenter shots are listed as blocked in the
@@ -72,9 +71,7 @@ card, and the release gate correctly refused to upload them.
 - **The built-in demo scripts** are Hinglish finance examples narrated with the
   English voice setting. They exist to exercise the pipeline without API keys
   and are not channel content.
-- **Existing database rows** keep `privacy_status = unlisted` from the old
-  default. Three near-duplicate "Compound Interest" Shorts exist (ids 3, 5, 6);
-  one is uploaded. The duplicate check now blocks uploading the other two.
+- Existing installations retain their own job and privacy history. New installations start with an empty database.
 - **`requirements.txt`** uses minimum versions, not exact pins.
 - **`core/news_shorts_writer.py`** still contains validators written for one
   specific story packet in the human-reviewed news workflow.
