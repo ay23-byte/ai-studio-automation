@@ -80,6 +80,20 @@ class ClassificationTests(unittest.TestCase):
 
 
 class ResumeTests(_Sandbox):
+    def test_manual_resume_preserves_finished_and_linked_outputs(self):
+        import run
+
+        for status, remote in (("done", None), ("approved", None), ("failed", "video-id")):
+            with self.subTest(status=status, remote=remote):
+                job_id = self.failed_job("RuntimeError: interrupted")
+                db.update_video(job_id, status=status, youtube_id=remote)
+                with patch.object(run, "build_shorts") as build:
+                    with self.assertRaisesRegex(SystemExit, f"Job #{job_id} cannot be resumed"):
+                        run.cmd_resume(SimpleNamespace(id=job_id, voice_gender=None))
+                    build.assert_not_called()
+                row = db.get_video(job_id)
+                self.assertEqual((row["status"], row["youtube_id"], row["attempts"]), (status, remote, 0))
+
     def test_only_jobs_created_by_this_run_are_considered(self):
         old = self.failed_job("RuntimeError: old failure")
         before = recovery.job_ids()
