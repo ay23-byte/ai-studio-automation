@@ -67,7 +67,7 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 
 | ID | Status | Evidence and outstanding proof |
 | --- | --- | --- |
-| D-01 | BROKEN | `src/narration_phrase_qa.py` drops punctuation before `_continues_number_run` decides whether to join words. Distinct list values can pass as one number. The older date case now passes correctly. See probes below. Full LD impact on this SHA is unmeasured. |
+| D-01 | REPAIRED, AWAITING PRODUCTION RUN | At baseline, `src/narration_phrase_qa.py` dropped punctuation before `_continues_number_run` decides whether to join words. Distinct list values can pass as one number. The older date case now passes correctly. See probes below. Full LD impact on this SHA is unmeasured. [D-01 repair evidence](status/D-01.md). |
 | D-02 | BLOCKED | `core/voice.py` uses opt-in `normalise_numbers`. It leaves “Caesium-one-thirty-three” unchanged. The tested `expand_number_compounds` produces “Caesium one thirty three” but has no production caller. Requires live TTS and independent ASR evidence on a speech host, then owner approval before changing `NotWiredTests`. [D-02 repair evidence](status/D-02.md). |
 | D-03 | PARTIAL | `core/content_qa.py` checks contiguous spoken runs in Shorts validation and diagnostics. Six words passed the helper and seven triggered it. Still need a GS run demonstrating rejection and subsequent compliant output. |
 | D-04 | PARTIAL | `shorts_language_diagnostics` rejected the all-English example below. `core/script_engine.py` calls `_repair_shorts_scene_language` with at most three rounds. LD validates chapter mixing separately. The simulated Hinglish render passed locally. No live proof of successful repair preserving valid scenes. |
@@ -107,7 +107,7 @@ All four new regressions failed before the change. The journal, upload guard and
 
 ## Reproducible checks
 
-From the repository root, use the following offline probes. The paired numbers illustrate both false acceptance and unnecessary review. They do not establish what a voice actually spoke.
+From the repository root, use the following offline probes. The first two pairs reproduce the original failure modes on the baseline commit. Comments show current expectations. They do not establish what a voice actually spoke.
 
 ```python
 from core.content_qa import over_precise_number_phrases, shorts_language_diagnostics
@@ -115,8 +115,8 @@ from core.dedupe import is_same_subject
 from src.narration_phrase_qa import score
 
 for expected, observed in [
-    ("twenty, one", "21"),                   # PASS, distinct list collapsed
-    ("1, 30", "one, thirty"),               # REVIEW despite matching list
+    ("twenty, one", "21"),                   # REVIEW, distinct list preserved
+    ("1, 30", "one, thirty"),               # PASS, matching list
     ("15, 1945", "fifteen, nineteen forty-five"),  # PASS
     ("twenty-one", "21"),                    # PASS
     ("12%", "twelve"),                       # REVIEW
@@ -148,6 +148,6 @@ D-12 was measured by calling `scripts.release_review_package.main` with an empty
 
 A1 exited successfully with warnings. A2 failed on both test runners. A12 matches within the manifest's recorded scope. A4 and A7 failed for the observed scheduled GS and NS builds. A11 has a translated-title counterexample. No complete A3, A5–A6, A8–A10 or A13–A16 acceptance is claimed. No 10-, 20- or 30-minute certification was attempted. No deferrals are assumed.
 
-**Next task** · D-01 only. Start with a failing regression for punctuation-separated numbers and preserve positive controls for compound numbers and dates. Keep genuine ambiguity in REVIEW. Production proof is still required before closing the defect.
+**Next task** · D-02 live comparison of hyphenated number compounds before wiring. Keep the existing import guard in place pending proof and owner approval.
 
-**Rollback** · Revert the documentation commit. There is no runtime or scheduled change to undo.
+**Rollback** · Revert the D-01 commit including its matching monitored digest. The original baseline commit was documentation only.

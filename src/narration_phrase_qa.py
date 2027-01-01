@@ -527,13 +527,9 @@ _ENGLISH_DECADE_WORDS = {
 def _continues_number_run(current, value, hundred_word, total, year_built, tens):
     """Whether ``value`` may extend the number already read, or starts a new one.
 
-    Grammar decides, not punctuation: by the time tokens reach this parser the
-    separators are gone (``tokens()`` keeps only letters, marks and numbers), so
-    "fifteen, nineteen forty-five" arrives as the flat sequence 15 19 40 5 and
-    unconditional accumulation turns it into 79 against the reference side's 1960
-    -- a *correct* narration reported as defective, then regenerated for no
-    reason. A value continues the run only when it can be a real component of the
-    same spoken number: a unit after a tens word (twenty-one), anything up to 99
+    Within a punctuation-delimited group, a value continues the run only
+    when it can be a real component of the same spoken number. Examples
+    include a unit after a tens word (twenty-one), anything up to 99
     after a hundred-multiple (one hundred twenty-five; उन्नीस सौ पैंतालीस), a unit
     after a composed year (nineteen forty-five), or the tens word that builds a
     year (nineteen ninety).
@@ -644,9 +640,8 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
             # another tens word combines as hundreds. English parser only.
             # A leading unit word also announces a three-digit reading: the
             # isotope "caesium one thirty three" is 133, and the recognizer
-            # writes exactly that (run 52459932531). Only the first unit is
-            # absorbed, so "one thirty" alone stays two numbers and an ordinary
-            # sentence is unaffected.
+            # writes exactly that (run 52459932531). An explicit clause break
+            # separates the list "one, thirty" before this rule runs.
             if (hundred_word == "hundred" and total == 0
                     and ((1 <= current <= 19) or current in _ENGLISH_TENS)
                     and value in _ENGLISH_TENS):
@@ -757,6 +752,26 @@ def _canonical_digit_tokens(text):
                   replacement, text)
 
 
+# Apply only after digit normalization protects decimals and grouped thousands.
+# Keep hyphens inside compounds and ASR splits such as "cesium-13-3".
+_NUMBER_BREAK = re.compile(r"[,.;:!?।॥،؛，。！？、/\n\r…–—]+")
+
+
+def _phrase_numbers(text: str, language: str | None, *, hindi: bool = False
+                    ) -> tuple[list[str], set[int]]:
+    """Keep clause boundaries through number parsing and decoder digit repair."""
+    tokenize = _hindi_tokens if hindi else tokens
+    result: list[str] = []
+    starts: set[int] = set()
+    for clause in _NUMBER_BREAK.split(text):
+        words = tokenize(clause)
+        if words:
+            if result:
+                starts.add(len(result))
+            result.extend(_canonical_number_tokens(words, language))
+    return result, starts
+
+
 def _hyphen_groups(text):
     """Raw-token index groups per whitespace word; hyphenated words span >1."""
     groups = []
@@ -826,11 +841,12 @@ def score(expected, observed, *, language=None):
         raise ValueError("Text budget exceeded")
     expected_text = _canonical_digit_tokens(expected)
     observed_text = _canonical_digit_tokens(observed)
-    raw_a = _canonical_number_tokens(tokens(expected_text), language)
-    raw_b = _canonical_number_tokens(tokens(observed_text), language)
-    a, b = (_canonical_number_tokens(_hindi_tokens(expected_text), language),
-            _canonical_number_tokens(_hindi_tokens(observed_text), language)) \
-        if language in {"hindi", "hinglish"} else (raw_a, raw_b)
+    raw_a, _ = _phrase_numbers(expected_text, language)
+    raw_b, breaks = _phrase_numbers(observed_text, language)
+    a, b = raw_a, raw_b
+    if language in {"hindi", "hinglish"}:
+        a, _ = _phrase_numbers(expected_text, language, hindi=True)
+        b, breaks = _phrase_numbers(observed_text, language, hindi=True)
     lexical_spellings = []
     if language in {"hindi", "hinglish"}:
         for side, words in (("expected", raw_a), ("observed", raw_b)):
@@ -858,7 +874,8 @@ def score(expected, observed, *, language=None):
         joined, cursor = [], 0
         while cursor < len(b):
             merged = None
-            if (cursor + 1 < len(b) and re.fullmatch(r"num\d+", b[cursor] or "")
+            if (cursor + 1 < len(b) and cursor + 1 not in breaks
+                    and re.fullmatch(r"num\d+", b[cursor] or "")
                     and re.fullmatch(r"num\d+", b[cursor + 1] or "")):
                 candidate_number = "num" + b[cursor][3:] + b[cursor + 1][3:]
                 if candidate_number in expected_numbers:
@@ -1373,24 +1390,14 @@ def spoken_number_span(text, language="hinglish") -> tuple:
     so the answer cannot drift from what narration QA actually parses.
     """
     normalized = _canonical_digit_tokens(str(text or ""))
-    raw = tokens(normalized)
-    if language in {"hindi", "hinglish"}:
-        words = _hindi_tokens(normalized)
-        if len(words) != len(raw):
-            words = raw  # boundary normalisation changed the token count
-    else:
-        words = raw
-    canonical = _canonical_number_tokens(words, language)
-    best, run = 0, 0
-    for token in canonical:
-        if re.fullmatch(r"num(?:neg)?\d+(?:p\d+)?", token or ""):
-            run += 1
-        else:
-            best, run = max(best, run), 0
-    # A canonicalised number may collapse a run of words into ONE placeholder;
-    # what matters for verification is how many spoken words it swallowed, and
-    # that is only visible in the pre-canonical token stream. Re-measure the
-    # widest parsed span directly.
+    tokenize = _hindi_tokens if language in {"hindi", "hinglish"} else tokens
+    groups = [tokenize(clause) for clause in _NUMBER_BREAK.split(normalized)]
+    words = [word for group in groups for word in group]
+    return max((_number_width(group, language) for group in groups if group), default=0), words
+
+
+def _number_width(words: list[str], language: str) -> int:
+    """Measure the widest numeric span before canonicalization collapses it."""
     widest = 0
     parsers = [(_ENGLISH_NUMBER_WORDS, _ENGLISH_NUMBER_SCALES, "hundred",
                 {"minus", "negative"}, "point", None)]
@@ -1411,4 +1418,4 @@ def spoken_number_span(text, language="hinglish") -> tuple:
             index += span
         else:
             index += 1
-    return widest, words
+    return widest
