@@ -8,7 +8,61 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from core.db import list_videos, update_video, create_channel_profile, list_channel_profiles, update_channel_profile, save_video
+import hashlib
+import hmac
+import os
+import time as clock
+
+
+def require_login() -> None:
+    password = os.environ.get("STUDIO_DASHBOARD_PASSWORD", "")
+    if len(password.strip()) < 16:
+        st.error("Set STUDIO_DASHBOARD_PASSWORD to a unique password of at least 16 characters before starting the dashboard.")
+        st.stop()
+    session = st.session_state
+    fingerprint = hashlib.sha256(password.encode()).digest()
+    now = clock.monotonic()
+    if session.get("_auth") != fingerprint or now >= session.get("_expires", 0):
+        if "_auth" in session:
+            session.clear()
+        with st.form("sign_in", clear_on_submit=True):
+            supplied = st.text_input("Dashboard password", type="password")
+            submit = st.form_submit_button("Sign in")
+        if not submit:
+            st.stop()
+        if now < session.get("_retry_after", 0):
+            st.error("Wait a few seconds before signing in again.")
+            st.stop()
+        if not hmac.compare_digest(supplied.encode(), password.encode()):
+            session["_retry_after"] = now + 3
+            st.error("Incorrect password.")
+            st.stop()
+        session["_auth"] = fingerprint
+        session["_expires"] = now + 1800
+        st.rerun()
+    if st.sidebar.button("Sign out"):
+        session.clear()
+        st.rerun()
+
+
+def home() -> None:
+    """The review dashboard is rendered below after authentication."""
+
+
+if not hasattr(st, "navigation"):
+    st.error("Use Streamlit 1.36 or newer for authenticated navigation.")
+    st.stop()
+pages = sorted(Path(__file__).with_name("pages").glob("*.py"),
+               key=lambda path: int(path.stem.split("_", 1)[0]))
+selected = st.navigation([st.Page(home, title="Video library", default=True),
+                          *(st.Page(str(page)) for page in pages)])
+require_login()
+if selected.url_path:
+    selected.run()
+    st.stop()
+
+
+from core.db import dashboard_counts, dashboard_index, list_videos, update_video, create_channel_profile, list_channel_profiles, update_channel_profile, save_video
 from core.config import BUILD_DIR
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -16,16 +70,16 @@ st.set_page_config(page_title="AI Studio", page_icon="🎬", layout="wide")
 st.title("🎬 AI Studio")
 st.caption("Review generated videos, approve them, and manage YouTube publishing.")
 
-rows = list_videos(limit=200)
-total = len(rows)
-uploaded = sum(bool(r.get("youtube_id")) for r in rows)
-approved = sum(bool(r.get("approved")) for r in rows)
-
+counts = dashboard_counts()
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("Total videos", total)
-m2.metric("Awaiting approval", total - approved)
-m3.metric("Approved", approved)
-m4.metric("Uploaded", uploaded)
+m1.metric("Total jobs", counts["total"])
+m2.metric("Awaiting approval", counts["awaiting"])
+m3.metric("Approved, awaiting upload", counts["approved"])
+m4.metric("Uploaded", counts["uploaded"])
+page_size = 25
+page_count = max(1, (counts["total"] + page_size - 1) // page_size)
+page_number = st.number_input("Library page", 1, page_count, 1) if page_count > 1 else 1
+rows = list_videos(limit=page_size, offset=(page_number - 1) * page_size)
 
 review_tab, approved_tab, calendar_tab, content_tab, analytics_tab, channels_tab, monitor_tab, setup_tab = st.tabs(["Video library & review", "✅ Approved videos", "Publishing calendar", "🧠 Content lab", "📊 YouTube analytics", "📺 Channels", "🛠️ Cost & failures", "Setup"])
 
@@ -50,7 +104,12 @@ with review_tab:
                 st.write(f"**Format:** {row.get('format') or '—'}")
                 st.write(f"**Language:** {row.get('language') or '—'}")
                 st.write(f"**Category:** {row.get('category') or '—'}")
-                st.write(f"**Approval:** {'Approved' if row.get('approved') else 'Needs review'}")
+                state = str(row.get("status") or "unknown")
+                if youtube_id:
+                    state = "Uploaded"
+                elif state in {"done", "needs_review", "approved"} and path.is_file():
+                    state = "Approved" if row.get("approved") else "Needs review"
+                st.write(f"**State:** {state}")
                 profiles_for_job = list_channel_profiles(active_only=True)
                 if profiles_for_job:
                     choices = ["Unassigned"] + [f"{p['name']} (#{p['id']})" for p in profiles_for_job]
@@ -217,7 +276,10 @@ with review_tab:
                         st.info("Complete all visual, rights, audio and research reviews, then run certification here.")
             a, b = st.columns(2)
             with a:
-                if row.get("approved"):
+                if (youtube_id or row.get("status") not in {"done", "needs_review", "approved"}
+                        or not path.is_file() or row.get("quality_status") == "FAIL"):
+                    st.caption("Approval requires a completed local render with passing quality checks.")
+                elif row.get("approved"):
                     if st.button("Revoke approval", key=f"revoke_{job_id}"):
                         update_video(job_id, approved=0, status="needs_review")
                         st.rerun()
@@ -264,7 +326,8 @@ with review_tab:
                     else:
                         st.warning(f"Not ready to upload: {state['detail']}")
             with b:
-                if not youtube_id and path.is_file() and row.get("approved"):
+                if (not youtube_id and path.is_file() and row.get("approved")
+                        and row.get("status") in {"done", "approved"} and row.get("quality_status") != "FAIL"):
                     if st.button("Upload as Private", key=f"upload_{job_id}"):
                         try:
                             # Shared release gate + duplicate check + channel verification;
@@ -281,8 +344,15 @@ with review_tab:
                 st.info("To schedule a public release, open Content Calendar. It requires a separate "
                         "approval for this exact video, its current YouTube metadata, and the scheduled time.")
 
+with approved_tab:
+    approved_jobs = dashboard_index("approved")
+    if approved_jobs:
+        st.dataframe(approved_jobs, hide_index=True)
+    else:
+        st.info("No approved jobs awaiting upload.")
+
 with calendar_tab:
-    scheduled = [r for r in rows if r.get("scheduled_at")]
+    scheduled = dashboard_index("scheduled")
     if not scheduled:
         st.info("No scheduled videos yet. Schedule a video from the review tab.")
     for row in sorted(scheduled, key=lambda item: item["scheduled_at"]):

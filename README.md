@@ -180,14 +180,14 @@ and `run_daily.py` prepares the review package after the build; it no longer upl
 
 ## Local creator dashboard
 
-Install dependencies and launch the review dashboard:
+Run the dashboard from the repository root with Streamlit 1.36 or newer. Set `STUDIO_DASHBOARD_PASSWORD` in your local environment to a unique random password of at least 16 characters. Keep it out of version control. The server binds to 127.0.0.1 by default. Sessions expire after 30 minutes. Restart the server after rotating the password.
 
 ```powershell
 python -m pip install -r requirements.txt
 streamlit run dashboard.py
 ```
 
-The dashboard previews local jobs and uploads reviewed videos as **private** and unscheduled. Content Calendar requires a separate per-video approval of the current YouTube metadata and exact public-release time. The dashboard can generate and select thumbnails; it changes a thumbnail only on an unscheduled private video and invalidates any earlier public approval. Inspect the thumbnail in YouTube Studio before approving it again. Configure `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, and `YT_REFRESH_TOKEN` in your local `.env` file to enable YouTube actions. The local SQLite database is not synced with ephemeral GitHub Actions runners; do not commit it. The Streamlit dashboard is not an authentication boundary: run it only on an access-controlled local machine, not the public internet.
+The dashboard previews local jobs and uploads reviewed videos as **private** and unscheduled. Content Calendar requires a separate per-video approval of the current YouTube metadata and exact public-release time. The dashboard can generate and select thumbnails; it changes a thumbnail only on an unscheduled private video and invalidates any earlier public approval. Inspect the thumbnail in YouTube Studio before approving it again. Configure `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, and `YT_REFRESH_TOKEN` in your local `.env` file to enable YouTube actions. The local SQLite database is not synced with ephemeral GitHub Actions runners; do not commit it. The sign-in is for a single local operator. Keep the dashboard off the public internet.
 
 Open **Projects** to save a creative brief and attach existing video jobs by Job ID. See the [implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) for the architecture and rollout.
 

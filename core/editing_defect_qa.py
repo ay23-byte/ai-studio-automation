@@ -17,6 +17,7 @@ missing.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 import json
 import math
 import re
@@ -88,8 +89,35 @@ def freeze_intervals(video: str | Path, *, noise: float = DEFAULT_FREEZE_NOISE,
             for event in intervals]
 
 
+def _planned_cuts(path: Path | None) -> list[float]:
+    """Read only ordered, contiguous scene timing from the render job."""
+    if path is None:
+        return []
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4_000_000:
+            raise ValueError("expected a local timing file up to 4 MB")
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("expected a nonempty list")
+        cuts = []
+        end = 0.0
+        for index, row in enumerate(rows, 1):
+            start, duration = float(row["start"]), float(row["duration"])
+            if (row["scene"] != index or not math.isfinite(start + duration)
+                    or duration <= 0 or abs(start - end) > .002 or start < 0
+                    or (cuts and start <= cuts[-1])):
+                raise ValueError(f"invalid scene {index}")
+            if index > 1:
+                cuts.append(start)
+            end = start + duration
+        return cuts
+    except (OSError, KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise EditingDefectQAError("Invalid scene_timing.json. Regenerate the scene timeline.") from exc
+
+
 def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DELTA,
                  max_frames: int = DEFAULT_MAX_FRAMES,
+                 scene_timing: Path | None = None,
                  timeout: int | None = None) -> tuple[list[dict], dict]:
     """Detect isolated luminance spikes (flash frames) in bounded sampled frames.
 
@@ -150,6 +178,7 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
             timestamp = None
         if len(samples) > int(max_frames) * 2:
             break
+    cuts = _planned_cuts(scene_timing)
     events = []
     for index in range(1, len(samples) - 1):
         previous, current, following = samples[index - 1][1], samples[index][1], samples[index + 1][1]
@@ -166,9 +195,16 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
         #   cut/fade and is legitimate editing.
         noise_floor = max(delta_threshold, 0.25 * min(previous, current, following),
                           ABSOLUTE_FLASH_FLOOR)
+        # The outgoing and incoming levels may differ across a real cut.
+        # At native rate, a one-frame excursion well outside BOTH levels
+        # still warrants inspection. A persistent step has no reversal.
+        pos = bisect_right(cuts, samples[index - 1][0] + .001)
+        at_cut = stride == 1 and pos < len(cuts) and cuts[pos] <= samples[index + 1][0] + .001
+        before = len(events)
         if (abs(rise) > noise_floor and abs(fall) > noise_floor
                 and (rise > 0) != (fall > 0)
-                and abs(following - previous) <= noise_floor):
+                and (abs(following - previous) <= noise_floor
+                     or (at_cut and min(abs(rise), abs(fall)) >= 45))):
             events.append({
                 "timestamp": round(samples[index][0], 3),
                 "luma_before": round(previous, 4), "luma_peak": round(current, 4),
@@ -186,16 +222,19 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
                     "luma_before": round(previous, 4), "luma_peak": round(current, 4),
                     "luma_after": round(tail, 4),
                 })
+        if at_cut and len(events) > before:
+            events[-1]["cut_seconds"] = cuts[pos]
         if len(events) >= 64:
             break
     evidence = {
+        "planned_cuts": len(cuts),
         "frames_in_stream": frames,
         "sampling_stride": stride,
         "sampled_frames": len(samples),
         "flash_sensitivity": "full_rate" if stride == 1 else f"sampled_every_{stride}_frames",
         "delta_threshold": delta_threshold,
         "flash_noise_floor_rule": "max(delta_threshold, 0.25 * min involved luma, 4.0 absolute)",
-        "flash_return_rule": "isolated spike only: luma returns to its pre-spike level; persistent level changes are scene cuts, not defects",
+        "flash_return_rule": "return to baseline or a native-rate spike >=45 luma beyond both sides at a planned cut",
     }
     return events, evidence
 
@@ -203,13 +242,14 @@ def flash_events(video: str | Path, *, delta_threshold: float = DEFAULT_FLASH_DE
 def scan(video: str | Path, *, freeze_noise: float = DEFAULT_FREEZE_NOISE,
          freeze_min_seconds: float = DEFAULT_FREEZE_MIN_SECONDS,
          flash_delta: float = DEFAULT_FLASH_DELTA,
-         max_frames: int = DEFAULT_MAX_FRAMES) -> dict:
+         max_frames: int = DEFAULT_MAX_FRAMES, scene_timing: Path | None = None) -> dict:
     """Full editing-defect scan; PASS only with no frozen segment and no flash."""
     video = Path(video)
     if not video.is_file():
         raise EditingDefectQAError(f"Video not found: {video}")
     freezes = freeze_intervals(video, noise=freeze_noise, min_duration=freeze_min_seconds)
-    flashes, evidence = flash_events(video, delta_threshold=flash_delta, max_frames=max_frames)
+    flashes, evidence = flash_events(video, delta_threshold=flash_delta, max_frames=max_frames,
+                                    scene_timing=scene_timing)
     issues = []
     for interval in freezes:
         issues.append(

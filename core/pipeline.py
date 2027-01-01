@@ -1244,7 +1244,9 @@ def _quality_check(job_id, video_path, subtitle_path, build_dir, documentary=Fal
         # render like any other QA failure.
         from core.editing_defect_qa import scan as scan_editing_defects
         import json as _json
-        defect_report = scan_editing_defects(video_path)
+        timing = Path(build_dir) / "scene_timing.json"
+        defect_report = scan_editing_defects(
+            video_path, scene_timing=timing if not documentary and (timing.exists() or timing.is_symlink()) else None)
         (Path(build_dir) / "editing_defect_qa.json").write_text(
             _json.dumps(defect_report, indent=2, sort_keys=True), encoding="utf-8")
         report["editing_defects"] = {"status": defect_report["status"],
