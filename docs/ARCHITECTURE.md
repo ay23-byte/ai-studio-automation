@@ -12,6 +12,17 @@ decisions that close a specific failure are marked **Root cause**.
 | Long-form documentary | `run.py long`, `run_daily.py --format long` | `make_longform.yml`, Sunday 18:30 IST or manual | `output/longform_<id>.mp4` (1920x1080, 30 fps) | Private, after release certification |
 | Daily news Short | `scripts/run_daily_news_short.py` | `daily-news-auto-short.yml`, 08:15 and 19:15 IST | `output/shorts_<id>.mp4` | Private, automatic |
 
+**Schedule times are intent, not delivery.** The table states the declared cron.
+Observed across four consecutive days (audit 01, §RC-2): GitHub fired every
+scheduled workflow **6–7 hours late** — `make_shorts.yml` (`30 3 * * *`, 09:00 IST)
+produced runs at 10:31, 10:59, 10:50 and 10:44 UTC, and both news workflows landed
+around 09:00 and 19:30 UTC instead of 02:45/13:45. `created_at` equals
+`run_started_at`, so the offset is in the scheduler, not in job backlog. Treat
+`schedule` as advisory: nothing in the pipeline depends on a precise fire time,
+and every workflow also accepts `workflow_dispatch`. Do not compensate by moving
+the cron — the crons are a frozen, reviewed invariant asserted by
+`tests/test_protected_workflow_manifest.py::EXPECTED_SCHEDULES`.
+
 All three share the same stages:
 
 ```

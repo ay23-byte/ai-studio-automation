@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.source_evidence import (allocate_evidence_beat_durations, cited_source_records, research_source_records, normalize_known_source_urls, preflight_source_evidence)
+from core.source_evidence import (allocate_evidence_beat_durations, cited_source_records, research_source_records, normalize_known_source_urls, preflight_source_evidence, format_failed_sources)
 
 
 class SourceEvidenceTests(unittest.TestCase):
@@ -15,6 +15,23 @@ class SourceEvidenceTests(unittest.TestCase):
             {"source_id": "S3", "title": "Bad URL", "publisher": "Bad",
              "url": "javascript:alert(1)"},
         ]
+
+    def test_failed_source_details_name_the_url_and_capture_reason(self):
+        """The preflight failure message must identify the uncapturable page
+        itself: logs and artifacts are unreadable from some environments
+        (dispatch16 could only see "Failed source IDs: ['S6']")."""
+        script = {"sources": [
+            {"source_id": "S6", "url": "https://blocked.example/story"},
+            {"source_id": "S7", "url": "https://ok.example/story"},
+        ]}
+        records = [{"source_id": "S6", "status": "FAILED",
+                    "reason": "headless capture timed out after 55s"}]
+        message = format_failed_sources(script, records, ["S6"])
+        self.assertIn("S6", message)
+        self.assertIn("https://blocked.example/story", message)
+        self.assertIn("headless capture timed out", message)
+        # Unknown refs still appear with their id rather than vanishing.
+        self.assertIn("S9", format_failed_sources(script, records, ["S9"]))
 
     def test_evidence_screenshot_time_is_rebalanced_without_changing_chapter_length(self):
         beats = [

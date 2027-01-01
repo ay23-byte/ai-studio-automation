@@ -1,133 +1,29 @@
-name: "Release documentary automatically (Private)"
+name: "Documentary human-review reminder"
 on:
   workflow_run:
-    workflows: ["2. Build a Documentary — automatic PRIVATE release"]
+    workflows: ["2. Build a Documentary — human review required"]
     types: [completed]
 
 permissions:
-  actions: read
   contents: read
 
-# The build workflow never receives YouTube credentials. This isolated release
-# workflow runs only after a successful manually requested documentary build.
+# A completed build cannot already contain a decision made after human review.
+# This workflow is only a reminder; it never receives YouTube credentials.
 concurrency:
-  group: auto-documentary-private-${{ github.event.workflow_run.id }}
+  group: documentary-review-reminder-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
 
 jobs:
   release:
+    name: Human review required before any private upload
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.repository.full_name == github.repository && (github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: requirements-ci.txt
-
-      - name: Verify the completed trusted source build
+      - name: Explain the review-first handoff
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
-          RELEASE_REF: main
-        run: python scripts/verify_source_run.py --run-id "$SOURCE_RUN_ID" --mode longform --ref "$RELEASE_REF"
-
-      - name: Install FFmpeg (bounded retries)
-        shell: bash
         run: |
-          set -euo pipefail
-          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            for attempt in 1 2 3; do
-              if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update &&
-                 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends --fix-missing ffmpeg; then
-                break
-              fi
-              [[ "$attempt" -lt 3 ]] || { echo "::error::FFmpeg/FFprobe installation failed after 3 attempts."; exit 1; }
-              sleep $((attempt * 15))
-            done
-          fi
-          command -v ffmpeg >/dev/null
-          command -v ffprobe >/dev/null
-          ffmpeg -version | head -n 1
-
-      - name: Install Python dependencies (bounded retries)
-        run: python -m pip install --retries 5 --timeout 60 -r requirements-ci.txt
-
-      - name: Download compact QA evidence from the exact successful build
-        uses: actions/download-artifact@v8
-        with:
-          name: longform-qa-diagnostics-${{ github.event.workflow_run.id }}
-          run-id: ${{ github.event.workflow_run.id }}
-          repository: ${{ github.repository }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: release-artifact
-
-      - name: Download the matching final MP4 only
-        uses: actions/download-artifact@v8
-        with:
-          name: longform-mp4-${{ github.event.workflow_run.id }}
-          run-id: ${{ github.event.workflow_run.id }}
-          repository: ${{ github.repository }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: release-artifact/output
-
-      - name: Verify exact documentary files are present
-        run: |
-          set -euo pipefail
-          compgen -G "release-artifact/build/job_*/release_metadata.json" >/dev/null
-          compgen -G "release-artifact/output/longform_*.mp4" >/dev/null
-          echo "Compact QA evidence and matching MP4 are present."
-
-      - name: Run strict machine-only QA and upload PRIVATE to Engineering Physics
-        env:
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          YT_CHANNEL_ID: ${{ vars.YT_CHANNEL_ID }}
-          YT_CHANNEL_HANDLE: ${{ vars.YT_CHANNEL_HANDLE || '@engineeringphysics-n5g' }}
-          YT_CHANNEL_VERIFY: "1"
-          CHANNEL_NAME: "Engineering Physics"
-          PRIVACY: "private"
-          PUBLISH_AT_IST: ""
-          ALLOW_PUBLIC_PUBLISH: "0"
-        run: |
-          set -euo pipefail
-          python scripts/upload_documentary_artifact.py \
-            --artifact-dir release-artifact \
-            --source-run-id "${{ github.event.workflow_run.id }}" \
-            --machine-only
-
-      - name: Preserve documentary release evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: documentary-private-release-${{ github.run_id }}
-          path: |
-            release-artifact/youtube-upload-result.json
-            release-artifact/youtube-upload-failure.json
-          if-no-files-found: warn
-          retention-days: 90
-
-      - name: Write release summary
-        if: always()
-        run: |
-          echo "## Documentary private release" >> "$GITHUB_STEP_SUMMARY"
-          if [ -s release-artifact/youtube-upload-result.json ]; then
-            cat release-artifact/youtube-upload-result.json >> "$GITHUB_STEP_SUMMARY"
-          elif [ -s release-artifact/youtube-upload-failure.json ]; then
-            cat release-artifact/youtube-upload-failure.json >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "No verified upload result was produced." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Alert on failure
-        if: failure()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: python scripts/alert_on_failure.py --name "documentary private release"
+          echo "## REVIEW_REQUIRED — no upload performed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download longform-review-$SOURCE_RUN_ID, inspect the complete documentary and its dashboard, and export human decisions." >> "$GITHUB_STEP_SUMMARY"
+          echo "Then run Release approved documentary (Private) with that run ID, the reviewed SHA-256, and the decisions." >> "$GITHUB_STEP_SUMMARY"

@@ -72,7 +72,7 @@ def _licensed(items):
     return count
 
 
-def run_checks(query, min_total=1, providers=None):
+def run_checks(query, min_total=1, providers=None, *, progress=None):
     """Search each provider and count licensed discovery results. Nothing is downloaded.
 
     A provider that returns results here has a working search. It is not proof
@@ -134,6 +134,8 @@ def run_checks(query, min_total=1, providers=None):
         if facts.get("auth_note"):
             entry_report["auth_note"] = facts["auth_note"]
         report.append(entry_report)
+        if progress is not None:
+            progress(entry_report)
     footage_report.end_run()
     result = {
         "query": query,
@@ -182,7 +184,14 @@ def main():
     args = parser.parse_args()
     if args.min_total < 0 or (args.min_total == 0 and not args.diagnostic_only):
         parser.error("--min-total must be positive unless --diagnostic-only is set")
-    result = run_checks(args.query, args.min_total)
+    # Emit completed-provider evidence before a later network call can time
+    # out. Keep stdout reserved for the final machine-readable report.
+    def progress(entry):
+        print(f"Footage discovery: {entry['provider']}: {entry['status']} "
+              f"({entry['eligible_candidates']} eligible candidates)",
+              file=_sys.stderr, flush=True)
+
+    result = run_checks(args.query, args.min_total, progress=progress)
     if args.diagnostic_only and result["status"] != "passed":
         result["status"] = "diagnostic_warning"
         result["note"] = "Topic-title discovery is diagnostic only; each rendered scene still needs its own valid, relevant visual."

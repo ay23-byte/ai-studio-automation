@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ai-studio/subtitle-timing-v1.schema.json",
+  "title": "Subtitle timing entry (schema v1)",
+  "type": "object",
+  "required": ["schema_version", "index", "start_seconds", "end_seconds", "text"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "index": {"type": "integer", "minimum": 1},
+    "start_seconds": {"type": "number", "minimum": 0},
+    "end_seconds": {"type": "number", "exclusiveMinimum": 0},
+    "text": {"type": "string", "minLength": 1},
+    "timing_source": {"enum": ["forced_alignment", "estimated", "manual"]}
+  },
+  "additionalProperties": false
+}

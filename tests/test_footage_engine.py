@@ -1094,6 +1094,23 @@ class MixkitImportTests(_Temp):
 
 
 class DiscoveryCheckScriptTests(_Temp):
+    def test_completed_provider_progress_is_emitted_before_later_network_call(self):
+        from scripts.check_footage_sources_live import run_checks
+        events = []
+
+        def first(query):
+            return []
+
+        def second(query):
+            self.assertEqual(events[0]["provider"], "First")
+            return []
+
+        result = run_checks("topic", providers=[("First", first), ("Second", second)],
+                            progress=lambda entry: events.append(dict(entry)))
+        self.assertEqual([entry["provider"] for entry in events], ["First", "Second"])
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(events, result["providers"])
+
     def test_only_licensed_results_count_and_unconfigured_providers_are_named(self):
         from scripts.check_footage_sources_live import run_checks
         licensed = _lead("A", "1", "Village", "https://a/1.mp4")

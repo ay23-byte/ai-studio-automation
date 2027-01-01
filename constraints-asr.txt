@@ -1,0 +1,2 @@
+# faster-whisper 1.2.1 failed in av.container.core.open with 19.2.0 (run 53069545995).
+av==18.1.1
