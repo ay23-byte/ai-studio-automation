@@ -18,6 +18,51 @@ _ALLOWED_ENV = ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR",
                 "LANG", "TMPDIR", "TMP", "TEMP", "FFMPEG_BINARY", "FFPROBE_BINARY")
 ROOT = Path(__file__).resolve().parents[1]
 
+#: Operator-configurable ceiling for one isolated renderer invocation. The historical value was a literal
+#: ``900`` inside both the caller and the validator, which made the bound impossible to raise without an
+#: edit and — worse — *smaller than the limit this repository already grants a single FFmpeg render*
+#: (``core.ffmpeg_utils.render_timeout``, 3600 s). ``src/studio_original_shorts.py`` bounded an entire
+#: pipeline run (narration, visual acquisition, motion graphics, encode, packaging) with that number, so
+#: identical production code passed on one CI cycle and failed on the next with
+#: "Isolated renderer exceeded its time budget". A flaky bound is a defect: it manufactures failures that
+#: look like production regressions.
+ISOLATION_TIMEOUT_ENV = "ISOLATED_RENDERER_TIMEOUT_SECONDS"
+ISOLATION_TIMEOUT_DEFAULT = 900
+MIN_ISOLATION_TIMEOUT = 60
+#: Four hours: long enough for a real 60 s vertical render with motion graphics on a shared runner,
+#: short enough that a hung child cannot consume a job indefinitely.
+MAX_ISOLATION_TIMEOUT = 4 * 3600
+
+
+def isolation_timeout(fallback=ISOLATION_TIMEOUT_DEFAULT):
+    """The wall-clock budget for one isolated renderer call, never unbounded.
+
+    ``0`` or a negative value would disable the limit under the repo's usual ``_seconds`` convention. Here
+    that would remove the only control this module exists to provide, so an attempt to disable it falls
+    back to the default instead of returning ``None``.
+    """
+    from core.ffmpeg_utils import _seconds
+
+    value = _seconds(ISOLATION_TIMEOUT_ENV, fallback)
+    if not value:
+        value = float(fallback)
+    return min(max(float(value), MIN_ISOLATION_TIMEOUT), float(MAX_ISOLATION_TIMEOUT))
+
+
+def pipeline_budget(*, scenes, video_seconds=0.0, setup_seconds=300.0,
+                    per_scene_seconds=120.0, per_output_second=10.0):
+    """A wall-clock budget derived from the declared workload instead of a flat guess.
+
+    Three costs are separated because they scale differently: job setup (research/validation, provider
+    reports) is fixed, per-scene work (asset acquisition, motion graphics, narration) scales with the scene
+    count, and the final encode plus packaging scales with delivered duration. A 60 s short with six scenes
+    needs materially more than a 30 s short with four, and the old flat 900 s could not tell them apart.
+    """
+    scenes = max(1, int(scenes))
+    seconds = max(0.0, float(video_seconds or 0.0))
+    total = setup_seconds + scenes * per_scene_seconds + seconds * per_output_second
+    return min(max(int(total), MIN_ISOLATION_TIMEOUT * 2), MAX_ISOLATION_TIMEOUT)
+
 
 
 
@@ -61,8 +106,11 @@ def run_bounded_command(args, *, timeout, env, cwd, memory_bytes=None,
     because their virtual-memory variance makes a hard cap flaky, and rely
     on the wall-clock/CPU/file-size bounds instead.
     """
-    if type(timeout) not in (int, float) or not 1 <= timeout <= 900:
-        raise ValueError("Invalid process timeout")
+    # The floor stays at one second on purpose: the bound must remain testable (tests drive this function
+    # with timeout=1/2 to prove the process group is actually killed), and the production-appropriate floor
+    # is enforced by isolation_timeout()/pipeline_budget() instead of by refusing to run.
+    if type(timeout) not in (int, float) or not 1 <= timeout <= MAX_ISOLATION_TIMEOUT:
+        raise ValueError(f"Invalid process timeout (must be 1-{MAX_ISOLATION_TIMEOUT}s)")
     kwargs = {"cwd": cwd, "env": env, "stdout": subprocess.DEVNULL,
               "stderr": subprocess.DEVNULL}
     if os.name == "posix":
@@ -90,7 +138,7 @@ def run_bounded_command(args, *, timeout, env, cwd, memory_bytes=None,
             if proc.poll() is None:
                 proc.kill()
             proc.wait(timeout=20)
-            raise RuntimeError("Isolated renderer exceeded its time budget") from exc
+            raise RuntimeError(f"Isolated renderer exceeded its {timeout:g}s time budget") from exc
         if code:
             raise RuntimeError(f"Isolated renderer exited with code {code}")
 
@@ -99,7 +147,7 @@ def run_native(scene, output, *, vertical=False, timeout=None):
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     if timeout is None:
-        timeout = min(900, max(90, int(scene["seconds"] * 15)))
+        timeout = isolation_timeout(min(900, max(90, int(scene["seconds"] * 15))))
     if type(timeout) not in (int, float) or not 1 <= timeout <= 900:
         raise ValueError("Invalid renderer timeout")
     scene_file = output.with_name(output.stem + ".scene.json")

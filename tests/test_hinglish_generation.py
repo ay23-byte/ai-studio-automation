@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager
 import unittest
 from unittest.mock import patch
 
@@ -19,6 +20,18 @@ def _script(lines):
     }
 
 
+@contextmanager
+def _offline_documentary_research():
+    """Keep prompt-order tests independent of live catalogues and cached pages."""
+    with (patch.object(script_engine, "research_topic", return_value=[]),
+          patch("core.source_catalog.discover", return_value=[]),
+          patch("core.documentary_discovery.independent_documentary_leads", return_value=[]),
+          patch("core.documentary_research_engine.documentary_reference_leads", return_value=[]),
+          patch("core.documentary_research_engine.load_cached_source_rows", return_value=[]),
+          patch("core.documentary_research_engine.documentary_source_packet", return_value=[])):
+        yield
+
+
 class LongformHinglishQualityTests(unittest.TestCase):
     def test_documentary_retries_thin_evidence_before_repairing_language(self):
         thin = {
@@ -27,7 +40,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
             "claims": [{"claim_id": "C1", "text": "A claim", "source_ids": ["S1"], "evidence": "Page 4"}],
             "sections": [{"narration": "An English-only chapter."} for _ in range(7)],
         }
-        with (patch.object(script_engine, "research_topic", return_value=[]),
+        with (_offline_documentary_research(),
               patch.object(script_engine, "_ask_gemini", return_value=json.dumps(thin)) as ask,
               patch.object(script_engine, "_try_longform_language_fallback") as language):
             with self.assertRaisesRegex(ValueError, "only 1 complete source records"):
@@ -55,7 +68,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
                          {"narration": ""},
                          {"narration": "Chapter text."}],
         }
-        with (patch.object(script_engine, "research_topic", return_value=[]),
+        with (_offline_documentary_research(),
               patch.object(script_engine, "_ask_gemini", return_value=json.dumps(stub)) as ask):
             with self.assertRaisesRegex(
                     ValueError, r"alias:chapters.*sections=3.*empty_narration_at=1"):
@@ -131,7 +144,12 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertEqual(complete.call_count, 2)
         for call, index, narration in zip(complete.call_args_list, (0, 1), original, strict=True):
             chapters = json.loads(call.args[1].split("Chapters to edit:\n", 1)[1])
-            self.assertEqual(chapters, [{"index": index, "narration": narration}])
+            # The payload carries the same chapter twice: the zero-based JSON
+            # index the reply must echo, and the 1-based number the prose uses.
+            self.assertEqual(chapters, [{"index": index, "narration": narration,
+                                         "chapter_number": index + 1}])
+            self.assertIn(f"chapter {index + 1} is index {index}", call.args[1])
+            self.assertIn("The \"index\" value MUST be copied exactly", call.args[1])
         self.assertIn("LANGUAGE REPAIR REQUIRED", repair_prompt)
         self.assertIn("every chapter", repair_prompt.lower())
 
@@ -205,7 +223,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
                 rejected, _ = script_engine._try_longform_language_fallback("Prompt", "hinglish", caught.exception, draft)
                 self.assertIsNone(rejected)
         sent = complete.call_args_list[0].args[1].split("Chapters to edit:\n", 1)[1]
-        self.assertEqual(json.loads(sent), [{"index": 1, "narration": bad}])
+        self.assertEqual(json.loads(sent), [{"index": 1, "narration": bad, "chapter_number": 2}])
         self.assertEqual(result["sections"][0], draft["sections"][0])
 
         self.assertEqual(result["sections"][1], {"narration": good, "claim_refs": ["C2"]})
@@ -229,7 +247,8 @@ class LongformHinglishQualityTests(unittest.TestCase):
         self.assertEqual(result["language_quality"]["status"], "PASS")
         for call, index in zip(provider.call_args_list, (1, 3), strict=True):
             chapters = json.loads(call.args[1].split("Chapters to edit:\n", 1)[1])
-            self.assertEqual(chapters, [{"index": index, "narration": bad}])
+            self.assertEqual(chapters, [{"index": index, "narration": bad,
+                                         "chapter_number": index + 1}])
 
     def test_first_pass_documentary_prompt_carries_the_hinglish_style_rules(self):
         """The generation prompt itself must demand code-mixing (scheduled
@@ -241,7 +260,7 @@ class LongformHinglishQualityTests(unittest.TestCase):
             "claims": [{"claim_id": "C1", "text": "A claim", "source_ids": ["S1"], "evidence": "Page 4"}],
             "sections": [{"narration": "An English-only chapter."} for _ in range(7)],
         }
-        with (patch.object(script_engine, "research_topic", return_value=[]),
+        with (_offline_documentary_research(),
               patch.object(script_engine, "_ask_gemini", return_value=json.dumps(thin)) as ask,
               patch.object(script_engine, "_try_longform_language_fallback")):
             with self.assertRaisesRegex(ValueError, "only 1 complete source records"):
@@ -381,6 +400,9 @@ class LongformHinglishQualityTests(unittest.TestCase):
                 "Prompt", "hinglish", caught.exception, draft)
         self.assertIsNotNone(result)
         self.assertEqual(complete.call_count, 2)
+        for call in complete.call_args_list:
+            self.assertEqual(call.kwargs["attempts"], 1)
+            self.assertLessEqual(call.kwargs["timeout"], 120)
         sleep.assert_called_once()
         self.assertLessEqual(sleep.call_args.args[0], 30.0)
 
@@ -691,3 +713,364 @@ class HinglishScriptQualityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_off_by_one_repair_reply_names_the_right_chapter(self):
+        # Run 52151873146: groq was told "repair chapter 3" and shown the
+        # zero-based index 2; it echoed index 3, and the rejection printed
+        # "chapter 2" (the 0-based index) — pointing the reader at the wrong
+        # chapter. The message is 1-based now and shows both numbers.
+        import json
+        from core import llm
+
+        mixed = " ".join(
+            ["जब क्वांटम सिस्टम की ऊर्जा बदलती है, तो उसकी मापी जा सकने वाली अवस्था भी बदल जाती है। The measurable state of the system changes as well."] * 20
+        )
+        draft = {"title": "Quantum", "sections": [
+            {"title": "One", "narration": mixed},
+            {"title": "Two", "narration": mixed},
+            {"title": "Three", "narration": " ".join(["An English-only chapter about atomic clocks."] * 20)},
+        ]}
+        provider = {"name": "groq", "model": "llama-test", "base_url": "https://example.test",
+                    "api_key": "test"}
+        with patch.object(llm, "configured_providers", return_value=[provider]), \
+             patch.object(llm, "complete",
+                          side_effect=[json.dumps({"sections": [{"index": 3, "narration": mixed}]},
+                                                  ensure_ascii=False)]):
+            with self.assertRaises(script_engine.LongformLanguageError) as caught:
+                script_engine.validate_longform_language(draft, "hinglish")
+            result, _ = script_engine._try_longform_language_fallback(
+                "prompt", "hinglish", caught.exception, draft)
+        self.assertIsNone(result)
+        failures = script_engine._LAST_LANGUAGE_REPAIR_FAILURES
+        self.assertTrue(failures, "no provider rejection evidence was recorded")
+        message = script_engine._language_failure_message(caught.exception, failures)
+        self.assertIn("chapter 3", message)
+        self.assertIn("provider returned 3", message)
+        self.assertNotIn("for chapter 2 ", message)
+
+class ShortsTargetedLanguageRepairTests(unittest.TestCase):
+    """Run 52350392506: a language failure must repair only the bad scenes.
+
+    The build failed twice with "Hinglish narration must genuinely mix Hindi in
+    Devanagari with English in Latin script" and was thrown away. Both attempts
+    re-asked for the whole script, so nothing forced the model to fix the
+    offending lines, and every attempt that DID contain valid narration was
+    discarded with the rest.
+    """
+
+    ENGLISH_ONLY = _script([
+        "Metal feels colder because it moves heat away from your skin much faster.",
+        "Both objects share the same room temperature, but your hand senses heat flow.",
+        "Thermal conductivity explains why the metal surface feels colder to touch.",
+        "Wood slows heat transfer, so your skin loses energy more slowly than metal.",
+        "The temperature is equal, but the rate of heat transfer changes what you feel.",
+    ])
+    HINGLISH = _script([
+        "जब धातु को छूते हैं तो ऊष्मा जल्दी बाहर जाती है। Heat leaves the surface quickly.",
+        "दोनों का तापमान एक समान होता है, फिर भी हाथ को ठंडा लगता है। Both objects share one room temperature.",
+        "असली कारण है ऊष्मीय चालकता। Thermal conductivity explains the feeling.",
+        "लकड़ी ऊष्मा को धीरे स्थानांतरित करती है। Wood slows the heat transfer greatly.",
+        "तो फ़र्क तापमान नहीं, ऊष्मा की गति है। The rate of heat transfer changes what you feel.",
+    ])
+
+    def _generate(self, side_effect, **env):
+        environment = {"SHORTS_SCRIPT_ATTEMPTS": "2", "SHORTS_SCENE_REPAIR_ATTEMPTS": "2"}
+        environment.update(env)
+        with patch.dict("os.environ", environment), \
+             patch.object(script_engine, "_ask_gemini", side_effect=side_effect) as ask, \
+             patch.object(script_engine, "_stamp_generation"), \
+             patch.object(script_engine, "research_topic", return_value=[]), \
+             patch.object(script_engine, "apply_configured_channel_profile",
+                          return_value=("Engineering Physics", "", "")):
+            result = script_engine.generate_shorts_script(
+                "Why do metals feel colder than wood?", category="science", language="hinglish")
+        return result, ask
+
+    def test_targeted_repair_rescues_a_monolingual_draft(self):
+        repair = {"scenes": [{"scene": index + 1, "say": line}
+                             for index, line in enumerate(
+                                 [scene["say"] for scene in self.HINGLISH["scenes"]])]}
+        result, ask = self._generate([
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(ask.call_count, 3)
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+        self.assertEqual([scene["say"] for scene in result["scenes"]],
+                         [scene["say"] for scene in self.HINGLISH["scenes"]])
+        # Nothing outside the narration was disturbed by the repair.
+        self.assertEqual(result["title"], self.ENGLISH_ONLY["title"])
+        self.assertEqual([scene["caption"] for scene in result["scenes"]],
+                         [scene["caption"] for scene in self.ENGLISH_ONLY["scenes"]])
+        self.assertIn("SCENES TO REWRITE", ask.call_args_list[2].args[0])
+        self.assertIn("Hinglish", ask.call_args_list[2].args[0])
+        # The repair does not go back to the model that just failed twice.
+        self.assertEqual(ask.call_args_list[2].kwargs.get("model_offset"), 1)
+
+    def test_repair_only_touches_the_scenes_it_was_given(self):
+        # Two scenes drop a single Latin word into a Hindi sentence (a real gate
+        # failure); the other three already pass. Only those two are re-sent,
+        # and a repair answer that volunteers a valid scene is discarded.
+        scripts = json.loads(json.dumps(self.HINGLISH, ensure_ascii=False))
+        scripts["scenes"][0]["say"] = "यह धातु की surface बहुत ठंडी लगती है। It feels colder."
+        scripts["scenes"][1]["say"] = "क्योंकि ऊष्मा metal में जल्दी चली जाती है। Heat leaves fast."
+        repair = {"scenes": [
+            {"scene": 1, "say": self.HINGLISH["scenes"][0]["say"]},
+            {"scene": 2, "say": self.HINGLISH["scenes"][1]["say"]},
+            {"scene": 4, "say": "Totally rewritten scene that must be ignored."},
+        ]}
+        result, ask = self._generate([
+            json.dumps(scripts, ensure_ascii=False),
+            json.dumps(scripts, ensure_ascii=False),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(ask.call_count, 3)
+        request = ask.call_args_list[2].args[0]
+        self.assertNotIn("Totally rewritten", request)
+        self.assertIn("SCENES TO REWRITE", request)
+        self.assertIn('"scene": 1', request)
+        self.assertIn('"scene": 2', request)
+        self.assertNotIn('"scene": 3', request)
+        self.assertEqual(result["scenes"][3]["say"], self.HINGLISH["scenes"][3]["say"])
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+
+    def test_empty_repair_response_uses_remaining_retry_budget(self):
+        repair = {"scenes": [{"scene": index + 1, "say": scene["say"]}
+                             for index, scene in enumerate(self.HINGLISH["scenes"])]}
+        result, ask = self._generate([
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps({"scenes": []}),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(ask.call_count, 4)
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+        self.assertEqual(ask.call_args_list[3].kwargs.get("model_offset"), 2)
+
+    def test_best_draft_survives_later_monolingual_generation(self):
+        draft = json.loads(json.dumps(self.HINGLISH, ensure_ascii=False))
+        # A complete English scene is intentionally REVIEW, not FAIL. Use the
+        # actual hard-gate defect (an isolated Latin loanword inside Hindi).
+        draft["scenes"][0]["say"] = "यह धातु की surface बहुत ठंडी लगती है। It feels colder."
+        self.assertEqual(validate_shorts_script(draft, "hinglish")["status"], "FAIL")
+        repair = {"scenes": [{"scene": 1, "say": self.HINGLISH["scenes"][0]["say"]}]}
+        result, ask = self._generate([
+            json.dumps(draft, ensure_ascii=False),
+            json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+            json.dumps(repair, ensure_ascii=False),
+        ])
+        self.assertEqual(result["content_qa"]["status"], "PASS")
+        self.assertIn('"scene": 1', ask.call_args_list[2].args[0])
+        self.assertNotIn('"scene": 2', ask.call_args_list[2].args[0])
+        self.assertEqual(result["scenes"][1], draft["scenes"][1])
+
+    def test_exhausted_repair_reports_the_invalid_scenes(self):
+        with self.assertRaisesRegex(ValueError, "invalid scenes: 1, 2, 3, 4, 5"):
+            self._generate([
+                json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+                json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+                json.dumps({"scenes": []}, ensure_ascii=False),
+            ])
+
+    def test_repeated_attempts_rotate_the_provider_chain(self):
+        # A deterministic provider keeps returning a deterministic answer; the
+        # second attempt must move down the configured model/provider chain
+        # instead of asking the same model the same question again.
+        with patch.dict("os.environ", {"SHORTS_SCRIPT_ATTEMPTS": "2",
+                                       "SHORTS_SCENE_REPAIR_ATTEMPTS": "0"}), \
+             patch.object(script_engine, "_ask_gemini",
+                          side_effect=[json.dumps(self.ENGLISH_ONLY, ensure_ascii=False),
+                                       json.dumps(self.ENGLISH_ONLY, ensure_ascii=False)]) as ask, \
+             patch.object(script_engine, "_stamp_generation"), \
+             patch.object(script_engine, "research_topic", return_value=[]), \
+             patch.object(script_engine, "apply_configured_channel_profile",
+                          return_value=("Engineering Physics", "", "")):
+            with self.assertRaisesRegex(ValueError, "invalid scenes: 1, 2, 3, 4, 5"):
+                script_engine.generate_shorts_script(
+                    "Why do metals feel colder than wood?", category="science",
+                    language="hinglish")
+        self.assertNotIn("model_offset", ask.call_args_list[0].kwargs)
+        self.assertEqual(ask.call_args_list[1].kwargs.get("model_offset"), 1)
+
+
+class NewsTargetedLanguageRepairTests(unittest.TestCase):
+    def test_news_rechecks_grounding_after_targeted_language_repair(self):
+        from core import news_auto
+        story = {"headline": "A new science report",
+                 "sources": [{"publisher": "Example", "title": "Report",
+                              "url": "https://example.org/report"}]}
+        draft = {"title": "Report", "scenes": [{"say": "English only."}]}
+        repaired = {"title": "Report", "scenes": [{"say": "यह रिपोर्ट है। New findings."}]}
+        for remaining_problems in ([], ["Script contains numbers not in the sources"]):
+            with self.subTest(remaining_problems=remaining_problems), \
+                 patch.dict("os.environ", {"NEWS_SCRIPT_ATTEMPTS": "2", "NEWS_TEMPLATE_FALLBACK": "false"}), \
+                 patch.object(news_auto, "_evidence_text", return_value="Verified report"), \
+                 patch.object(news_auto, "_build_news_description", return_value="Report"), \
+                 patch.object(script_engine, "_ask_gemini", return_value=json.dumps(draft)) as ask, \
+                 patch.object(script_engine, "_repair_shorts_scene_language", return_value=(dict(repaired), {})) as repair, \
+                 patch("core.content_qa.shorts_language_diagnostics", return_value={"invalid_scenes": [0]}), \
+                 patch.object(news_auto, "validate_news_script", side_effect=[
+                     ["Hinglish language issue"], ["Hinglish language issue"], remaining_problems]) as validate:
+                if remaining_problems:
+                    with self.assertRaises(news_auto.NoPublishableStory):
+                        news_auto.build_script(story, "hinglish")
+                else:
+                    result = news_auto.build_script(story, "hinglish")
+                    self.assertEqual(result["language"], "hinglish")
+                    self.assertEqual(result["scenes"], repaired["scenes"])
+                self.assertEqual(ask.call_args_list[1].kwargs["model_offset"], 1)
+                repair.assert_called_once()
+                self.assertEqual(validate.call_count, 3)
+                self.assertIs(validate.call_args.args[1], story)
+
+
+class SpokenNumberCompoundTests(unittest.TestCase):
+    """Run 52354412207: a hyphenated number must not cost the whole build."""
+
+    def test_hyphenated_number_compound_is_expanded(self):
+        from core.spoken_numbers import expand_number_compounds
+        self.assertEqual(
+            expand_number_compounds("Caesium-one-thirty-three atoms vibrate at a staggering rate."),
+            "Caesium one thirty three atoms vibrate at a staggering rate.")
+        self.assertEqual(expand_number_compounds("He is twenty-six years old."),
+                         "He is twenty six years old.")
+        self.assertEqual(expand_number_compounds("moving at seventeen-thousand miles per hour"),
+                         "moving at seventeen thousand miles per hour")
+
+    def test_ordinary_hyphenation_is_untouched(self):
+        from core.spoken_numbers import expand_number_compounds
+        for text in ("state-of-the-art lab", "three-dimensional map",
+                     "STS-31 flew in 1990.", "Caesium one thirty three atoms."):
+            with self.subTest(text=text):
+                self.assertEqual(expand_number_compounds(text), text)
+        self.assertTrue(expand_number_compounds("twenty-six") ==
+                        expand_number_compounds(expand_number_compounds("twenty-six")))
+
+    def test_generation_does_not_rewrite_authored_narration(self):
+        # The prepared repair is deliberately NOT wired: rewriting authored
+        # narration changes the ASR comparison target, and
+        # tests/test_spoken_numbers.py::NotWiredTests requires live narration
+        # verification before that is allowed. This test pins the decision so a
+        # later change has to make it explicitly.
+        from core import script_engine
+        script = _script([
+            "Caesium-one-thirty-three atoms vibrate at a staggering rate.",
+            "Every tick of your watch is counted from that tiny quantum heartbeat.",
+            "The atom is cooled and probed so nothing disturbs its rhythm.",
+            "Microwave energy nudges the electrons and the response is measured.",
+            "That count is what your clock silently trusts every single day.",
+        ])
+        with patch.object(script_engine, "_ask_gemini",
+                          return_value=json.dumps(script, ensure_ascii=False)), \
+             patch.object(script_engine, "_stamp_generation"), \
+             patch.object(script_engine, "research_topic", return_value=[]), \
+             patch.object(script_engine, "apply_configured_channel_profile",
+                          return_value=("Engineering Physics", "", "")):
+            result = script_engine.generate_shorts_script(
+                "How a caesium atom defines one second", category="physics", language="english")
+        self.assertEqual(result["scenes"][0]["say"],
+                         "Caesium-one-thirty-three atoms vibrate at a staggering rate.")
+
+
+class OverPreciseSpokenNumberTests(unittest.TestCase):
+    """Run 52357415815: a thirteen-word cardinal must fail at script time."""
+
+    LONG_HI = ("एक सेकंड तब होता है जब यह परमाणु नौ अरब इक्यानवे करोड़ बानवे लाख छह सौ "
+               "इक्कीस हजार सात सौ सतहत्तर बार वाइब्रेट करता है।")
+
+    def test_run52357415815_phrase_is_detected(self):
+        from core.content_qa import over_precise_number_phrases
+        found = over_precise_number_phrases(self.LONG_HI)
+        self.assertEqual(len(found), 1)
+        self.assertIn("सतहत्तर", found[0])
+
+    def test_rounded_values_and_years_are_allowed(self):
+        from core.content_qa import over_precise_number_phrases
+        for text in ("यह परमाणु लगभग नौ अरब बार कंपन करता है।",
+                     "It vibrates nine billion times a second.",
+                     "It was decided in nineteen sixty seven by the same body.",
+                     "It vibrates 9919821777 times a second."):
+            with self.subTest(text=text):
+                self.assertEqual(over_precise_number_phrases(text), [])
+
+    def test_gate_fails_the_scene_with_an_actionable_message(self):
+        from core.content_qa import validate_shorts_script
+        script = _script([
+            self.LONG_HI,
+            "इसीलिए यह दुनिया का सबसे सटीक घड़ी मानक है। That is why it is the most exact clock.",
+            "सीज़ियम परमाणु को ठंडा करके मापा जाता है। The atom is cooled before measurement.",
+            "हर टिक इसी गिनती से बनता है। Every tick is counted from it.",
+            "तो अगली बार घड़ी देखिए और इस परमाणु को याद कीजिए। Remember this atom next time.",
+        ])
+        report = validate_shorts_script(script, "hinglish")
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("word number" in issue for issue in report["issues"]), report["issues"])
+        self.assertTrue(any("rounded value" in issue for issue in report["issues"]))
+
+    def test_diagnostics_route_the_scene_to_the_targeted_repair(self):
+        from core.content_qa import shorts_language_diagnostics
+        script = _script([
+            self.LONG_HI,
+            "इसीलिए यह दुनिया का सबसे सटीक घड़ी मानक है। That is why it is the most exact clock.",
+        ])
+        diagnostics = shorts_language_diagnostics(script, "hinglish")
+        self.assertEqual(diagnostics["invalid_scenes"], [0])
+        self.assertIn("rounded value", diagnostics["reasons"][0])
+
+
+class LongformStructureContractTests(unittest.TestCase):
+    """Run 52452366198: five sections discarded a five-minute documentary.
+
+    The structure gate requires one cold_open, one section per required type and
+    an outro (six minimum). The prompt only ever said "retain the five-chapter
+    investigative spine where relevant", so a model that merged or dropped a
+    chapter produced a draft the gate rejected after three attempts with no
+    indication of what the count had to be.
+    """
+
+    def test_prompt_states_the_gate_section_floor(self):
+        from core import script_engine
+        from core.documentary_editorial_engine import MINIMUM_SECTIONS, _REQUIRED
+        prompt = script_engine.LONGFORM_PROMPT
+        self.assertIn("{minimum_sections}", prompt)
+        self.assertIn("{required_section_types}", prompt)
+        self.assertEqual(script_engine._longform_minimum_sections(), MINIMUM_SECTIONS)
+        self.assertEqual(set(script_engine._longform_required_section_types()), set(_REQUIRED))
+        self.assertEqual(MINIMUM_SECTIONS, 6)
+
+    def test_a_short_section_array_is_still_rejected(self):
+        # The contract is stated in the prompt; the gate is unchanged, so a
+        # draft that ignores it (5 sections) still fails closed.
+        from core.documentary_editorial_engine import validate_documentary_script
+        script = {"title": "T", "sources": [], "claims": [], "sections": [
+            {"section_id": f"sec-{i}", "section_type": t, "title": "C",
+             "narration": "Text.", "claim_refs": []}
+            for i, t in enumerate(["cold_open", "context", "case_study",
+                                   "mechanism", "outro"], start=1)]}
+        with self.assertRaises(Exception) as caught:
+            validate_documentary_script(script)
+        self.assertIn("6", str(caught.exception))
+
+
+class OrdinalDenominatorTests(unittest.TestCase):
+    """Run 52510978759: "one eighty-six thousand four hundredth of a day".
+
+    The QA grammar read the compound ordinal as the cardinal 186,004 while the
+    recognizer heard "1 86,400th", so a correctly spoken line failed as a wrong
+    number plus a dropped word and the build was discarded after every bounded
+    re-synthesis. A denominator has to be said the way it is spoken.
+    """
+
+    def test_a_numeral_ordinal_is_rejected_at_script_time(self):
+        from core.content_qa import unverifiable_ordinal_phrases
+        self.assertEqual(len(unverifiable_ordinal_phrases(
+            "For centuries, one second was merely one eighty-six thousand four hundredth of a day.")), 1)
+        self.assertEqual(len(unverifiable_ordinal_phrases("It is one hundredth of a second faster.")), 1)
+
+    def test_plain_speech_about_a_fraction_is_untouched(self):
+        from core.content_qa import unverifiable_ordinal_phrases
+        self.assertEqual(unverifiable_ordinal_phrases("It is a hundredth of a second faster."), [])
+        self.assertEqual(unverifiable_ordinal_phrases(
+            "The clock is stable to one part in eighty-six thousand four hundred."), [])

@@ -86,9 +86,10 @@ def _score_motion_graphics(quality_report: dict | None,
 
 
 def _score_cinematic_editing(quality_report: dict | None,
-                             edit_report: dict | None) -> tuple[float | None, str]:
-    if not quality_report and not edit_report:
-        return None, "unmeasured: no quality or edit-rhythm report provided"
+                             edit_report: dict | None,
+                             editing_defects: dict | None = None) -> tuple[float | None, str]:
+    if not quality_report and not edit_report and not editing_defects:
+        return None, "unmeasured: no quality, edit-rhythm or editing-defect report provided"
     mx = MAX_POINTS["cinematic_editing"]
     earned = float(mx)
     notes: list[str] = []
@@ -102,6 +103,16 @@ def _score_cinematic_editing(quality_report: dict | None,
         if av_diff > 0.5:
             earned -= min(5.0, av_diff * 2.0)
             notes.append(f"av_diff={av_diff:.2f}s")
+    if editing_defects:
+        # The measured obvious-editing-defect gate (core/editing_defect_qa.py):
+        # frozen segments and flash frames are exactly the "obvious defects"
+        # the editing acceptance excludes.
+        defects = int(len(editing_defects.get("issues") or []))
+        if editing_defects.get("status") == "FAIL" and defects > 0:
+            earned -= min(10.0, defects * 2.5)
+            notes.append(f"editing_defects={defects}")
+        elif editing_defects.get("status") == "PASS":
+            notes.append("editing_defect_qa=PASS")
     if edit_report:
         cuts = int(edit_report.get("total_cuts") or 0)
         if cuts == 0:
@@ -143,7 +154,14 @@ def _score_visual_relevance(semantic_qa: dict | None) -> tuple[float | None, str
     if total <= 0:
         return None, "unmeasured: zero inspected shots"
     ratio = _clamp(passed / total, 0.0, 1.0)
-    return round(mx * ratio, 2), f"{passed}/{total} shots passed relevance inspection"
+    note = f"{passed}/{total} shots passed relevance inspection"
+    method = str(semantic_qa.get("method") or "")
+    if method == "deterministic_subject_overlap_v1":
+        note += (" (deterministic brief/asset overlap, not semantic vision screening; "
+                 "human review still mandatory)")
+    elif method == "fallback_card_from_scene_text":
+        note += " (fallback-card construction only)"
+    return round(mx * ratio, 2), note
 
 
 def _score_animation_sync(sync_qa: dict | None) -> tuple[float | None, str]:
@@ -172,7 +190,12 @@ def _score_factual_accuracy(claim_report: dict | None) -> tuple[float | None, st
     if claims <= 0:
         return None, "unmeasured: zero structured claims"
     ratio = _clamp(linked / claims, 0.0, 1.0)
-    return round(mx * ratio, 2), f"{linked}/{claims} claims linked, 0 integrity errors"
+    note = f"{linked}/{claims} claims linked, 0 integrity errors"
+    if str(claim_report.get("schema") or "") == "studio.shorts_claim_report.v1":
+        unverified = int(claim_report.get("explicitly_unverified_claim_count") or 0)
+        note += (f", {unverified} explicitly unverified"
+                 " (structural traceability, not passage-level corroboration)")
+    return round(mx * ratio, 2), note
 
 
 def _score_sound_design(audio_report: dict | None,
@@ -244,6 +267,7 @@ def evaluate_production_scorecard(
     claim_report: dict[str, Any] | None = None,
     audio_report: dict[str, Any] | None = None,
     edit_report: dict[str, Any] | None = None,
+    editing_defects: dict[str, Any] | None = None,
     mg_summary: dict[str, Any] | None = None,
     licence_report: dict[str, Any] | None = None,
     auth_report: dict[str, Any] | None = None,
@@ -252,7 +276,7 @@ def evaluate_production_scorecard(
     """Compute a strictly honest 100-point scorecard with independent mandatory gates."""
     scorers = {
         "motion_graphics": _score_motion_graphics(quality_report, visual_consistency, mg_summary),
-        "cinematic_editing": _score_cinematic_editing(quality_report, edit_report),
+        "cinematic_editing": _score_cinematic_editing(quality_report, edit_report, editing_defects),
         "natural_voiceover": _score_natural_voiceover(narration_qa),
         "visual_relevance_storytelling": _score_visual_relevance(semantic_qa),
         "animation_synchronization": _score_animation_sync(sync_qa),

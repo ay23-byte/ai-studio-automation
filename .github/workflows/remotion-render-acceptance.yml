@@ -6,7 +6,14 @@ on:
     paths:
       - 'motion_graphics/**'
       - 'src/code_video_remotion.py'
+      - 'src/code_video_sequence.py'
+      - 'src/code_video_sync_qa.py'
+      - 'src/code_video_sync_inspect.py'
+      - 'src/code_video_sync_repair.py'
+      - 'src/narration_visual_events.py'
       - 'tests/test_remotion_render_acceptance.py'
+      - 'tests/test_narration_visual_events.py'
+      - 'tests/test_code_video_sync_qa.py'
       - '.github/workflows/remotion-render-acceptance.yml'
 
 permissions:

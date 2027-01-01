@@ -80,11 +80,11 @@ def verify_review(root, content_type, record):
 def build_review(script_path, workspace, *, content_type, language, voice_gender):
     if content_type != "general_short":
         raise ValueError("Unsupported original Shorts output profile")
-    if language not in ("english", "hindi") or voice_gender not in ("male", "female"):
+    if language not in ("english", "hindi", "hinglish") or voice_gender not in ("male", "female"):
         raise ValueError("Unsupported original Shorts narration voice")
     root = Path(workspace).resolve(strict=True)
     script_path = _rooted(root, script_path)
-    _validated_script(script_path)
+    script = _validated_script(script_path)
     output = root / "original_shorts_review"
     output.mkdir(parents=True, exist_ok=True)
     # The review CLI explicitly has no YouTube upload branch. Original
@@ -92,12 +92,22 @@ def build_review(script_path, workspace, *, content_type, language, voice_gender
     args = [sys.executable, "-m", "scripts.render_standard_short_review",
             "--script", str(script_path), "--language", language,
             "--voice-gender", voice_gender, "--output-dir", str(output)]
-    from src.code_video_isolation import run_bounded_command
+    from src.code_video_isolation import isolation_timeout, pipeline_budget, run_bounded_command
     import os
+    # A workload-derived budget replaces a flat 900 s. That single number bounded the whole pipeline —
+    # narration, per-scene visual acquisition, motion graphics, encode, packaging — and was smaller than the
+    # 3600 s this repository already allows one FFmpeg render to take. Identical production code therefore
+    # passed on one CI cycle and failed the next with "Isolated renderer exceeded its time budget", which the
+    # acceptance ledger recorded as a case failure. Review scripts carry no explicit duration, so the
+    # narration word count estimates delivered length at the short-form cadence (~2.6 words/s).
+    _words = sum(len(str(row.get("say", "")).split()) for row in script["scenes"])
+    render_budget = isolation_timeout(pipeline_budget(scenes=len(script["scenes"]),
+                                                     video_seconds=round(_words / 2.6)))
     restricted = {name: os.environ[name] for name in
                   ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR",
                    "LANG", "TMPDIR", "TEMP", "FFMPEG_BINARY", "FFPROBE_BINARY",
                    "GEMINI_API_KEY", "PIXABAY_API_KEY", "PEXELS_API_KEY",
+                   "VECTEEZY_PROJECT_MANIFEST", "VECTEEZY_PROJECT_ID",
                    # Narration engine selection is operator configuration, not
                    # a secret: without these the child process always demands
                    # chatterbox and environments without it cannot narrate.
@@ -106,12 +116,17 @@ def build_review(script_path, workspace, *, content_type, language, voice_gender
                    "TTS_REJECT_ROBOTIC_FALLBACK",
                    "EDGE_TTS_TIMEOUT_SECONDS", "EDGE_TTS_VOICE_PASSES",
                    "EDGE_TTS_VOICE_RETRY_SECONDS",
+                   # Timeout policy is operator configuration too: a child that renders, mixes and probes
+                   # must inherit the same budget the parent is working to, or the two disagree and the
+                   # inner limit fires first with a message that blames the wrong stage.
+                   "ISOLATED_RENDERER_TIMEOUT_SECONDS", "FFMPEG_TIMEOUT_SECONDS",
+                   "EXTERNAL_TOOL_TIMEOUT_SECONDS",
                    # Keep the CI chatterbox guard active inside the child.
                    "CI", "GITHUB_ACTIONS")
                   if name in os.environ}
     # Avoid silently inventing a successful package: inspect the real output.
     before = set(output.glob("shorts_*/video.mp4"))
-    run_bounded_command(args, timeout=900, env=restricted,
+    run_bounded_command(args, timeout=render_budget, env=restricted,
                         cwd=Path(__file__).resolve().parents[1])
     after = set(output.glob("shorts_*/video.mp4")) - before
     if len(after) != 1:

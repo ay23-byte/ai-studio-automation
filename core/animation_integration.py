@@ -52,25 +52,21 @@ def select_animation_kind(narration: str, visual_type: str, visual_prompt: str =
 
 
 def _motion_check(path, duration, config):
-    """Check rendered frames, including the opening and final hold."""
-    from src.production_v2.ffmpeg_io import resolve_ffmpeg
-    size = 160 * 90
-    decoder = resolve_ffmpeg(config)
-    if not decoder:
-        raise RuntimeError("FFmpeg required for animation motion QA")
-    result = subprocess.run([decoder, "-nostdin", "-v", "error", "-xerror", "-i", str(path),
-                             "-vf", f"fps={10/duration:.8f},scale=160:90:flags=area,format=gray",
-                             "-frames:v", "10", "-f", "rawvideo", "-"],
-                            capture_output=True, timeout=config.ffmpeg_timeout_seconds, check=True)
-    data = result.stdout
-    if len(data) < size * 8 or len(data) % size:
-        raise RuntimeError("Incomplete animation sample")
-    frames = [data[start:start + size] for start in range(0, len(data), size)]
-    changed = [sum(abs(a-b) >= 6 for a, b in zip(left, right))
-               for left, right in zip(frames, frames[1:])]
-    if sum(count >= 4 for count in changed) < 2:
-        raise RuntimeError("Scientific animation is static or blank")
-    return {"sampled_frames": len(frames), "changed_pixels": changed}
+    """Reject a render that never actually drew anything, using the shared visual gate.
+
+    This used to sample ten frames and require four changed pixels out of 14,400 - 0.03% of
+    the frame - so a still slide carrying one small moving marker cleared it as animation.
+    src.visual_content_qa measures accumulated change instead, and additionally looks for
+    black frames, held-still spans, single-frame flashes and duration drift. The phrasing of
+    the failure is preserved because callers match on it.
+    """
+    from src.visual_content_qa import inspect_render
+    report = inspect_render(path, expected_seconds=duration if duration and duration > 0 else None,
+                            expect_motion=True)
+    if report["status"] == "FAIL":
+        raise RuntimeError("Scientific animation is static or blank: "
+                           + "; ".join(report["failures"])[:300])
+    return report
 
 
 def render_animation(*, narration: str, visual_type: str, visual_prompt: str,

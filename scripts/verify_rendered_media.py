@@ -28,6 +28,16 @@ def verify(manifest_path):
     if not isinstance(shots, list) or len(shots) != len(segments) or not all(isinstance(shot, dict) for shot in shots):
         raise ValueError("News shot and visual segment counts do not match.")
     verify_news_narrations([{"say": shot.get("narration")} for shot in shots], data, manifest_path.parent)
+    # Diagram stage 7 (independent QA), editing-defect gate for the news
+    # pipeline: frozen segments and flash frames block the review package.
+    # The news pipeline is review-only; its bounded repair is a fresh
+    # dispatch with re-drawn providers, never a silent acceptance.
+    from core.editing_defect_qa import scan as scan_editing_defects
+    defect_report = scan_editing_defects(video)
+    (manifest_path.parent / "editing_defect_qa.json").write_text(
+        json.dumps(defect_report, indent=2, sort_keys=True), encoding="utf-8")
+    if defect_report["status"] != "PASS":
+        raise ValueError("Editing-defect QA failed: " + "; ".join(defect_report["issues"]))
     probe = subprocess.check_output([
         ffprobe_bin(), "-v", "error", "-show_entries",
         "stream=codec_type,width,height,avg_frame_rate,nb_frames:format=duration",

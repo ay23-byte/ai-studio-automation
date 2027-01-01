@@ -12,6 +12,32 @@ SCRIPTS = {
 }
 
 
+def _escape(value):
+    """Workflow commands need % and newlines escaped, or GitHub mis-parses the line."""
+    return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")[:400]
+
+
+def annotate_gate_failure(language, *, lexical_status, speaker_status, mastering_status, detail=""):
+    """Publish the failing QA gate as a check annotation. Returns whether one was emitted.
+
+    The smoke verdict is otherwise only visible as exit code 2: step stdout and the result
+    artifacts live on blob storage, which a consumer restricted to the GitHub API may not be
+    able to reach. An annotation is readable from the check-run annotations endpoint, so a
+    failed live run can be attributed to a gate -- lexical, speaker or mastering -- without
+    opening the Actions UI. Silent on success: reporting passes too is noise.
+    """
+    failing = {"lexical": lexical_status, "speaker": speaker_status, "mastering": mastering_status}
+    allowed = {"lexical": "PASS", "speaker": "MATCH", "mastering": "TECHNICAL_PASS"}
+    failing = {name: status for name, status in failing.items() if status != allowed[name]}
+    if not failing:
+        return False
+    body = f"{language}: " + " ".join(f"{name}={status}" for name, status in sorted(failing.items()))
+    if detail:
+        body += f" :: {detail}"
+    print(f"::error title=PN-015 live smoke::{_escape(body)}", flush=True)
+    return True
+
+
 def main():
     root = Path("live-smoke-results")
     repeat_index = int(os.getenv("STUDIO_SMOKE_REPEAT_INDEX", "0"))
@@ -218,6 +244,15 @@ def main():
                     print(language, "lexical", lexical["status"],
                           "speaker", result["speaker"]["status"],
                           "master", result["mastering"]["status"], flush=True)
+                    annotate_gate_failure(
+                        language,
+                        lexical_status=lexical["status"],
+                        speaker_status=result["speaker"]["status"],
+                        mastering_status=result["mastering"]["status"],
+                        detail="; ".join(part for part in (
+                            str(lexical.get("error", ""))[:120],
+                            str(result["speaker"].get("error", ""))[:120],
+                            str(result["mastering"].get("error", ""))[:120]) if part))
                     if (lexical["status"] == "PASS" and result["speaker"]["status"] == "MATCH"
                             and result["mastering"]["status"] == "TECHNICAL_PASS"):
                         result["status"] = "SMOKE_PASS"

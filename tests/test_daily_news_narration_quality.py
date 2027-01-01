@@ -26,6 +26,19 @@ class NewsNarrationEditorialTests(unittest.TestCase):
         self.assertIn("according to corroborating reports", spoken.lower())
         self.assertEqual(len(script["scenes"]), 5)
 
+    def test_plural_sensitive_terms_stay_out_of_automatic_news(self):
+        for word in ("airstrikes", "bombs", "missiles", "air strikes"):
+            self.assertTrue(news_auto.is_sensitive("Reports about " + word))
+        self.assertIsNone(news_auto.is_sensitive("A new design strikes a balance"))
+
+    def test_short_lead_uses_secondary_report_and_source_dates(self):
+        for index, row in enumerate(self.story["sources"]):
+            row["published"] = f"2026-12-0{2-index}T01:00:00Z"
+        script = news_auto.template_script(self.story)
+        self.assertIn(self.story["sources"][1]["title"], script["scenes"][2]["say"])
+        self.assertEqual(script["scenes"][3]["timeline_events"][0]["date"], "2026-12-01")
+        self.assertFalse(news_auto.validate_news_script(script, self.story))
+
     def test_validator_rejects_a_spoken_website_domain(self):
         script = news_auto.template_script(self.story)
         script["scenes"][0]["say"] += " Visit example.com for details."

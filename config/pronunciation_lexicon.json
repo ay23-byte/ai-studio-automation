@@ -1,0 +1,74 @@
+{
+  "schema": "pronunciation_lexicon_v1",
+  "version": "1.0.0",
+  "notice": "Authoring-side spoken-form substitutions applied before synthesis. Entries never change meaning: the authored script stays the reference text that independent ASR is compared against, because core/voice.py keeps original_chunks separate from the substituted sentences.",
+  "addition_policy": "Every entry needs a note naming the run, dispatch or in-repo authority that recorded the problem. load_lexicon() raises on an entry without a note, so speculative phonetics cannot enter silently. Use \"spoken\": null to record an explicit exclusion -- a word that must never be substituted -- which is how the word-pronounced-acronym guard stays data instead of a comment.",
+  "categories": {
+    "scientific_terms": [
+      {
+        "written": "फ्लूइड",
+        "spoken": "फ़्लूइड",
+        "languages": ["hindi", "hinglish"],
+        "note": "run 51320367770 recorded फ्लूइड heard फ्लुइड (src/narration_phrase_qa.py:123): the decoder drops the long vowel and the fricative. Authoring the nukta form keeps the written and spoken lexeme aligned."
+      },
+      {
+        "written": "मैगनेट",
+        "spoken": "मैग्नेट",
+        "languages": ["hindi", "hinglish"],
+        "note": "run 51511645848: मैगनेट heard मैग्नेट, halant conjunct insertion (tests/test_narration_phrase_qa.py:401)."
+      }
+    ],
+    "historical_names": [
+      {
+        "written": "रोज़",
+        "spoken": "रोज़",
+        "languages": ["hindi", "hinglish"],
+        "note": "run 51527499806 [4] recorded रोज़ heard रोज. Identity entry on purpose: the spelling is correct and the QA side already folds the nukta variant, so this exists to stop a later authoring pass from 'fixing' it by dropping ज़."
+      }
+    ],
+    "geographical_locations": [
+      {
+        "written": "दबाएँगे",
+        "spoken": "दबाएँगे",
+        "languages": ["hindi", "hinglish"],
+        "note": "run 51433024011: दबाएँगे heard दबाएंगे (anusvara substitution, src/narration_phrase_qa.py:315). Identity entry preserving the chandrabindu against an authoring 'correction'."
+      }
+    ],
+    "technical_vocabulary": [
+      {
+        "written": "जायंट",
+        "spoken": "जायंट",
+        "languages": ["hindi", "hinglish"],
+        "note": "Japan dispatch run 51767288482: 'giant' जायंट heard जाइंट. The ya-phalitu spelling is the certified one; identity entry so it is never rewritten to the heard form."
+      }
+    ],
+    "acronyms": [
+      {
+        "written": "STS",
+        "spoken": "S T S",
+        "languages": ["english", "hinglish"],
+        "note": "Batch B4 run 51581237334: the long-form build realized the script acronym STS as the word; run 51513875643 [0] heard STS as SS. Letter-spelling is the authorized delivery and the QA side already folds single-letter runs back (src/narration_phrase_qa.py:771)."
+      },
+      {
+        "written": "NASA",
+        "spoken": null,
+        "languages": ["english", "hinglish"],
+        "note": "Word-pronounced acronyms (NASA, NATO, ...) must never be spelled out -- core/voice.py:821. Recorded as an exclusion so the guard is data, and run 51513875643 [12] where the decoder heard NASA for a spelled form."
+      },
+      {
+        "written": "NATO",
+        "spoken": null,
+        "languages": ["english"],
+        "note": "Word-pronounced acronym guard, same authority as NASA (core/voice.py:821)."
+      }
+    ],
+    "numbers_dates": [
+      {
+        "written": "17,000",
+        "spoken": "17000",
+        "languages": ["english", "hindi", "hinglish"],
+        "note": "Grouping commas read as a pause split one number into two; the QA side already treats 17,000 as a single value (run 51496880318, tests/test_narration_phrase_qa.py:403). core/spoken_numbers.py performs the same folding for authored digits."
+      }
+    ]
+  }
+}

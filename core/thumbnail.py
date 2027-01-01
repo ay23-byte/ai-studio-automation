@@ -1,4 +1,5 @@
 """Create several readable 1280x720 YouTube thumbnail options."""
+import os
 import subprocess
 import textwrap
 from pathlib import Path
@@ -162,7 +163,7 @@ def generate_topic_variants(title, script, output_dir, channel="AI Studio"):
         "minimal": "minimal elegant editorial composition, one clear symbolic object, uncluttered background",
     }
     outputs = []
-    provider_available = True
+    provider_available = os.getenv("STUDIO_LOCAL_THUMBNAILS", "").strip().lower() not in {"1", "true", "yes"}
     for style, direction in variants.items():
         background = output_dir / f"background_{style}.jpg"
         prompt = (
@@ -173,7 +174,7 @@ def generate_topic_variants(title, script, output_dir, channel="AI Studio"):
         )
         # One failed attempt means the provider is down or rate limited; do not
         # spend minutes retrying it for the remaining variants.
-        generated = provider_available and generate_image(prompt, background)
+        generated = provider_available and generate_image(prompt, background, search_query=str(title))
         provider_available = bool(generated)
         if generated:
             with Image.open(background) as opened:

@@ -33,7 +33,12 @@ def validate_narration_contract(report: dict[str, Any], timings: list,
         report = {}
     engine = str(report.get("actual_engine") or "").strip().lower()
     requested = str(report.get("requested_engine") or "").strip().lower()
-    if engine not in ALLOWED_DOCUMENTARY_ENGINES:
+    if engine == "kokoro":
+        from core.kokoro_local import verified_review
+        if not verified_review(report) or (language and report.get("language") != language):
+            issues.append("Kokoro render identity or language is unverified.")
+        warnings.append("Private Kokoro review only. Publication remains blocked.")
+    elif engine not in ALLOWED_DOCUMENTARY_ENGINES:
         issues.append(f"Disallowed documentary narration engine: {engine or 'missing'}")
     if requested and requested != engine:
         issues.append(f"Requested narration engine {requested} resolved to {engine}; silent provider fallback is forbidden.")

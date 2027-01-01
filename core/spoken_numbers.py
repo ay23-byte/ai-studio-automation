@@ -100,13 +100,89 @@ def _spoken_match(match: re.Match) -> str:
     return words
 
 
+# A number hyphenated onto a name is still spoken in full, but ``_NUMBER``
+# deliberately skips it (its lookbehind excludes a hyphen), so the voice was fed
+# the literal token "Caesium-133". Batch B2 run 52488719864 [2] narrated that
+# line correctly and the recognizer still wrote "cesium, 1333" — the raw
+# hyphen-plus-digits shape is what both the voice and the decoder mangle.
+# Expanding it changes nothing about what is said, and the QA expectation
+# ("Caesium-133" -> caesium + num133) is untouched because the authored script
+# is never rewritten.
+#   Caesium-133 -> Caesium one hundred and thirty-three
+#   COVID-19    -> COVID nineteen
+#   AM-1990     -> AM nineteen ninety
+# Left alone on purpose: digit-digit ranges ("1945-1947"), letter-suffixed
+# identifiers ("H-1B"), dimension pairs ("3-4"), and decimals ("v2.1").
+_ATTACHED_NUMBER = re.compile(r"(?<=[A-Za-z])-(\d{1,7})(?![A-Za-z0-9])")
+
+
+def _spoken_attached(match: re.Match) -> str:
+    digits = match.group(1)
+    if _looks_like_year(digits):
+        return " " + year(int(digits))
+    if int(digits) > MAX_VALUE:
+        return match.group(0)
+    return " " + cardinal(int(digits))
+
+
 def normalise_numbers(text: str) -> str:
     """Replace standalone numbers, years, decimals and percentages with English words.
 
     Anything ambiguous is left alone: numbers attached to letters or digits (``5G``, ``CO2``, ``v2.1``),
     ranges (``2024-2025``), and digit grouping that is not thousands grouping (``1,00,000``).
+    A number hyphenated onto a name is expanded (``Caesium-133``), because it is
+    spoken in full and the raw shape is what the voice and decoder mangle.
     Text without numbers is returned unchanged.
     """
     if not isinstance(text, str):
         raise TypeError("normalise_numbers() takes a str")
-    return _NUMBER.sub(_spoken_match, text)
+    return _ATTACHED_NUMBER.sub(_spoken_attached, _NUMBER.sub(_spoken_match, text))
+
+
+# ---------------------------------------------------------------------------
+# Hyphenated number compounds in authored narration
+# ---------------------------------------------------------------------------
+# Run 52354412207 (General Shorts, English) authored the line
+#   "Caesium-one-thirty-three atoms vibrate at a staggering rate."
+# and the narration gate received, for that phrase,
+#   observed "Cesium atoms vibrate at a staggering rate."
+# The number was not merely misheard: bounded re-synthesis of the SAME
+# hyphenated string reproduced the same result, so the phrase could never be
+# repaired and the build was discarded after the sample budget.
+#
+# Hyphenating a spoken multi-word number is a presentation choice, not a spoken
+# one: "one-thirty-three" and "one thirty three" are the same four syllables.
+# Expanding the hyphens before synthesis changes nothing about what is said but
+# removes a token shape the voice and the recognizer both mangle. This is
+# applied to the SCRIPT (so the QA expectation and the TTS input stay identical)
+# and never to a transcript.
+_ENGLISH_NUMBER_WORDS = frozenset(
+    _ONES + [word for word in _TENS if word] +
+    ["hundred", "thousand", "million", "billion", "trillion", "and", "point", "oh"]
+)
+_HYPHEN_RUN = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]+(?:-[A-Za-z]+)+)(?![A-Za-z0-9])")
+
+
+def _is_number_segment(segment: str) -> bool:
+    return segment.lower() in _ENGLISH_NUMBER_WORDS
+
+
+def expand_number_compounds(text: str) -> str:
+    """Replace hyphens inside a run that joins English number words with spaces.
+
+    Only runs where at least one adjacent pair of segments is *both* number
+    words are expanded, so ordinary hyphenation ("state-of-the-art",
+    "three-dimensional", "STS-31") is left exactly as written. Idempotent.
+    """
+    if not isinstance(text, str) or "-" not in text:
+        return text if isinstance(text, str) else ""
+
+    def replacement(match: re.Match) -> str:
+        segments = match.group(1).split("-")
+        adjacent_numbers = any(
+            _is_number_segment(left) and _is_number_segment(right)
+            for left, right in zip(segments, segments[1:])
+        )
+        return " ".join(segments) if adjacent_numbers else match.group(1)
+
+    return _HYPHEN_RUN.sub(replacement, text)

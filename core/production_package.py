@@ -959,6 +959,8 @@ def write_package_scorecard(build_dir, **overrides) -> dict:
         "narration_qa": _load_first_json(root, "narration_qa.json", "qa/narration_qa.json"),
         "semantic_qa": _load_first_json(root, "semantic_qa.json", "qa/advanced_qa/semantic_qa_report.json"),
         "sync_qa": _load_first_json(root, "sync_qa.json", "qa/sync_qa.json"),
+        "editing_defects": _load_first_json(
+            root, "editing_defect_qa.json", "qa/editing_defect_qa.json"),
         "claim_report": _load_first_json(root, "research_verification.json", "claim_report.json"),
         "audio_report": _load_first_json(
             root,
@@ -1049,10 +1051,10 @@ def audit_output_package(build_dir, final_video=None) -> dict:
         "title": _has_meta("title"),
         "description": _has_meta("description"),
         "hashtags": _has_meta("hashtags", "tags"),
-        "source_citations": _has_meta("sources", "citations") or _has_file("research_verification.json", "sources.json"),
+        "source_citations": _has_meta("sources", "citations") or _has_file("research_verification.json", "research_verification_report.json", "sources.json"),
         "chapter_timestamps": _has_meta("chapters", "chapter_timestamps") or _has_file("edit_decision_list.json"),
         "asset_licensing_manifest": _has_file("licenses.csv", "asset_licensing_report.json"),
-        "research_dossier": _has_file("research_verification.json", "research_dossier.json"),
+        "research_dossier": _has_file("research_verification.json", "research_verification_report.json", "research_dossier.json"),
         "narration_qa_report": _has_file(
             "narration_qa.json",
             "qa/narration_qa.json",

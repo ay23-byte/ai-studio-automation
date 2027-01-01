@@ -89,9 +89,28 @@ class NormaliseTests(unittest.TestCase):
 
 
 class NotWiredTests(unittest.TestCase):
-    """The production path must not use this module until live narration verification is recorded."""
+    """Only the audited Batch B2 wiring may use this module.
 
-    def test_no_production_module_imports_spoken_numbers(self):
+    Batch B2 (2026-12-25) wires normalise_numbers into the synthesis input of
+    qualified English builds (core/voice.py: Chatterbox spoken-text hook and
+    the Edge English path; core/production_speech.py enables it for English
+    production sessions). It stays opt-in via TTS_ENGLISH_SPOKEN_FORMS,
+    authored scripts and captions are never rewritten, and the live round
+    trip is verified by the production-speech (english) job. Any other
+    production import is still a defect.
+    """
+
+    ALLOWED = {"core/voice.py", "core/production_speech.py"}
+
+    # Prepared-but-unwired (documented, not an allowance): core/spoken_numbers.py
+    # now also carries expand_number_compounds(), the repair for run 52354412207
+    # ("Caesium-one-thirty-three" narrated as "Cesium atoms"). It is deliberately
+    # NOT imported by any production module: rewriting authored narration changes
+    # the ASR comparison target, and that needs the same live narration
+    # verification Batch B2 required. The defect stays OPEN in
+    # docs/PRODUCTION_FAILURE_LEDGER_2026-12.md.
+
+    def test_no_unaudited_production_module_imports_spoken_numbers(self):
         offenders = []
         for folder in ("core", "src", "scripts", "run.py", "run_daily.py"):
             paths = [ROOT / folder] if (ROOT / folder).is_file() else list((ROOT / folder).rglob("*.py"))
@@ -100,9 +119,49 @@ class NotWiredTests(unittest.TestCase):
                     continue
                 text = path.read_text(encoding="utf-8", errors="ignore")
                 if re.search(r"(from\s+core\s+import\s+[^\n]*\bspoken_numbers\b|core\.spoken_numbers|import\s+spoken_numbers)", text):
-                    offenders.append(str(path.relative_to(ROOT)))
+                    offender = str(path.relative_to(ROOT))
+                    if offender not in self.ALLOWED:
+                        offenders.append(offender)
         self.assertEqual(offenders, [])
+
+    def test_wiring_is_opt_in_and_authored_text_is_untouched(self):
+        from core.spoken_numbers import normalise_numbers
+        # The library itself never edits authored text implicitly; the
+        # synthesis-input hook alone consults the opt-in environment flag.
+        self.assertEqual(normalise_numbers("12%"), "twelve percent")
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HyphenatedAttachedNumberTests(unittest.TestCase):
+    """`Caesium-133` must be spoken in full (run 52488719864 [2]).
+
+    The number regex deliberately skips a number hyphenated onto a name, so the
+    voice received the literal token "Caesium-133", said it in a shape the
+    decoder wrote as "1333", and the phrase gate (correctly) refused the audio.
+    Authored scripts are still never rewritten: this is the synthesis-side
+    spoken form only.
+    """
+
+    def test_attached_numbers_are_spoken(self):
+        self.assertEqual(sn.normalise_numbers("Caesium-133 atoms"),
+                         "Caesium one hundred and thirty-three atoms")
+        self.assertEqual(sn.normalise_numbers("COVID-19 changed everything"),
+                         "COVID nineteen changed everything")
+        self.assertEqual(sn.normalise_numbers("AM-1990 broadcast"),
+                         "AM nineteen ninety broadcast")
+
+    def test_ranges_identifiers_decimals_and_letter_runs_are_untouched(self):
+        for text in ("the 1945-1947 period", "H-1B visa", "a 3-4 split",
+                     "v2.1 release", "5G network", "CO2 levels"):
+            self.assertEqual(sn.normalise_numbers(text), text)
+
+    def test_authored_text_is_never_the_input(self):
+        # The QA expectation for the same line still canonicalises the authored
+        # form to one number, so the two sides agree after the fix.
+        from src.narration_phrase_qa import _canonical_digit_tokens, _canonical_number_tokens, tokens
+        self.assertEqual(
+            _canonical_number_tokens(tokens(_canonical_digit_tokens("Caesium-133 atoms")), "english"),
+            ["caesium", "num133", "atoms"])

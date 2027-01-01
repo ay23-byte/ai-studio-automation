@@ -42,14 +42,18 @@ CHOICES = {
     "voice_gender": ["male", "female"],
     "presenter_mode": ["talking_avatar_auto"],
     "visual_mode": ["video_first", "image_first"],
+    # A bounded choice, not a free number: 1-3 are the Mission 07 matrix cycles and 0 means "this build is
+    # not an acceptance case". A scheduled build always resolves to 0, so the weekly run can never advance
+    # an acceptance streak on its own.
+    "acceptance_cycle": ["0", "1", "2", "3"],
 }
 DEFAULTS = {
     "category": "auto", "semantic_review": "false", "minutes": "22", "language": "hinglish",
     "channel_profile": "beyond_science", "voice_gender": "male",
-    "presenter_mode": "talking_avatar_auto", "visual_mode": "video_first",
+    "presenter_mode": "talking_avatar_auto", "visual_mode": "video_first", "acceptance_cycle": "0",
 }
 FIELDS = ["topic", "category", "semantic_review", "minutes", "language", "channel_profile",
-          "voice_gender", "presenter_mode", "visual_mode"]
+          "voice_gender", "presenter_mode", "visual_mode", "acceptance_cycle"]
 
 
 class RequestError(ValueError):
@@ -97,6 +101,8 @@ def resolve(event: str, inputs: dict, request_path: Path, head_message: str, sam
                 "voice_gender": "male",
                 "presenter_mode": "talking_avatar_auto",
                 "visual_mode": "video_first",
+                # Never an acceptance cycle: a streak must be an explicit operator decision.
+                "acceptance_cycle": "0",
             }),
         }
     if event == "workflow_dispatch":

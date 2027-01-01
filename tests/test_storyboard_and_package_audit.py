@@ -59,6 +59,29 @@ class StoryboardAndPackageAuditTests(unittest.TestCase):
             self.assertEqual(full["missing"], [])
             self.assertTrue(full["complete"])
 
+    def test_audit_accepts_the_research_report_filename_the_writer_produces(self):
+        # write_research_verification_report writes research_verification_report.json;
+        # the audit previously accepted only research_verification.json, so a
+        # fully researched build still audited as missing its dossier.
+        with tempfile.TemporaryDirectory() as tmp:
+            bd = Path(tmp)
+            (bd / "final.mp4").write_bytes(b"mp4")
+            (bd / "captions.en.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n", encoding="utf-8")
+            (bd / "captions.en.vtt").write_text("WEBVTT\n", encoding="utf-8")
+            (bd / "thumbnail.jpg").write_bytes(b"jpg")
+            (bd / "release_metadata.json").write_text(
+                '{"title":"T","description":"D"}', encoding="utf-8")
+            (bd / "licenses.csv").write_text("shot_id\ns1\n", encoding="utf-8")
+            (bd / "research_verification_report.json").write_text("{}", encoding="utf-8")
+            (bd / "audio_quality_report.json").write_text("{}", encoding="utf-8")
+            (bd / "quality_report.json").write_text("{}", encoding="utf-8")
+            (bd / "production_scorecard.json").write_text("{}", encoding="utf-8")
+            (bd / "reproducibility_manifest.json").write_text("{}", encoding="utf-8")
+            report = audit_output_package(bd)
+            self.assertTrue(report["checks"]["research_dossier"],
+                            msg="the writer's actual filename must satisfy the dossier check")
+            self.assertTrue(report["checks"]["source_citations"])
+
     def test_audit_merges_metadata_supports_nested_captions_and_ignores_mix_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             bd = Path(tmp)

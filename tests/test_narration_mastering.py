@@ -1,12 +1,21 @@
 import json
 import math
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from unittest.mock import patch
 
-from src.narration_mastering import _chapter_ranges, _verify, master
+from core.ffmpeg_utils import ffmpeg_bin
+from src.narration_mastering import (DEFAULT_SIBILANCE_THRESHOLD_DB, MAX_DE_ESSENTIAL_CUT_DB,
+                                     _chapter_ranges, _deess_threshold, _verify, de_ess, deess_filter,
+                                     master, measure_sibilance)
+
+
+def _ffmpeg_available():
+    return bool(shutil.which("ffmpeg") or Path(ffmpeg_bin()).exists())
 
 
 class MasteringTests(unittest.TestCase):
@@ -117,3 +126,104 @@ class MasteringTests(unittest.TestCase):
             self.assertTrue((root/"out/master.wav").is_file())
             self.assertLessEqual(report["chapter_loudness_spread_lu"],3)
             self.assertFalse(report["production_certified"])
+
+
+class MeasuredDeEssingTests(unittest.TestCase):
+    """Mission 03 item 20: de-essing that is measured, conditional and reported.
+
+    FFmpeg has no de-esser, so the cut is a parametric EQ applied only when the
+    5-9 kHz band is actually loud relative to the speech band. The most important
+    assertion here is the negative one: a smooth voice must come out untouched.
+    An inverted comparison applied the maximum 7 dB cut to the smoothest signal,
+    which would have dulled every narration in the studio while looking like a
+    feature.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ffmpeg = _ffmpeg_available()
+        if not cls.ffmpeg:
+            return
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.samples = {}
+        for label, gain in (("smooth", 0.05), ("normal", 0.15), ("harsh", 0.60), ("extreme", 2.0)):
+            path = cls.tmp / f"{label}.wav"
+            subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error",
+                            "-f", "lavfi", "-i", "sine=frequency=150:sample_rate=48000:duration=3",
+                            "-f", "lavfi", "-i", "anoisesrc=color=pink:sample_rate=48000:duration=3",
+                            "-filter_complex",
+                            f"[1:a]highpass=f=5000,lowpass=f=9000,volume={gain}[h];"
+                            f"[0:a]volume=0.8[v];[v][h]amix=inputs=2:duration=first:normalize=0[out]",
+                            "-map", "[out]", "-ac", "1", "-c:a", "pcm_s16le", str(path)], check=True)
+            cls.samples[label] = path
+
+    def setUp(self):
+        if not self.ffmpeg:
+            self.skipTest("FFmpeg is required to measure sibilance")
+
+    def test_measurement_is_relative_and_finite(self):
+        row = measure_sibilance(self.samples["harsh"])
+        self.assertEqual(row["band_hz"], [5000, 9000])
+        for key in ("sibilant_band_db", "speech_band_db", "relative_sibilance_db"):
+            self.assertTrue(math.isfinite(row[key]), key)
+
+    def test_more_hiss_measures_closer_to_zero(self):
+        readings = {label: measure_sibilance(path)["relative_sibilance_db"]
+                    for label, path in self.samples.items()}
+        self.assertLess(readings["smooth"], readings["harsh"])
+        self.assertLess(readings["harsh"], readings["extreme"])
+
+    def test_smooth_voices_are_left_entirely_alone(self):
+        for label in ("smooth", "normal"):
+            row = measure_sibilance(self.samples[label])
+            chain, cut = deess_filter(row["relative_sibilance_db"])
+            with self.subTest(label=label):
+                self.assertEqual(chain, "")
+                self.assertEqual(cut, 0.0)
+
+    def test_harsh_voices_are_treated_and_the_treatment_measurably_works(self):
+        for label in ("harsh", "extreme"):
+            before = measure_sibilance(self.samples[label])
+            chain, cut = deess_filter(before["relative_sibilance_db"])
+            with self.subTest(label=label):
+                self.assertTrue(chain)
+                self.assertGreater(cut, 0.0)
+                out = self.tmp / f"{label}_deessed.wav"
+                subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(self.samples[label]),
+                                "-af", f"highpass=f=75,lowpass=f=14500,{chain}",
+                                "-c:a", "pcm_s16le", str(out)], check=True)
+                after = measure_sibilance(out)
+                self.assertLess(after["relative_sibilance_db"], before["relative_sibilance_db"])
+
+    def test_cut_scales_and_stays_capped(self):
+        self.assertEqual(deess_filter(-40.0)[1], 0.0)
+        mild, mild_cut = deess_filter(-14.0)
+        severe, severe_cut = deess_filter(-2.0)
+        self.assertGreater(severe_cut, mild_cut)
+        self.assertLessEqual(severe_cut, MAX_DE_ESSENTIAL_CUT_DB)
+
+    def test_threshold_is_configurable_and_forgiving_of_bad_values(self):
+        import os as _os
+        with mock.patch.dict(_os.environ, {"STUDIO_DEESS_THRESHOLD_DB": "-25"}):
+            self.assertEqual(_deess_threshold(), -25.0)
+            self.assertTrue(deess_filter(-20.0)[0])          # now above threshold
+        with mock.patch.dict(_os.environ, {"STUDIO_DEESS_THRESHOLD_DB": "not-a-number"}):
+            self.assertEqual(_deess_threshold(), DEFAULT_SIBILANCE_THRESHOLD_DB)
+        with mock.patch.dict(_os.environ, {"STUDIO_DEESS_THRESHOLD_DB": ""}):
+            self.assertEqual(_deess_threshold(), DEFAULT_SIBILANCE_THRESHOLD_DB)
+
+    def test_silence_is_refused_rather_than_maximally_treated(self):
+        # Both bands sit at the encoder noise floor, so their ratio measures 0.0 dB --
+        # which is the *most* sibilant reading the scale allows. Without the signal
+        # floor guard a silent file would take the maximum top-end cut.
+        import os
+        silent = self.tmp / "silence.wav"
+        subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "anullsrc=r=48000:cl=mono", "-t", "1", str(silent)], check=True)
+        with self.assertRaises(ValueError):
+            measure_sibilance(silent)
+        with mock.patch.dict(os.environ, {"STUDIO_DEESS": "1"}):
+            chain, report = de_ess(silent)
+        self.assertEqual(chain, "")
+        self.assertFalse(report["de_essing"]["applied"])
+        self.assertIn("could not be measured", report["de_essing"]["reason"])

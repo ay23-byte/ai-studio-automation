@@ -373,6 +373,51 @@ def _upload(job_id):
     cmd_review(_Args())
 
 
+def cmd_publish(args: argparse.Namespace) -> int:
+    """Evaluate human decisions offline unless a private submission is explicit."""
+    from core import review_contract as contract
+    from scripts import release_review_package as release
+
+    if (os.getenv("PRIVACY", "private").strip().lower() != "private"
+            or os.getenv("PUBLISH_AT_IST", "").strip()
+            or not re.fullmatch(r"[0-9a-fA-F]{64}", args.video_sha256)):
+        print("Provide the reviewed SHA-256 and use private, unscheduled settings.")
+        return 2
+    digest = args.video_sha256.lower()
+    try:
+        decisions = contract.load_decisions_text(Path(args.decisions).read_text(encoding="utf-8"))
+        if not args.confirm_private_upload:
+            result = contract.evaluate_release(
+                args.package_dir, decisions, expected_sha256=digest,
+                expected_mode=args.mode, automated=False,
+            )
+            if not result["allowed"]:
+                print("Review blocked. Check the package, MP4 hash and human decisions.")
+                return 2
+            print("Offline review passed. No upload requested.")
+            return 0
+    except (OSError, ValueError, contract.ContractError):
+        print("Cannot validate the review package or human decisions.")
+        return 2
+
+    try:
+        result = release.release_package(
+            args.package_dir, decisions, digest, confirm_private_upload=True,
+            expected_mode=args.mode, requested_privacy="private", publish_at="", automated=False,
+        )
+    except release.ReleaseBlocked:
+        print("Private release blocked. Check the review package and release report.")
+        return 2
+    except Exception:
+        print("Private upload unverified. Reconcile channel and local records before retrying.")
+        return 3
+    if result.get("outcome") != "uploaded_private_verified":
+        print("Read-back incomplete. Reconcile before retrying.")
+        return 3
+    print("Verified private upload. See release_report.json.")
+    return 0
+
+
 def cmd_upload(args):
     """Private upload through the shared release gate and duplicate checks."""
     from core.publish import publish_job, DuplicateUpload
@@ -509,7 +554,26 @@ def main():
     pd = sub.add_parser("demo", help="Build a demo video without any API keys")
     pd.add_argument("--format", choices=["shorts","long"], default="shorts")
 
+    publish = sub.add_parser("publish", help="Check human approval or explicitly upload privately", allow_abbrev=False)
+    publish.add_argument("--mode", choices=("shortform", "longform", "daily_news"), required=True)
+    publish.add_argument("--package-dir", required=True)
+    publish.add_argument("--decisions", required=True)
+    publish.add_argument("--video-sha256", required=True)
+    publish.add_argument("--confirm-private-upload", action="store_true")
+
     args = p.parse_args()
+    if args.cmd == "publish":
+        raise SystemExit(cmd_publish(args))
+    if args.cmd in {"long", "shorts", "both"} and not getattr(args, "demo", False):
+        # Fail before expensive research. Resume, saved scripts and news with
+        # an attributed template can work without a text provider.
+        from core import script_engine, llm
+        if not script_engine.GEMINI_API_KEY and not llm.configured_providers():
+            reason = ("GEMINI_API_KEY is not set and no script provider is configured. "
+                      "For local generation set OLLAMA_BASE_URL and OLLAMA_MODEL, "
+                      "or configure an existing text provider. No research or rendering started.")
+            send(f"❌ {args.cmd} script failed, nothing was built: {reason}")
+            p.error(reason)
     if args.cmd == "shorts": cmd_shorts(args)
     elif args.cmd == "long": cmd_long(args)
     elif args.cmd == "both": cmd_both(args)

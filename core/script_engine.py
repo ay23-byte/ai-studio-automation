@@ -11,6 +11,40 @@ DOCUMENTARY_MIN_DOMAINS = 5
 DOCUMENTARY_MIN_CLAIMS = 15
 DOCUMENTARY_MIN_LINKED_CLAIMS = 0.80
 
+# Two-part public suffixes that must stay attached when a publisher host is
+# reduced to its registrable domain, otherwise "bbc.co.uk" collapses to "bbc"
+# and two distinct publishers can be counted as one (or vice versa).
+_TWO_LEVEL_SUFFIXES = frozenset({
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "net.uk", "ltd.uk", "plc.uk",
+    "com.au", "net.au", "org.au", "edu.au", "gov.au",
+    "co.in", "net.in", "org.in", "gov.in", "ac.in", "edu.in",
+    "co.jp", "or.jp", "ne.jp", "ac.jp", "go.jp",
+    "co.nz", "co.za", "com.br", "com.cn", "com.mx", "com.tr", "com.sg",
+    "com.hk", "co.kr", "com.ar", "com.pe", "com.co", "co.id", "com.my",
+})
+
+
+def registrable_host(url: str) -> str:
+    """Return the publisher registrable domain for ``url`` (\"\" when unusable).
+
+    ``www.bbc.co.uk`` -> ``bbc.co.uk``, ``edition.CNN.com`` -> ``cnn.com``.
+    Used both for publisher-domain diversity and to derive the publisher name
+    a source record is missing, so the two views can never disagree.
+    """
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").strip().lower().removeprefix("www.")
+    if not host or "." not in host:
+        return host
+    labels = host.split(".")
+    if all(label.isdigit() for label in labels):
+        return host  # IP literal: keep it whole, it has no registrable domain.
+    if len(labels) >= 3 and ".".join(labels[-2:]) in _TWO_LEVEL_SUFFIXES:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
 
 class GeminiRequestError(RuntimeError):
     """Gemini API failure with metadata for safe model failover."""
@@ -48,7 +82,7 @@ RULES:
 - Social post copy: "caption" (one line for the post, built from the hook), "hashtags" (exactly five, each a single #tag with no spaces inside) and "pinned_comment" (one question inviting viewers to answer the curiosity gap in the comments).
 
 Return ONLY valid JSON:
-{{"title":"Title in selected language, max 80 chars","hook":"Recommended hook in selected language, max 50 chars","hooks_options":[{{"spoken":"...","on_screen_text":"...","first_frame":"...","recommended":true}}],"brief":{{"logline":"...","emotional_payoff":"...","curiosity_gap":"..."}},"cover":{{"concept":"...","text":"2-4 bold words","colors":"named high-contrast colours"}},"caption":"...","hashtags":["#one","#two","#three","#four","#five"],"pinned_comment":"...","ending":"loop or cta","category":"{category}","scenes":[{{"say":"...","caption":"...","accent":"...","label":"...","image":"...","keywords":[...],"sfx":"...","delivery_cue":"[lower voice]","beat_after":true}}]}}"""
+{{"title":"Title in selected language, max 80 chars","description":"Natural 2-3 sentence SEO description in selected language summarising what the viewer learns; no clickbait claims","hook":"Recommended hook in selected language, max 50 chars","hooks_options":[{{"spoken":"...","on_screen_text":"...","first_frame":"...","recommended":true}}],"brief":{{"logline":"...","emotional_payoff":"...","curiosity_gap":"..."}},"cover":{{"concept":"...","text":"2-4 bold words","colors":"named high-contrast colours"}},"caption":"...","hashtags":["#one","#two","#three","#four","#five"],"pinned_comment":"...","ending":"loop or cta","category":"{category}","sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","url":"https://...","supports":"Which narration statement this supports"}}],"claims":[{{"claim_id":"C1","claim_type":"fact","text":"The narration claim in words","source_ids":["S1"],"evidence":"quotation from a source, or the literal string unverified"}}],"scenes":[{{"say":"...","claim_refs":["C1"],"caption":"...","accent":"...","label":"...","image":"...","keywords":[...],"sfx":"...","delivery_cue":"[lower voice]","beat_after":true}}]}}"""
 
 LONGFORM_LANGUAGE_STYLE = {
     "hinglish": (
@@ -129,6 +163,7 @@ RESEARCH & EVIDENCE RULES:
 RUNTIME & NARRATION:
 - Aim for approximately {target_wpm} spoken words per minute; total narration should fit the selected runtime, not include visual directions.
 - The requested upper runtime is {duration_max} minutes. Write at least {minimum_words} spoken words across all section narration (excluding titles, visual directions, captions and metadata), target approximately {target_words} words, and do not exceed {maximum_words} words.
+- The "sections" array is a HARD GATE: it must contain at least {minimum_sections} sections — exactly one section_type "cold_open" first, one section for EVERY required type ({required_section_types}), and exactly one section_type "outro" last. A shorter array is rejected before any audio is synthesised (run 52452366198 returned 5 sections for a 5-minute documentary and the whole build was discarded), so never merge two required types into one section and never drop the outro. Short chapters are not the answer either: distribute the word minimum across all of them.
 - Distribute narration meaningfully across the cold open, five chapters and outro. Do not make chapters into short summaries.
 - Do not pad or repeat. Expand with sourced context, mechanisms, examples, evidence limitations and consequences. Never invent facts to reach a word count.
 - Write natural spoken narration in the requested language. For English, write entirely in Latin script — never Devanagari, not even for names or technical terms (transliterate names into Latin letters). For Hindi, use conversational Devanagari Hindi, with embedded technical terms and proper names also spelled in Devanagari. For Hinglish, every chapter MUST be genuinely bilingual throughout: most word-groups in Devanagari, and at least about a fifth of word-groups in Latin script (the automated minimum is 12% of either script, but do not aim at that minimum). Script rule, without exception: Hindi grammar/connectors in Devanagari; English loanwords, technical terms and names inside Hindi sentences spelled in Devanagari; Latin script only for complete English sentences and multi-word English phrases — never a single Latin word inside a Hindi sentence. Interweave English phrases/sentences with Hindi sentences in every paragraph; do not place all Hindi in one chapter or all English in another, and do not write an English paragraph followed by a Hindi paragraph. Use a natural professional Indian presenter rhythm, e.g. "जब मिशन लॉन्च हुआ, तो इंजीनियरों ने टेलीमेट्री और प्रोपल्शन डेटा को लगातार मॉनिटर किया। The rocket followed the flight plan exactly as predicted." In Hindi and Hinglish narration, write every number in words (\u0926\u094b \u0926\u0936\u092e\u0932\u0935 \u091a\u093e\u0930 \u092a\u093e\u0901\u091a), never as digits. Never transliterate Hindi words into Roman letters.
@@ -137,7 +172,7 @@ RUNTIME & NARRATION:
 - Vary sentence length, use transitions and resolve open loops.\n- Make narration sound unmistakably spoken: contractions where natural, short emphatic lines mixed with fuller explanatory sentences, human curiosity and restrained emotion.\n- Avoid robotic cadence, repeated sentence openings, generic AI phrases, overexplaining and unnatural lists. Read every paragraph aloud mentally; rewrite anything that feels stiff or difficult to say.\n- Keep the delivery brisk and engaging, but leave room for important facts, names and technical explanations to land.
 
 CINEMATIC VISUAL STORYBOARD:
-- Each chapter should contain 4-5 structured visual beats in chronological order (use 6-8 only for genuinely short chapters). Each beat needs an exact short narration_anchor copied verbatim from that chapter's narration, a distinct visual_prompt, and 2-4 precise stock keywords.
+- Each chapter should contain 4-5 structured visual beats in chronological order (use 6-8 only for genuinely short chapters). Each beat needs an exact short narration_anchor copied verbatim from that chapter's narration, a distinct visual_prompt, and 2-4 precise stock keywords. For each beat supply narration_passage, a contiguous verbatim block of complete sentences beginning with that anchor. Divide the chapter across these passages in order without gaps or overlaps.
 - Spread anchors evenly from the beginning to the end of the chapter. They must be exact substrings in order. Do not reuse the same subject, framing or stock-search idea for adjacent beats.
 - Aim for a purposeful new visual idea at meaningful narration transitions. Mix establishing wides, medium action, close-up details, environmental cutaways, process shots, maps, diagrams and evidence graphics. Avoid filler, repetitive stock and arbitrary fast cuts.
 - Include visual_type from: stock, archival, ai_reconstruction, diagram, map, chart, timeline, document, person, location, interview, presenter.
@@ -177,7 +212,7 @@ SOUND & EDITORIAL:
 
 OUTPUT:
 Return ONLY valid JSON with this structure:
-{{"title":"Accurate compelling title","description":"Natural SEO description","tags":["..."],"hook":"Cold-open line","category":"{category}","format":"longform","estimated_minutes":{duration_max},"editorial_style":"first_person_investigative","fact_check_notes":["..."],"sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","published_at":"date or unknown","url":"https://...","supports":["specific claim"]}}],"claims":[{{"claim_id":"C1","text":"One concise checkable factual claim","claim_type":"fact|estimate|allegation|analysis","source_ids":["S1"],"evidence":"Relevant source passage, table, dataset or section; paraphrase only","status":"narrated"}}],"direction":{{"purpose":"What this section establishes","temperature":"calm|rising|tense|release","reveals":["Exact sentence copied verbatim from this narration"],"rehook":"Exact sentence copied verbatim"}},"open_loops":[{{"question":"Unresolved question","opens_in":"sec-1","pays_off_in":"sec-6"}}],"packaging":{{"titles":[{{"text":"Under 60 characters","trigger":"curiosity"}}],"thumbnails":[{{"subject":"...","expression":"...","framing":"...","background":"...","text":"2-4 bold words","text_color":"named high-contrast colour","one_glance_story":"..."}}],"recommended":0,"ab_test":{{"a":"...","b":"...","metric":"click-through rate"}}}},"brief":{{"logline":"...","emotional_promise":"...","curiosity_gap":"...","angle_advantage":"why this angle beats the obvious one"}},"pinned_comment":"...","end_screen_teaser":"...","sections":[{{"section_id":"sec-1","title":"Chapter title","section_type":"cold_open|context|case_study|mechanism|expert_perspective|consequences|outro","narration":"Complete spoken narration in natural paragraphs","music_cue":"music mood for this section and how it shifts","claim_refs":["C1","C2"],"visuals":[{{"narration_anchor":"Exact short phrase copied verbatim from this narration","visual_prompt":"Specific cinematic 16:9 shot depicting this exact narration moment","visual_type":"stock","subject":"Specific subject","location":"Named location or unknown","time_period":"Supported period or unknown","shot_size":"close-up, medium, wide or macro","camera_movement":"subtle push-in, tracking, locked-off, etc.","keywords":["precise stock term one","precise stock term two"],"search_queries":["specific search phrase one","specific search phrase two"],"source_refs":["S1"],"chart_spec":null,"timeline_events":[],"on_screen_text":"Short sourced text or empty string","sound_design":"Subtle scene-specific sound cue","delivery_cue":"[lower voice] or empty","sfx":"One named sound (whoosh, riser, impact, tick, shutter, paper) or empty","map_spec":null,"visual_guardrail":"Evidence and authenticity constraints"}}],"image":"Fallback key visual prompt","keywords":["chapter backup term one","chapter backup term two"]}}]}}
+{{"title":"Accurate compelling title","description":"Natural SEO description","tags":["..."],"hook":"Cold-open line","category":"{category}","format":"longform","estimated_minutes":{duration_max},"editorial_style":"first_person_investigative","fact_check_notes":["..."],"sources":[{{"source_id":"S1","title":"Source title","publisher":"Publisher","published_at":"date or unknown","url":"https://...","supports":["specific claim"]}}],"claims":[{{"claim_id":"C1","text":"One concise checkable factual claim","claim_type":"fact|estimate|allegation|analysis","source_ids":["S1"],"evidence":"Relevant source passage, table, dataset or section; paraphrase only","status":"narrated"}}],"direction":{{"purpose":"What this section establishes","temperature":"calm|rising|tense|release","reveals":["Exact sentence copied verbatim from this narration"],"rehook":"Exact sentence copied verbatim"}},"open_loops":[{{"question":"Unresolved question","opens_in":"sec-1","pays_off_in":"sec-6"}}],"packaging":{{"titles":[{{"text":"Under 60 characters","trigger":"curiosity"}}],"thumbnails":[{{"subject":"...","expression":"...","framing":"...","background":"...","text":"2-4 bold words","text_color":"named high-contrast colour","one_glance_story":"..."}}],"recommended":0,"ab_test":{{"a":"...","b":"...","metric":"click-through rate"}}}},"brief":{{"logline":"...","emotional_promise":"...","curiosity_gap":"...","angle_advantage":"why this angle beats the obvious one"}},"pinned_comment":"...","end_screen_teaser":"...","sections":[{{"section_id":"sec-1","title":"Chapter title","section_type":"cold_open|context|case_study|mechanism|expert_perspective|consequences|outro","narration":"Complete spoken narration in natural paragraphs","music_cue":"music mood for this section and how it shifts","claim_refs":["C1","C2"],"visuals":[{{"narration_anchor":"First words of this passage","narration_passage":"Exact passage illustrated by this beat","visual_prompt":"Specific cinematic 16:9 shot depicting this exact narration moment","visual_type":"stock","subject":"Specific subject","location":"Named location or unknown","time_period":"Supported period or unknown","shot_size":"close-up, medium, wide or macro","camera_movement":"subtle push-in, tracking, locked-off, etc.","keywords":["precise stock term one","precise stock term two"],"search_queries":["specific search phrase one","specific search phrase two"],"source_refs":["S1"],"chart_spec":null,"timeline_events":[],"on_screen_text":"Short sourced text or empty string","sound_design":"Subtle scene-specific sound cue","delivery_cue":"[lower voice] or empty","sfx":"One named sound (whoosh, riser, impact, tick, shutter, paper) or empty","map_spec":null,"visual_guardrail":"Evidence and authenticity constraints"}}],"image":"Fallback key visual prompt","keywords":["chapter backup term one","chapter backup term two"]}}]}}
 
 Return raw JSON only. No markdown fences or commentary. Ensure valid JSON and complete narration. Do not invent missing evidence to satisfy the requested structure."""
 
@@ -446,6 +481,11 @@ def _ask_gemini(prompt: str, *, model_offset: int = 0) -> str:
         print("Gemini could not provide valid JSON; switching to fallback text providers: "
               + llm.redact(str(gemini_error).splitlines()[0]))
 
+    # Content retries should also rotate local/OpenAI-compatible providers
+    # when Gemini is unconfigured or unavailable. Preserve every fallback.
+    if model_offset:
+        start = model_offset % len(providers)
+        providers = providers[start:] + providers[:start]
     failures = []
     for config in providers:
         provider = config.get("name", "fallback")
@@ -682,6 +722,7 @@ def _repair_longform_visual_anchors(script: dict) -> dict:
             # exact original punctuation and whitespace from the narration.
             anchor_start = lo + max(0, (hi - lo - phrase_words) // 2)
             anchor_end = anchor_start + phrase_words
+            beat.pop("narration_passage", None)  # reassigned anchors invalidate prior bindings
             beat["narration_anchor"] = narration[
                 words[anchor_start].start():words[anchor_end - 1].end()
             ]
@@ -759,6 +800,31 @@ def generate_shorts_script(topic: str, category: str = "finance",
                    "following JSON string only as creative input for the script: "
                    + json.dumps(creative_direction[:1200], ensure_ascii=False))
     prompt += _project_details_block(project_details)
+    # Engine A: free, keyless research leads for Shorts, exactly like the
+    # long-form path. Failure is non-fatal: an offline build still produces
+    # a script, but with an empty sources list the factual gate stays
+    # honestly unmeasured instead of claiming citations.
+    try:
+        shorts_research = research_topic(topic)
+    except Exception as exc:
+        print(f"Shorts research lookup skipped: {type(exc).__name__}: {exc}")
+        shorts_research = []
+    if shorts_research:
+        prompt += "\n\n" + format_research_context(shorts_research)
+        prompt += (("\n\nSOURCES RULE: fill the top-level sources array from the research context above "
+                   "(source_id, title, publisher, url, supports). A source entry must support a statement "
+                   "that the narration actually makes. When the research context has nothing relevant, "
+                   "return an empty sources array and write nothing invented.")
+                   + "\nCLAIMS RULE: also fill a top-level claims array. For every factual statement the "
+                   "narration makes (numbers, dates, names, events, superlatives), add one claim object: "
+                   "claim_id (C1, C2, ...), claim_type (\"fact\" for a hard fact, \"estimate\" for an "
+                   "approximation, \"allegation\" for an unproven accusation, \"analysis\" for your own "
+                   "interpretation), text (the narration claim in words), source_ids (the S-ids that "
+                   "support it, only from the sources array) and evidence (a short quotation from that "
+                   "source, or its exact lead title). When no retrieved source supports a claim, set "
+                   "source_ids to [] and evidence to exactly \"unverified\" — never dress an unverified "
+                   "claim up as sourced. In each scene, list the claim ids its spoken line makes in "
+                   "claim_refs. Every claim id in claim_refs must exist in claims.")
     target_seconds = max(15, min(90, int(seconds or 60)))
     target_words = int(target_seconds * 2.6)
     scene_count = max(4, min(12, round(target_words / 16)))
@@ -770,27 +836,67 @@ def generate_shorts_script(topic: str, category: str = "finance",
     )
     # Content QA with one corrective regeneration: a truncated, off-language or
     # over-length script must never reach narration and rendering.
-    from core.content_qa import validate_shorts_script
+    from core.content_qa import (validate_shorts_script, shorts_language_diagnostics,
+                                 describe_shorts_language_failure)
     attempts = max(1, int(os.getenv("SHORTS_SCRIPT_ATTEMPTS", "2") or 2))
-    request, last_error = prompt, None
+    request, last_error, last_script, last_diagnostics = prompt, None, None, None
     for attempt in range(attempts):
         try:
-            script = _parse(_ask_gemini(request))
+            # Repeated whole-script generation failures are not repaired by
+            # repeating the identical request against the identical model: a
+            # deterministic answer keeps failing deterministically. Rotate the
+            # configured model/provider chain on each attempt instead.
+            script = _parse(_ask_gemini(request, model_offset=attempt) if attempt else _ask_gemini(request))
         except ValueError as exc:
             last_error = str(exc)
             request = prompt + "\n\nYour previous answer was not valid JSON. Return ONLY the JSON object."
             continue
         script["format"] = "shorts"
         script["category"] = category
+        # Run 52354412207 authored "Caesium-one-thirty-three", the voice
+        # dropped the number and bounded re-synthesis reproduced the defect.
+        # expand_number_compounds() in the spoken-numbers library is the
+        # prepared repair, but rewriting authored narration changes the ASR
+        # comparison target, so tests/test_spoken_numbers.py::NotWiredTests
+        # forbids importing that library here without live narration
+        # verification. That gate is honoured
+        # here rather than bypassed: the defect is recorded as OPEN in
+        # docs/PRODUCTION_FAILURE_LEDGER_2026-12.md, not silently worked around.
         report = validate_shorts_script(script, selected_language)
         if report["status"] != "FAIL":
+            # Phase 7 (factual accuracy): the claim contract is structural and
+            # fail-closed — an invalid citation (unknown source id, cited claim
+            # without evidence, dangling scene claim_ref) triggers corrective
+            # regeneration exactly like the language/phrase QA loop.
+            try:
+                from core.shorts_claims import validate_shorts_claims, ShortsClaimError
+                validate_shorts_claims(script)
+            except ShortsClaimError as exc:
+                last_error = str(exc)
+                print(f"Shorts script failed claim contract (attempt {attempt + 1}/{attempts}): {last_error}")
+                request = prompt + (
+                    f"\n\nCLAIM REPAIR REQUIRED: your previous script violated the claim contract: {last_error} "
+                    "Fix the claims array and the per-scene claim_refs. source_ids may only reference ids "
+                    "that exist in the sources array; a claim with source_ids must carry evidence; every "
+                    "claim_ref must point to an existing claim id. A claim with no supporting source keeps "
+                    "source_ids empty and evidence exactly \"unverified\". Preserve the topic, facts, scene "
+                    "structure, hooks, accents and word limits. Return only valid JSON."
+                )
+                continue
             script["content_qa"] = report
             if _clean_project_details(project_details):
                 script["project_details"] = _clean_project_details(project_details)
             _stamp_generation(script)
             return script
         last_error = "; ".join(report["issues"])
+        diagnostics = shorts_language_diagnostics(script, selected_language)
+        # Keep the most nearly valid draft, not an unrelated later monolingual draft.
+        if (last_diagnostics is None or
+                len(diagnostics["invalid_scenes"]) <= len(last_diagnostics["invalid_scenes"])):
+            last_script, last_diagnostics = script, diagnostics
         print(f"Shorts script failed content QA (attempt {attempt + 1}/{attempts}): {last_error}")
+        if last_diagnostics["invalid_scenes"]:
+            print("Shorts language diagnosis: " + describe_shorts_language_failure(last_diagnostics))
         correction = ""
         if selected_language == "hindi" and "Devanagari" in last_error:
             # Run 51519042409: two attempts returned English narration for a
@@ -819,7 +925,141 @@ def generate_shorts_script(topic: str, category: str = "finance",
             )
         request = (prompt + "\n\nYour previous answer was rejected for these reasons: " + last_error
                    + ". Fix every one of them and return ONLY the corrected JSON object." + correction)
-    raise ValueError(f"Shorts script failed content QA after {attempts} attempts: {last_error}")
+
+    # Bounded, targeted repair: rewrite ONLY the scenes that violate the
+    # language rule and keep every scene that already passed. This costs one
+    # small request instead of another full script, and it cannot silently
+    # change narration that already satisfied the gate.
+    repaired = _repair_shorts_scene_language(
+        last_script, selected_language, topic, category)
+    if repaired is not None:
+        script, report = repaired
+        try:
+            from core.shorts_claims import validate_shorts_claims
+            validate_shorts_claims(script)
+        except Exception as exc:
+            last_error = f"{last_error}; targeted scene repair produced an invalid claim contract: {exc}"
+        else:
+            script["content_qa"] = report
+            if _clean_project_details(project_details):
+                script["project_details"] = _clean_project_details(project_details)
+            _stamp_generation(script)
+            return script
+    diagnostics = last_diagnostics or (
+        shorts_language_diagnostics(last_script, selected_language) if last_script else None)
+    detail = (f" | diagnosis: {describe_shorts_language_failure(diagnostics)}"
+              if diagnostics and diagnostics.get("invalid_scenes") else "")
+    raise ValueError(f"Shorts script failed content QA after {attempts} attempts: {last_error}{detail}")
+
+
+def _repair_shorts_scene_language(script, language: str, topic: str, category: str, *,
+                                  audit: list[dict] | None = None, budget: int = 3):
+    """Rewrite only the scenes that violate the narration-language rule.
+
+    Returns ``(script, report)`` when the merged script passes content QA, else
+    ``None``. Every other scene, and every non-narration field (hooks, cover,
+    claims, sources, captions, visuals), is preserved byte-for-byte. Attempts
+    are bounded and each retry only re-sends the scenes that are still invalid.
+    """
+    import os, json as _json
+    from core.content_qa import validate_shorts_script, shorts_language_diagnostics
+    if not isinstance(script, dict):
+        return None
+    scenes = script.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        return None
+    label = {"hinglish": "Hinglish (Hindi in Devanagari mixed with English in Latin script)",
+             "hindi": "Hindi in Devanagari", "english": "English in Latin script"}.get(language)
+    if label is None:
+        return None
+    try:
+        max_rounds = max(0, min(3, int(os.getenv("SHORTS_SCENE_REPAIR_ATTEMPTS", "2"))))
+    except (TypeError, ValueError):
+        max_rounds = 2
+    working = _json.loads(_json.dumps(script, ensure_ascii=False))
+    for round_index in range(min(max_rounds, budget)):
+        diagnostics = shorts_language_diagnostics(working, language)
+        invalid = diagnostics["invalid_scenes"]
+        if not invalid:
+            report = validate_shorts_script(working, language)
+            if report["status"] != "FAIL":
+                print(f"Shorts language repaired by targeted scene rewrite (round {round_index})")
+                return working, report
+            return None
+        payload = [{"scene": index + 1, "say": working["scenes"][index].get("say", ""),
+                    "problem": diagnostics["reasons"][index]} for index in invalid]
+        request = (
+            f"You are repairing the narration language of an existing YouTube Shorts script "
+            f"about \"{topic}\" (category: {category}).\n\n"
+            f"Rewrite ONLY the narration (\"say\") of the scenes listed below so each one is "
+            f"written in {label}. Keep the same meaning, facts and approximate length as the "
+            f"original line, and keep any number spoken as words. Do not add scenes, do not "
+            f"remove scenes, and do not return any scene that is not listed.\n\n"
+            "Language rules: Hindi words and Hindi grammar in Devanagari; English phrases of "
+            "two or more words (or complete English sentences) in Latin script; a single Latin "
+            "word must never sit inside a Hindi sentence (spell embedded loanwords and names in "
+            "Devanagari instead); every number written in words, never as digits.\n\n"
+            "SCENES TO REWRITE:\n" + _json.dumps(payload, ensure_ascii=False, indent=2)
+            + "\n\nReturn ONLY valid JSON: "
+              '{"scenes":[{"scene":<number from the list>,"say":"<rewritten narration>"}]}'
+        )
+        if audit is not None:
+            import hashlib
+            snapshot = [scene["say"] for scene in payload]
+            event = {"stage": "script", "strategy": f"scene_language_{round_index + 1}",
+                     "defect": "language mismatch", "outcome": "failed",
+                     "scenes": [scene["scene"] for scene in payload],
+                     "before_sha256": hashlib.sha256(_json.dumps(snapshot).encode()).hexdigest()}
+            audit.append(event)
+        try:
+            # Round 0 already had two whole-script attempts on the primary
+            # model, so start the repair on the next model/provider in the
+            # chain instead of asking the same one a third time (run
+            # 52362021132: Gemini answered English twice, then the repair
+            # round asked Gemini again).
+            answer = _parse(_ask_gemini(request, model_offset=round_index + 1))
+        except Exception as exc:
+            print(f"Shorts targeted scene repair unavailable: {type(exc).__name__}")
+            continue
+        rows = answer.get("scenes") if isinstance(answer, dict) else None
+        if not isinstance(rows, list) or not rows:
+            print("Shorts targeted scene repair returned no scenes")
+            continue
+        replacements = {}
+        duplicate = False
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            number = row.get("scene")
+            if isinstance(number, str) and re.fullmatch(r"[1-9][0-9]{0,3}", number):
+                number = int(number)
+            if type(number) is not int or number - 1 not in invalid:
+                continue
+            index = number - 1
+            if index in replacements:
+                duplicate = True
+                break
+            replacements[index] = row.get("say")
+        if duplicate:
+            continue
+        changed = 0
+        for index, say in replacements.items():
+            if not isinstance(say, str) or not say.strip() or say.strip() == working["scenes"][index].get("say"):
+                continue
+            working["scenes"][index]["say"] = say.strip()
+            changed += 1
+        if audit is not None:
+            after = [working["scenes"][i].get("say", "") for i in invalid]
+            event["after_sha256"] = hashlib.sha256(_json.dumps(after).encode()).hexdigest()
+            if after != snapshot:
+                event["outcome"] = "pending_validation"
+        print(f"Shorts targeted scene repair round {round_index + 1}: rewrote {changed} scene(s)")
+        if not changed:
+            continue
+    report = validate_shorts_script(working, language)
+    if report["status"] != "FAIL":
+        return working, report
+    return None
 
 
 def count_longform_narration_words(script: dict) -> int:
@@ -888,9 +1128,15 @@ def _narration_beats(narration: str, topic: str, count: int) -> list[dict]:
     words = list(re.finditer(r"\S+", narration))
     count = max(1, min(count, len(words) // 3 or 1))
     subject = _subject_phrase(topic) or "documentary subject"
+    # Prefer complete sentences when distributing locally authored shots.
+    boundaries = [0] + [i for i in range(1, len(words))
+                        if narration[words[i-1].end()-1] in ".!?।"] + [len(words)]
     beats = []
     for index in range(count):
         lo, hi = (index * len(words)) // count, ((index + 1) * len(words)) // count
+        if len(boundaries) > count:
+            n = len(boundaries) - 1
+            lo, hi = boundaries[index*n//count], boundaries[(index+1)*n//count]
         hi = max(lo + 1, hi)
         anchor = narration[words[lo].start():words[min(hi, lo + 8) - 1].end()]
         passage = narration[words[lo].start():words[hi - 1].end()]
@@ -903,6 +1149,7 @@ def _narration_beats(narration: str, topic: str, count: int) -> list[dict]:
         queries = [f"{subject} {name}" for name in names[:2]] + [subject]
         beats.append({
             "narration_anchor": anchor,
+            **({"narration_passage": passage} if narration.count(passage) == 1 else {}),
             "visual_prompt": (f"Documentary footage of {subject} that illustrates this narration: "
                               f"{' '.join(passage.split())[:260]}"),
             "visual_type": "stock", "subject": subject, "location": "", "time_period": "",
@@ -921,14 +1168,14 @@ def _model_beats(section: dict, topic: str, category: str, count: int) -> list[d
     narration = str(section.get("narration") or "").strip()
     prompt = (
         "You are the visual researcher of a factual documentary. Return ONLY valid JSON in this exact shape: "
-        '{"visuals":[{"narration_anchor":"...","visual_prompt":"...","visual_type":"stock","subject":"...",'
+        '{"visuals":[{"narration_anchor":"...","narration_passage":"...","visual_prompt":"...","visual_type":"stock","subject":"...",'
         '"location":"...","time_period":"...","shot_size":"...","camera_movement":"...",'
         '"keywords":["..."],"search_queries":["..."]}]}. '
         f"Documentary topic: {topic}. Category: {category}. Chapter title: {section.get('title') or ''}. "
         f"Write exactly {count} visual beats for the chapter narration below, in the order it is spoken, "
         "spread evenly from its first sentence to its last. Rules: "
         "narration_anchor is 4-8 consecutive words copied exactly from the narration, each from a later place "
-        "than the one before. visual_prompt describes, in English, one concrete filmable picture of what is "
+        "than the one before. narration_passage gives the exact complete sentences beginning with that anchor. Cover the narration in order with no gaps or overlaps. visual_prompt describes, in English, one concrete filmable picture of what is "
         "being said at that moment. visual_type is one of: " + ", ".join(_STORYBOARD_TYPES) + ". "
         "Use archival only for real historical film or photographs that an archive would hold; "
         "use stock for everything else that is filmed, including hardware, laboratories and animations. "
@@ -953,6 +1200,7 @@ def _model_beats(section: dict, topic: str, category: str, count: int) -> list[d
         if kind not in _STORYBOARD_TYPES:
             kind = "stock"
         beats.append({
+            **({"narration_passage": raw["narration_passage"]} if raw.get("narration_passage") else {}),
             "narration_anchor": anchor, "visual_prompt": picture, "visual_type": kind,
             "subject": str(raw.get("subject") or "").strip(), "location": str(raw.get("location") or "").strip(),
             "time_period": str(raw.get("time_period") or "").strip(),
@@ -1324,22 +1572,41 @@ def validate_longform_research_quality(script: dict, min_sources: int = DOCUMENT
     claims = script.get("claims") if isinstance(script.get("claims"), list) else []
     valid_sources = {}
     domains = set()
+    derived_publishers = []
     for source in sources:
         if not isinstance(source, dict):
             continue
         source_id = str(source.get("source_id") or source.get("id") or "").strip()
         title = str(source.get("title") or "").strip()
-        publisher = str(source.get("publisher") or "").strip()
         url = str(source.get("url") or "").strip()
         try:
             parsed = urlparse(url)
             valid_url = parsed.scheme in {"http", "https"} and bool(parsed.hostname)
         except ValueError:
             valid_url = False
-            parsed = None
+        # The publisher is carried by the URL itself, so an omitted model
+        # field must not discard a source that is fully traceable. Deriving it
+        # adds no unverifiable claim: the domain-diversity count below has
+        # always come from the same hostname.
+        host = registrable_host(url) if valid_url else ""
+        publisher = str(source.get("publisher") or "").strip()
+        if source_id and title and valid_url and not publisher:
+            publisher = host
+            derived_publishers.append({"source_id": source_id, "publisher": host})
         if source_id and title and publisher and valid_url:
+            if not str(source.get("publisher") or "").strip():
+                # Write the derived name back into the record so the review
+                # package and on-screen credits attribute the source instead
+                # of showing a blank field.
+                source["publisher"] = publisher
             valid_sources[source_id] = source
-            domains.add(parsed.hostname.lower().removeprefix("www."))
+            domains.add(host)
+    if derived_publishers:
+        script["publisher_derivation"] = {
+            "policy": "url_host_v1",
+            "count": len(derived_publishers),
+            "sources": derived_publishers,
+        }
     linked_claims = 0
     for claim in claims:
         if not isinstance(claim, dict):
@@ -1464,10 +1731,18 @@ def _speak_orphaned_claims(script: dict, language: str) -> dict | None:
         return None
     claim_by_id = {str(claim.get("claim_id")): claim for claim in claims
                    if isinstance(claim, dict)}
-    exclude_types = {"cold_open", "resolved_outro"}
+    # The editorial contract normalizes aliases before it validates, and it
+    # requires the last chapter to be an outro ("ending"/"conclusion" are the
+    # aliases it accepts). Compare against the same normalized vocabulary:
+    # a raw "outro" must be excluded too, or narration is appended to the
+    # closing chapter the docstring forbids touching.
+    from core.documentary_editorial_engine import _ALIASES as _SECTION_ALIASES
+    exclude_types = {"cold_open", "outro"}
     editable = [index for index, section in enumerate(sections)
                 if isinstance(section, dict)
-                and str(section.get("section_type") or "").lower() not in exclude_types]
+                and _SECTION_ALIASES.get(str(section.get("section_type") or "").strip().lower(),
+                                         str(section.get("section_type") or "").strip().lower())
+                not in exclude_types]
     if not editable:
         editable = [index for index, section in enumerate(sections)
                     if isinstance(section, dict)]
@@ -1835,6 +2110,18 @@ def validate_longform_language(script: dict, language: str = "hinglish") -> dict
     return report
 
 
+def _longform_minimum_sections() -> int:
+    """The structure gate's own floor, so the prompt cannot disagree with it."""
+    from core.documentary_editorial_engine import MINIMUM_SECTIONS
+    return MINIMUM_SECTIONS
+
+
+def _longform_required_section_types():
+    """The section_type values the structure gate requires (sorted, stable)."""
+    from core.documentary_editorial_engine import _REQUIRED
+    return sorted(_REQUIRED)
+
+
 def _longform_language_repair_prompt(prompt: str, language: str, error: Exception, *, focused=False) -> str:
     """Build a focused repair request after a documentary fails narration-language QA."""
     selected = str(language or "hinglish").strip().lower()
@@ -1942,6 +2229,12 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
     # 49739253126: one provider's org-level token limit abandoned every
     # remaining chapter and escalated the whole build).
     max_tokens = int(os.getenv("LLM_FALLBACK_MAX_TOKENS", "32768"))
+    # The chapter-level loop owns transient retries. Avoid nesting the generic
+    # provider retry budget (180s per read) inside this loop.
+    try:
+        repair_timeout = max(30, min(120, int(os.getenv("LONGFORM_LANGUAGE_REPAIR_TIMEOUT", "90"))))
+    except (TypeError, ValueError):
+        repair_timeout = 90
     providers = llm.configured_providers()
     rewrites: dict[int, dict] = {}
     serving: dict[str, str | None] = {}
@@ -1952,9 +2245,18 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
             ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing. "
                        f"Original validation failure: {error}"),
             focused=True)
+        # Run 52151873146: groq answered "Invalid language repair for
+        # chapter 2" for chapter 3, because the prose asked for "chapter 3"
+        # (1-based) while the JSON contract showed a 0-based index. The model
+        # copied the number it had just been told. State the contract in the
+        # same request that supplies the index, and echo it in the payload.
         prompt_for_provider = (single + ' Return JSON {"sections":[{"index":'
-                               + str(index) + ',"narration":"..."}]}. Chapters to edit:\n'
-                               + json.dumps([chapter], ensure_ascii=False))
+                               + str(index) + ',"narration":"..."}]}. The "index" value MUST be '
+                               + 'copied exactly as supplied above (it is zero-based: chapter '
+                               + str(index + 1) + ' is index ' + str(index) + '), and exactly one '
+                               + 'chapter must be returned. Chapters to edit:\n'
+                               + json.dumps([{**chapter, "chapter_number": index + 1}],
+                                            ensure_ascii=False))
         def _retry_after(exc: Exception) -> float | None:
             # Groq-style 429s say "try again in 14.94s"; honoring the hint
             # once lets the same provider serve the chapter after its
@@ -1988,14 +2290,24 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     )
                     response = _parse(llm.complete(config, prompt_for_provider, json_mode=True,
                                                    temperature=repair_temperature,
-                                                   max_tokens=max_tokens)).get("sections")
+                                                   max_tokens=max_tokens, attempts=1,
+                                                   timeout=repair_timeout)).get("sections")
                     if not isinstance(response, list) or len(response) != 1:
                         raise ValueError("Language repair must return every supplied chapter.")
                     rewrite = response[0]
                     if (not isinstance(rewrite, dict) or rewrite.get("index") != index
                             or not isinstance(rewrite.get("narration"), str)
                             or not rewrite["narration"].strip()):
-                        raise ValueError(f"Invalid language repair for chapter {index}.")
+                        # 1-based in the message (the same convention as
+                        # every neighbour here) with the supplied index kept
+                        # for diagnosis: the old text printed the 0-based
+                        # index, so a failure on chapter 3 was reported as
+                        # "chapter 2" and sent the reader to the wrong
+                        # chapter (run 52151873146).
+                        supplied = rewrite.get("index") if isinstance(rewrite, dict) else None
+                        raise ValueError(
+                            f"Invalid language repair for chapter {index + 1} "
+                            f"(supplied index {index}, provider returned {supplied!r}).")
                     if numbers_in(sections[index]["narration"]) != numbers_in(rewrite["narration"]):
                         raise ValueError(f"Language repair changed numeric evidence in chapter {index + 1}.")
                     before = len(sections[index]["narration"].split())
@@ -2120,7 +2432,9 @@ def generate_longform_script(topic: str, category: str = "finance",
         topic=topic, category=("auto" if auto_category else requested_category),
         duration_min=duration_min, duration_max=duration_max, language=language_labels[requested_language],
         minimum_words=minimum_words, target_words=target_words, target_wpm=target_wpm,
-        maximum_words=maximum_words)
+        maximum_words=maximum_words,
+        minimum_sections=_longform_minimum_sections(),
+        required_section_types=", ".join(_longform_required_section_types()))
     prompt += (
         "\n\nBuild the source and claim ledger before drafting chapters. "
         f"Supply at least {DOCUMENTARY_MIN_SOURCES} complete source records across "
@@ -2154,17 +2468,26 @@ def generate_longform_script(topic: str, category: str = "finance",
     discovery_stats: dict = {}
     if verify_sources:
         from core.documentary_claim_ledger import collect_documentary_leads
+        from core.source_catalog import discover
+        extra = discover(topic, os.getenv("STUDIO_RESEARCH_CATALOGS", "").split(","))
+        discovery_stats["catalog_leads"] = len(extra)
+        from core.documentary_discovery import independent_documentary_leads
+        discover_leads = lru_cache(maxsize=1)(independent_documentary_leads)
         curated_leads = collect_documentary_leads(
-            topic, curated_leads, research_sources, DOCUMENTARY_MIN_SOURCES,
+            topic, [*curated_leads, *extra], research_sources, DOCUMENTARY_MIN_SOURCES,
             lambda request: _parse(_ask_gemini(request)),
+            discover=discover_leads, min_domains=DOCUMENTARY_MIN_DOMAINS,
         )
     discovery_stats["leads"] = len(curated_leads)
     discovery_stats["gdelt"] = len(research_sources)
-    if curated_leads:
+    # Zero live leads is precisely when a previous verified retrieval can help.
+    # The cache only supplies candidates. The claim and passage gates still run.
+    cached_rows = source_research.load_cached_source_rows(topic) if verify_sources else []
+    if verify_sources or curated_leads or cached_rows:
         packet = (source_research.documentary_source_packet(curated_leads, fetch_source, topic=topic)
-                  if verify_sources else [])
+                  if verify_sources and curated_leads else [])
         def packet_domains():
-            return {urlparse(row["url"]).hostname.lower().removeprefix("www.") for row in packet}
+            return {registrable_host(row["url"]) for row in packet} - {""}
         discovery_stats["pages"] = len(packet)
         discovery_stats["domains"] = len(packet_domains())
 
@@ -2175,8 +2498,7 @@ def generate_longform_script(topic: str, category: str = "finance",
             # saved every page they fetched. Seeded rows keep the dossier
             # buildable, and the source audit passes them offline (cache hits).
             _live_urls = {str(row.get("url") or "") for row in packet}
-            _seeds = [row for row in source_research.load_cached_source_rows(topic)
-                      if row["url"] not in _live_urls]
+            _seeds = [row for row in cached_rows if row["url"] not in _live_urls]
             if _seeds:
                 packet.extend(_seeds)
                 discovery_stats["seeds"] = len(_seeds)
@@ -2193,7 +2515,7 @@ def generate_longform_script(topic: str, category: str = "finance",
 
             def _lead_domain(url: str) -> str:
                 try:
-                    return (urlparse(url).hostname or "").lower().removeprefix("www.")
+                    return registrable_host(url)
                 except ValueError:
                     return ""
 
@@ -2214,14 +2536,20 @@ def generate_longform_script(topic: str, category: str = "finance",
                 replacement_round += 1
                 replacements = collect_documentary_leads(
                     topic, [], [], DOCUMENTARY_MIN_SOURCES,
-                    lambda request: _parse(_ask_gemini(request, model_offset=1)),
+                    lambda request: _parse(_ask_gemini(request, model_offset=replacement_round)),
                     exclude=sorted(excluded_urls),
                     exclude_domains=sorted(attempted_domains),
+                    discover=discover_leads, min_domains=DOCUMENTARY_MIN_DOMAINS,
                 )
                 fresh = [row for row in replacements
                          if str(row.get("url") or "") and row["url"] not in excluded_urls]
                 if not fresh:
-                    break
+                    # Rotate on an empty start. If known URLs were already
+                    # excluded, repeating the same exhausted search wastes
+                    # the remaining budget for the audited draft.
+                    if excluded_urls:
+                        break
+                    continue
                 excluded_urls.update(row["url"] for row in fresh)
                 attempted_domains.update(domain for domain in
                                          (_lead_domain(str(row.get("url") or ""))
@@ -2416,7 +2744,8 @@ def generate_longform_script(topic: str, category: str = "finance",
         try:
             script = _parse(generated)
             sections = script.get("sections")
-            if (not isinstance(sections, list) or len(sections) < 6 or
+            from core.documentary_editorial_engine import MINIMUM_SECTIONS as _MIN_SECTIONS
+            if (not isinstance(sections, list) or len(sections) < _MIN_SECTIONS or
                     any(not isinstance(section, dict) or not isinstance(section.get("narration"), str)
                         or not section["narration"].strip() for section in sections)):
                 # Self-describing failure (runs 51433028978/51435078954/
