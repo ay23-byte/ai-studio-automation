@@ -126,6 +126,14 @@ def build_review(script_path, workspace, *, content_type, language, voice_gender
                    # Keep the CI chatterbox guard active inside the child.
                    "CI", "GITHUB_ACTIONS")
                   if name in os.environ}
+    # Match the scheduled Short in the isolated preview. Explicit manual
+    # delivery settings remain authoritative for auditions.
+    if restricted.get("TTS_ENGINE", "").lower() == "edge" and not any(
+            os.getenv(k) for k in ("TTS_RATE", "TTS_PITCH", "TTS_FIXED_DELIVERY")):
+        from core.edge_delivery import PROFILES
+        restricted.update(TTS_DELIVERY_PROFILE="general_shorts", STUDIO_EDGE_CADENCE="general_shorts",
+                          TTS_PROSODY_PROFILE="contextual",
+                          TTS_PAUSE_SCALE=str(PROFILES["general_shorts"].pause_scale))
     # Avoid silently inventing a successful package: inspect the real output.
     before = set(output.glob("shorts_*/video.mp4"))
     run_bounded_command(args, timeout=render_budget, env=restricted,

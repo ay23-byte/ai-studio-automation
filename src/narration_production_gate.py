@@ -200,7 +200,15 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
     if voice not in {"hi-IN-SwaraNeural", "hi-IN-MadhurNeural"}:
         raise ValueError("Known fixed Hindi narrator required")
     output=Path(output)
-    rate=HINDI_EDGE_REPAIR_RATES[attempt]
+    from core.edge_delivery import active, phrase
+    from core.voice import _contextual_delivery
+    cadence = active()
+    rate = HINDI_EDGE_REPAIR_RATES[attempt]
+    pitch = "+0Hz"
+    if cadence:
+        base, pitch = phrase(cadence, 1, 3, _contextual_delivery(source)[0])
+        # Vary the native rate within a small range and recheck every take.
+        rate = f"{max(-3, int(base[:-1]) + (-2, 2, -4, -1)[attempt]):+d}%"
     def generate(text,path):
         # Hindi Edge sometimes substitutes "cruise" for "truce". On the
         # last take only, give it a pronunciation hint in its native script.
@@ -210,7 +218,7 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
             text = re.sub(r"(?i)(?<!\S)truce(?=[.,!?]?(?:\s|$))", "ट्रूस", text)
         mp3=Path(path).with_suffix(".edge.mp3")
         try:
-            asyncio.run(_synth_edge(text,voice,rate,"+0Hz",mp3))
+            asyncio.run(_synth_edge(text,voice,rate,pitch,mp3))
             _to_wav(mp3,Path(path))
         finally:
             mp3.unlink(missing_ok=True)
@@ -219,7 +227,7 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
     # acoustic context. The complete rejoined WAV must still pass exact ASR.
     if attempt == 2 and parts == [source] and focus is not None:
         parts = _focus_parts(source, focus)
-        if len(parts) > 1:
+        if len(parts) > 1 and not cadence:
             rate = "-6%"
     if attempt==3 and " ".join(parts)==source:
         if any("\u0900" <= ch <= "\u097f" for ch in source):
@@ -244,7 +252,7 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
     if attempt==0 or len(parts)<=1 or " ".join(parts)!=source:
         # A single unsplittable sentence at -6% would duplicate the first
         # Hindi retry or the original Hinglish recording.
-        if attempt == 3:
+        if attempt == 3 and not cadence:
             rate = UNSPLIT_EDGE_RATE
         generate(source,output)
         return {"rate": rate, "part_words": [len(source.split())]}
@@ -394,7 +402,7 @@ class NarrationGate:
                 raise ValueError("Narration repair exhausted")
             source=original[text]
             if engine=="edge":
-                # Mixed speech starts at -6%, so skip that duplicate candidate.
+                # Preserve the three-attempt Hinglish budget and final clause retry.
                 candidate = attempt + 1 if language == "hinglish" else attempt
                 return synth_hindi_edge_candidate(source,self.edge_voice,candidate,path,focus=focus)
             def generate(part, output):
@@ -435,6 +443,9 @@ class NarrationGate:
                 if pronunciation_policy!=getattr(self,"hindi_pronunciation_policy",pronunciation_policy):
                     raise ValueError("Fixed Hindi pronunciation policy changed")
                 identity=[self.edge_voice,edge_rates,UNSPLIT_EDGE_RATE,"+0Hz",pronunciation_policy,original[text]]
+                from core.edge_delivery import active
+                if active():
+                    identity.extend(["edge-format-cadence-v2", active()])
                 if self.language == "hinglish":
                     from src.narration_hindi_pronunciation import HINGLISH_POLICY, fixed_hinglish_voice
                     if not fixed_hinglish_voice(self.edge_voice):
