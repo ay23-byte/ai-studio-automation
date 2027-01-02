@@ -606,6 +606,7 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
             print(f"WARNING: news stage finalization failed: {exc}")
     manifest = {
         "status": "rendered_for_human_review",
+        "target_duration_seconds": script.get("target_duration_seconds"),
         "stages": stages,
         "video_path": str(final_path),
         "video_sha256": sha256_file(final_path),

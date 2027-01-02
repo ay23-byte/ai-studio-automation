@@ -34,6 +34,23 @@ def run(video, report_dir=None, manifest_path=None):
     return {**result, **identity}
 
 
+def _duration_range(manifest, identity):
+    """Use explicit review targets only for the exact, unpublished render."""
+    if not manifest.is_file():
+        return 35, 58
+    record = json.loads(manifest.read_text(encoding="utf-8"))
+    target = record.get("target_duration_seconds")
+    if target is None:
+        return 35, 58
+    if (type(target) is not int or target not in (30, 60)
+            or record.get("status") != "rendered_for_human_review"
+            or record.get("publishable") is not False or record.get("upload_performed") is not False
+            or not identity.get("video_sha256") or record.get("video_sha256") != identity["video_sha256"]):
+        raise ValueError("Invalid news duration request or unbound review video")
+    from scripts.production_acceptance import DURATION_BAND
+    return target * (1 - DURATION_BAND), target * (1 + DURATION_BAND)
+
+
 def _run(video, report_dir=None, manifest_path=None, identity=None):
     video = Path(video)
     data = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
@@ -51,8 +68,10 @@ def _run(video, report_dir=None, manifest_path=None, identity=None):
         fps = n/d if d else 0
     except (TypeError, ValueError, ZeroDivisionError):
         fps = 0
+    manifest = Path(manifest_path) if manifest_path else video.parent / "production_manifest.json"
+    low, high = _duration_range(manifest, identity or {})
     checks = [(v.get("width")==1080 and v.get("height")==1920,"resolution must be 1080x1920"),
-      (29.9<=fps<=30.1,"frame rate must be 30 fps"),(35<=dur<=58,"duration must be 35–58 seconds"),
+      (29.9<=fps<=30.1,"frame rate must be 30 fps"),(low<=dur<=high,f"duration must be {low:g}–{high:g} seconds"),
       (v.get("codec_name")=="h264","video must be H.264"),(v.get("pix_fmt")=="yuv420p","pixel format must be yuv420p"),
       (a.get("codec_name")=="aac","audio must be AAC"),(int(a.get("sample_rate",0))==48000,"audio must be 48 kHz")]
     errors += [message for ok,message in checks if not ok]
@@ -64,7 +83,7 @@ def _run(video, report_dir=None, manifest_path=None, identity=None):
         if result.returncode != 0: warnings.append(f"{label} scan could not be completed.")
         elif marker in (result.stderr or ""): warnings.append(f"{label} detected; inspect timestamps.")
     if errors:
-        return {"status":"FAIL","duration_seconds":round(dur,2),"fps":round(fps,2),
+        return {"status":"FAIL","duration_bounds_seconds":[low,high],"duration_seconds":round(dur,2),"fps":round(fps,2),
             "resolution":f'{v.get("width")}x{v.get("height")}',"errors":errors,"warnings":warnings,
             "human_review_required":True,"publication_ready":False}
     root = Path(report_dir) if report_dir else video.parent/"advanced_qa"
@@ -154,7 +173,7 @@ def _run(video, report_dir=None, manifest_path=None, identity=None):
     warnings.extend(f"Audio: {item}" for item in audio.get("warnings",[]))
     warnings.extend(f"Visual: {item.get('message')}" for item in visual.get("issues",[]) if item.get("level")=="warning")
     return {"status":"FAIL" if errors else ("REVIEW" if warnings else "PASS"),
-        "duration_seconds":round(dur,2),"fps":round(fps,2),"resolution":f'{v["width"]}x{v["height"]}',
+        "duration_bounds_seconds":[low,high],"duration_seconds":round(dur,2),"fps":round(fps,2),"resolution":f'{v["width"]}x{v["height"]}',
         "errors":errors,"warnings":warnings,"audio_quality_report":str(root/"audio_quality_report.json"),
         "visual_quality_report":str(root/"visual_quality_report.json"),"semantic_qa_report":str(root/"semantic_qa_report.json"),
         "caption_qa_report":str(root/"caption_qa_report.json"),

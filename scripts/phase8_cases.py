@@ -388,6 +388,7 @@ def news_case(duration: int, language: str, out_dir: str | Path) -> dict:
     (out / "reviewed_story.json").write_text(
         json.dumps(packet, ensure_ascii=False, indent=2), encoding="utf-8")
     draft = {
+        "target_duration_seconds": duration,
         "editorial_status": "draft_requires_human_script_and_visual_review",
         "title": NEWS_TITLES[language],
         "language": language,
