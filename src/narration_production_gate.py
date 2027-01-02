@@ -121,6 +121,11 @@ def _hindi_clause_parts(sentences):
         if not cuts:
             cuts=[i for i in valid if words[i-1].endswith((",", ";"))]
         if not cuts:
+            # A short attribution can end before the subject. Give the
+            # adjective a fresh onset while keeping its noun attached.
+            cuts = [i for i in range(3, len(words)-4)
+                    if words[i-2:i] == ["के", "अनुसार"] and words[i] in {"नई", "नए", "नया"}]
+        if not cuts:
             parts.append(sentence)
             continue
         cut=min(cuts,key=lambda i: (abs(len(words)-2*i),i))
