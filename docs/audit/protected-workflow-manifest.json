@@ -301,6 +301,7 @@
     "core/news_editorial.py": "dc45a218e77624a756a41869bd0c5e01f0bccc954b0fce268afccdefd6ee02e1",
     "core/news_motion.py": "eafcf333e960be8706fad2e2d6f5018134ae90748d8e6e63d398bdf149b3f8b5",
     "core/news_private_release.py": "0b8d7c8053aac4d5445abff3734a7a5904146f3d0cc00afee1b7efadeb89d875",
+    "core/news_programme_voice.py": "618d28301d860453b55c77a051c9eca38c21e222c91b80a15b01204bd5d88f30",
     "core/news_research.py": "3f445bbf71deba0d41ebf12f25984b25721a8dc07796b1d0308d4e8f73e1f106",
     "core/news_semantic_qa.py": "7c47144060a61bf5c41140109118a82ee0cc985ca90761fd8896d20cf4b6b285",
     "core/news_short_asset_provenance_qa.py": "6f9ea0a8fbdd42ee9784c92f406fe54144e860344dedd7e2b6851b11b35753b5",
@@ -520,8 +521,7 @@
     "schemas/production-manifest-v2.schema.json": "591e3649a700207a612688614dcb976419f09e475d52819b0f38ef95759dd097",
     "schemas/review-decisions-v2.schema.json": "44416d9c51ea8887ad62976814dc69f3089e8395780a3b8961f7343268a23c08",
     "config/trusted_sources.json": "23118e018716f2b74bd9200a6d3a2d1d8e180bfdcf16026b73c02ff8835e820d",
-    "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb",
-    "core/news_programme_voice.py": "618d28301d860453b55c77a051c9eca38c21e222c91b80a15b01204bd5d88f30"
+    "config/blocklist_sources.json": "c375f6b63e16af83122f28a0dffd05773256c3ae62702d61857fc4e1417ec0fb"
   },
   "workflows": {
     "archival-documentary-production-trial.yml": {
