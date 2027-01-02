@@ -45,7 +45,7 @@ def _text_hash(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _repeated_position(records):
+def _repeated_position(records: list[dict], source: str = "") -> int | None:
     """Use only the location of a recurrent error, never the decoder's words."""
     checked = [r["qa"]["phrases"][0] for r in records if "qa" in r]
     if len(checked) < 2:
@@ -56,6 +56,11 @@ def _repeated_position(records):
                 and type(e.get("reference_index")) is int
                 and 0 <= e["reference_index"] < row.get("expected_words", 0)}
     common = positions(checked[-2]) & positions(checked[-1])
+    if source and len(common) > 1:
+        # A short interior word can be unsafe to synthesize alone. Try the
+        # next repeatedly rejected position before falling back to rate only.
+        from src.narration_production_gate import _focus_parts
+        return next((i for i in sorted(common) if len(_focus_parts(source, i)) > 1), None)
     return min(common) if common else None
 
 
@@ -149,7 +154,7 @@ def repair(phrases, model, language, destination, *, max_attempts=2,
                         try:
                             if target_repeated_errors:
                                 delivery = synth(expected, language, candidate,
-                                                 focus=_repeated_position(records))
+                                                 focus=_repeated_position(records, expected))
                             else:
                                 synth(expected,language,candidate)
                         except Exception as exc:
