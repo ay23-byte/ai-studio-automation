@@ -189,6 +189,10 @@ def _moving_news_source(source: Path, workdir: Path, index: int) -> tuple[Path, 
     }
 
 
+def _news_sample_clock(duration):
+    return f"aresample=48000,asetpts=N/SR/TB,apad,atrim=duration={duration:.9f}"
+
+
 def _news_voice_edges(durations):
     """Smooth brief level jumps on the decoded voice, before mixing with music."""
     cursor = 0.0
@@ -592,7 +596,10 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         f"{fade_after_narration(total, mux_duration)},"
         # FFmpeg alimiter defaults to automatic makeup gain, raising the
         # just-mastered peak back toward full scale. Preserve headroom for AAC.
-        f"{news_audio_master_filter()}[aout]"
+        # Loudnorm flushes its look-ahead in smaller blocks. Some FFmpeg
+        # versions leave a timestamp hole before the final blocks. Clock
+        # contiguous PCM by sample count before AAC packetisation.
+        f"{news_audio_master_filter()},{_news_sample_clock(mux_duration)}[aout]"
     )
     with tempfile.NamedTemporaryFile(prefix=".review-short-candidate-", suffix=".mp4",
                                      dir=outdir, delete=False) as handle:
