@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 # Direct script execution puts scripts/ rather than the repository root on
@@ -266,6 +267,35 @@ def prepare_candidate_script(script: dict, packet: dict, scene_assets: list[dict
     return candidate
 
 
+def _fetch_moving_candidate(fetch, keywords, path, used_ids, prompt, index):
+    """Check motion while candidates can still be replaced, before review."""
+    from core.news_short_production import _moving_news_source
+    from core.source_sanitizer import sanitize_clip
+
+    rejected = False
+    for attempt in range(3):
+        if not fetch(keywords, path, used_ids, scene_prompt=prompt):
+            break
+        try:
+            with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+                clean = sanitize_clip(path, Path(scratch), grade=0.0)
+                _moving_news_source(clean, Path(scratch), index)
+            return True
+        except RuntimeError as exc:
+            if not any(reason in str(exc) for reason in (
+                "no usable moving window", "trimmed video still freezes",
+                "no usable non-black content",
+            )):
+                raise
+            rejected = True
+            print(f"Scene {index} rejected stock candidate {attempt + 1} during motion screening")
+            path.unlink(missing_ok=True)
+            path.with_suffix(path.suffix + ".source.json").unlink(missing_ok=True)
+    if rejected:
+        raise RuntimeError(f"Scene {index} needs a moving licensed replacement before review")
+    return False
+
+
 def prepare_assets(artifact_dir: str | Path, output_dir: str | Path) -> dict:
     artifact_dir, output_dir = Path(artifact_dir), Path(output_dir)
     packet = json.loads(find_one(artifact_dir, "reviewed_story.json").read_text(encoding="utf-8"))
@@ -308,7 +338,7 @@ def prepare_assets(artifact_dir: str | Path, output_dir: str | Path) -> dict:
                 )
                 keywords = scene.get("keywords") or [scene.get("image", "")]
             search_prompt = visual_search_brief(scene, keywords)
-            if fetch_clip(keywords, clip_path, used_ids, scene_prompt=search_prompt):
+            if _fetch_moving_candidate(fetch_clip, keywords, clip_path, used_ids, search_prompt, index):
                 asset_type, asset_path, ai_disclosure = "video", clip_path, False
                 metadata = json.loads(clip_path.with_suffix(clip_path.suffix + ".source.json").read_text(encoding="utf-8"))
                 if float(metadata.get("relevance_score", 0)) < 0.45:

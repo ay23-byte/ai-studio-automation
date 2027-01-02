@@ -120,3 +120,46 @@ def test_news_does_not_darken_a_bright_scene_to_black(monkeypatch):
     effect = _news_flash_filter("v.mp4", [{"start_frame": 0, "frame_count": 6}])
     assert "*0.750" in effect
     assert "between(n,4,4)" in effect
+
+
+def test_reject_frozen_stock_before_review(tmp_path, monkeypatch):
+    from scripts.prepare_news_short_assets import _fetch_moving_candidate
+    from core import source_sanitizer, news_short_production
+    monkeypatch.setattr(source_sanitizer, "sanitize_clip", lambda p, *a, **k: p)
+    path = tmp_path / "candidate.mp4"
+    sidecar = path.with_suffix(".mp4.source.json")
+
+    def fetch(keywords, target, used, scene_prompt):
+        assert not target.exists() and not sidecar.exists()
+        clip = "moving" if "still" in used else "still"
+        used.add(clip)
+        target.write_text(clip)
+        sidecar.write_text(clip)
+        return True
+
+    def check(candidate, work, index):
+        if candidate.read_text() == "still":
+            raise RuntimeError("no usable moving window")
+
+    monkeypatch.setattr(news_short_production, "_moving_news_source", check)
+    assert _fetch_moving_candidate(fetch, [], path, set(), "storm", 2)
+    assert path.read_text() == sidecar.read_text() == "moving"
+
+
+def test_news_master_keeps_aac_packet_clock_continuous(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    from core.news_short_production import _news_sample_clock, news_audio_master_filter
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("FFmpeg is required")
+    out = tmp_path / "master.m4a"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "sine=sample_rate=44100:duration=8.23", "-af",
+                    news_audio_master_filter() + "," + _news_sample_clock(8.23),
+                    "-c:a", "aac", str(out)], check=True)
+    pts = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+                                   "packet=pts", "-of", "csv=p=0", str(out)], text=True)
+    samples = [int(line.split(",")[0]) for line in pts.splitlines() if line.strip()]
+    assert len(samples) >= 385
+    assert all(b - a == 1024 for a, b in zip(samples, samples[1:]))
