@@ -429,6 +429,9 @@ _ENGLISH_SPELLING_VARIANTS = {
     # The script is written in British English; the decoder normalises to US
     # spelling, so a correct narration was reported as a substitution.
     "caesium": "cesium", "unshakeable": "unshakable",
+    # News run 53199090515. Only this spelling pair is equivalent. Keep
+    # the separate lead/led substitution available for targeted re-synthesis.
+    "specialised": "specialized",
 }
 
 

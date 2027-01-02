@@ -1103,7 +1103,18 @@ def validate(video: str | Path, *, manifest: Mapping | None = None,
     # because the report is exactly the pipeline self-assertion this gate exists to re-check.
     allegations.setdefault("quality_report",
                            (claims or {}).get("quality_report") or package.get("quality_report"))
-    allegations.setdefault("contains_synthetic", (package.get("publish") or {}).get("contains_synthetic"))
+    publish = package.get("publish") or {}
+    if publish.get("contains_synthetic") is True or (publish and allegations.get("contains_synthetic") is True):
+        # A caller cannot override a package declaration or supply unattached
+        # disclosure text. Inspect the exact description the reviewer receives.
+        from core.review_contract import SYNTHETIC_VISUAL_DISCLOSURE
+        description = publish.get("description")
+        lines = description.splitlines() if isinstance(description, str) else []
+        allegations["contains_synthetic"] = True
+        allegations["synthetic_disclosure"] = next(
+            (line for line in lines if line.strip() == SYNTHETIC_VISUAL_DISCLOSURE), "")
+    else:
+        allegations.setdefault("contains_synthetic", publish.get("contains_synthetic"))
     delivery = {**(expected or {})}
     delivery.setdefault("duration_seconds", allegations.get("duration_seconds"))
     delivery.setdefault("resolution", allegations.get("resolution"))
