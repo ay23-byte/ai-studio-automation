@@ -941,6 +941,9 @@ def score(expected, observed, *, language=None):
             compacted.append({"acronym": word.lower(), "letters": letters, "side": "expected"})
             return word
         reference = re.sub(run, compact, expected)
+        if re.search(r"\bP fifty-two\b", reference):
+            # Only separate the exact designation spoken by the narrator.
+            heard = re.sub(r"\b[Pp]-?52\b", "P 52", heard)
         if re.search(r"\bESO\b", reference):
             # Preserve every letter and digit, including a wrong suffix.
             heard = re.sub(r"(?i)\b(ESO)[ -]?(\d{1,3})[ -]?([a-z])[ -]?(\d{1,4})\b",

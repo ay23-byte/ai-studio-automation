@@ -373,6 +373,17 @@ class AudioDefectTests(BaseCase):
         self.assertTrue(any("true peak" in row["message"] or "clipping" in row["message"]
                             for row in report["blocking_failures"]), reasons(report))
 
+    def test_nearby_sound_is_not_a_step_at_the_cut(self):
+        from src.final_video_qa import _boundary_discontinuities
+        clip = bad_join_clip()
+        probe = {"duration_seconds": 4.0, "fps": 30}
+        # Same hard join displaced by 140 ms, as in the speech fixture.
+        outside = _boundary_discontinuities(clip, probe, thresholds(), at=[1.86])
+        self.assertLess(outside["outlier_ratio"], thresholds()["discontinuity_outlier_ratio"])
+        inside = _boundary_discontinuities(clip, probe, thresholds(), at=[1.98])
+        self.assertGreater(inside["outlier_ratio"], thresholds()["discontinuity_outlier_ratio"])
+        self.assertGreater(inside["level_step"], thresholds()["discontinuity_level_step"])
+
     def test_a_botched_join_is_located_to_the_second(self):
         report = validate_clip(bad_join_clip(), scenes=two_scene_plan(),
                                claims={"language": "english", "duration_seconds": 4.0})

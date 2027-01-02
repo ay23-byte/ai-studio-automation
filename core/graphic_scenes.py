@@ -852,7 +852,7 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
     if kind not in _SUPPORTED_KINDS:
         return None
     transformer = (vertical and kind == "diagram" and shot.get("diagram_type") == "transformer"
-                   and shot.get("transformer_view") in ("windings", "flux", "induction"))
+                   and shot.get("transformer_view") in ("windings", "flux", "induction", "primary", "ratio"))
     if not transformer and os.getenv("STUDIO_MOTION_ENGINE", "native") != "native":
         from core.browser_motion import render
         try:

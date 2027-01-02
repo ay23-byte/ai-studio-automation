@@ -706,12 +706,15 @@ def _screen_narration_audio(path, *, label, characters=0):
             "peak_dbfs": peak, "silence_threshold_dbfs": -55.0}
 
 
-def _join(wavs, pauses, out, speed=1.0):
+def _join(wavs, pauses, out, speed=1.0, *, scene_gaps=None):
     inputs, filters = [], []
     for i, wav in enumerate(wavs):
         inputs += ["-i", str(wav)]
         pad = f",apad=pad_dur={pauses[i]:.3f}" if pauses[i] > 0 else ""
-        filters.append(f"[{i}:a]aresample=44100,atempo={max(0.5, min(float(speed), 2.0)):.3f}{pad}[a{i}]")
+        # Ease the onset after a silent news break before mastering. Keep
+        # every sample and never fade the interior phrases of a scene.
+        onset = ",afade=t=in:d=0.060:curve=hsin" if scene_gaps and i and scene_gaps[i-1] else ""
+        filters.append(f"[{i}:a]aresample=44100,atempo={max(0.5, min(float(speed), 2.0)):.3f}{onset}{pad}[a{i}]")
     filters.append("".join(f"[a{i}]" for i in range(len(wavs))) +
                    f"concat=n={len(wavs)}:v=0:a=1[cat]")
     # Keep documentary speech present without crushing its natural dynamics.
@@ -833,7 +836,7 @@ def chatterbox_reference_fingerprint():
 
 # Spell common loanwords and initialisms for Chatterbox's Hindi token.
 # Keep the original script for subtitle alignment and the English token for English phrases.
-CHATTERBOX_PRONUNCIATION_VERSION = "4"
+CHATTERBOX_PRONUNCIATION_VERSION = "5"
 _HINDI_LOANWORDS = {
     "quantum": "क्वांटम", "physics": "फ़िज़िक्स", "technology": "टेक्नोलॉजी",
     # Common science loanwords: explicitly plan the Hindi-script spoken form.
@@ -923,6 +926,11 @@ def _english_spoken_forms(text):
 # (_script_acronyms one-letter drop, letter-run fold) cover the decoder
 # noise on the letter-spelled audio.
 _ACRONYM_LETTER_SPELLINGS = {
+    # Keep flight identifiers and instrument names distinct from similar
+    # words heard in documentary runs 53204227769 and 53204354565.
+    "TLI": "T L I",
+    "NIRCam": "N I R C A M",
+    "P52": "P fifty-two",
     "ESA": "E S A",
     "STS": "S T S",
     # Run 52519953340 [6]: "your GPS map would miscalculate your physical
@@ -941,7 +949,7 @@ def _expand_script_acronyms(text):
         word = match[0]
         spelled = _ACRONYM_LETTER_SPELLINGS.get(word)
         return spelled if spelled else word
-    return re.sub(r"\b[A-Z]{2,6}\b", replace, str(text or ""))
+    return re.sub(r"\b(?:NIRCam|P52|[A-Z]{2,6})\b", replace, str(text or ""))
 
 
 def _chatterbox_spoken_text(text, language_id):
@@ -1231,6 +1239,8 @@ def _edge_voice_candidates(language, gender):
         if not fixed_hinglish_voice(preferred):
             raise ValueError("Invalid fixed Hinglish narrator configuration")
         return [preferred]
+    if language == "hindi" and os.getenv("STUDIO_PRODUCTION_NARRATION") == "verified-v1":
+        return [preferred]
     key = ("english" if language == "english" else "other", "female" if gender == "female" else "male")
     return list(dict.fromkeys([preferred, *_EDGE_FALLBACK_VOICES[key]]))
 
@@ -1272,9 +1282,14 @@ def _synth_all_edge(sentences, language, gender, build_dir):
     for voice in _edge_voice_candidates(language, gender):
         wavs = []
         failed_index = None
-        for attempt in range(1, passes + 1):
+        # Each successful phrase earns the next one its own bounded budget.
+        # Outages on separate phrases must not exhaust a whole documentary.
+        attempt = 1
+        while attempt <= passes:
             try:
                 for i in range(len(wavs), len(sentences)):
+                    if i != failed_index:
+                        attempt = 1
                     sentence = sentences[i]
                     if i == failed_index and attempt == passes and passes > 1:
                         # Last try with this voice: the same words without symbols, in case the
@@ -1326,6 +1341,7 @@ def _synth_all_edge(sentences, language, gender, build_dir):
                     print(f"WARNING: Edge voice {voice} failed at phrase {len(wavs) + 1} of {len(sentences)} "
                           f"({exc}); trying the same voice again in {wait:.0f} s.")
                     time.sleep(wait)
+                attempt += 1
         # Which phrase stopped which voice, and why: without this a failed build cannot be
         # told apart from an outage (production build 43702915253 named the last voice only).
         stopped = min(len(wavs), len(sentences) - 1)
@@ -1451,7 +1467,7 @@ def narration_playback_speed(engine=None):
     return _playback_speed(selected or "chatterbox")
 
 
-def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False, breaks=None):
+def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False, breaks=None, news_scenes=None):
     """Speak ``text`` and return ``(voice.wav, [(start, end, phrase), ...])``.
 
     ``breaks`` adds the silences the script asks for: ``{words spoken before it: seconds}``.
@@ -1462,7 +1478,18 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     # verify each full sentence rather than rejoining before recognition.
     # No text or pronunciation change and other callers retain the default.
     authored = None
-    if sentence_chunks:
+    if news_scenes is not None:
+        from core.news_short_evidence import NEWS_SCENE_GAP
+        if sentence_chunks or breaks or not news_scenes or " ".join(news_scenes) != text:
+            raise ValueError("News scene text differs from the requested bulletin")
+        original_chunks, authored = [], []
+        for scene in news_scenes:
+            chunks = _speech_chunks(scene, language=language)
+            if not chunks or " ".join(chunks).split() != scene.split():
+                raise ValueError("News chunking changed approved words")
+            original_chunks.extend(chunks)
+            authored.extend([0.0] * (len(chunks)-1) + [NEWS_SCENE_GAP])
+    elif sentence_chunks:
         if breaks:
             raise ValueError("Sentence-boundary narration does not support authored pauses")
         from src.narration_hindi_pronunciation import fixed_hinglish_voice
@@ -1499,7 +1526,8 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     pauses = [_pause_after(chunk) for chunk in sentences[:-1]] + [0.0]
     if authored:
         # A silence written into the script replaces the shorter punctuation pause.
-        pauses = [max(pause, extra) for pause, extra in zip(pauses[:-1], authored)] + [0.0]
+        pauses = [(extra if news_scenes is not None and extra else max(pause, extra))
+                  for pause, extra in zip(pauses[:-1], authored)] + [0.0]
 
     global _LAST_EDGE_FAILURES, _LAST_CHATTERBOX_LANGUAGES
     _LAST_EDGE_FAILURES = []
@@ -1626,7 +1654,8 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     with tempfile.NamedTemporaryFile(dir=build_dir, prefix=".voice-", suffix=".wav", delete=False) as handle:
         temporary = Path(handle.name)
     try:
-        _join(wavs, pauses, temporary, speed=playback_speed)
+        _join(wavs, pauses, temporary, speed=playback_speed,
+              **({"scene_gaps": authored} if news_scenes is not None else {}))
         assembled = _screen_narration_audio(temporary, label="Assembled narration")
         expected_seconds = sum(durations) + sum(pauses)
         tolerance = max(0.35, expected_seconds * 0.01, len(wavs) * 0.04)

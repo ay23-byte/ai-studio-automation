@@ -182,6 +182,15 @@ class DailyNewsPackageTests(unittest.TestCase):
                      "evidence/narration/scene_01.json"):
             self.assertTrue((root / name).is_file(), name)
         self.assertEqual(contract.find_packages(self.root), [root])
+        from scripts.production_acceptance import collect_case_evidence
+        bundle = self.root / "acceptance"
+        collect_case_evidence("NW-30-HI", bundle, [root], measured_seconds=28, git_sha="a"*40)
+        visual = json.loads((bundle / "evidence/visual_asset_manifest.json").read_text())
+        self.assertEqual(visual["video_sha256"], manifest["video"]["sha256"])
+        self.assertEqual(len(visual["assets"]), len(manifest["scenes"]))
+        for row in visual["assets"]:
+            self.assertEqual(row["sha256"], contract.sha256_file(root / row["file"]))
+            self.assertEqual(row["rights"]["status"], "unreviewed")
         decisions = approve(root)
         with fake_media("daily_news"):
             self.assertTrue(contract.evaluate_release(root, decisions, expected_mode="daily_news")["allowed"])

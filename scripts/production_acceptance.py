@@ -523,11 +523,33 @@ def collect_case_evidence(case: str, bundle_dir: Path, build_dirs: Sequence[Path
             break
 
     if video is None:
-        # No explicit artifact supplied: the largest MP4 the pipeline wrote is the delivered render. Picking
-        # the largest rather than the newest avoids grabbing a per-scene segment or a preview.
-        candidates = [found for source_dir in sources for found in source_dir.rglob("*.mp4")
-                      if found.is_file() and found.stat().st_size > 0]
-        video = max(candidates, key=lambda path: path.stat().st_size) if candidates else None
+        # The raw news timeline can exceed the subtitled mix in bytes.
+        # Bind evidence to the packaged delivery, never to an intermediate.
+        deliveries = {}
+        for source_dir in sources:
+            for manifest in source_dir.rglob("production_manifest.json"):
+                if manifest.parent.name != "shared_review_package":
+                    continue
+                record = json.loads(manifest.read_text(encoding="utf-8")).get("video") or {}
+                if not record.get("file") or not record.get("sha256"):
+                    continue
+                path = (manifest.parent / record["file"]).resolve()
+                if (not path.is_relative_to(manifest.parent.resolve()) or not path.is_file()
+                        or path.suffix.lower() != ".mp4" or _sha256_file(path) != record["sha256"]):
+                    raise ValueError("Delivered video differs from its review manifest")
+                deliveries[record["sha256"]] = path
+        if len(deliveries) > 1:
+            raise ValueError("Multiple different review deliveries for one case")
+        if deliveries:
+            video = next(iter(deliveries.values()))
+        elif case.startswith("NW-"):
+            # Failed news renders can have a review copy without a package.
+            video = next((p for folder in sources for p in folder.rglob("review_short.mp4")
+                          if p.is_file() and p.stat().st_size), None)
+        else:
+            candidates = [found for source_dir in sources for found in source_dir.rglob("*.mp4")
+                          if found.is_file() and found.stat().st_size > 0]
+            video = max(candidates, key=lambda path: path.stat().st_size) if candidates else None
     video_by_reference = False
     if measured_seconds is None and video is not None and Path(video).is_file():
         # Nobody supplied a measurement: derive it from the delivered render. A documentary case has no

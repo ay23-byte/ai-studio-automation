@@ -157,6 +157,11 @@ def _create_package_locked(script_path: str | Path, render_dir: str | Path,
               (root / "evidence/credits.txt", identities["credits_sha256"]))
     if any(contract.sha256_file(path) != digest for path, digest in copied):
         raise ValueError("News render evidence changed while the package was being created.")
+    if scene_reports and "programme_source" in scene_reports[0]:
+        master_report = render_dir / "build" / "bulletin" / "narration_synthesis_report.json"
+        relative = packaging.copy_into(master_report, root, "evidence/narration/programme.json")
+        if contract.sha256_file(root / relative) != scene_reports[0]["programme_source"]["report_sha256"]:
+            raise ValueError("Programme narration report changed while packaging.")
     for index, record in enumerate(renderer_manifest["narration_scenes"], 1):
         report_path = render_dir / "build" / f"voice_{index - 1:02d}" / "narration_synthesis_report.json"
         relative = packaging.copy_into(report_path, root, f"evidence/narration/scene_{index:02d}.json")
@@ -275,6 +280,21 @@ def _create_package_locked(script_path: str | Path, render_dir: str | Path,
                    ({"mode": renderer_manifest.get("presenter_mode"),
                      "integration": renderer_manifest.get("avatar_integration")}
                     if renderer_manifest.get("presenter_mode") else None)})
+    # Keep a portable, scene-ordered inventory alongside the review package.
+    # Only export metadata from the verified sources and copied assets.
+    inventory = []
+    for i, (scene, segment) in enumerate(zip(manifest["scenes"], segments), 1):
+        asset = scene["assets"][0]
+        digest = contract.sha256_file(root / asset["path"])
+        if digest != segment["source_sha256"]:
+            raise ValueError(f"News scene {i} changed before writing its visual manifest")
+        inventory.append({"scene": i, "scene_id": scene["scene_id"], "file": asset["path"],
+                          "sha256": digest, "sidecar_sha256": segment["sidecar_sha256"],
+                          "start_frame": segment["start_frame"], "frame_count": segment["frame_count"],
+                          "source_ids": scene["source_ids"], "asset_type": asset["asset_type"],
+                          "rights": asset["rights"], "provenance": asset["provenance"]})
+    contract.write_json(root / "visual_asset_manifest.json",
+                        {**qa_identity, "assets": inventory, "human_review_required": True})
     contract.write_package(root, manifest, checklist_title="Daily news Short: human review required",
                            checklist_items=CHECKLIST)
     return root

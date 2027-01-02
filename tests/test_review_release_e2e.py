@@ -76,7 +76,7 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
                            "source_sha256": contract.sha256_file(source)})
         (self.build / "asset_manifest.json").write_text(json.dumps({"assets": assets}))
         (self.build / "script.json").write_text(json.dumps(script))
-        (self.build / "subs.ass").write_text("[Script Info]\n[Events]\n")
+        (self.build / "subs.ass").write_text("[Script Info]\n[Events]\nDialogue: 0,0:00:00.00,0:00:01.50,Cap,,0,0,0,,Mars looks red.\nDialogue: 0,0:00:01.50,0:00:03.00,Cap,,0,0,0,,It is rust.\n")
         (self.build / "quality_report.json").write_text(json.dumps({"status": "PASS", "score": 96}))
         (self.build / "audio_quality_report.json").write_text(json.dumps({"status": "PASS"}))  # fixture only
         (self.build / "narration_synthesis_report.json").write_text(json.dumps(
@@ -96,7 +96,7 @@ class ReviewReleaseEndToEndTests(unittest.TestCase):
         script = {"title": "A test documentary", "description": "Test.",
                   "sections": [{"narration": "The probe left Earth in 1977."}]}
         (self.build / "script.json").write_text(json.dumps(script))
-        (self.build / "subs.ass").write_text("[Script Info]\n[Events]\n")
+        (self.build / "subs.ass").write_text("[Script Info]\n[Events]\nDialogue: 0,0:00:00.00,0:00:03.00,Cap,,0,0,0,,The probe left Earth in 1977.\n")
         (self.build / "credits.txt").write_text("Credits\nNASA/JPL, Public Domain\n")
         (self.build / "visual_review_report.json").write_text(json.dumps({"issues": [], "shots": [{
             "shot_id": "shot_0001", "media_path": str(media), "media_type": "video",

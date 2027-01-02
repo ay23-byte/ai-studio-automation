@@ -189,6 +189,77 @@ def _moving_news_source(source: Path, workdir: Path, index: int) -> tuple[Path, 
     }
 
 
+def _news_voice_edges(durations):
+    """Smooth brief level jumps on the decoded voice, before mixing with music."""
+    cursor = 0.0
+    edges = []
+    for duration in durations:
+        if cursor:
+            edges.append(cursor)
+        cursor += duration
+        edges.append(cursor)
+        cursor += NEWS_SCENE_GAP
+    # Evaluate a raised cosine in 5 ms blocks, preserving the full word
+    # duration. Leave the continuous background and interior phrases alone.
+    distance = "0.060"
+    for edge in edges:
+        distance = f"min({distance},abs(t+0.0025-{edge:.6f}))"
+    return ("asetnsamples=n=220:p=0,"
+            f"volume='0.57-0.43*cos(PI*{distance}/0.060)':eval=frame")
+
+
+def _news_flash_filter(video, segments):
+    """Correct isolated luminance pulses inside shots, before captions are added."""
+    from src.visual_content_qa import _luma_series
+    levels = _luma_series(video, max_frames=sum(row["frame_count"] for row in segments))
+    pulses = []
+    dips = []
+    for row in segments:
+        lo = row["start_frame"]
+        hi = min(len(levels), lo + row["frame_count"])
+        for i in range(lo+1, hi-1):
+            left, value, right = levels[i-1:i+2]
+            # Correct a single-frame exposure drop only if both sides agree.
+            # The probe is full-range grey, the encoder uses studio-range Y.
+            if (min(left, right) - value >= max(7, .20 * value)
+                    and abs(left - right) <= max(5, .25 * value)):
+                lift = round(((left + right) / 2 - value) * 219 / 255)
+                dips.append((i, min(24, lift)))
+            for end in range(i+1, min(i+7, hi)):
+                base = max(levels[i-1], levels[end])
+                threshold = max(16, .25 * base) if end == i + 1 else 38
+                if min(levels[i:end]) - base >= threshold:
+                    gain = max(.35, base / min(levels[i:end]))
+                    pulses.append((i, end - 1, gain))
+                    break
+    if len(pulses) + len(dips) > 32:
+        raise ValueError("News footage has repeated flashes. Replace the source.")
+    lift_filter = "".join(
+        f"lutyuv=y='min(235,val+{lift})':enable='eq(n,{i})',"
+        for i, lift in dips if not any(a-1 <= i <= b+1 for a, b, _ in pulses)
+    )
+    return lift_filter + "".join(
+        f"lutyuv=y='16+(val-16)*{gain:.3f}':enable='between(n,{a},{b})',"
+        for a, b, gain in pulses
+    )
+
+
+def _portrait_framing(duration, index):
+    """Keep short shots centred and ease longer landscape crops across the scene."""
+    if duration <= 4:
+        return ("scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+                "crop=1080:1920,setsar=1,fps=30")
+    # Overscan bounds the move to 74 x 96 pixels either side of centre.
+    # Reset timestamps after loop/trim. Full chroma permits single-pixel moves.
+    direction = 1 if index % 2 else -1
+    ease = f"sin((min(1,t/{duration:.9f})-0.5)*PI)"
+    return ("setpts=PTS-STARTPTS,fps=30,"
+            "scale=1242:2208:force_original_aspect_ratio=increase:flags=lanczos,"
+            "crop=1242:2208,format=yuv444p,"
+            f"crop=1080:1920:x='81+({direction*74})*{ease}':y='144+96*{ease}',"
+            "format=yuv420p,setsar=1")
+
+
 def _render_media_timeline(scenes: list[dict], durations: list[float], output: Path, workdir: Path,
                            identities: list[dict] | None = None) -> dict:
     """Assemble the approved media, checking its bytes before and after encoding."""
@@ -232,8 +303,7 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
                 "-stream_loop", "-1", "-i", str(render_source),
                 "-t", f"{visual_duration:.9f}",
                 "-vf",
-                "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-                "crop=1080:1920,setsar=1,fps=30,"
+                _portrait_framing(visual_duration, index) + ","
                 "eq=contrast=1.035:saturation=0.92:brightness=0.005,"
                 "vignette=PI/6,noise=alls=3:allf=t",
                 "-an", *video_encoder_args(["-c:v", "libx264", "-preset", "veryfast",
@@ -274,6 +344,8 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
             "duration_seconds": duration,
             "start_frame": start_frame, "frame_count": frame_count,
             "renderer": "ffmpeg_media_asset",
+            "framing": ("still_zoom" if kind != "video" else
+                        "eased_pan" if visual_duration > 4 else "centre_crop"),
             **({"motion_repair": motion_repair} if motion_repair else {}),
         })
 
@@ -323,7 +395,8 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     for index, (scene, identity) in enumerate(zip(scenes, visual_identities), 1):
         verify_visual(Path(str(scene["asset_path"])).expanduser(), identity,
                       label=f"News scene {index}", require_sidecar=True)
-    outdir = Path(output_dir)
+    # Manifest consumers resolve relative paths against the render directory.
+    outdir = Path(output_dir).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
     build_dir = outdir / "build"
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -400,23 +473,27 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     news_language = script.get("language", "hindi")
     news_gender = script.get("voice_gender", "female")
     wavs, durations, narration_scenes = [], [], []
-    with production_session(news_language, news_gender, synthesise):
+    from core.production_speech import format_settings
+    programme = None
+    with format_settings("daily_news", news_language), production_session(news_language, news_gender, synthesise):
         session_reference = os.getenv("STUDIO_SPEAKER_REFERENCE_SHA256", "")
+        if os.getenv("STUDIO_STRICT_NARRATION_QA") == "1":
+            from core.news_programme_voice import render_programme
+            programme = render_programme(scenes, build_dir, news_language, news_gender,
+                                         synthesise, session_reference)
         for index, scene in enumerate(scenes):
             phrase_dir = build_dir / f"voice_{index:02d}"
-            wav, _ = synthesise_checked(synthesise, scene["say"], phrase_dir,
-                                        language=news_language, gender=news_gender)
-            if Path(wav).resolve() != (phrase_dir / "voice.wav").resolve():
-                raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
             report_path = phrase_dir / "narration_synthesis_report.json"
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-            # Bind the session fingerprint/profile into the report before
-            # verifying it — the pipeline path does the same via
-            # record_session (core/pipeline.py); without it every
-            # verified-production news render fails verify_report on
-            # profile/voice_identity_mode/speaker_reference_sha256.
-            record_session(report_path, report, news_language, session_reference)
-            verify_report(report, news_language, session_reference)
+            if programme is not None:
+                wav = phrase_dir / "voice.wav"
+            else:
+                wav, _ = synthesise_checked(synthesise, scene["say"], phrase_dir,
+                                            language=news_language, gender=news_gender)
+                if Path(wav).resolve() != (phrase_dir / "voice.wav").resolve():
+                    raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+                record_session(report_path, report, news_language, session_reference)
+                verify_report(report, news_language, session_reference)
             identity, scene_report = scene_narration_identity(
                 wav, report_path, scene["say"],
                 label=f"Scene {index + 1} narration")
@@ -440,19 +517,25 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         write_audio_production_report,
     )
     voice_path = outdir / "voice.wav"
-    inputs = []
-    filters = []
-    for index, wav in enumerate(wavs):
-        inputs += ["-i", str(wav)]
-        filters.append(f"[{index}:a]aresample=44100,aformat=sample_fmts=s16:channel_layouts=mono"
-                       + (f",apad=pad_dur={NEWS_SCENE_GAP}" if index < len(wavs)-1 else "")
-                       + f"[a{index}]")
-    filters.append("".join(f"[a{i}]" for i in range(len(wavs)))
-                   + f"concat=n={len(wavs)}:v=0:a=1[out]")
-    subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", *inputs,
-                    "-filter_complex", ";".join(filters), "-map", "[out]",
-                    "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_path)],
-                   check=True, timeout=render_timeout())
+    if programme is not None:
+        import shutil
+        shutil.copyfile(programme, voice_path)
+        if sha256_file(voice_path) != scene_report["programme_source"]["audio_sha256"]:
+            raise ValueError("Programme audio changed before the news mix")
+    else:
+        inputs = []
+        filters = []
+        for index, wav in enumerate(wavs):
+            inputs += ["-i", str(wav)]
+            filters.append(f"[{index}:a]aresample=44100,aformat=sample_fmts=s16:channel_layouts=mono"
+                           + (f",apad=pad_dur={NEWS_SCENE_GAP}" if index < len(wavs)-1 else "")
+                           + f"[a{index}]")
+        filters.append("".join(f"[a{i}]" for i in range(len(wavs)))
+                       + f"concat=n={len(wavs)}:v=0:a=1[out]")
+        subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", *inputs,
+                        "-filter_complex", ";".join(filters), "-map", "[out]",
+                        "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_path)],
+                       check=True, timeout=render_timeout())
     verify_news_narrations(scenes, voice_record, outdir)
     _stage("narration", "done", scenes=len(wavs), voice_mix_sha256_prefix=sha256_file(voice_path)[:16])
     voice_mix_hash = sha256_file(voice_path)
@@ -470,7 +553,7 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
                                 if key in visual_report})
     _stage("timeline", "done", narration_scenes=len(durations))
     final_path = outdir / "review_short.mp4"
-    subtitle_filter = subtitles_filter(ass_path)
+    subtitle_filter = _news_flash_filter(visual_path, visual_report["segments"]) + subtitles_filter(ass_path)
     mux_duration = visual_report["total_frames"] / NEWS_FPS
     if abs(mux_duration - (total + NEWS_TAIL)) > 0.5 / NEWS_FPS + 1e-6:
         raise ValueError("News visual timeline does not cover the narration and final tail.")
@@ -498,7 +581,7 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     narration_report = inspect_narration(voice_path, outdir)
     assert_narration_screening(narration_report)
     audio_graph = (
-        f"[1:a]{narration_cleanup_filter()},aresample=44100,"
+        f"[1:a]{narration_cleanup_filter()},aresample=44100,{_news_voice_edges(durations)},"
         f"apad,atrim=duration={mux_duration:.3f}[voice0];[voice0]asplit=2[voice][key];"
         f"[2:a]aresample=44100,volume=0.42,highpass=f=90,lowpass=f=12000,equalizer=f=2700:t=q:w=1:g=-3,"
         f"afade=t=in:st=0:d=1.0[music];"
@@ -596,6 +679,7 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
             print(f"WARNING: news stage finalization failed: {exc}")
     manifest = {
         "status": "rendered_for_human_review",
+        "target_duration_seconds": script.get("target_duration_seconds"),
         "stages": stages,
         "video_path": str(final_path),
         "video_sha256": sha256_file(final_path),

@@ -69,6 +69,20 @@ class SameVoiceRetryTests(unittest.TestCase):
         self.assertEqual([index for _, index in self.calls], [0, 1, 2, 2, 3])     # phrases 1 and 2 spoken once
         sleep.assert_called_once_with(20.0)
 
+    def test_documentary_outages_do_not_consume_later_phrase_retries(self):
+        name = "hi-IN-MadhurNeural"
+        with patch.dict("os.environ", {"EDGE_TTS_VOICE_PASSES": "4"}):
+            wavs, sleep = self.run_edge({(name, i): 1 for i in (2, 4, 23, 52)}, ["वाक्य।"] * 60)
+        self.assertEqual(len(wavs), 60)
+        self.assertEqual(len(self.calls), 64)
+        self.assertEqual({v for v, _ in self.calls}, {name})
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [20.0] * 4)
+
+    def test_verified_hindi_never_falls_back_to_an_english_voice(self):
+        with patch.dict("os.environ", {"TTS_VOICE": "hi-IN-MadhurNeural",
+                                      "STUDIO_PRODUCTION_NARRATION": "verified-v1"}):
+            self.assertEqual(voice._edge_voice_candidates("hindi", "male"), ["hi-IN-MadhurNeural"])
+
     def test_the_wait_doubles_and_can_be_configured(self):
         with patch.dict("os.environ", {"EDGE_TTS_VOICE_RETRY_SECONDS": "5"}):
             self.assertEqual([voice._voice_retry_wait(n) for n in (1, 2, 3)], [5.0, 10.0, 20.0])

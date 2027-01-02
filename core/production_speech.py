@@ -347,3 +347,30 @@ def synthesise_checked(synth, text, directory, *, language, gender, **options):
     # remains in its own QA directory. Recheck every phrase and the full track.
     with _settings(CHATTERBOX_CFG_WEIGHT="0.75", CHATTERBOX_EXAGGERATION="0.25"):
         return synth(text, directory, language=language, gender=gender, **options)
+
+
+@contextmanager
+def format_settings(profile, language):
+    """Scope the same delivery defaults to scheduled builds and direct reviews."""
+    from core.edge_delivery import PROFILES
+    with _LOCK:
+        defaults = {}
+        if enabled():
+            engine, _ = _qualified_engine(language)
+            # Legacy review commands set only TTS_ENGINE. Explicit requirements
+            # still go through production_session and cannot be downgraded.
+            if not os.getenv("TTS_REQUIRE_ENGINE", "").strip():
+                defaults.update(TTS_REQUIRE_ENGINE=engine, TTS_ENGINE=engine)
+                if engine == "chatterbox":
+                    defaults["ALLOW_CHATTERBOX_ON_CI"] = "true"
+            if engine == "edge" and not os.getenv("TTS_VOICE", "").strip():
+                defaults["TTS_VOICE"] = "hi-IN-MadhurNeural"
+            defaults["TTS_DELIVERY_PROFILE"] = profile
+        elif os.getenv("TTS_ENGINE", "").strip().lower() == "edge" and not any(
+                os.getenv(k) for k in ("TTS_FIXED_DELIVERY", "TTS_RATE", "TTS_PITCH",
+                                       "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "STUDIO_EDGE_CADENCE")):
+            defaults.update(TTS_DELIVERY_PROFILE=profile, STUDIO_EDGE_CADENCE=profile,
+                            TTS_PROSODY_PROFILE="contextual",
+                            TTS_PAUSE_SCALE=os.getenv("TTS_PAUSE_SCALE") or PROFILES[profile].pause_scale)
+        with _settings(**defaults):
+            yield

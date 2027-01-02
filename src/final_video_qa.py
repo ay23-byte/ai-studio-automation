@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -797,6 +798,7 @@ def _boundary_discontinuities(video: Path, probe: Mapping, limits: Mapping, at: 
     window = 0.15
     worst, worst_at = 0.0, 0.0
     worst_level, worst_ratio = 0.0, 0.0
+    worst_blocking = False
     for second in points[:24]:
         command = [_ffmpeg_bin(), "-ss", f"{max(0.0, second - window):.3f}", "-t", f"{2 * window:.3f}",
                    "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]
@@ -814,33 +816,77 @@ def _boundary_discontinuities(video: Path, probe: Mapping, limits: Mapping, at: 
             continue
         deltas = np.abs(np.diff(signal))
         median = float(np.median(deltas))
-        # Ratio only means anything when there is real signal to compare against: a near-silent file
-        # has a median delta of ~0 and would divide into an enormous, meaningless number.
-        ratio = float(deltas.max()) / (median + 1e-6) if float(deltas.max()) >= limits.get("discontinuity_floor", 0.15) else 0.0
-        half = len(signal) // 2
+        # The 300 ms context estimates the background. A consonant near
+        # either end of that context is not an impulse at the cut. Locate
+        # the declared cut in the decoded samples (including truncated
+        # edge windows) and allow one frame of edit rounding on each side.
+        center = round((second - max(0.0, second - window)) * 16000)
+        radius = math.ceil(16000 / max(1.0, float(probe.get("fps") or 30)))
+        local = deltas[max(0, center-radius-1):center+radius]
+        if not local.size or center >= len(signal):
+            continue
+        jump = float(local.max())
+        ratio = jump / (median + 1e-6) if jump >= limits.get("discontinuity_floor", 0.15) else 0.0
         root = lambda block: float(np.sqrt(np.mean(block ** 2))) if block.size else 0.0
-        pre, post = root(signal[:half]), root(signal[half:])
+        pre, post = root(signal[:center]), root(signal[center:])
         level = abs(pre - post) / max(pre, post) if max(pre, post) > 1e-4 else 0.0
-        if ratio > worst_ratio:
-            worst_ratio, worst_at, worst_level, worst = ratio, second, level, float(deltas.max())
+        # A louder transient with equal levels must never mask a real step.
+        blocking = (ratio >= limits["discontinuity_outlier_ratio"]
+                    and level >= limits["discontinuity_level_step"])
+        if (blocking, ratio) > (worst_blocking, worst_ratio):
+            worst_blocking = blocking
+            worst_ratio, worst_at, worst_level, worst = ratio, second, level, jump
     return {"worst_jump": worst, "worst_at_seconds": worst_at, "windows": len(points),
             "outlier_ratio": round(worst_ratio, 1), "level_step": round(worst_level, 3)}
+
+
+def _ass_cues(text):
+    """Read the studio's ASS dialogue layout without counting overlays as speech."""
+    def seconds(stamp):
+        match = re.fullmatch(r"(\d+):([0-5]\d):([0-5]\d)\.(\d{2})", stamp.strip())
+        if not match:
+            raise ValueError("Invalid ASS timestamp")
+        hours, minutes, secs, centis = map(int, match.groups())
+        return hours * 3600 + minutes * 60 + secs + centis / 100
+
+    cues = []
+    for line in text.splitlines():
+        if not line.startswith("Dialogue:"):
+            continue
+        _, start, end, style, _, _, _, _, _, body = line.split(",", 9)
+        if style.strip() not in {"News", "Cap", "Default"}:
+            continue
+        body = re.sub(r"\{[^}]*\}", "", body).replace(r"\N", " ").strip()
+        if not body:
+            raise ValueError("Empty ASS caption")
+        cues.append((seconds(start), seconds(end), body))
+    if not cues:
+        raise ValueError("No ASS captions")
+    return cues
 
 
 def gate_captions(video: Path, probe: Mapping, captions: Path | None, limits: Mapping,
                   evidence: EvidenceWriter, claims: Mapping) -> list[Finding]:
     findings: list[Finding] = []
     duration = float(probe.get("duration_seconds") or 0)
+    if claims.get("caption_path_error"):
+        return [Finding("captions", FAIL, CRITICAL, "caption path outside the review package", {})]
     if captions is None:
         supplied = claims.get("captions_file")
         if supplied and Path(str(supplied)).is_file():
             captions = Path(str(supplied))
     if captions is None or not Path(captions).is_file():
+        if claims.get("caption_sha256"):
+            return [Finding("captions", FAIL, CRITICAL, "declared captions missing", {})]
         return [Finding("captions", UNVERIFIED, ADVISORY,
                         "no caption file in the package, so subtitle alignment cannot be measured", {})]
     from src.production_v2.subtitles import parse_srt
     try:
-        cues = parse_srt(Path(captions).read_text(encoding="utf-8-sig"))
+        data = Path(captions).read_bytes()
+        if claims.get("caption_sha256") and hashlib.sha256(data).hexdigest() != claims["caption_sha256"]:
+            return [Finding("captions", FAIL, CRITICAL, "caption bytes differ from the manifest", {})]
+        parse = _ass_cues if Path(captions).suffix.lower() == ".ass" else parse_srt
+        cues = parse(data.decode("utf-8-sig"))
     except Exception as exc:
         return [Finding("captions", FAIL, CRITICAL, f"caption file cannot be parsed: {type(exc).__name__}",
                         {"captions": str(captions)})]
@@ -948,7 +994,7 @@ def gate_script_quality(claims: Mapping, limits: Mapping, evidence: EvidenceWrit
             findings.append(Finding("script_quality", FAIL, CRITICAL, "scene has no narration at all",
                                     scene_id=str(scenes[index - 1].get("scene_id") or f"scene-{index}")))
             continue
-        if text[-1] not in ".!?…\"'»)]":
+        if text[-1] not in ".!?।॥…\"'»)]":
             findings.append(Finding("script_quality", WARN, ADVISORY,
                                     f"scene narration ends mid-sentence on '{text[-40:]}'",
                                     scene_id=str(scenes[index - 1].get("scene_id") or f"scene-{index}"),
@@ -1092,7 +1138,18 @@ def validate(video: str | Path, *, manifest: Mapping | None = None,
     allegations = {**package.get("video", {}), **(claims or {}),
                    **({"scenes": list(scenes)} if scenes else {})}
     allegations.setdefault("video_sha256", package.get("video", {}).get("sha256"))
-    allegations.setdefault("captions_file", captions or (package.get("captions") or {}).get("file"))
+    caption_record = package.get("captions") or {}
+    if captions is not None and str(captions) != caption_record.get("file"):
+        allegations["captions_file"] = str(captions)
+    elif caption_record.get("file"):
+        candidate = (path.parent / caption_record["file"]).resolve()
+        if not candidate.is_relative_to(path.parent.resolve()):
+            allegations["caption_path_error"] = True
+            allegations["captions_file"] = None
+        else:
+            allegations["captions_file"] = str(candidate)
+    if caption_record.get("sha256"):
+        allegations["caption_sha256"] = caption_record["sha256"]
     if not allegations.get("scenes"):
         allegations["scenes"] = list(package.get("scenes") or [])
     allegations.setdefault("research", package.get("research") or (claims or {}).get("research") or {})

@@ -1471,8 +1471,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
         # Voice
         scene_texts = [str(sc.get("say", "")) for sc in scenes]
         full_text = " ".join(scene_texts)
-        voice_path, timings = _voice_stage(checkpoint, full_text, bd, language, voice_gender,
-                                           breaks=edit_rhythm.voice_breaks(script, edit_rhythm.SHORT))
+        from core.production_speech import format_settings
+        with format_settings("daily_news" if short_pipeline == "news" else "general_shorts", language):
+            voice_path, timings = _voice_stage(checkpoint, full_text, bd, language, voice_gender,
+                                               breaks=edit_rhythm.voice_breaks(script, edit_rhythm.SHORT))
         voice_binding = _bind_voice_inputs(bd, voice_path, full_text, language, timings, "standard_short", script)
         total = _media_seconds(voice_path)
         # Packaging runs only after a finished video exists (see write_final_package below).
@@ -2007,9 +2009,11 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
     full_narration = " ".join(sec.get("narration","") for sec in sections)
     checkpoint = Checkpoint(job_id, bd, content_type="documentary")
     update_video(job_id, status="building", error=None)
-    voice_path, timings = _voice_stage(checkpoint, full_narration, bd, language, voice_gender,
-                                       refuse_robotic=True,
-                                       breaks=edit_rhythm.voice_breaks(script, edit_rhythm.DOCUMENTARY))
+    from core.production_speech import format_settings
+    with format_settings("longform_documentary", language):
+        voice_path, timings = _voice_stage(checkpoint, full_narration, bd, language, voice_gender,
+                                           refuse_robotic=True,
+                                           breaks=edit_rhythm.voice_breaks(script, edit_rhythm.DOCUMENTARY))
     # Enforce the documentary-only neural voice contract before any footage,
     # animation or expensive visual rendering begins. Shorts/news keep their
     # existing provider policy and do not enter this gate.
