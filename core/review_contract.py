@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+SYNTHETIC_VISUAL_DISCLOSURE = "Some visuals in this video are AI-generated illustrations."
+
 MANIFEST_SCHEMA_VERSION = 2
 DECISIONS_SCHEMA_VERSION = 2
 RELEASE_REPORT_SCHEMA_VERSION = 1
