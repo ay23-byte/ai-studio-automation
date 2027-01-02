@@ -382,7 +382,7 @@
     "core/visual_relevance_qa.py": "bf6d0e966daff0d17d47d2008e5288fbce56a7f6c7ac704073d0d7a9bfd457fe",
     "core/visual_semantics.py": "56fb5f5b5d18817966c2743c1de705a1d0e749431a55ba71fb039d5028f87b22",
     "core/visual_style_bible.py": "abdc43ee1a05f9cbec367c96a471b31482fef708ee3d45de756470027cfce87f",
-    "core/voice.py": "a8c38af1ec7c1bf24c573a38b82f9be9457fd672ad56880324f3cbc44dda1ae3",
+    "core/voice.py": "0bae1e403fa8373f1cb2c160014afe512c56e6487301172c51bd218f07b145e7",
     "core/wan_timeline_adapter.py": "e94ad8165de8a0eb866f7ba0d5b98d52d80191f56cdd9b73e9659ddbaa8684fd",
     "core/wikimedia_images.py": "42efe28f812e572acbe1ca56e251cee39024acb842f9b24418fec054257eae39",
     "core/workflow_audit.py": "67e95cc953555624b25ef763e1728bd28504ffab9a3681b480d009b7b84671ce",

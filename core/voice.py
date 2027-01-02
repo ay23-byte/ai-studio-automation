@@ -1239,6 +1239,8 @@ def _edge_voice_candidates(language, gender):
         if not fixed_hinglish_voice(preferred):
             raise ValueError("Invalid fixed Hinglish narrator configuration")
         return [preferred]
+    if language == "hindi" and os.getenv("STUDIO_PRODUCTION_NARRATION") == "verified-v1":
+        return [preferred]
     key = ("english" if language == "english" else "other", "female" if gender == "female" else "male")
     return list(dict.fromkeys([preferred, *_EDGE_FALLBACK_VOICES[key]]))
 
@@ -1280,9 +1282,14 @@ def _synth_all_edge(sentences, language, gender, build_dir):
     for voice in _edge_voice_candidates(language, gender):
         wavs = []
         failed_index = None
-        for attempt in range(1, passes + 1):
+        # Each successful phrase earns the next one its own bounded budget.
+        # Outages on separate phrases must not exhaust a whole documentary.
+        attempt = 1
+        while attempt <= passes:
             try:
                 for i in range(len(wavs), len(sentences)):
+                    if i != failed_index:
+                        attempt = 1
                     sentence = sentences[i]
                     if i == failed_index and attempt == passes and passes > 1:
                         # Last try with this voice: the same words without symbols, in case the
@@ -1334,6 +1341,7 @@ def _synth_all_edge(sentences, language, gender, build_dir):
                     print(f"WARNING: Edge voice {voice} failed at phrase {len(wavs) + 1} of {len(sentences)} "
                           f"({exc}); trying the same voice again in {wait:.0f} s.")
                     time.sleep(wait)
+                attempt += 1
         # Which phrase stopped which voice, and why: without this a failed build cannot be
         # told apart from an outage (production build 43702915253 named the last voice only).
         stopped = min(len(wavs), len(sentences) - 1)
