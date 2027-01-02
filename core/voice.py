@@ -833,7 +833,7 @@ def chatterbox_reference_fingerprint():
 
 # Spell common loanwords and initialisms for Chatterbox's Hindi token.
 # Keep the original script for subtitle alignment and the English token for English phrases.
-CHATTERBOX_PRONUNCIATION_VERSION = "4"
+CHATTERBOX_PRONUNCIATION_VERSION = "5"
 _HINDI_LOANWORDS = {
     "quantum": "क्वांटम", "physics": "फ़िज़िक्स", "technology": "टेक्नोलॉजी",
     # Common science loanwords: explicitly plan the Hindi-script spoken form.
@@ -923,6 +923,11 @@ def _english_spoken_forms(text):
 # (_script_acronyms one-letter drop, letter-run fold) cover the decoder
 # noise on the letter-spelled audio.
 _ACRONYM_LETTER_SPELLINGS = {
+    # Keep flight identifiers and instrument names distinct from similar
+    # words heard in documentary runs 53204227769 and 53204354565.
+    "TLI": "T L I",
+    "NIRCam": "N I R C A M",
+    "P52": "P fifty-two",
     "ESA": "E S A",
     "STS": "S T S",
     # Run 52519953340 [6]: "your GPS map would miscalculate your physical
@@ -941,7 +946,7 @@ def _expand_script_acronyms(text):
         word = match[0]
         spelled = _ACRONYM_LETTER_SPELLINGS.get(word)
         return spelled if spelled else word
-    return re.sub(r"\b[A-Z]{2,6}\b", replace, str(text or ""))
+    return re.sub(r"\b(?:NIRCam|P52|[A-Z]{2,6})\b", replace, str(text or ""))
 
 
 def _chatterbox_spoken_text(text, language_id):

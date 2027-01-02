@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -797,6 +798,7 @@ def _boundary_discontinuities(video: Path, probe: Mapping, limits: Mapping, at: 
     window = 0.15
     worst, worst_at = 0.0, 0.0
     worst_level, worst_ratio = 0.0, 0.0
+    worst_blocking = False
     for second in points[:24]:
         command = [_ffmpeg_bin(), "-ss", f"{max(0.0, second - window):.3f}", "-t", f"{2 * window:.3f}",
                    "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]
@@ -814,15 +816,26 @@ def _boundary_discontinuities(video: Path, probe: Mapping, limits: Mapping, at: 
             continue
         deltas = np.abs(np.diff(signal))
         median = float(np.median(deltas))
-        # Ratio only means anything when there is real signal to compare against: a near-silent file
-        # has a median delta of ~0 and would divide into an enormous, meaningless number.
-        ratio = float(deltas.max()) / (median + 1e-6) if float(deltas.max()) >= limits.get("discontinuity_floor", 0.15) else 0.0
-        half = len(signal) // 2
+        # The 300 ms context estimates the background. A consonant near
+        # either end of that context is not an impulse at the cut. Locate
+        # the declared cut in the decoded samples (including truncated
+        # edge windows) and allow one frame of edit rounding on each side.
+        center = round((second - max(0.0, second - window)) * 16000)
+        radius = math.ceil(16000 / max(1.0, float(probe.get("fps") or 30)))
+        local = deltas[max(0, center-radius-1):center+radius]
+        if not local.size or center >= len(signal):
+            continue
+        jump = float(local.max())
+        ratio = jump / (median + 1e-6) if jump >= limits.get("discontinuity_floor", 0.15) else 0.0
         root = lambda block: float(np.sqrt(np.mean(block ** 2))) if block.size else 0.0
-        pre, post = root(signal[:half]), root(signal[half:])
+        pre, post = root(signal[:center]), root(signal[center:])
         level = abs(pre - post) / max(pre, post) if max(pre, post) > 1e-4 else 0.0
-        if ratio > worst_ratio:
-            worst_ratio, worst_at, worst_level, worst = ratio, second, level, float(deltas.max())
+        # A louder transient with equal levels must never mask a real step.
+        blocking = (ratio >= limits["discontinuity_outlier_ratio"]
+                    and level >= limits["discontinuity_level_step"])
+        if (blocking, ratio) > (worst_blocking, worst_ratio):
+            worst_blocking = blocking
+            worst_ratio, worst_at, worst_level, worst = ratio, second, level, jump
     return {"worst_jump": worst, "worst_at_seconds": worst_at, "windows": len(points),
             "outlier_ratio": round(worst_ratio, 1), "level_step": round(worst_level, 3)}
 
