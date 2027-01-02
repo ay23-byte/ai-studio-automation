@@ -269,16 +269,10 @@ def _voice_licensing_record(engine, reported_voice):
 
 
 def _delivery_intent_rows(chunks, language):
-    """Name the delivery intent each phrase resolves to, for the narration report.
-
-    Mission 03 item 9. Observational by design: this records how the engine is
-    already behaving (and which declared profiles are inert) without altering a
-    single rate, pitch or pause value. The certified delivery envelope was
-    qualified by PN-003/PN-012 against listening review; changing how a channel
-    sounds is a separate, audibly verified decision, not a side effect of a report.
-    """
+    """Record the intended cue and whether the profile affects synthesis."""
     try:
         from src.narration_delivery import resolve
+        from core.edge_delivery import active
         profile = os.getenv("TTS_DELIVERY_PROFILE", "balanced")
         rows = []
         total = len(chunks)
@@ -286,7 +280,7 @@ def _delivery_intent_rows(chunks, language):
             row = resolve(str(chunk), profile=profile, position=index, total=total)
             rows.append({"cue": row["cue"], "intent": row["intent"],
                          "declared_profile": row["declared_profile"],
-                         "declared_profile_acoustic": row["declared_profile_acoustic"]})
+                         "declared_profile_acoustic": bool(active()) or row["declared_profile_acoustic"]})
         return rows
     except Exception as exc:  # pragma: no cover - observability must not break a render
         return [{"error": f"{type(exc).__name__}: {str(exc)[:120]}"}]
@@ -434,7 +428,11 @@ def _blend_delivery(baseline, suggestion, spread, unit):
 
 
 def _prosody(i, n, sentence):
-    """Edge phrase delivery controls, not word-level emphasis or emotion."""
+    """Select native rate and pitch before synthesis and checkpoint lookup."""
+    from core.edge_delivery import active, phrase as edge_phrase
+    cadence = active()
+    if cadence:
+        return edge_phrase(cadence, i, n, _contextual_delivery(sentence)[0])
     rate, pitch = os.getenv("TTS_RATE", "+3%"), os.getenv("TTS_PITCH", "+0Hz")
     phrase = _phrase_ending(sentence)
     question = phrase.endswith(("?", "؟"))
@@ -1676,6 +1674,11 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
         "voice_licensing": _voice_licensing_record(engine, reported_voice),
         **({"kokoro_identity": identity} if engine == "kokoro" else {}),
         "delivery_intents": _delivery_intent_rows(original_chunks, language),
+        "edge_first_pass_requests": [
+            {"rate": rate, "pitch": pitch, "pause_seconds": pauses[i]}
+            for i, sentence in enumerate(sentences)
+            for rate, pitch in [_prosody(i, len(sentences), sentence)]
+        ] if engine == "edge" else [],
         "pronunciation_map_entries": len(pronunciation_map),
         "pronunciation_applied": pronunciation_applied,
         "pronunciation_lexicon": (_lexicon_summary(str(language).strip().lower())

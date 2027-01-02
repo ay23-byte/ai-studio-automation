@@ -165,13 +165,10 @@ def production_session(language, gender, synth):
     # voice identity are fixed for the whole session, repairs included.
     edge_policy = {}
     if expected_engine == "edge":
-        # Configured delivery baseline for qualified Edge voices: -6% at
-        # +0Hz. Under TTS_PROSODY_PROFILE=contextual (set below) these
-        # explicit values are the baseline with bounded contextual
-        # variation around them (voice._prosody), so delivery is no
-        # longer flat-by-suppression; the PN-015/PN-016 flat envelope
-        # remains available with TTS_FIXED_DELIVERY=1.
+        # Keep speaker calibration and fixed qualification on the original
+        # baseline. Activate format-specific delivery after calibration.
         edge_policy.update({
+            "STUDIO_EDGE_CADENCE": "",
             "TTS_RATE": "-6%", "TTS_OPENING_RATE": "-6%", "TTS_CLOSING_RATE": "-6%",
             "TTS_PITCH": "+0Hz",
         })
@@ -204,6 +201,16 @@ def production_session(language, gender, synth):
                        **edge_policy):
             reference = _anchor(language, gender, root, synth, probe_streams,
                                 expected_engine, voices)
+        if expected_engine == "edge" and os.getenv("TTS_FIXED_DELIVERY", "").strip() != "1":
+            from core.edge_delivery import PROFILES
+            profile = os.getenv("TTS_DELIVERY_PROFILE", "").strip()
+            if profile in PROFILES:
+                cadence = PROFILES[profile]
+                edge_policy.update(STUDIO_EDGE_CADENCE=profile,
+                                   TTS_RATE=f"{cadence.rate:+d}%",
+                                   TTS_OPENING_RATE=f"{cadence.opening:+d}%",
+                                   TTS_CLOSING_RATE=f"{cadence.closing:+d}%",
+                                   TTS_PAUSE_SCALE=str(cadence.pause_scale))
         fingerprint = _sha(reference)
         reference_voice = (os.getenv("TTS_VOICE", "").strip() or "hi-IN-MadhurNeural") \
             if expected_engine == "edge" else ""
