@@ -308,7 +308,7 @@
     "core/news_short_caption_qa.py": "3598465a023cbcd0baaf8d45ccdad322f67d3519b4374640a2479e01a150d8eb",
     "core/news_short_evidence.py": "f6640462bccd9f48fefca58770d46c04f42bd9367758aa916aac1e49dfce9aa9",
     "core/news_short_presenter_qa.py": "9c2c1aa0a9fe855014b7739deba6d51dc1ead6c936f59a0fa370923fb19e3119",
-    "core/news_short_production.py": "c52ee714137714a3650d526f365cbbc348a51c6b3dbdcaad794e3b4e624eb4da",
+    "core/news_short_production.py": "16d936ab2c5fff2be920a478e271a47d052c0d505f9d41d14ec7e5d52ea66962",
     "core/news_short_scene_qa.py": "e4084c03ceb24a1482d387ae1bcc705e3caf498dbc9c8283a69c3225f1a03b41",
     "core/news_shorts_writer.py": "4f4ac9be06d9ad48a0a712166cb6af28826637b22ea44932eaab26aded5b9fd7",
     "core/news_source_verification.py": "24b0425a3540ba23a99fceb81dee85a06c197a361c1537a683c79d826474a2b2",

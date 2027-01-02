@@ -189,6 +189,47 @@ def _moving_news_source(source: Path, workdir: Path, index: int) -> tuple[Path, 
     }
 
 
+def _news_voice_edges(durations):
+    """Smooth brief level jumps on the decoded voice, before mixing with music."""
+    cursor = 0.0
+    edges = []
+    for duration in durations:
+        if cursor:
+            edges.append(cursor)
+        cursor += duration
+        edges.append(cursor)
+        cursor += NEWS_SCENE_GAP
+    # Evaluate a raised cosine in 5 ms blocks, preserving the full word
+    # duration. Leave the continuous background and interior phrases alone.
+    distance = "0.060"
+    for edge in edges:
+        distance = f"min({distance},abs(t+0.0025-{edge:.6f}))"
+    return ("asetnsamples=n=220:p=0,"
+            f"volume='0.57-0.43*cos(PI*{distance}/0.060)':eval=frame")
+
+
+def _news_flash_filter(video, segments):
+    """Tone down isolated bright pulses inside shots, before captions are added."""
+    from src.visual_content_qa import _luma_series
+    levels = _luma_series(video, max_frames=sum(row["frame_count"] for row in segments))
+    pulses = []
+    for row in segments:
+        lo = row["start_frame"]
+        hi = min(len(levels), lo + row["frame_count"])
+        for i in range(lo+1, hi-1):
+            for end in range(i+1, min(i+7, hi)):
+                base = max(levels[i-1], levels[end])
+                if min(levels[i:end]) - base >= 38:
+                    pulses.append((i, end-1))
+                    break
+    if not pulses:
+        return ""
+    if len(pulses) > 32:
+        raise ValueError("News footage has repeated flashes. Replace the source.")
+    active = "+".join(f"between(n,{a},{b})" for a,b in pulses)
+    return f"lutyuv=y='16+(val-16)*0.55':enable='{active}',"
+
+
 def _portrait_framing(duration, index):
     """Keep short shots centred and ease longer landscape crops across the scene."""
     if duration <= 4:
@@ -498,7 +539,7 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
                                 if key in visual_report})
     _stage("timeline", "done", narration_scenes=len(durations))
     final_path = outdir / "review_short.mp4"
-    subtitle_filter = subtitles_filter(ass_path)
+    subtitle_filter = _news_flash_filter(visual_path, visual_report["segments"]) + subtitles_filter(ass_path)
     mux_duration = visual_report["total_frames"] / NEWS_FPS
     if abs(mux_duration - (total + NEWS_TAIL)) > 0.5 / NEWS_FPS + 1e-6:
         raise ValueError("News visual timeline does not cover the narration and final tail.")
@@ -526,7 +567,7 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     narration_report = inspect_narration(voice_path, outdir)
     assert_narration_screening(narration_report)
     audio_graph = (
-        f"[1:a]{narration_cleanup_filter()},aresample=44100,"
+        f"[1:a]{narration_cleanup_filter()},aresample=44100,{_news_voice_edges(durations)},"
         f"apad,atrim=duration={mux_duration:.3f}[voice0];[voice0]asplit=2[voice][key];"
         f"[2:a]aresample=44100,volume=0.42,highpass=f=90,lowpass=f=12000,equalizer=f=2700:t=q:w=1:g=-3,"
         f"afade=t=in:st=0:d=1.0[music];"

@@ -78,3 +78,23 @@ def test_news_camera_move_is_timed_and_alternates():
     assert "sin(" not in _portrait_framing(3, 1)
     assert "t/7.650000000" in _portrait_framing(7.65, 1)
     assert "(-74)" in _portrait_framing(7.65, 2)
+
+
+def test_lightning_treatment_respects_the_cut(monkeypatch):
+    from core.news_short_production import _news_flash_filter
+    from src import visual_content_qa
+    samples = [20,20,90,90,20,20,95,95,20]
+    monkeypatch.setattr(visual_content_qa, "_luma_series", lambda *a, **k: samples)
+    effect = _news_flash_filter("v.mp4", [{"start_frame":0,"frame_count":6},
+                                         {"start_frame":6,"frame_count":3}])
+    assert "between(n,2,3)" in effect
+    assert "between(n,6," not in effect
+    samples[:] = [20,20,20,95,95,95]
+    assert not _news_flash_filter("v.mp4", [{"start_frame":0,"frame_count":6}])
+
+
+def test_mix_envelope_tracks_actual_scene_times():
+    from core.news_short_production import _news_voice_edges
+    effect = _news_voice_edges([7.34,7.22,6.02,6.24])
+    for edge in (7.34,7.59,14.81,15.06,21.08,21.33,27.57):
+        assert f"{edge:.6f}" in effect
