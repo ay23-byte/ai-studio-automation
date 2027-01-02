@@ -148,6 +148,36 @@
     ],
     "sources": [
       {
+        "publisher": "NASA Science",
+        "title": "Hubble Observatory Design",
+        "url": "https://science.nasa.gov/mission/hubble/observatory/design/"
+      },
+      {
+        "publisher": "ESA Hubble",
+        "title": "Hubble spacecraft",
+        "url": "https://esahubble.org/about/general/spacecraft/"
+      },
+      {
+        "publisher": "Space Telescope Science Institute",
+        "title": "About Hubble",
+        "url": "https://www.stsci.edu/hst/about"
+      },
+      {
+        "publisher": "European Space Agency",
+        "title": "Hubble overview",
+        "url": "https://www.esa.int/missions/about-us/directorates/science/hubble-overview"
+      },
+      {
+        "publisher": "NASA Science",
+        "title": "Hubble instruments",
+        "url": "https://science.nasa.gov/mission/hubble/observatory/design/instruments/"
+      },
+      {
+        "publisher": "NASA Science",
+        "title": "Hubble spectroscopy",
+        "url": "https://science.nasa.gov/mission/hubble/science/science-behind-the-discoveries/hubble-spectroscopy/"
+      },
+      {
         "publisher": "Wikipedia",
         "title": "Hubble Space Telescope",
         "url": "https://en.wikipedia.org/wiki/Hubble_Space_Telescope"

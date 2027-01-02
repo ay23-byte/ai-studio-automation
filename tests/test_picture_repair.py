@@ -69,6 +69,15 @@ class RepairTests(unittest.TestCase):
         records = repair_unusable_pictures(timeline, replace, check=self.check)
         self.assertTrue(records[0]["resolved"])
 
+    def test_malformed_replacements_do_not_overwrite_original(self):
+        timeline = [_shot("dark1.mp4")]
+        answers = iter([{"type": "video"}, {"path": "fine.mp4"}, "invalid"])
+        records = repair_unusable_pictures(
+            timeline, lambda *args: next(answers), check=self.check)
+        self.assertFalse(records[0]["resolved"])
+        self.assertEqual(records[0]["attempts"], 3)
+        self.assertEqual(timeline[0]["_media"]["path"], "dark1.mp4")
+
     def test_exposure_defects_pivot_the_replacement_search_brief(self):
         from core.pipeline import replacement_search_brief
         plan = {"brief": "hubble servicing mission spacewalk"}

@@ -373,7 +373,9 @@ def _voice_stage(checkpoint, text, bd, language, gender, refuse_robotic=False, b
                     "NVIDIA_TTS_ENABLED", "NVIDIA_TTS_MODEL", "NVIDIA_TTS_VOICE", "TTS_RATE", "TTS_PITCH",
                     "TTS_OPENING_RATE", "TTS_CLOSING_RATE", "NARRATION_MAX_CHARS_PER_SECOND", "CI", "GITHUB_ACTIONS",
                     "TTS_ACRONYM_LETTER_SPELLING", "TTS_ENGLISH_SPOKEN_FORMS")
-    signature = stable_hash("voice-signal-screen-v2", text, language, gender, engine,
+    from core.voice import shipped_pronunciation_map
+    signature = stable_hash("voice-signal-screen-v3", text, language, gender, engine,
+                            shipped_pronunciation_map(language),
                             # Qualified Edge Indic delivery is pinned flat-rate inside
                             # production_session (env-independent); checkpoints made
                             # under contextual prosody must not be reused.
@@ -565,6 +567,9 @@ def split_long_beat(shot, acquire, limit_seconds, max_parts=4):
         if not media:
             break
         extra = dict(shot)
+        # A single narration passage spans the entire beat. Its later
+        # pictures cannot consume the same chapter text a second time.
+        extra.pop("narration_passage", None)
         extra["_media"] = media
         extra["beat_part"] = number
         if extra.get("title"):
@@ -613,6 +618,7 @@ def _resume_documentary_beat(checkpoint, stage, signature, shot, result):
                 item["beat_part"] = part["beat_part"]
                 item["beat_parts"] = part["beat_parts"]
                 if index:
+                    item.pop("narration_passage", None)
                     item["title"] = ""
             restored.append(item)
             cursor += duration
@@ -673,7 +679,8 @@ def repair_unusable_pictures(shot_timeline, replace, check=None, max_attempts=3)
             except Exception as exc:
                 print(f"  replacement {record['attempts']} for shot {index + 1} failed: {type(exc).__name__}: {exc}")
                 new_media = None
-            if not new_media:
+            if (not isinstance(new_media, dict) or not new_media.get("path")
+                    or new_media.get("type") not in {"image", "video"}):
                 continue
             shot["_media"] = new_media
             record["replacement"] = str(new_media.get("path"))
@@ -944,6 +951,15 @@ def _scene_search_brief(beat: dict, keywords) -> str:
             if group == 1 or token.lower() not in {item.lower() for item in selected}:
                 selected.append(token)
     return " ".join(selected[:12])[:600]
+
+def _generate_scene_image(prompt, path, *, category, search_query):
+    """Keep provider search concise while retaining the full prompt for image generation.
+
+    Stock-image providers use search_query; AI generation endpoints use the
+    detailed prompt. Passing cinematic/narration wrappers to search APIs
+    dilutes relevance and causes avoidable fallback cards.
+    """
+    return generate_image(prompt, path, category=category, search_query=search_query)
 
 
 def _short_scene_search_brief(scene: dict) -> str:
@@ -1308,11 +1324,17 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
 
     # After repeated consecutive failures the image provider is down or rate
     # limited: stop paying its retry/back-off cost for every remaining scene.
-    if state["image_failures"] < state["image_failure_limit"]:
+    # Probe periodically after the circuit opens; a transient outage must not
+    # permanently disable the provider for the rest of the video.
+    circuit_open = state["image_failures"] >= state["image_failure_limit"]
+    probe_due = index >= state.get("image_next_probe", index + 3)
+    if not circuit_open or probe_due:
         # Transient free-provider timeouts are common. Retry the exact scene before
         # falling back to a graphic card; each retry keeps the same subject and
         # changes only the composition request, never substitutes unrelated imagery.
         retries = max(0, min(3, int(os.getenv("SHORTS_IMAGE_GENERATION_RETRIES", "2") or 2)))
+        if circuit_open:
+            retries = 0  # one half-open probe, not a full retry burst
         for attempt in range(retries + 1):
             retry_prompt = scene_prompt if attempt == 0 else (
                 scene_prompt + " Alternate cinematic camera angle and composition; preserve the exact subject, "
@@ -1331,8 +1353,9 @@ def _short_scene_visual(index, scene, scenes, script, bd, used_ids, state):
             if attempt < retries:
                 time.sleep(min(2 * (attempt + 1), 5))
         state["image_failures"] += 1
-        if state["image_failures"] == state["image_failure_limit"]:
-            print("  image providers failed after scene retries; skipping them for the remaining scenes.")
+        if state["image_failures"] >= state["image_failure_limit"]:
+            state["image_next_probe"] = index + 3
+            print("  image provider circuit open; probing again after three scenes.")
     card_text = " ".join(str(scene.get(key) or "") for key in ("label", "caption", "say")).strip()
     # The scene label is already burned in by the caption track; no kicker here.
     if _fallback_card(card_p, card_text, size=(W_S, H_S), kicker="",
@@ -1366,13 +1389,16 @@ def _plan_short_edit(script, texts, starts, lens, media, timings, total):
     silences = edit_rhythm.pause_windows(clock, edit_rhythm.authored_pauses(script, kind))
     candidates = edit_rhythm.cut_candidates(words, clock)
     limits = edit_rhythm.hold_limits(kind)
+    from core.studio_feedback import pacing, direct
+    weak = pacing("shorts")
     edits, word_times, first, wanted, pictures = [], {}, 0, [], []
     for index, (text, start, length, item) in enumerate(zip(texts, starts, lens, media)):
         # Cards and animations hold text: they are shown whole.
         picture = "graphic" if item.get("provider") not in {"stock", "ai_video", "image"} else (
             "still" if item["type"] == "image" else "clip")
         pictures.append(picture)
-        edits.append(edit_rhythm.segment_edit(start, start + length, index, picture, limits, candidates, silences))
+        edit = edit_rhythm.segment_edit(start, start + length, index, picture, limits, candidates, silences)
+        edits.append(direct(edit, picture, text, index, start, length, total, weak))
         count = len(text.split())
         word_times[index] = [(clock.start_of(number), clock.end_of(number)) for number in range(first, first + count)]
         first += count
@@ -1412,6 +1438,11 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
     disclaimer = cat in ("finance", "markets", "money")
     short_pipeline = "news" if str(script.get("format") or cat or "").lower() in {"news", "news_short", "current_affairs"} else "shorts"
     if short_pipeline == "news":
+        from core.db import get_video
+        from core.recovery import revalidate_news_render
+        row = get_video(job_id)
+        if row and row.get("pipeline") == "daily_news_auto":
+            revalidate_news_render(row, bd, script, language)
         checkpoint = Checkpoint(job_id, bd, content_type="news_short")
     else:
         checkpoint = Checkpoint(job_id, bd, content_type="general_short")
@@ -1662,6 +1693,9 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             voice_binding, prepared_inputs)
         checkpoint.mark("render", "done", files=[str(out), str(short_identity_path)])
         _quality_check(job_id, out, ass, bd)
+        if os.getenv("STUDIO_SHORTS_FRAME_REVIEW") == "1":
+            from core.delivery_review import screen_short
+            screen_short(out, bd, scenes, starts, lens)
         if os.getenv("STUDIO_REVIEW_MODELS"):
             from core.local_evidence import inspect as review_models
             review_models(out, bd, zip(starts, lens, scene_texts))
@@ -1790,6 +1824,8 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
     silences = edit_rhythm.pause_windows(clock, edit_rhythm.authored_pauses(script, kind))
     candidates = edit_rhythm.cut_candidates(words, clock)
     limits = edit_rhythm.hold_limits(kind)
+    from core.studio_feedback import pacing, direct
+    weak = pacing("documentary")
     changes, wanted, parallax_chapters = [], [], set()
     for index, shot in enumerate(shot_timeline):
         start = float(shot.get("_start") or 0.0)
@@ -1803,6 +1839,7 @@ def _plan_longform_edit(script, shot_timeline, timings, total):
         if picture == "still" and duration >= 4.0 and chapter not in parallax_chapters:
             edit = edit_rhythm.with_parallax(edit, duration)
             parallax_chapters.add(chapter)
+        edit = direct(edit, picture, str(shot.get("narration") or ""), index, start, duration, total, weak)
         if edit:
             settings = dict(shot.get("cinema_settings") or {})
             settings["edit"] = edit
@@ -2525,8 +2562,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 elif ai_video_mode != "prefer" and generate_ai_video(prompt, clip_p, aspect_ratio="16:9", budget_dir=bd):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
                     print(f"  long-form visual {i+1}.{j+1}: AI-generated video")
-                elif generate_image(prompt, img_p, category=script.get("category", "general"),
-                                     search_query=scene_search_brief):
+                elif _generate_scene_image(prompt, img_p, category=script.get("category", "general"),
+                                             search_query=scene_search_brief):
                     shot["_media"] = {"type": "image", "path": str(img_p)}
                     print(f"  long-form visual {i+1}.{j+1}: generated image fallback")
                 else:
@@ -2567,8 +2604,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                                 "Configure a visual provider; refusing unrelated filler."
                             )
             else:
-                if generate_image(prompt, img_p, category=script.get("category", "general"),
-                                   search_query=scene_search_brief):
+                if _generate_scene_image(prompt, img_p, category=script.get("category", "general"),
+                                          search_query=scene_search_brief):
                     shot["_media"] = {"type": "image", "path": str(img_p)}
                 elif fetch_clip(kws, clip_p, used_ids, scene_prompt=scene_search_brief):
                     shot["_media"] = {"type": "video", "path": str(clip_p)}
@@ -2601,8 +2638,8 @@ def build_longform(script: dict, job_id: int, build_dir: Path = None, language: 
                 angle = ("a different angle and framing of the same subject",
                          "a close-up detail of the same subject",
                          "a wide establishing view of the same setting")[(number - 2) % 3]
-                if generate_image(_prompt + f" Show {angle}.", extra_image,
-                                    category=script.get("category", "general"), search_query=_brief):
+                if _generate_scene_image(_prompt + f" Show {angle}.", extra_image,
+                                         category=script.get("category", "general"), search_query=_brief):
                     return {"type": "image", "path": str(extra_image)}
                 return None
 

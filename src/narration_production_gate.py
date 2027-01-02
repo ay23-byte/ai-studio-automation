@@ -197,6 +197,12 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
     output=Path(output)
     rate=HINDI_EDGE_REPAIR_RATES[attempt]
     def generate(text,path):
+        # Hindi Edge sometimes substitutes "cruise" for "truce". On the
+        # last take only, give it a pronunciation hint in its native script.
+        # Keep the English reference and verify the entire recording again.
+        if attempt == 3 and source.isascii():
+            import re
+            text = re.sub(r"(?i)(?<!\S)truce(?=[.,!?]?(?:\s|$))", "ट्रूस", text)
         mp3=Path(path).with_suffix(".edge.mp3")
         try:
             asyncio.run(_synth_edge(text,voice,rate,"+0Hz",mp3))
@@ -215,6 +221,21 @@ def synth_hindi_edge_candidate(source, voice, attempt, output, *, focus=None):
             parts=_hindi_clause_parts(parts)
         else:
             parts=_latin_clause_parts(parts)
+    # Separate the thousands and remainder on the final retry. A decoder
+    # hearing 2022 for 2042 must still reject the complete rejoined take.
+    if attempt == 3 and parts == [source]:
+        # Keep adjacent name components together. Give frequently confused
+        # words a clean onset without accepting a different ASR transcript.
+        for phrase in ("डॉनल्ड ट्रंप", "डोनाल्ड ट्रंप", "व्हील डिस्क", "सारा राज़"):
+            prefix, match, suffix = source.partition(phrase)
+            if match and (not prefix or prefix.endswith(" ")) and suffix.startswith(" "):
+                parts = [s for s in (prefix.rstrip(), match, suffix.lstrip()) if s]
+                break
+    if attempt == 3 and parts == [source]:
+        import re
+        match = re.search(r"(?<!\S)दो ह(?:ज़|ज)ार (?=\S)", source)
+        if match:
+            parts = [source[:match.end()-1], source[match.end():]]
     if attempt==0 or len(parts)<=1 or " ".join(parts)!=source:
         # A single unsplittable sentence at -6% would duplicate the first
         # Hindi retry or the original Hinglish recording.
@@ -427,11 +448,21 @@ class NarrationGate:
         stop_on_unresolved=len(sentences)>80 and not full_scan
         self.report["stop_on_unresolved"]=stop_on_unresolved
         self._write()
+        def checkpoint(index, candidate, verified_hash):
+            from core import edge_checkpoint
+            from core.voice import _prosody
+            sentence = sentences[index]
+            rate, pitch = _prosody(index, len(sentences), sentence)
+            key = edge_checkpoint.location(self.language, self.edge_voice, sentence, rate, pitch)
+            edge_checkpoint.save(key, candidate, verified_hash)
+
+        cache_enabled = engine == "edge" and os.getenv("STUDIO_EDGE_CACHE")
         try:
             result=repair([{"audio":str(w),"expected":e} for w,e in zip(wavs,expected)],
                           self.whisper,self.language,self.root/"repair",synth=synth,signature=signature,
                           max_attempts=max_attempts,stop_on_unresolved=stop_on_unresolved,
-                          target_repeated_errors=engine=="edge")
+                          target_repeated_errors=engine=="edge",
+                          **({"checkpoint": checkpoint} if cache_enabled else {}))
         finally:
             if getattr(self,"asr_engine",None)=="local_qwen3_asr":
                 from src.narration_qwen_asr import close_worker

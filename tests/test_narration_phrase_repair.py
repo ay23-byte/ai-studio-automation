@@ -32,8 +32,11 @@ class RepairTests(unittest.TestCase):
                     "audio_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
                     "expected_sha256":hashlib.sha256(expected.encode()).hexdigest()}]}
             out=root/"out"
+            saved = []
             result=repair([{"audio":str(a),"expected":"light"},{"audio":str(b),"expected":"ऊर्जा"}],
-                          None,"hinglish",out,synth=synth,signature=signature,inspector=inspector)
+                          None,"hinglish",out,synth=synth,signature=signature,inspector=inspector,
+                          checkpoint=lambda i, path, digest: saved.append((i, path.read_bytes(), digest)))
+            self.assertEqual(saved, [(0, b"good", hashlib.sha256(b"good").hexdigest())])
             self.assertEqual(a.read_bytes(),b"good")
             self.assertEqual(b.read_bytes(),b"bad")
             self.assertTrue((out/"repair_report.json").is_file())

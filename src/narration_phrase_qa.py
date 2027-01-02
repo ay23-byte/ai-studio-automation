@@ -46,6 +46,16 @@ _HOMORGANIC_NASALS = (
 # and vowel-length/phonetic accuracy is NOT certified. In particular do not
 # accept arbitrary u/uu substitutions or merge other words.
 _HINDI_LEXICAL_SPELLINGS = {
+    "सीजफायर": "सीज़फ़ायर", "ऑर्थोडॉक्स": "ओर्थोडॉक्स",
+    "डॉनल्ड": "डोनाल्ड", "फ़ोर्स": "फोर्स",
+    "अमरीका": "अमेरिका", "अमरीकी": "अमेरिकी", "बाजार": "बाज़ार",
+    # Exact spelling pairs heard in the 30/31 December Shorts runs.
+    "मंजूरी": "मंज़ूरी", "डिजाइन": "डिज़ाइन",
+    # Exact spelling pairs from GS runs 52737600227 and 52956391743.
+    # Keep vowel changes (कोन/कौन, पैड/पेड) and other nukta pairs distinct.
+    "मुफ़्त": "मुफ्त",
+    "ताक़त": "ताकत",
+    "नज़ारा": "नजारा",
     "उष्मा": "ऊष्मा",
     "साफ़": "साफ",
     # Qwen drops the nukta in running speech (probe 51152484170: नज़र heard as नजर;
@@ -170,6 +180,30 @@ _HINDI_LEXICAL_SPELLINGS = {
     # रोज़/रोज one lexeme ("daily; everyday") with optional nukta
     # (run 51527499806 [4]: रोज़ heard रोज).
     "\u0930\u094b\u091c\u093c": "\u0930\u094b\u091c",
+    # Microwave-topic loanwords (run 51541757479): decoder drops nukta
+    # (फ़्रीक्वेंसी/पॉज़िटिव) and writes ि as े (मॉलिक्यूल्स); pairs seed
+    # the skeleton, whose ि->े fold generalizes within seeded vocab.
+    "\u092b\u093c\u094d\u0930\u0940\u0915\u094d\u0935\u0947\u0902\u0938\u0940": "\u092b\u094d\u0930\u0940\u0915\u094d\u0935\u0947\u0902\u0938\u0940",
+    "\u092a\u0949\u091c\u093c\u093f\u091f\u093f\u0935": "\u092a\u0949\u091c\u093f\u091f\u093f\u0935",
+    "\u092e\u0949\u0932\u093f\u0915\u094d\u092f\u0942\u0932": "\u092e\u0949\u0932\u0947\u0915\u094d\u092f\u0942\u0932", "\u092e\u0949\u0932\u093f\u0915\u094d\u092f\u0942\u0932\u094d\u0938": "\u092e\u0949\u0932\u0947\u0915\u094d\u092f\u0942\u0932\u094d\u0938",
+    # लगतीं decoder-nasalized ("जमने लगती हैं" heard लगतीं हैं, run
+    # 51547878713 [8]); exact-form pair mirroring करतीं above. Other
+    # -तीं forms (जातीं) are not paired and stay REVIEW.
+    "\u0932\u0917\u0924\u0940\u0901": "\u0932\u0917\u0924\u0940", "\u0932\u0917\u0924\u0940\u0902": "\u0932\u0917\u0924\u0940",
+    # पेड़ल/पेडल one loanword ("pedal"); decoder drops the ड़ nukta
+    # (run 51554725538 [8]). Native पेड़ ("tree") is unseeded, stays REVIEW.
+    "\u092a\u0947\u0921\u093c\u0932": "\u092a\u0947\u0921\u0932",
+    # ख़त्म/खत्म one lexeme ("finished"), optional nukta (run
+    # 51560665411 [4]); पनडुब्बी/पंडुब्बी ("submarine") nasal-placement
+    # spelling variants ([14]).
+    "\u092a\u0928\u0921\u0941\u092c\u094d\u092c\u0940": "\u092a\u0902\u0921\u0941\u092c\u094d\u092c\u0940",
+    # असममित/असमित ("asymmetric") geminate simplification and the
+    # पनडुब्बियां plural inflection (run 51564121223 [10]/[16]).
+    "\u0905\u0938\u092e\u092e\u093f\u0924": "\u0905\u0938\u092e\u093f\u0924", "\u092a\u0928\u0921\u0941\u092c\u094d\u092c\u093f\u092f\u093e\u0901": "\u092a\u0902\u0921\u0941\u092c\u094d\u092c\u093f\u092f\u093e\u0901",
+    # ट्रायंगल heard as its standard Hindi equivalent त्रिकोण (run
+    # 51569177225 [0]/[7], twice in one build): loanword translated by
+    # the decoder, same meaning. बीम/बीन are different words (declined).
+    "\u091f\u094d\u0930\u093e\u092f\u0902\u0917\u0932": "\u0924\u094d\u0930\u093f\u0915\u094b\u0923",
     # कमज़ोर/कमजोर one lexeme ("weak") with optional nukta (run
     # 51433024011). दबाएँगे-family: decoders render the future-honorific
     # nasal as anusvara (दबाएंगे) — general observed-side fold below.
@@ -273,7 +307,7 @@ def _loanword_skeleton(token):
     token = (token.replace("\u0958", "\u0915").replace("\u0959", "\u0916")
              .replace("\u095a", "\u0917").replace("\u095b", "\u091c")
              .replace("\u095e", "\u092b"))
-    token = re.sub(r"([\u0915\u0916\u0917\u091c\u092b])\u093c", r"\1", token)
+    token = re.sub(r"([\u0915\u0916\u0917\u091c\u0921\u0922\u092b\u092f])\u093c", r"\1", token)
     token, _halant_count = re.subn(r"([\u0915-\u0939])\u094d(?=[\u0915-\u0939])", r"\1", token)
     if _halant_count:
         folded = True  # conjunct halant is decoder noise in loanwords (मैग्नेट)
@@ -286,6 +320,9 @@ def _loanword_skeleton(token):
     if "\u093f\u0902" in token:
         folded = True
     token = token.replace("\u093f\u0902", "\u0947\u0902")  # िं -> ें (सिलिंडर loanword, run 51505754545)
+    if "\u093f" in token:
+        folded = True
+    token = token.replace("\u093f", "\u0947")  # ि -> े in seeded loanwords (मॉलिक्यूल्स, run 51541757479)
     token = re.sub(r"(\u0947)\u092f", r"\1", token)  # ेय -> े (फेयराडे -> फेराडे)
     token, count = re.subn(r"([\u093e\u093f\u0940\u0941\u0942\u0947\u094b\u094c\u0949\u0945])\u0907",
                            r"\1" + "\u092f", token)  # V+इ -> V+य (डाइपोल -> डायपोल)
@@ -527,13 +564,9 @@ _ENGLISH_DECADE_WORDS = {
 def _continues_number_run(current, value, hundred_word, total, year_built, tens):
     """Whether ``value`` may extend the number already read, or starts a new one.
 
-    Grammar decides, not punctuation: by the time tokens reach this parser the
-    separators are gone (``tokens()`` keeps only letters, marks and numbers), so
-    "fifteen, nineteen forty-five" arrives as the flat sequence 15 19 40 5 and
-    unconditional accumulation turns it into 79 against the reference side's 1960
-    -- a *correct* narration reported as defective, then regenerated for no
-    reason. A value continues the run only when it can be a real component of the
-    same spoken number: a unit after a tens word (twenty-one), anything up to 99
+    Within a punctuation-delimited group, a value continues the run only
+    when it can be a real component of the same spoken number. Examples
+    include a unit after a tens word (twenty-one), anything up to 99
     after a hundred-multiple (one hundred twenty-five; उन्नीस सौ पैंतालीस), a unit
     after a composed year (nineteen forty-five), or the tens word that builds a
     year (nineteen ninety).
@@ -644,9 +677,8 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
             # another tens word combines as hundreds. English parser only.
             # A leading unit word also announces a three-digit reading: the
             # isotope "caesium one thirty three" is 133, and the recognizer
-            # writes exactly that (run 52459932531). Only the first unit is
-            # absorbed, so "one thirty" alone stays two numbers and an ordinary
-            # sentence is unaffected.
+            # writes exactly that (run 52459932531). An explicit clause break
+            # separates the list "one, thirty" before this rule runs.
             if (hundred_word == "hundred" and total == 0
                     and ((1 <= current <= 19) or current in _ENGLISH_TENS)
                     and value in _ENGLISH_TENS):
@@ -678,6 +710,18 @@ def _parse_number_words(words, start, small, scales, hundred_word, negative_word
     return f"num{sign}{total + current}{fraction}", index
 
 
+# Single-token English ordinal words -> digit-placeholder suffix form.
+_ENGLISH_ORDINALS = {
+    "first": "1st", "second": "2nd", "third": "3rd", "fourth": "4th", "fifth": "5th",
+    "sixth": "6th", "seventh": "7th", "eighth": "8th", "ninth": "9th", "tenth": "10th",
+    "eleventh": "11th", "twelfth": "12th", "thirteenth": "13th", "fourteenth": "14th",
+    "fifteenth": "15th", "sixteenth": "16th", "seventeenth": "17th", "eighteenth": "18th",
+    "nineteenth": "19th", "twentieth": "20th", "thirtieth": "30th", "fortieth": "40th",
+    "fiftieth": "50th", "sixtieth": "60th", "seventieth": "70th", "eightieth": "80th",
+    "ninetieth": "90th", "hundredth": "100th",
+}
+
+
 def _canonical_number_tokens(words, language):
     if language in {"hindi", "hinglish"}:
         # Colloquial "तेरा सौ करोड़" for 1300 करोड़ (run 51429785706): तेरा is
@@ -704,6 +748,10 @@ def _canonical_number_tokens(words, language):
                         {"minus", "negative"}, "point", None))
     out, index = [], 0
     while index < len(words):
+        if normalize(words[index]) in _ENGLISH_ORDINALS:
+            out.append("num" + _ENGLISH_ORDINALS[normalize(words[index])])
+            index += 1
+            continue
         parsed = None
         for small, scales, hundred, negatives, decimal, number_keys in parsers:
             parsed = _parse_number_words(words, index, small, scales, hundred,
@@ -752,9 +800,30 @@ def _canonical_digit_tokens(text):
     # negative and made an authored range unmatchable against its own narration.
     # Excluding digits from the lookbehind yields two placeholders, the same form
     # the space-separated spelling already produced.
-    return re.sub(r"(?<![A-Za-z\u0900-\u097f\d])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+    return re.sub(r"(?<![A-Za-z\u0900-\u097f\d])-?\d+(?:st|nd|rd|th)(?![A-Za-z])"
+                  r"|(?<![A-Za-z\u0900-\u097f\d])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
                   r"|(?<![A-Za-z\u0900-\u097f\d])-?\d+\.\d+|(?<![A-Za-z\u0900-\u097f\d])-?\d+",
                   replacement, text)
+
+
+# Apply only after digit normalization protects decimals and grouped thousands.
+# Keep hyphens inside compounds and ASR splits such as "cesium-13-3".
+_NUMBER_BREAK = re.compile(r"[,.;:!?।॥،؛，。！？、/\n\r…–—]+")
+
+
+def _phrase_numbers(text: str, language: str | None, *, hindi: bool = False
+                    ) -> tuple[list[str], set[int]]:
+    """Keep clause boundaries through number parsing and decoder digit repair."""
+    tokenize = _hindi_tokens if hindi else tokens
+    result: list[str] = []
+    starts: set[int] = set()
+    for clause in _NUMBER_BREAK.split(text):
+        words = tokenize(clause)
+        if words:
+            if result:
+                starts.add(len(result))
+            result.extend(_canonical_number_tokens(words, language))
+    return result, starts
 
 
 def _hyphen_groups(text):
@@ -818,19 +887,78 @@ def _hyphen_boundary_explained(expected_tokens, observed_tokens,
     return True
 
 
+_ORDINAL_WORDS = dict(zip(
+    ("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth "
+     "thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth "
+     "twentieth thirtieth fortieth fiftieth sixtieth seventieth eightieth ninetieth hundredth").split(),
+    ("one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+     "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy "
+     "eighty ninety hundred").split(),
+))
+
+
+def _ordinal_forms(text):
+    """Preserve ordinality while reusing the cardinal parser for the value."""
+    def digits(m):
+        value = int(m[1])
+        suffix = ("th" if 11 <= value % 100 <= 13 else
+                  {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th"))
+        return m[1] + " ordinalmarker" if suffix == m[2].lower() else m[0]
+
+    text = re.sub(r"(?i)\b(\d{1,9})(st|nd|rd|th)\b", digits, text)
+    return re.sub(r"(?i)\b[a-z]+\b", lambda m: (
+        _ORDINAL_WORDS[m[0].lower()] + " ordinalmarker"
+        if m[0].lower() in _ORDINAL_WORDS else m[0]), text)
+
+
 def score(expected, observed, *, language=None):
     """Bounded word alignment; distinguish missing, extra and substituted words."""
     if not isinstance(expected, str) or not isinstance(observed, str):
         raise ValueError("Expected strings")
     if len(expected) > 16000 or len(observed) > 16000:
         raise ValueError("Text budget exceeded")
-    expected_text = _canonical_digit_tokens(expected)
-    observed_text = _canonical_digit_tokens(observed)
-    raw_a = _canonical_number_tokens(tokens(expected_text), language)
-    raw_b = _canonical_number_tokens(tokens(observed_text), language)
-    a, b = (_canonical_number_tokens(_hindi_tokens(expected_text), language),
-            _canonical_number_tokens(_hindi_tokens(observed_text), language)) \
-        if language in {"hindi", "hinglish"} else (raw_a, raw_b)
+    reference, heard = expected, observed
+    compacted = []
+    if language in {"hindi", "hinglish"}:
+        # Decoder vowel substitutions are ambiguous outside a braking context.
+        if "ब्रेक" in expected and "ब्रेक" in observed:
+            if "ब्रेक पैड" in expected:
+                heard = re.sub(r"(?<!\S)ब्रेक पेड(?=\s|[।,.!?]|$)", "ब्रेक पैड", heard)
+            if "पेडल" in expected:
+                heard = re.sub(r"(?<!\S)पैडल(?=\s|[।,.!?]|$)", "पेडल", heard)
+    if language == "english":
+        # A spaced initialism's final S is part of the identifier, not a
+        # possessive. Resolve exact letter boundaries before clitic removal.
+        run = r"\b[A-Z](?:[ \t-]+[A-Z]){2,7}\b"
+        def compact(match):
+            letters = match[0].replace("-", " ").split()
+            word = "".join(letters)
+            compacted.append({"acronym": word.lower(), "letters": letters, "side": "expected"})
+            return word
+        reference = re.sub(run, compact, expected)
+        if re.search(r"\bESO\b", reference):
+            # Preserve every letter and digit, including a wrong suffix.
+            heard = re.sub(r"(?i)\b(ESO)[ -]?(\d{1,3})[ -]?([a-z])[ -]?(\d{1,4})\b",
+                           r"\1 \2 \3 \4", heard)
+        # Only the common noun following the definite article. Keep proper
+        # names (including astronaut surnames) distinct.
+        # This exact drag metaphor is homophonic. Do not collapse
+        # brake/break for other phrases, including instructions.
+        if re.search(r"\binvisible brake\b", expected, re.I):
+            heard = re.sub(r"\binvisible break\b", "invisible brake", heard, flags=re.I)
+        if re.search(r"\bthe shepherd\b", expected):
+            heard = re.sub(r"\bthe [Ss]hepard\b", "the shepherd", heard)
+    if language in {"english", "hinglish", "hindi"} and re.search(
+            r"(?i)\b\d{1,9}(?:st|nd|rd|th)\b", reference + " " + heard):
+        reference, heard = _ordinal_forms(reference), _ordinal_forms(heard)
+    expected_text = _canonical_digit_tokens(reference)
+    observed_text = _canonical_digit_tokens(heard)
+    raw_a, _ = _phrase_numbers(expected_text, language)
+    raw_b, breaks = _phrase_numbers(observed_text, language)
+    a, b = raw_a, raw_b
+    if language in {"hindi", "hinglish"}:
+        a, _ = _phrase_numbers(expected_text, language, hindi=True)
+        b, breaks = _phrase_numbers(observed_text, language, hindi=True)
     lexical_spellings = []
     if language in {"hindi", "hinglish"}:
         for side, words in (("expected", raw_a), ("observed", raw_b)):
@@ -858,7 +986,8 @@ def score(expected, observed, *, language=None):
         joined, cursor = [], 0
         while cursor < len(b):
             merged = None
-            if (cursor + 1 < len(b) and re.fullmatch(r"num\d+", b[cursor] or "")
+            if (cursor + 1 < len(b) and cursor + 1 not in breaks
+                    and re.fullmatch(r"num\d+", b[cursor] or "")
                     and re.fullmatch(r"num\d+", b[cursor + 1] or "")):
                 candidate_number = "num" + b[cursor][3:] + b[cursor + 1][3:]
                 if candidate_number in expected_numbers:
@@ -878,8 +1007,8 @@ def score(expected, observed, *, language=None):
     # single-letter tokens that concatenate to an expected acronym token;
     # scoped to acronyms the script itself spells in capitals, never to
     # ordinary single-letter words (runs of length 1 are not folded).
-    acronym_letter_runs = []
-    expected_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", expected)}
+    acronym_letter_runs = compacted.copy()
+    expected_acronyms = {tok.lower() for tok in re.findall(r"[A-Z]{3,}", reference)}
     if expected_acronyms and len(b) > 1:
         merged_b, run_start = [], None
         for idx, tok in enumerate(b):
@@ -896,6 +1025,20 @@ def score(expected, observed, *, language=None):
                                                      expected_acronyms, acronym_letter_runs)
         if acronym_letter_runs:
             b = merged_b
+    # Contraction expansion: decoder writes "You are" where the script has
+    # "You're" (run 51566680093 [19]). Fold the clitic token after a pronoun
+    # to its full form on both sides; other contractions stay fail-closed
+    # until attested.
+    def _expand_re_contraction(words):
+        expanded = []
+        for word in words:
+            if word == "re" and expanded and expanded[-1] in {"you", "we", "they", "there"}:
+                expanded.append("are")
+            else:
+                expanded.append(word)
+        return expanded
+    a = _expand_re_contraction(a)
+    b = _expand_re_contraction(b)
     _excess_s = b.count("s") - a.count("s")
     if _excess_s > 0:
         _a_tokens = set(a)
@@ -1124,7 +1267,7 @@ def score(expected, observed, *, language=None):
             "lexical_script_equivalences": script_equivalences,
             "lexical_boundary_equivalences": boundary_equivalences,
             "acronym_letter_runs": acronym_letter_runs,
-            "orthographic_normalization_applied": a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
+            "orthographic_normalization_applied": reference != expected or heard != observed or a != raw_a or b != raw_b or bool(script_equivalences) or bool(boundary_equivalences),
             "word_error_rate":wer,"lexical_score":round(100*max(0,1-wer),2),
             "expected_words":n,"observed_words":observed_word_count,
             "lexically_aligned_observed_words":m-len(boundary_equivalences),"edits":edits,
@@ -1373,25 +1516,16 @@ def spoken_number_span(text, language="hinglish") -> tuple:
     so the answer cannot drift from what narration QA actually parses.
     """
     normalized = _canonical_digit_tokens(str(text or ""))
-    raw = tokens(normalized)
-    if language in {"hindi", "hinglish"}:
-        words = _hindi_tokens(normalized)
-        if len(words) != len(raw):
-            words = raw  # boundary normalisation changed the token count
-    else:
-        words = raw
-    canonical = _canonical_number_tokens(words, language)
-    best, run = 0, 0
-    for token in canonical:
-        if re.fullmatch(r"num(?:neg)?\d+(?:p\d+)?", token or ""):
-            run += 1
-        else:
-            best, run = max(best, run), 0
-    # A canonicalised number may collapse a run of words into ONE placeholder;
-    # what matters for verification is how many spoken words it swallowed, and
-    # that is only visible in the pre-canonical token stream. Re-measure the
-    # widest parsed span directly.
-    widest = 0
+    tokenize = _hindi_tokens if language in {"hindi", "hinglish"} else tokens
+    groups = [tokenize(clause) for clause in _NUMBER_BREAK.split(normalized)]
+    longest = max((_longest_number(group, language) for group in groups if group),
+                  key=len, default=[])
+    return len(longest), longest
+
+
+def _longest_number(words: list[str], language: str) -> list[str]:
+    """Measure the widest numeric span before canonicalization collapses it."""
+    longest: list[str] = []
     parsers = [(_ENGLISH_NUMBER_WORDS, _ENGLISH_NUMBER_SCALES, "hundred",
                 {"minus", "negative"}, "point", None)]
     if language in {"hindi", "hinglish"}:
@@ -1407,8 +1541,9 @@ def spoken_number_span(text, language="hinglish") -> tuple:
             if candidate and candidate[1] - index > span:
                 parsed, span = candidate, candidate[1] - index
         if span:
-            widest = max(widest, span)
+            if span > len(longest):
+                longest = words[index:index + span]
             index += span
         else:
             index += 1
-    return widest, words
+    return longest

@@ -58,7 +58,7 @@ LIMITS = {
 # hand-written word list: a run is measured by how many tokens the canonical
 # parser actually consumes, so "nine billion" (2) is fine and the thirteen-word
 # figure above is not.
-MAX_SPOKEN_NUMBER_WORDS = 7
+MAX_SPOKEN_NUMBER_WORDS = 6
 
 
 # Ordinal denominators ("one eighty-six thousand four hundredth of a day").
@@ -109,7 +109,7 @@ def over_precise_number_phrases(text) -> list:
         return []
     from src.narration_phrase_qa import spoken_number_span  # local: keeps content_qa importable alone
     span, words = spoken_number_span(value)
-    if span < MAX_SPOKEN_NUMBER_WORDS:
+    if span <= MAX_SPOKEN_NUMBER_WORDS:
         return []
     return [" ".join(words)]
 

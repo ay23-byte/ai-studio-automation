@@ -73,12 +73,12 @@ The status applies to the named behaviour. PARTIAL denotes a wired path with lim
 
 | ID | Status | Evidence and outstanding proof |
 | --- | --- | --- |
-| D-01 | BROKEN | `src/narration_phrase_qa.py` drops punctuation before `_continues_number_run` decides whether to join words. Distinct list values can pass as one number. The older date case now passes correctly. See probes below. Full LD impact on this SHA is unmeasured. |
+| D-01 | REPAIRED, AWAITING PRODUCTION RUN | At baseline, `src/narration_phrase_qa.py` dropped punctuation before `_continues_number_run` decides whether to join words. Distinct list values can pass as one number. The older date case now passes correctly. See probes below. Full LD impact on this SHA is unmeasured. [D-01 repair evidence](status/D-01.md). |
 | D-02 | BLOCKED | `core/voice.py` uses opt-in `normalise_numbers`. It leaves “Caesium-one-thirty-three” unchanged. The tested `expand_number_compounds` produces “Caesium one thirty three” but has no production caller. Requires live TTS and independent ASR evidence on a speech host, then owner approval before changing `NotWiredTests`. [D-02 repair evidence](status/D-02.md). |
-| D-03 | PARTIAL | `core/content_qa.py` checks contiguous spoken runs in Shorts validation and diagnostics. Six words passed the helper and seven triggered it. Still need a GS run demonstrating rejection and subsequent compliant output. |
+| D-03 | PARTIAL | `core/content_qa.py` checks contiguous spoken runs in Shorts validation and diagnostics. Six words passed the helper and seven triggered it. Still need a GS run demonstrating rejection and subsequent compliant output. [D-03 repair evidence](status/D-03.md). |
 | D-04 | PARTIAL | `shorts_language_diagnostics` rejected the all-English example below. `core/script_engine.py` calls `_repair_shorts_scene_language` with at most three rounds. LD validates chapter mixing separately. The simulated Hinglish render passed locally. No live proof of successful repair preserving valid scenes. |
-| D-05 | PARTIAL | Both current GS substitutions reproduced as REVIEW. Phrase 16 drops a nukta in “नज़ारा” → “नजारा”. Phrase 12 changes “कोन” → “कौन”, a possible meaning change. The earlier “ताक़त” → “ताकत” also returned REVIEW. Require independent audio evidence before accepting equivalences. Keep ambiguous cases in REVIEW. |
-| D-06 | PARTIAL | `core/news_auto.py` saves a job after selection and scripting, then calls `build_shorts`. `core/recovery.py` accepts `news_short` and reloads the saved script. No equivalent resume boundary found for selection or scripting. The simulated GS crash and resume test passed. NS mid-render recovery with unchanged narration hash remains unproved. [D-06 repair evidence](status/D-06.md). |
+| D-05 | PARTIAL | Both current GS substitutions reproduced as REVIEW. Phrase 16 drops a nukta in “नज़ारा” → “नजारा”. Phrase 12 changes “कोन” → “कौन”, a possible meaning change. The earlier “ताक़त” → “ताकत” also returned REVIEW. Require independent audio evidence before accepting equivalences. Keep ambiguous cases in REVIEW. [D-05 repair evidence](status/D-05.md). |
+| D-06 | PARTIAL | Automatic news binds selection, verification and script to a job. Rendering rechecks source freshness. An offline encoder retry preserved the audio hash. Pre-job recovery and live speech remain unproved. [D-06 recovery and freshness evidence](status/D-06.md). |
 | D-07 | PARTIAL | `core/uploader.py` tracks intent and raises on local persistence errors. `core/publish.py` updates DB, ledger and stage separately after remote verification. `core/news_private_release.py` writes its result before DB and ledger updates. The mocked unknown-outcome test blocked retry without a remote marker. No proof of reconciliation after interrupted bookkeeping across fresh runners. Inspect remote state and intent before any retry. [D-07 repair evidence](status/D-07.md). |
 | D-08 | PARTIAL | `core/editing_defect_qa.py:flash_events` checks return to the previous luminance level and documents sampling limits. `core/pipeline.py` writes `scene_timing.json` but the detector does not consume it. The independent path in `src/visual_content_qa.py` also lacks that input. Both `tests/test_final_video_qa.py` controls passed locally, accepting a hard cut and rejecting one white frame. Production boundary evidence is still needed. [D-08 repair evidence](status/D-08.md). |
 | D-09 | ORPHANED | A tracked Python search for `cinematic_renderer` and `rae_probe` found only `tests/test_cinematic_renderer.py` and `tests/test_rae_probe.py`. No direct production imports found. This is a sample, not an exhaustive dynamic call graph. No retirement authorized. [D-09 repair evidence](status/D-09.md). |
@@ -113,7 +113,7 @@ All four new regressions failed before the change. The journal, upload guard and
 
 ## Reproducible checks
 
-From the repository root, use the following offline probes. The paired numbers illustrate both false acceptance and unnecessary review. They do not establish what a voice actually spoke.
+From the repository root, use the following offline probes. The first two pairs reproduce the original failure modes on the baseline commit. Comments show current expectations. They do not establish what a voice actually spoke.
 
 ```python
 from core.content_qa import over_precise_number_phrases, shorts_language_diagnostics
@@ -121,8 +121,8 @@ from core.dedupe import is_same_subject
 from src.narration_phrase_qa import score
 
 for expected, observed in [
-    ("twenty, one", "21"),                   # PASS, distinct list collapsed
-    ("1, 30", "one, thirty"),               # REVIEW despite matching list
+    ("twenty, one", "21"),                   # REVIEW, distinct list preserved
+    ("1, 30", "one, thirty"),               # PASS, matching list
     ("15, 1945", "fifteen, nineteen forty-five"),  # PASS
     ("twenty-one", "21"),                    # PASS
     ("12%", "twelve"),                       # REVIEW
@@ -154,6 +154,6 @@ D-12 was measured by calling `scripts.release_review_package.main` with an empty
 
 A1 exited successfully with warnings. A2 failed on both test runners. A12 matches within the manifest's recorded scope. A4 and A7 failed for the observed scheduled GS and NS builds. A11 has a translated-title counterexample. No complete A3, A5–A6, A8–A10 or A13–A16 acceptance is claimed. No 10-, 20- or 30-minute certification was attempted. No deferrals are assumed.
 
-**Next task** · D-01 only. Start with a failing regression for punctuation-separated numbers and preserve positive controls for compound numbers and dates. Keep genuine ambiguity in REVIEW. Production proof is still required before closing the defect.
+**Next task** · D-02 live comparison of hyphenated number compounds before wiring. Keep the existing import guard in place pending proof and owner approval.
 
-**Rollback** · Revert the documentation commit. There is no runtime or scheduled change to undo.
+**Rollback** · Revert the D-01 commit including its matching monitored digest. The original baseline commit was documentation only.
