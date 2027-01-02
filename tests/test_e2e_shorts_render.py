@@ -120,7 +120,34 @@ class ShortsEndToEndTests(unittest.TestCase):
         self.db = db
         self.synth = self.mocks[5]
 
-    def test_build_resume_and_release_gate(self):
+    def test_transformer_diagrams_without_providers(self):
+        from core import pipeline
+        from core.transformer_motion import plan
+        self.assertEqual([plan(SCRIPT, sc) for sc in SCRIPT["scenes"]],
+                         ["windings", "flux", "induction"])
+        self.assertIsNone(plan(SCRIPT, dict(SCRIPT["scenes"][0], visual_type="archival")))
+        self.assertIsNone(plan(dict(SCRIPT, category="news"), SCRIPT["scenes"][1]))
+        job = self.db.save_video(SCRIPT["title"], "shorts", "english", "physics", SCRIPT)
+        with patch("core.pipeline.fetch_clip", side_effect=AssertionError("Unexpected stock search")):
+            video = Path(pipeline.build_shorts(SCRIPT, job, language="english"))
+        self.assertFalse(self.image_calls)
+        folder = self.build / f"job_{job}"
+        self.assertEqual(ffmpeg_utils.probe_streams(video)["fps"], 30)
+        report = json.loads((folder / "visual_fallback_report.json").read_text())
+        self.assertEqual((report["fallback_card_count"], report["visual_count"]), (0, 3))
+        assets = json.loads((folder / "asset_manifest.json").read_text())["assets"]
+        self.assertEqual(len({a["sha256"] for a in assets}), 3)
+        for asset in assets:
+            source = json.loads((folder / (asset["file"] + ".source.json")).read_text())
+            self.assertEqual(source["graphic_kind"], "diagram")
+        from scripts.package_standard_short_review import create_review_package
+        package = create_review_package(SCRIPT, folder, video=video, pipeline_job_id=job)
+        summary = json.loads((package / "package_summary.json").read_text())
+        self.assertNotEqual(summary["qa_statuses"]["assets"], "FAIL", summary)
+        self.assertEqual(summary["qa_statuses"]["audio"], "FAIL")  # synthetic test tone
+
+    @patch("core.transformer_motion.plan", return_value=None)
+    def test_build_resume_and_release_gate(self, _diagram_unavailable):
         from core import pipeline, release_gate
         job_id = self.db.save_video(SCRIPT["title"], "shorts", "english", "physics", SCRIPT)
         with patch.object(pipeline.cfg, "OUTPUT_DIR", self.output), patch.object(pipeline.cfg, "BUILD_DIR", self.build):

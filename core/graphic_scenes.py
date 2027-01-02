@@ -851,7 +851,9 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
         return out
     if kind not in _SUPPORTED_KINDS:
         return None
-    if os.getenv("STUDIO_MOTION_ENGINE", "native") != "native":
+    transformer = (vertical and kind == "diagram" and shot.get("diagram_type") == "transformer"
+                   and shot.get("transformer_view") in ("windings", "flux", "induction"))
+    if not transformer and os.getenv("STUDIO_MOTION_ENGINE", "native") != "native":
         from core.browser_motion import render
         try:
             motion = render(shot, float(duration), build_dir, scene_id, vertical)
@@ -870,7 +872,7 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
     kpi = shot.get("kpi_spec")
     comp = shot.get("comparison_spec")
     lt = shot.get("lower_third_spec")
-    if not any((isinstance(chart, dict), events, text, isinstance(kpi, dict),
+    if not transformer and not any((isinstance(chart, dict), events, text, isinstance(kpi, dict),
                 isinstance(comp, dict), isinstance(lt, dict))):
         return None
 
@@ -901,6 +903,9 @@ def render_graphic_scene(shot, duration, build_dir, scene_id, *, style=None, ver
                 frame = _comparison_chart(comp, p, style=resolved_style, size=size)
             elif kind == "lower_third" and isinstance(lt, dict):
                 frame = _lower_third(lt, p, style=resolved_style, size=size)
+            elif transformer:
+                from core.transformer_motion import frame as transformer_frame
+                frame = transformer_frame(shot["transformer_view"], p)
             elif kind == "diagram" and shot.get("diagram_type") == "lunar_phase":
                 from core.lunar_motion import frame as lunar_frame
                 frame = lunar_frame(size, text, shot["phase_range"], p, shot.get("lunar_view", "orbit"))
