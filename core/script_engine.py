@@ -2067,7 +2067,10 @@ def validate_longform_language(script: dict, language: str = "hinglish") -> dict
                 "at least 55% is required."
             )
         from core.content_qa import _has_isolated_latin_word
-        if _has_isolated_latin_word(text):
+        isolated = [i for i, chapter in enumerate(all_text) if _has_isolated_latin_word(chapter)]
+        if isolated:
+            if not problems:
+                chapter_indexes.extend(isolated)
             problems.append(
                 "Hindi narration drops isolated single Latin words into Hindi sentences; "
                 "spell embedded terms and names in Devanagari or use complete English "
@@ -2184,6 +2187,27 @@ def _language_failure_message(exc: Exception, failures: list) -> str:
             f"and configured-provider repair attempts{channel} Validation: {exc}")
 
 
+def _hindi_chapter_spelling(text):
+    """Respell known lone terms without altering phrases, figures or identifiers."""
+    from core.content_qa import _word_script
+    from core.voice import _HINDI_LOANWORDS
+    spellings = {**_HINDI_LOANWORDS, "Moon": "मून", "Earth": "अर्थ", "Sun": "सन",
+                 "orbit": "ऑर्बिट", "phase": "फ़ेज़", "eclipse": "इक्लिप्स"}
+    tokens = [(match, _word_script(match[0])) for match in re.finditer(r"\S+", text)]
+    words = [(m, script) for m, script in tokens if script]
+    edits = []
+    for i, (match, script) in enumerate(words):
+        if (script != "en" or (i and words[i-1][1] == "en")
+                or (i+1 < len(words) and words[i+1][1] == "en")):
+            continue
+        token = re.fullmatch(r"""[("'“‘]*([a-zA-Z]+)[)"'”’.,!?।:;]*""", match[0])
+        if token and token[1] in spellings:
+            edits.append((match.start()+token.start(1), match.start()+token.end(1), spellings[token[1]]))
+    for start, end, replacement in reversed(edits):
+        text = text[:start] + replacement + text[end:]
+    return text
+
+
 def _try_longform_language_fallback(prompt: str, language: str, error: Exception, draft: dict):
     """Use configured text providers (Groq first by default) to repair bad-language scripts.
 
@@ -2198,6 +2222,19 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
     repair_prompt = prompt + instructions + " Return the complete valid JSON documentary."
     sections = draft.get("sections", [])
     focus = error.chapter_indexes if isinstance(error, LongformLanguageError) else ()
+    if language == "hindi" and focus:
+        edited = list(sections)
+        for i in focus:
+            edited[i] = {**sections[i], "narration": _hindi_chapter_spelling(sections[i]["narration"])}
+        draft = {**draft, "sections": edited}
+        try:
+            validate_longform_language(draft, language)
+        except LongformLanguageError as remaining:
+            focus = remaining.chapter_indexes
+            sections = edited
+        else:
+            globals()["_LAST_LANGUAGE_REPAIR_FAILURES"] = []
+            return draft, repair_prompt
     indexes = focus or range(len(sections))
     chapters = [{"index": i, "narration": sections[i]["narration"]} for i in indexes]
     # (A former whole-script `language_request` here was dead code after the
@@ -2242,7 +2279,7 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
         index = chapter["index"]
         single = _longform_language_repair_prompt(
             "", language,
-            ValueError(f"Chapter {index + 1} needs more natural Hindi-English mixing. "
+            ValueError(f"Chapter {index + 1} needs the requested {language} narration style. "
                        f"Original validation failure: {error}"),
             focused=True)
         # Run 52151873146: groq answered "Invalid language repair for
@@ -2265,7 +2302,8 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
             if not isinstance(exc, llm.LLMError):
                 return None
             text = str(exc)
-            match = re.search(r"try again in ([\d.]+)s", text, re.IGNORECASE)
+            # Provider error bodies can end mid-hint after log truncation.
+            match = re.search(r"try again in (\d+(?:\.\d+)?)(?:s|$)", text.strip(), re.IGNORECASE)
             if match is None:
                 match = re.search(r"retry(?: |-)after[: ]+([\d.]+)", text, re.IGNORECASE)
             if match is None:
@@ -2318,8 +2356,10 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                     # a weakly-mixed repair has to rotate to the next provider
                     # instead of failing the assembled document later
                     # (dispatch13: chapter 6 at 19/260 escaped unwrapped).
-                    # Only the hinglish per-chapter rule is checked here —
-                    # english/hindi gates are whole-document by design.
+                    if language == "hindi":
+                        from core.content_qa import _has_isolated_latin_word
+                        if _has_isolated_latin_word(rewrite["narration"]):
+                            raise ValueError(f"Chapter {index + 1} still contains isolated Latin words.")
                     if str(language or "").strip().lower() == "hinglish":
                         problem = _hinglish_chapter_mixing_problem(rewrite["narration"])
                         if problem is not None:
@@ -2369,9 +2409,10 @@ def _try_longform_language_fallback(prompt: str, language: str, error: Exception
                                      r"connection aborted|temporarily unavailable",
                                      str(exc), re.IGNORECASE):
                             wait = 20.0
-                    if wait is not None and retries < 1:
+                    rate_limit = isinstance(exc, llm.LLMError) and "429" in str(exc)
+                    if wait is not None and retries < (2 if rate_limit else 1):
                         retries += 1
-                        pause = min(wait, 30.0)
+                        pause = wait if not rate_limit or retries == 1 else max(wait, 60.0)
                         print(f"Long-form language repair: {provider} transient failure; "
                               f"waiting {pause:.1f}s before one retry.")
                         time.sleep(pause)

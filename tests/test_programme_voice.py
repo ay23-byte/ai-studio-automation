@@ -75,7 +75,7 @@ class ProgrammeVoice(unittest.TestCase):
             r.update(speaker_reference_sha256="fixture", actual_engine="test-tone")
             p.write_text(json.dumps(r))
             return audio, times
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"TTS_ENGINE":"edge"},clear=True), \
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"TTS_ENGINE":"edge", "PATH":os.environ["PATH"]},clear=True), \
                 patch.object(voice, "_synth_all_edge", side_effect=tones), \
                 production_speech.format_settings("daily_news","hindi"):
             root = Path(tmp) / "build"

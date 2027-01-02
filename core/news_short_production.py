@@ -323,7 +323,8 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     for index, (scene, identity) in enumerate(zip(scenes, visual_identities), 1):
         verify_visual(Path(str(scene["asset_path"])).expanduser(), identity,
                       label=f"News scene {index}", require_sidecar=True)
-    outdir = Path(output_dir)
+    # Manifest consumers resolve relative paths against the render directory.
+    outdir = Path(output_dir).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
     build_dir = outdir / "build"
     build_dir.mkdir(parents=True, exist_ok=True)

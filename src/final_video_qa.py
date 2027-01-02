@@ -1139,7 +1139,7 @@ def validate(video: str | Path, *, manifest: Mapping | None = None,
                    **({"scenes": list(scenes)} if scenes else {})}
     allegations.setdefault("video_sha256", package.get("video", {}).get("sha256"))
     caption_record = package.get("captions") or {}
-    if captions is not None:
+    if captions is not None and str(captions) != caption_record.get("file"):
         allegations["captions_file"] = str(captions)
     elif caption_record.get("file"):
         candidate = (path.parent / caption_record["file"]).resolve()
