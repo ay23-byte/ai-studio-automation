@@ -68,6 +68,26 @@ def verify_news_narrations(scenes, manifest, render_dir):
         folder = Path(render_dir) / "build" / f"voice_{index - 1:02d}"
         reports.append(verify_scene_narration(folder / "voice.wav", folder / "narration_synthesis_report.json",
                                                scene.get("say"), record, label=f"Scene {index} narration"))
+    if any("programme_source" in r for r in reports):
+        root = Path(render_dir) / "build" / "bulletin"
+        text = " ".join(s["say"] for s in scenes)
+        identity, programme = scene_narration_identity(
+            root / "voice.wav", root / "narration_synthesis_report.json", text,
+            label="Verified news programme")
+        position = 0.0
+        first = 0
+        for report in reports:
+            source = report.get("programme_source") or {}
+            stop = first + report["chunk_count"]
+            end = position + report["assembled_duration_seconds"]
+            if (any(source.get(key) != value for key, value in identity.items())
+                    or source.get("phrase_range") != [first, stop]
+                    or abs(source["start"] - position) > 0.002 or abs(source["end"] - end) > 0.002
+                    or report["voice"] != programme["voice"]):
+                raise ValueError("News scene is not bound to the verified programme")
+            position, first = end + NEWS_SCENE_GAP, stop
+        if first != programme["chunk_count"] or abs(end - programme["assembled_duration_seconds"]) > 0.002:
+            raise ValueError("News scenes do not cover the verified programme")
     return reports
 
 

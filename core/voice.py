@@ -1451,7 +1451,7 @@ def narration_playback_speed(engine=None):
     return _playback_speed(selected or "chatterbox")
 
 
-def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False, breaks=None):
+def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chunks=False, breaks=None, news_scenes=None):
     """Speak ``text`` and return ``(voice.wav, [(start, end, phrase), ...])``.
 
     ``breaks`` adds the silences the script asks for: ``{words spoken before it: seconds}``.
@@ -1462,7 +1462,18 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     # verify each full sentence rather than rejoining before recognition.
     # No text or pronunciation change and other callers retain the default.
     authored = None
-    if sentence_chunks:
+    if news_scenes is not None:
+        from core.news_short_evidence import NEWS_SCENE_GAP
+        if sentence_chunks or breaks or not news_scenes or " ".join(news_scenes) != text:
+            raise ValueError("News scene text differs from the requested bulletin")
+        original_chunks, authored = [], []
+        for scene in news_scenes:
+            chunks = _speech_chunks(scene, language=language)
+            if not chunks or " ".join(chunks).split() != scene.split():
+                raise ValueError("News chunking changed approved words")
+            original_chunks.extend(chunks)
+            authored.extend([0.0] * (len(chunks)-1) + [NEWS_SCENE_GAP])
+    elif sentence_chunks:
         if breaks:
             raise ValueError("Sentence-boundary narration does not support authored pauses")
         from src.narration_hindi_pronunciation import fixed_hinglish_voice
@@ -1499,7 +1510,8 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     pauses = [_pause_after(chunk) for chunk in sentences[:-1]] + [0.0]
     if authored:
         # A silence written into the script replaces the shorter punctuation pause.
-        pauses = [max(pause, extra) for pause, extra in zip(pauses[:-1], authored)] + [0.0]
+        pauses = [(extra if news_scenes is not None and extra else max(pause, extra))
+                  for pause, extra in zip(pauses[:-1], authored)] + [0.0]
 
     global _LAST_EDGE_FAILURES, _LAST_CHATTERBOX_LANGUAGES
     _LAST_EDGE_FAILURES = []

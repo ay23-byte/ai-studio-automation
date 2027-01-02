@@ -12,17 +12,28 @@ def plan(script, scene):
     if any(scene.get(k) for k in ("visual_type", "asset_type", "kind", "diagram_type")):
         return None
     context = " ".join(str(s.get("say", "")) for s in script["scenes"]).lower()
-    if not re.search(r"\btransformers?\b", context) or "core" not in context:
+    if not (re.search(r"\btransformers?\b|ट्रांसफ[ॉा]र्मर", context)
+            and re.search(r"\bcore\b|कोर", context)):
         return None
-    line = str(scene.get("say", "")).lower()
-    if re.search(r"\b(no|never|not|without)\b", line) or "coil" not in line:
-        return None
-    if "core" in line and ("two" in line or "separate" in line):
-        return "windings"
-    if "magnetic field" in line and "alternating current" in line:
-        return "flux"
-    if "voltage" in line and "induc" in line and "turns" in line:
-        return "induction"
+    for line in re.split(r"[.!?।]", str(scene.get("say", "")).lower()):
+        if re.search(r"\b(no|never|not|without)\b|नहीं|बिना", line):
+            continue
+        coil = re.search(r"\bcoils?\b|कुंडल", line)
+        voltage = "voltage" in line or "वोल्टेज" in line
+        turns = "turns" in line or "चक्कर" in line
+        if voltage and turns and re.search(r"twice|double|more turns|दुगु?न|ज्यादा|ज़्यादा", line):
+            return "ratio"
+        if not coil:
+            continue
+        if re.search(r"\bcore\b|कोर", line) and re.search(r"\btwo\b|separate|दो अलग", line):
+            return "windings"
+        if re.search(r"magnetic field|चुंबकीय क्षेत्र", line) and re.search(
+                r"alternating current|बदलती|बदलाव|reversal", line):
+            return "flux"
+        if re.search(r"primary|प्राथमिक", line) and re.search(r"alternating current|प्रत्यावर्ती", line):
+            return "primary"
+        if voltage and re.search(r"induc|उत्पन्न|पैदा", line) and (turns or re.search(r"field|क्षेत्र", line)):
+            return "induction"
     return None
 
 
@@ -46,7 +57,8 @@ def frame(view, progress):
                 color = (49, 90+int(150*abs(flux)), 125+int(125*abs(flux)))
                 d.line([(cx-14*sign, y-19), (cx+5*sign, y), (cx-14*sign, y+19)],
                        fill=color, width=9, joint="curve")
-    for side, x, turns in ((-1, 254, 6), (1, 826, 10)):
+    # Show a 2:1 turns ratio when illustrating voltage multiplication.
+    for side, x, turns in ((-1, 254, 5 if view == "ratio" else 6), (1, 826, 10)):
         for i in range(turns):
             y = 740 + round(i*300/(turns-1))
             length = 196
@@ -55,11 +67,16 @@ def frame(view, progress):
             if not length:
                 continue
             for offset, width, color in ((4, 28, "#5a3029"), (0, 22, "#e98951"), (-5, 6, "#ffce8e")):
+                if view == "primary" and side == 1:
+                    color = "#52657c"
                 d.line([(x-98, y+offset), (x-98+length, y+offset-12)], fill=color, width=width)
     if view != "windings":
         y = 1340
         d.line((202, y, 878, y), fill="#52657c", width=3)
-        wave = math.sin if view == "flux" else lambda t: -math.cos(t)
+        wave = math.sin if view in ("flux", "primary") else lambda t: -math.cos(t)
+        if view == "ratio":
+            d.line([(x, y-round(38*wave(phase+(x-878)*math.tau/338))) for x in range(202, 879)],
+                   fill="#58d8ed", width=6)
         color = "#58d8ed" if view == "flux" else "#ffae71"
         d.line([(x, y-round(76*wave(phase+(x-878)*math.tau/338))) for x in range(202, 879)],
                fill=color, width=7)

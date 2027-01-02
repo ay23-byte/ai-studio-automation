@@ -400,23 +400,27 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
     news_language = script.get("language", "hindi")
     news_gender = script.get("voice_gender", "female")
     wavs, durations, narration_scenes = [], [], []
-    with production_session(news_language, news_gender, synthesise):
+    from core.production_speech import format_settings
+    programme = None
+    with format_settings("daily_news", news_language), production_session(news_language, news_gender, synthesise):
         session_reference = os.getenv("STUDIO_SPEAKER_REFERENCE_SHA256", "")
+        if os.getenv("STUDIO_STRICT_NARRATION_QA") == "1":
+            from core.news_programme_voice import render_programme
+            programme = render_programme(scenes, build_dir, news_language, news_gender,
+                                         synthesise, session_reference)
         for index, scene in enumerate(scenes):
             phrase_dir = build_dir / f"voice_{index:02d}"
-            wav, _ = synthesise_checked(synthesise, scene["say"], phrase_dir,
-                                        language=news_language, gender=news_gender)
-            if Path(wav).resolve() != (phrase_dir / "voice.wav").resolve():
-                raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
             report_path = phrase_dir / "narration_synthesis_report.json"
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-            # Bind the session fingerprint/profile into the report before
-            # verifying it — the pipeline path does the same via
-            # record_session (core/pipeline.py); without it every
-            # verified-production news render fails verify_report on
-            # profile/voice_identity_mode/speaker_reference_sha256.
-            record_session(report_path, report, news_language, session_reference)
-            verify_report(report, news_language, session_reference)
+            if programme is not None:
+                wav = phrase_dir / "voice.wav"
+            else:
+                wav, _ = synthesise_checked(synthesise, scene["say"], phrase_dir,
+                                            language=news_language, gender=news_gender)
+                if Path(wav).resolve() != (phrase_dir / "voice.wav").resolve():
+                    raise ValueError(f"Scene {index + 1} narration returned an unexpected audio path.")
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+                record_session(report_path, report, news_language, session_reference)
+                verify_report(report, news_language, session_reference)
             identity, scene_report = scene_narration_identity(
                 wav, report_path, scene["say"],
                 label=f"Scene {index + 1} narration")
@@ -440,19 +444,25 @@ def render_review_copy(script_path: str | Path, approval_path: str | Path,
         write_audio_production_report,
     )
     voice_path = outdir / "voice.wav"
-    inputs = []
-    filters = []
-    for index, wav in enumerate(wavs):
-        inputs += ["-i", str(wav)]
-        filters.append(f"[{index}:a]aresample=44100,aformat=sample_fmts=s16:channel_layouts=mono"
-                       + (f",apad=pad_dur={NEWS_SCENE_GAP}" if index < len(wavs)-1 else "")
-                       + f"[a{index}]")
-    filters.append("".join(f"[a{i}]" for i in range(len(wavs)))
-                   + f"concat=n={len(wavs)}:v=0:a=1[out]")
-    subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", *inputs,
-                    "-filter_complex", ";".join(filters), "-map", "[out]",
-                    "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_path)],
-                   check=True, timeout=render_timeout())
+    if programme is not None:
+        import shutil
+        shutil.copyfile(programme, voice_path)
+        if sha256_file(voice_path) != scene_report["programme_source"]["audio_sha256"]:
+            raise ValueError("Programme audio changed before the news mix")
+    else:
+        inputs = []
+        filters = []
+        for index, wav in enumerate(wavs):
+            inputs += ["-i", str(wav)]
+            filters.append(f"[{index}:a]aresample=44100,aformat=sample_fmts=s16:channel_layouts=mono"
+                           + (f",apad=pad_dur={NEWS_SCENE_GAP}" if index < len(wavs)-1 else "")
+                           + f"[a{index}]")
+        filters.append("".join(f"[a{i}]" for i in range(len(wavs)))
+                       + f"concat=n={len(wavs)}:v=0:a=1[out]")
+        subprocess.run([ffmpeg_bin(), "-y", "-loglevel", "error", *inputs,
+                        "-filter_complex", ";".join(filters), "-map", "[out]",
+                        "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_path)],
+                       check=True, timeout=render_timeout())
     verify_news_narrations(scenes, voice_record, outdir)
     _stage("narration", "done", scenes=len(wavs), voice_mix_sha256_prefix=sha256_file(voice_path)[:16])
     voice_mix_hash = sha256_file(voice_path)

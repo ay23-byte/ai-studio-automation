@@ -71,6 +71,32 @@ def main():
             raise RuntimeError("Resumed speech differs from the original")
 
     _stage("voice-resume", _resume)
+    if kind == "news_short":
+        # Exercise the actual per-scene extraction path as well as checkpoint
+        # reuse. Individual sentences are shorter than the speaker window.
+        from core import production_speech, voice as speech
+        from core.news_programme_voice import render_programme
+        from core.news_short_evidence import verify_news_narrations
+        from core.narration_integrity import narration_identity
+
+        def check_bulletin():
+            scenes = [{"say": line} for line in speech._sentences(text)]
+            if len(scenes) != 3:
+                raise ValueError("Expected three news scenes")
+            with production_speech.format_settings(profile, lang), production_speech.production_session(
+                    lang, "male", speech.synthesise):
+                render_programme(scenes, root / "build", lang, "male", speech.synthesise,
+                                 os.environ["STUDIO_SPEAKER_REFERENCE_SHA256"])
+            records = []
+            for i, scene in enumerate(scenes):
+                path = root / "build" / f"voice_{i:02d}"
+                identity, _ = narration_identity(path / "voice.wav",
+                    path / "narration_synthesis_report.json", scene["say"])
+                records.append({"scene":i+1, **identity})
+            verify_news_narrations(scenes, {"narration_scenes": records}, root)
+            print("Verified bulletin and all three scene boundaries", flush=True)
+
+        _stage("news-bulletin", check_bulletin)
     duration = probe_streams(voice)["duration_seconds"]
     tail = 1.5 if doc else pipeline.TAIL
     fade = editor_longform.FADE if doc else editor_shorts.FADE
