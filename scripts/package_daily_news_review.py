@@ -280,6 +280,21 @@ def _create_package_locked(script_path: str | Path, render_dir: str | Path,
                    ({"mode": renderer_manifest.get("presenter_mode"),
                      "integration": renderer_manifest.get("avatar_integration")}
                     if renderer_manifest.get("presenter_mode") else None)})
+    # Keep a portable, scene-ordered inventory alongside the review package.
+    # Only export metadata from the verified sources and copied assets.
+    inventory = []
+    for i, (scene, segment) in enumerate(zip(manifest["scenes"], segments), 1):
+        asset = scene["assets"][0]
+        digest = contract.sha256_file(root / asset["path"])
+        if digest != segment["source_sha256"]:
+            raise ValueError(f"News scene {i} changed before writing its visual manifest")
+        inventory.append({"scene": i, "scene_id": scene["scene_id"], "file": asset["path"],
+                          "sha256": digest, "sidecar_sha256": segment["sidecar_sha256"],
+                          "start_frame": segment["start_frame"], "frame_count": segment["frame_count"],
+                          "source_ids": scene["source_ids"], "asset_type": asset["asset_type"],
+                          "rights": asset["rights"], "provenance": asset["provenance"]})
+    contract.write_json(root / "visual_asset_manifest.json",
+                        {**qa_identity, "assets": inventory, "human_review_required": True})
     contract.write_package(root, manifest, checklist_title="Daily news Short: human review required",
                            checklist_items=CHECKLIST)
     return root

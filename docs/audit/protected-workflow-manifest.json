@@ -417,7 +417,7 @@
     "scripts/import_wan_assets.py": "38721305a724ef0be2341e39dcd11a5dc2443d9b35d8abf74e36840a69c7185e",
     "scripts/map_wan_assets_to_storyboard.py": "e083a30fa2c015a9fbb5a7c8db1655dfb502a3448ee58ac899aa9c7d298132ca",
     "scripts/package_build_for_review.py": "3598b5c6b944a6397852358b5c6139e5b0de198cda6065fd276a2dfd0d7c6d9e",
-    "scripts/package_daily_news_review.py": "4d51c37e06b8f342109ae3bdf2c6b35b105d97949da658fb022f4519b6ebd30a",
+    "scripts/package_daily_news_review.py": "e0ee8e05b2a4acb7f92ccaebc95f0658f750ce62a938246e5c0a87506484f3ec",
     "scripts/package_longform_review.py": "47fb44dcb2720c4836ab87da22df975aa5f4d9f07f029e4ed259bfa1d5d93f09",
     "scripts/package_standard_short_review.py": "7098a30fa3d998713bf994a381388718a087b23e57bcae70bfe7d7af3b4eb8b3",
     "scripts/persist_state.py": "105e9e0b09db17163b44c5c5b90e580318d977f5338c4e96d4ef6c8b8d71c127",
