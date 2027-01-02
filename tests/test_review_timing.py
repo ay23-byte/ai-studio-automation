@@ -98,3 +98,25 @@ def test_mix_envelope_tracks_actual_scene_times():
     effect = _news_voice_edges([7.34,7.22,6.02,6.24])
     for edge in (7.34,7.59,14.81,15.06,21.08,21.33,27.57):
         assert f"{edge:.6f}" in effect
+
+
+def test_news_corrects_one_frame_exposure_dip_only_inside_a_shot(monkeypatch):
+    from core.news_short_production import _news_flash_filter
+    from src import visual_content_qa
+    samples = [40, 25, 37, 25, 40, 32, 24, 20, 20]
+    monkeypatch.setattr(visual_content_qa, "_luma_series", lambda *a, **k: samples)
+    effect = _news_flash_filter("v.mp4", [{"start_frame": 0, "frame_count": 4},
+                                         {"start_frame": 4, "frame_count": 5}])
+    assert "eq(n,1)" in effect
+    assert "val+12" in effect
+    assert effect.count("enable=") == 1
+
+
+def test_news_does_not_darken_a_bright_scene_to_black(monkeypatch):
+    from core.news_short_production import _news_flash_filter
+    from src import visual_content_qa
+    samples = [120, 160, 120, 20, 55, 20]
+    monkeypatch.setattr(visual_content_qa, "_luma_series", lambda *a, **k: samples)
+    effect = _news_flash_filter("v.mp4", [{"start_frame": 0, "frame_count": 6}])
+    assert "*0.750" in effect
+    assert "between(n,4,4)" in effect

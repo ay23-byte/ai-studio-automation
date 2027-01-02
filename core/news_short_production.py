@@ -209,25 +209,39 @@ def _news_voice_edges(durations):
 
 
 def _news_flash_filter(video, segments):
-    """Tone down isolated bright pulses inside shots, before captions are added."""
+    """Correct isolated luminance pulses inside shots, before captions are added."""
     from src.visual_content_qa import _luma_series
     levels = _luma_series(video, max_frames=sum(row["frame_count"] for row in segments))
     pulses = []
+    dips = []
     for row in segments:
         lo = row["start_frame"]
         hi = min(len(levels), lo + row["frame_count"])
         for i in range(lo+1, hi-1):
+            left, value, right = levels[i-1:i+2]
+            # Correct a single-frame exposure drop only if both sides agree.
+            # The probe is full-range grey, the encoder uses studio-range Y.
+            if (min(left, right) - value >= max(7, .20 * value)
+                    and abs(left - right) <= max(5, .25 * value)):
+                lift = round(((left + right) / 2 - value) * 219 / 255)
+                dips.append((i, min(24, lift)))
             for end in range(i+1, min(i+7, hi)):
                 base = max(levels[i-1], levels[end])
-                if min(levels[i:end]) - base >= 38:
-                    pulses.append((i, end-1))
+                threshold = max(16, .25 * base) if end == i + 1 else 38
+                if min(levels[i:end]) - base >= threshold:
+                    gain = max(.35, base / min(levels[i:end]))
+                    pulses.append((i, end - 1, gain))
                     break
-    if not pulses:
-        return ""
-    if len(pulses) > 32:
+    if len(pulses) + len(dips) > 32:
         raise ValueError("News footage has repeated flashes. Replace the source.")
-    active = "+".join(f"between(n,{a},{b})" for a,b in pulses)
-    return f"lutyuv=y='16+(val-16)*0.55':enable='{active}',"
+    lift_filter = "".join(
+        f"lutyuv=y='min(235,val+{lift})':enable='eq(n,{i})',"
+        for i, lift in dips if not any(a-1 <= i <= b+1 for a, b, _ in pulses)
+    )
+    return lift_filter + "".join(
+        f"lutyuv=y='16+(val-16)*{gain:.3f}':enable='between(n,{a},{b})',"
+        for a, b, gain in pulses
+    )
 
 
 def _portrait_framing(duration, index):
