@@ -189,6 +189,22 @@ def _moving_news_source(source: Path, workdir: Path, index: int) -> tuple[Path, 
     }
 
 
+def _portrait_framing(duration, index):
+    """Keep short shots centred and ease longer landscape crops across the scene."""
+    if duration <= 4:
+        return ("scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+                "crop=1080:1920,setsar=1,fps=30")
+    # Overscan bounds the move to 74 x 96 pixels either side of centre.
+    # Reset timestamps after loop/trim. Full chroma permits single-pixel moves.
+    direction = 1 if index % 2 else -1
+    ease = f"sin((min(1,t/{duration:.9f})-0.5)*PI)"
+    return ("setpts=PTS-STARTPTS,fps=30,"
+            "scale=1242:2208:force_original_aspect_ratio=increase:flags=lanczos,"
+            "crop=1242:2208,format=yuv444p,"
+            f"crop=1080:1920:x='81+({direction*74})*{ease}':y='144+96*{ease}',"
+            "format=yuv420p,setsar=1")
+
+
 def _render_media_timeline(scenes: list[dict], durations: list[float], output: Path, workdir: Path,
                            identities: list[dict] | None = None) -> dict:
     """Assemble the approved media, checking its bytes before and after encoding."""
@@ -232,8 +248,7 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
                 "-stream_loop", "-1", "-i", str(render_source),
                 "-t", f"{visual_duration:.9f}",
                 "-vf",
-                "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-                "crop=1080:1920,setsar=1,fps=30,"
+                _portrait_framing(visual_duration, index) + ","
                 "eq=contrast=1.035:saturation=0.92:brightness=0.005,"
                 "vignette=PI/6,noise=alls=3:allf=t",
                 "-an", *video_encoder_args(["-c:v", "libx264", "-preset", "veryfast",
@@ -274,6 +289,8 @@ def _render_media_timeline(scenes: list[dict], durations: list[float], output: P
             "duration_seconds": duration,
             "start_frame": start_frame, "frame_count": frame_count,
             "renderer": "ffmpeg_media_asset",
+            "framing": ("still_zoom" if kind != "video" else
+                        "eased_pan" if visual_duration > 4 else "centre_crop"),
             **({"motion_repair": motion_repair} if motion_repair else {}),
         })
 

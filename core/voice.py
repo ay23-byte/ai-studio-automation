@@ -706,12 +706,15 @@ def _screen_narration_audio(path, *, label, characters=0):
             "peak_dbfs": peak, "silence_threshold_dbfs": -55.0}
 
 
-def _join(wavs, pauses, out, speed=1.0):
+def _join(wavs, pauses, out, speed=1.0, *, scene_gaps=None):
     inputs, filters = [], []
     for i, wav in enumerate(wavs):
         inputs += ["-i", str(wav)]
         pad = f",apad=pad_dur={pauses[i]:.3f}" if pauses[i] > 0 else ""
-        filters.append(f"[{i}:a]aresample=44100,atempo={max(0.5, min(float(speed), 2.0)):.3f}{pad}[a{i}]")
+        # Ease the onset after a silent news break before mastering. Keep
+        # every sample and never fade the interior phrases of a scene.
+        onset = ",afade=t=in:d=0.060:curve=hsin" if scene_gaps and i and scene_gaps[i-1] else ""
+        filters.append(f"[{i}:a]aresample=44100,atempo={max(0.5, min(float(speed), 2.0)):.3f}{onset}{pad}[a{i}]")
     filters.append("".join(f"[a{i}]" for i in range(len(wavs))) +
                    f"concat=n={len(wavs)}:v=0:a=1[cat]")
     # Keep documentary speech present without crushing its natural dynamics.
@@ -1643,7 +1646,8 @@ def synthesise(text, build_dir, language="hindi", gender="male", *, sentence_chu
     with tempfile.NamedTemporaryFile(dir=build_dir, prefix=".voice-", suffix=".wav", delete=False) as handle:
         temporary = Path(handle.name)
     try:
-        _join(wavs, pauses, temporary, speed=playback_speed)
+        _join(wavs, pauses, temporary, speed=playback_speed,
+              **({"scene_gaps": authored} if news_scenes is not None else {}))
         assembled = _screen_narration_audio(temporary, label="Assembled narration")
         expected_seconds = sum(durations) + sum(pauses)
         tolerance = max(0.35, expected_seconds * 0.01, len(wavs) * 0.04)

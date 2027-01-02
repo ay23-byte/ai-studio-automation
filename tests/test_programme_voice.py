@@ -51,6 +51,15 @@ class ProgrammeVoice(unittest.TestCase):
             self.assertIsNone(plan(script, {"say":"दो अलग कुंडली कोर पर नहीं हैं।"}))
             self.assertIsNone(plan(script, {"say":"A coil without a magnetic field or alternating current."}))
 
+    def test_only_scene_onsets_are_eased(self):
+        with patch.object(subprocess, "run") as run:
+            voice._join(["a", "b", "c"], [0.05, 0.25, 0], "master", scene_gaps=[0, 0.25, 0.25])
+        args = run.call_args.args[0]
+        graph = args[args.index("-filter_complex") + 1].split(";")
+        self.assertNotIn("afade", graph[0] + graph[1])
+        self.assertIn("afade=t=in", graph[2])
+        self.assertIn("apad=pad_dur=0.250", graph[1])
+
     def test_invalid_scene_maps(self):
         for timings in ([(0,1,"A B")], [(0,1,"A"),(1,2,"B")],
                         [(0,1,"A"),(1.25,2,"C")], [(0,1,"A"),(1.25,2,"B"),(2,3,"C")]):

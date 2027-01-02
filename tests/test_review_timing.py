@@ -52,3 +52,29 @@ def test_danda_finishes_a_sentence():
         return any("mid-sentence" in row.message for row in rows)
     assert not unfinished("यह एक परीक्षण है।")
     assert unfinished("यह एक परीक्षण")
+
+
+def test_collect_records_the_bound_mix_instead_of_a_larger_silent_timeline(tmp_path):
+    from scripts.production_acceptance import collect_case_evidence
+    build = tmp_path / "rendered"
+    package = build / "shared_review_package"
+    package.mkdir(parents=True)
+    (build / "media_visuals.mp4").write_bytes(b"silent" * 100)
+    video = package / "video.mp4"
+    video.write_bytes(b"delivered")
+    (package / "production_manifest.json").write_text(json.dumps({
+        "video": {"file":"video.mp4", "sha256":hashlib.sha256(video.read_bytes()).hexdigest()}}))
+    def collect():
+        return collect_case_evidence("NW-30-HI",tmp_path/"evidence",[build],measured_seconds=28.23,git_sha="a"*40)
+    assert collect()["copied"]["rendered_video"] == "video.mp4"
+    assert (tmp_path/"evidence/video.mp4").read_bytes() == video.read_bytes()
+    video.write_bytes(b"changed")
+    with pytest.raises(ValueError,match="differs"):
+        collect()
+
+
+def test_news_camera_move_is_timed_and_alternates():
+    from core.news_short_production import _portrait_framing
+    assert "sin(" not in _portrait_framing(3, 1)
+    assert "t/7.650000000" in _portrait_framing(7.65, 1)
+    assert "(-74)" in _portrait_framing(7.65, 2)
