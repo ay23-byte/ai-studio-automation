@@ -94,15 +94,17 @@ def build_review(script_path, workspace, *, content_type, language, voice_gender
             "--voice-gender", voice_gender, "--output-dir", str(output)]
     from src.code_video_isolation import isolation_timeout, pipeline_budget, run_bounded_command
     import os
-    # A workload-derived budget replaces a flat 900 s. That single number bounded the whole pipeline —
-    # narration, per-scene visual acquisition, motion graphics, encode, packaging — and was smaller than the
-    # 3600 s this repository already allows one FFmpeg render to take. Identical production code therefore
-    # passed on one CI cycle and failed the next with "Isolated renderer exceeded its time budget", which the
-    # acceptance ledger recorded as a case failure. Review scripts carry no explicit duration, so the
-    # narration word count estimates delivered length at the short-form cadence (~2.6 words/s).
-    _words = sum(len(str(row.get("say", "")).split()) for row in script["scenes"])
-    render_budget = isolation_timeout(pipeline_budget(scenes=len(script["scenes"]),
-                                                     video_seconds=round(_words / 2.6)))
+    # The 120s scene allowance covered rendering but left no room for the
+    # footage search (60s + 45s grace) and one download (20s connect + 120s
+    # read). Reserve both once per scene, never once per candidate or retry.
+    # Keep ten minutes of the one-hour job for setup and review evidence.
+    words = sum(len(row["say"].split()) for row in script["scenes"])
+    budget = pipeline_budget(
+        scenes=len(script["scenes"]),
+        video_seconds=round(words / 2.6),
+        per_scene_seconds=120 + (60 + 45) + (20 + 120),
+    )
+    render_budget = isolation_timeout(min(budget, 50 * 60))
     restricted = {name: os.environ[name] for name in
                   ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR",
                    "LANG", "TMPDIR", "TEMP", "FFMPEG_BINARY", "FFPROBE_BINARY",

@@ -1518,6 +1518,10 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
             if visual_policy["STUDIO_MOTION_ENGINE"]:
                 from core.browser_motion import template_digest
                 visual_policy["template_digest"] = template_digest()
+            from core.transformer_motion import plan as transformer_plan
+            view = transformer_plan(script, sc) if short_pipeline != "news" else None
+            if view:
+                visual_policy["transformer_view"] = view
             signature = stable_hash("short-visual-v6", sc, i, len(scenes), cat, visual_policy,
                                     style_bible, lens[i] + short_fade)
             record = checkpoint.get(f"visual_{i}") or {}
@@ -1548,8 +1552,12 @@ def build_shorts(script: dict, job_id: int, build_dir: Path = None, language: st
                 # comparisons, lower thirds) through the shared 9:16 graphic engine
                 # using this build's persistent visual style bible.
                 from core.graphic_scenes import render_graphic_scene
+                graphic = sc
+                if view:
+                    graphic = dict(sc, visual_type="diagram", diagram_type="transformer",
+                                   transformer_view=view, visual_prompt=sc["say"])
                 graphic_path = render_graphic_scene(
-                    sc, lens[i] + short_fade, attempt_dir, f"short_gfx_{i + 1:03d}",
+                    graphic, lens[i] + short_fade, attempt_dir, f"short_gfx_{i + 1:03d}",
                     style=style_bible, vertical=True,
                 )
                 if graphic_path:
